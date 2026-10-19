@@ -5,10 +5,6 @@ microwave measurements, reductions and fitting.
 
 New to quchip? Start with {doc}`your first chip <defining-and-inspecting-a-chip>`.
 
-- {doc}`Extending quchip <../extensions>`: declare your own operators, models and controls.
-- {doc}`Import circuits from scqubits <scqubits>`: turn scqubits devices and
-  coupled systems into quchip models, and export them back.
-
 ## Spectra and dynamics
 
 - {doc}`Spectra and parameter sweeps <statics-and-parameter-studies>`:
@@ -48,6 +44,10 @@ from the talk.
 
 For studies of specific physical questions, see {doc}`../studies/index`.
 For API choices and common pitfalls, see the {doc}`cookbook <../cookbook>`.
+To turn scqubits devices and coupled systems into quchip models and back,
+see {doc}`Import circuits from scqubits <scqubits>`.
+To declare your own operators, models and controls, see
+{doc}`Extending quchip <../extensions>`.
 
 ```{toctree}
 :hidden:
