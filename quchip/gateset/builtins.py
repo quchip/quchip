@@ -206,6 +206,10 @@ class _CRPlan(NamedTuple):
     notes: list[tuple[type[Warning], str]]
 
 
+class _CRRefusal(ValueError):
+    """The CR rules refuse the pair: no ZX, no independent ZX and IX, or no automatic duration."""
+
+
 def _mhz(detuning: float) -> str:
     return f"{detuning * 1e3:.1f} MHz" if detuning >= 1e-4 else f"{detuning * 1e6:.3g} kHz"
 
@@ -315,7 +319,7 @@ def _cr_plan(chip: "Chip", control: str, target: str, cr_line: str, target_line:
         coefficients = np.array([[zx, (t0 - t1) / 2], [ix, (t0 + t1) / 2]])
         condition = float(np.linalg.cond(coefficients))
         if not condition < 1e12:
-            raise ValueError(f"The CR and cancellation tones on {pair} give no independent ZX and IX, since their "
+            raise _CRRefusal(f"The CR and cancellation tones on {pair} give no independent ZX and IX, since their "
                              f"joint response is singular (condition number {condition:.1e}). Check the coupling "
                              f"and the cancellation line {target_line}, or pass cancel=False.")
         # The seed CR amplitude after the joint solve with the cancellation tone, times the area of one tone.
@@ -329,7 +333,7 @@ def _cr_plan(chip: "Chip", control: str, target: str, cr_line: str, target_line:
         drive = abs(drives[0])
         # Without the cancellation tone the CR tone alone makes the ZX, so a ZX at roundoff level has no seed.
         if not abs(zx) > 64 * np.finfo(float).eps * drive:
-            raise ValueError(f"The CR drive on {cr_line} gives {pair} no ZX: {abs(zx):.1e} per unit amplitude, "
+            raise _CRRefusal(f"The CR drive on {cr_line} gives {pair} no ZX: {abs(zx):.1e} per unit amplitude, "
                              f"against {drive:.2e} on the control's 0-1 transition. Check the coupling and the "
                              "drive line.")
         unit = 1.0 / (4 * halves * abs(zx))
@@ -359,7 +363,7 @@ def _cr_plan(chip: "Chip", control: str, target: str, cr_line: str, target_line:
             if transitions[nearest] > 0:
                 chosen, _ = _automatic_cr_duration(transitions, strengths, unit, halves, edge, sigmas)
                 would = f" The rule would choose {chosen:g} ns." if np.isfinite(chosen) else ""
-            raise ValueError(f"No automatic CR duration for {pair}: the tone is {_mhz(transitions[nearest])} from the "
+            raise _CRRefusal(f"No automatic CR duration for {pair}: the tone is {_mhz(transitions[nearest])} from the "
                              f"control's {nearest} transition.{would} Give the duration by hand to build the gate "
                              "anyway, or move the pair away from this transition.")
         duration, reason = _automatic_cr_duration(transitions, strengths, unit, halves, edge, sigmas)

@@ -7,37 +7,47 @@ reuses its propagator at every place in a circuit where the physics allows it.
 
 ## Calibrate a standard gate set
 
-`GateSet.standard()` declares a DRAG SX and X on each qubit and an echoed
-cross-resonance ZX90 on each directed pair. Without `qubits`, it takes the
-computational devices with one charge line. Without `cr_duration`, it picks
-the shortest CR duration, in steps of 10 ns, at which the seed CR drive stays
-weak on the control. The seed's Rabi rate on the control's 0-1 and 1-2
-transitions, and its perturbative two-photon rate on the 0-2 transition, stay
-at most 0.4 of each transition's detuning from the tone. The fit can raise the
-drive past this bound. By default, the nearest of these transitions also sets
-the Gaussian edges of the CR pulses.
+`chip.calibrate()` builds the chip's standard gate set, calibrates it, and
+keeps it for `chip.run()`. The standard gate set, from `GateSet.standard()`,
+has a DRAG SX and X on each qubit and an echoed cross-resonance ZX90 on each
+directed pair. Without `qubits`, it takes the computational devices with one
+charge line. Without `pairs`, it takes each pair of qubits that a coupling
+path joins without passing another qubit of the gate set, with the control
+that gives the shorter CR. Without `cr_duration`, it picks the shortest CR
+duration, in steps of 10 ns, at which the seed CR drive stays weak on the
+control. The seed's Rabi rate on the control's 0-1 and 1-2 transitions, and
+its perturbative two-photon rate on the 0-2 transition, stay at most 0.4 of
+each transition's detuning from the tone. The fit can raise the drive past
+this bound. By default, the nearest of these transitions also sets the
+Gaussian edges of the CR pulses.
 
 ```python
 from quchip import Capacitive, ChargeDrive, Chip, DuffingTransmon
-from quchip.gateset import GateSet
 
 q0 = DuffingTransmon(freq=5.1, anharmonicity=-0.33, levels=3, label="q0")
 q1 = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q1")
 chip = Chip([q0, q1], couplings=[Capacitive(q0, q1, g=0.003, label="J")])
 chip.wire(ChargeDrive(q0, label="xy0"), ChargeDrive(q1, label="xy1"))
 
-gateset = GateSet.standard(chip, pairs=[("q0", "q1")])
-gateset.calibrate()
+gateset = chip.calibrate()
 print(gateset.describe())
 ```
 
-One notice gives the choices as arguments to pass:
-`qubits=['q0', 'q1']` and `cr_duration=290.0`. The control's 0-1 transition,
-100 MHz from the tone, sets the duration. The control sits 100 MHz above the target.
-With the control 100 MHz below the target, the same rule gives 420 ns. The
-rule refuses a tone less than 5 MHz from one of these transitions. It warns
-when the tone is less than 60 MHz from the 1-2 transition, near the avoided
-crossing of `|11>` and `|20>`, and when the qubits are less than 60 MHz apart.
+One notice gives the choices as arguments to pass: `qubits=['q0', 'q1']`,
+`pairs=[('q0', 'q1')]`, and `cr_duration=290.0`. The control's 0-1
+transition, 100 MHz from the tone, sets the duration. The CR in the other
+direction, with the control 100 MHz below the target, would take 420 ns, so q0
+is the control. The rule refuses a tone less than 5 MHz from one of these
+transitions, and the standard gate set leaves out a pair without an automatic
+CR in either direction. It warns when the tone is less than 60 MHz from the
+1-2 transition, near the avoided crossing of `|11>` and `|20>`, and when the
+qubits are less than 60 MHz apart.
+
+`chip.calibrate()` passes `max_nfev`, `explore`, `target`, and `progress` to
+`gateset.calibrate()`, and its other arguments, such as `pairs` and
+`cr_duration`, to `GateSet.standard()`. With these, it builds a new gate set.
+Without them, a later call calibrates the kept gate set again. To keep a gate
+set that you build, call `chip.set_gateset(gateset)`.
 
 `calibrate()` prints a line for each native as its fit ends, and
 `progress=False` turns this off. Each calibration reports the average gate
@@ -134,22 +144,20 @@ sequence.
 ## Compose and run circuits
 
 ```python
-chip.gateset = gateset
 circuit = [("H", "q0"), ("CX", ("q0", "q1"))]
 run = chip.run(circuit)
 print(run.probabilities, 1 - run.fidelity())
 print(1 - gateset.unitary(circuit).fidelity())
 ```
 
-`chip.run()` runs a circuit with the gate set in `chip.gateset`. It solves
+`chip.run()` runs a circuit with the gate set that the chip keeps. It solves
 the circuit's schedule from `|00>`, or from a bit string or register state
 that you give. The solve includes the chip's collapse channels unless you pass
 `dissipation=False`. `run.fidelity()` compares the final state with the
 circuit's ideal output and gives `1 - F = 1.5e-4` here.
-`gateset.run(circuit)` gives the same result, and
-`chip.run(circuit, gateset=other)` runs a second gate set on this chip, for
-example to compare two calibrations. Copies of the chip, such as those from
-`with_params()`, have no gate set.
+`gateset.run(circuit)` gives the same result, and `other.run(circuit)` runs a
+second gate set on this chip, for example to compare two calibrations. Copies
+of the chip, such as those from `with_params()`, have no gate set.
 
 `unitary()` composes cached gate propagators, so a long circuit costs a few
 matrix products. Its `fidelity()` averages over all inputs and gives
@@ -182,7 +190,7 @@ rotation. The dressed states and the idle evolution follow the changed chip.
 
 ```python
 import jax
-from quchip.gateset import drag_sx
+from quchip.gateset import GateSet, drag_sx
 
 d0 = DuffingTransmon(freq=5.1, anharmonicity=-0.33, levels=3, label="q0")
 d1 = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q1")

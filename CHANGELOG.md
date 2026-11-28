@@ -478,10 +478,11 @@ This file records notable user-visible changes to quchip.
   error after the ideal gate, knob bounds, and fit identifiability.
   `GateSet.unitary()` reuses each gate's propagator at new start times and
   frames when its Hamiltonian allows it, and `GateSet.run()` solves the
-  circuit's schedule with noise. With the gate set in `chip.gateset`,
-  `chip.run()` runs circuits on the chip, and `chip.run(circuit, gateset=...)`
-  runs them with another gate set. Copies, dictionaries, and pickles of the
-  chip leave the gate set out. On a chip above 64 states, gate-set solves
+  circuit's schedule with noise. `chip.calibrate()` builds, calibrates, and
+  keeps a standard gate set, `chip.set_gateset()` keeps one that you build,
+  and `chip.run()` runs circuits with the kept gate set. Copies,
+  dictionaries, and pickles of the chip leave the gate set out. On a chip
+  above 64 states, gate-set solves
   pick and raise an excitation cutoff with a warning, and a circuit with gates
   that run at the same time solves in one piece with one more excitation for
   each gate after the first.
@@ -498,11 +499,15 @@ This file records notable user-visible changes to quchip.
   target so that most of its static ZZ with that qubit averages out. On a chain
   of three transmons this takes the ZX90 on the first pair from `5.5e-3` to
   `1.6e-4`. Without `qubits`, `GateSet.standard()` takes the computational
-  devices with one charge line. Without `cr_duration`, it gives each pair the
+  devices with one charge line. Without `pairs`, it takes each pair of
+  gate-set qubits that a coupling path joins without passing another gate-set
+  qubit, with the control that gives the shorter automatic CR, and leaves out
+  a pair without an automatic CR in either direction. Without `cr_duration`,
+  it gives each pair the
   shortest multiple of 10 ns at which the seed drive on the control's 0-1,
   1-2 and two-photon 0-2 transitions stays at most 0.4 of each detuning, with
   CR edges set by the nearest of these transitions. One notice gives the
-  chosen `qubits=` and `cr_duration=` to pass, and `cr_duration` also takes
+  chosen `qubits=`, `pairs=`, and `cr_duration=` to pass, and `cr_duration` also takes
   a mapping from pairs to durations. `cross_resonance(duration=None)` makes
   the same choice. It refuses a tone less than 5 MHz from a control
   transition, where a given duration builds with a warning. It warns when the

@@ -721,31 +721,43 @@ def test_run_maps_the_final_state_into_the_computational_frame():
 
 @pytest.mark.unit
 def test_a_chip_runs_circuits_with_its_gate_set_and_its_copies_have_none():
-    """chip.run() uses chip.gateset or a gate set built on the chip; copies and pickles of the chip have no gate set."""
+    """chip.run() uses the gate set from set_gateset(), chip.gateset is read-only, and copies of the chip have none."""
     chip = two_transmons()
     gateset = GateSet(chip, ["q0", "q1"])
     gateset.add(drag_sx(chip, "q0"))
     circuit, plus = [("RZ", "q0", 0.4), ("RZ", "q1", -1.1)], np.full(4, 0.5)
     with pytest.raises(ValueError, match="no gate set"):
         chip.run(circuit)
-    chip.gateset = gateset
+    chip.set_gateset(gateset)
     assert chip.gateset is gateset
     assert np.abs(chip.run(circuit, plus).state - gateset.run(circuit, plus).state).max() == 0.0
-    swapped = GateSet(chip, ["q1", "q0"])
-    assert np.abs(chip.run(circuit, plus, gateset=swapped).state - swapped.run(circuit, plus).state).max() == 0.0
-    assert np.abs(chip.run(circuit, plus, gateset=swapped).state - chip.run(circuit, plus).state).max() > 0.1
-    elsewhere = GateSet(two_transmons(), ["q0"])
+    with pytest.raises(AttributeError):
+        chip.gateset = GateSet(chip, ["q1", "q0"])
     with pytest.raises(ValueError, match="another chip"):
-        chip.gateset = elsewhere
-    with pytest.raises(ValueError, match="another chip"):
-        chip.run(circuit, gateset=elsewhere)
+        chip.set_gateset(GateSet(two_transmons(), ["q0"]))
     with pytest.raises(TypeError, match="GateSet or None"):
-        chip.gateset = "gateset"
+        chip.set_gateset("gateset")
     copies = (chip.clone(), chip.with_params({"q0.freq": 5.01}), chip.with_space(None), Chip.from_dict(chip.to_dict()),
               copy.deepcopy(chip), pickle.loads(pickle.dumps(chip)))
     assert all(other.gateset is None for other in copies) and chip.gateset is gateset
-    chip.gateset = None
+    chip.set_gateset(None)
     assert chip.gateset is None
+
+
+@pytest.mark.e2e
+def test_chip_calibrate_keeps_the_standard_gate_set_and_calibrates_it_again():
+    """chip.calibrate() keeps GateSet.standard(), calibrates the kept set again, and rebuilds when given qubits."""
+    chip = two_transmons()
+    with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\('q1', 'q0'\)\], cr_duration=390\.0\."):
+        gateset = chip.calibrate(("SX", "q0"), max_nfev=0, progress=False)
+    assert chip.gateset is gateset and gateset.calibration("SX", "q0").status != "stale"
+    chip.device_map["q0"].anharmonicity = -0.331
+    with pytest.warns(UserWarning, match="stale: SX on q0"):
+        assert gateset.calibration("SX", "q0").status == "stale"
+    assert chip.calibrate(("SX", "q0"), max_nfev=0, progress=False) is gateset
+    assert gateset.calibration("SX", "q0").status != "stale"
+    single = chip.calibrate(("SX", "q0"), qubits=["q0"], max_nfev=0, progress=False)
+    assert chip.gateset is single and single.qubits == ("q0",)
 
 
 def test_auto_cutoff_keeps_the_gate_and_warns():
@@ -1340,6 +1352,34 @@ def test_cross_resonance_chooses_the_shortest_duration_that_keeps_the_control_dr
         GateSet.standard(cr_pair(-0.1), pairs=[("c", "t")])
     with pytest.warns(AutoChoiceWarning, match=r"cr_duration=\{\('c', 't'\): 420.0, \('t', 'c'\): \d+\.0\}"):
         GateSet.standard(cr_pair(-0.1), ["c", "t"], pairs=[("c", "t"), ("t", "c")])
+
+
+@pytest.mark.unit
+def test_standard_takes_each_coupled_pair_with_the_control_that_gives_the_shorter_cr():
+    """Without pairs, standard() takes each coupled pair once, with the control whose automatic CR is shorter."""
+    # A chain gives two pairs and a bus three. Each control here sits 100 MHz above its target: 290 ns, not 420 ns.
+    with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\('q1', 'q0'\), \('q2', 'q1'\)\], cr_duration=290\.0\."):
+        chain = GateSet.standard(three_transmons())
+    with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\('q1', 'q0'\), \('q0', 'q2'\), \('q2', 'q1'\)\]"):
+        GateSet.standard(three_transmons(bus=True))
+    # 150 MHz apart, the CR from the upper qubit takes 640 ns, set by its two-photon 0-2 transition, and the CR from
+    # the lower qubit 400 ns. 196 MHz apart, both take 410 ns, and the upper qubit controls.
+    for delta, (control, target) in ((0.15, ("t", "c")), (0.196, ("c", "t"))):
+        with pytest.warns(AutoChoiceWarning, match=rf"pairs=\[\('{control}', '{target}'\)\]"):
+            GateSet.standard(cr_pair(delta))
+    # The arguments in the notice build the same gate set without a notice.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", AutoChoiceWarning)
+        given = GateSet.standard(chain.chip, ["q0", "q1", "q2"], pairs=[("q1", "q0"), ("q2", "q1")], cr_duration=290.0)
+    assert list(given.natives) == list(chain.natives)
+    # A pair without an automatic CR in either direction stays out, and the notice gives both reasons.
+    with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\]\. .* It left out c and t\. No automatic CR duration for "
+                                               r"c->t: .* No automatic CR duration for t->c: .* No pair gets a ZX90\."):
+        refused = GateSet.standard(cr_pair(0.001, g=0.001))
+    with pytest.raises(KeyError, match="pairs="):
+        refused.schedule([("CX", ("c", "t"))])
+    for none in ((), []):
+        assert all(name != "ZX90" for name, _ in GateSet.standard(cr_pair(0.1), ["c", "t"], pairs=none).natives)
 
 
 @pytest.mark.unit

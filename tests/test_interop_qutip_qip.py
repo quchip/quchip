@@ -90,7 +90,7 @@ def test_processor_runs_circuits_like_the_gate_set():
     assert np.abs(fresh - gateset.run(bell, "00").state).max() < 1e-7
     assert np.abs(fresh - final.full().ravel()).max() > 1e-6
     with pytest.raises(KeyError, match="pairs="):
-        GateSet.standard(gateset.chip, ["q0", "q1"]).schedule([("CX", ("q0", "q1"))])
+        GateSet.standard(gateset.chip, ["q0", "q1"], pairs=()).schedule([("CX", ("q0", "q1"))])
     assert {"xy0.i", "xy0.q", "xy0@q1.i", "xy0@q1.q", "xy1.i"} <= set(processor.get_control_labels())
     virtual = QubitCircuit(2)
     virtual.add_gate(RZ(0.4), targets=0)
@@ -186,7 +186,7 @@ def test_processor_reads_register_states_on_two_level_chips():
     q0, q1 = Qubit(freq=5.0, label="q0"), Qubit(freq=5.1, label="q1")
     chip = Chip([q0, q1], couplings=[Capacitive(q0, q1, g=0.003)])
     chip.wire(ChargeDrive(q0), ChargeDrive(q1))
-    gateset = GateSet.standard(chip, ["q1", "q0"])
+    gateset = GateSet.standard(chip, ["q1", "q0"], pairs=())
     processor = to_qutip_qip(gateset)
     empty = QubitCircuit(2)
     register = qutip.basis([2, 2], [0, 1])

@@ -96,6 +96,44 @@ def _default_qubits(chip: "Chip") -> tuple[list[str], str]:
     return labels, reason + "."
 
 
+def _automatic_pairs(
+    gateset: "GateSet", *, echo: bool,
+) -> tuple[list[tuple[str, str]], dict[tuple[str, str], Any], str]:
+    """Return the CR pairs that standard() chooses, their CR plans, and a sentence that says how it chose them."""
+    from quchip.gateset.builtins import _charge_line, _cr_plan, _CRRefusal
+
+    chip, qubits = gateset.chip, list(gateset.qubits)
+    pairs: list[tuple[str, str]] = []
+    plans: dict[tuple[str, str], Any] = {}
+    left_out: list[str] = []
+    for index, first in enumerate(qubits):
+        reached = gateset._reach([first])
+        for second in [label for label in qubits[index + 1:] if label in reached]:
+            found, refusals = {}, []
+            for control, target in ((first, second), (second, first)):
+                try:
+                    with warnings.catch_warnings():
+                        # The CR that the gate set builds warns for itself, so the direction left out stays quiet.
+                        warnings.simplefilter("ignore")
+                        found[(control, target)] = _cr_plan(
+                            chip, control, target, _charge_line(chip, control, None), _charge_line(chip, target, None),
+                            echo=echo, edge=None, sigmas=2.5, duration=None)
+                except _CRRefusal as refusal:
+                    refusals.append(str(refusal) if str(refusal).endswith(".") else f"{refusal}.")
+            if not found:
+                left_out.append(f"It left out {first} and {second}. " + " ".join(refusals))
+                continue
+            # The shorter automatic CR, and on a tie the control with the higher dressed frequency.
+            best = min(found, key=lambda pair: (found[pair].duration, -float(chip.freq(pair[0]))))
+            pairs.append(best)
+            plans[best] = found[best]
+    reason = " ".join(["The pairs are the qubit pairs that a coupling path joins without passing another gate-set "
+                       "qubit, each with the control that gives the shorter automatic CR.", *left_out])
+    if not pairs:
+        reason += " No pair gets a ZX90."
+    return pairs, plans, reason
+
+
 class _Unresolved(KeyError):
     """No native or rule gives an instruction."""
 
@@ -387,7 +425,7 @@ class GateSet:
         chip: "Chip",
         qubits: Sequence[Any] | None = None,
         *,
-        pairs: Iterable[tuple[Any, Any]] = (),
+        pairs: Iterable[tuple[Any, Any]] | None = None,
         sx_duration: float = 40.0,
         x_duration: float | None = None,
         cr_duration: float | Mapping[tuple[Any, Any], float] | None = None,
@@ -397,8 +435,8 @@ class GateSet:
     ) -> "GateSet":
         """Return a gate set with DRAG SX and X on each qubit and a ZX90 on each directed pair.
 
-        One ``AutoChoiceWarning`` gives the qubits and CR durations that it
-        chose, written as arguments to pass.
+        One ``AutoChoiceWarning`` gives the qubits, pairs, and CR durations
+        that it chose, written as arguments to pass.
 
         Parameters
         ----------
@@ -408,8 +446,15 @@ class GateSet:
             Computational qubits. The default is every device marked
             ``computational`` that has exactly one charge line, in chip
             order.
-        pairs : iterable of (control, target), default ()
-            Directed cross-resonance pairs.
+        pairs : iterable of (control, target), or None, default None
+            Directed cross-resonance pairs. The default takes each pair of
+            gate-set qubits that a coupling path joins without passing another
+            gate-set qubit, with the control whose automatic CR duration is
+            shorter. A tie takes the control with the higher dressed
+            frequency. It leaves out a pair without an automatic CR in either
+            direction.
+            With a ``cr_duration`` mapping, the default is the pairs of the
+            mapping. Pass ``()`` for no ZX90.
         sx_duration : float, default 40.0
             SX pulse duration in ns.
         x_duration : float or None, default None
@@ -430,6 +475,20 @@ class GateSet:
         """
         from quchip.gateset.builtins import _charge_line, _cr_plan, cross_resonance, drag_sx
 
+        chosen, reasons = [], []
+        if qubits is None:
+            qubits, reason = _default_qubits(chip)
+            chosen.append(f"qubits={list(qubits)!r}")
+            reasons.append(reason)
+        gateset = cls(chip, qubits, **options)
+        plans: dict[tuple[str, str], Any] = {}
+        if pairs is None and isinstance(cr_duration, Mapping):
+            pairs = list(cr_duration)
+        if pairs is None:
+            pairs, plans, reason = _automatic_pairs(gateset, echo=echo)
+            if len(gateset.qubits) > 1:
+                chosen.append(f"pairs={pairs!r}")
+                reasons.append(reason)
         pairs = [(resolve_label(control), resolve_label(target)) for control, target in pairs]
         if isinstance(cr_duration, Mapping):
             durations = {(resolve_label(c), resolve_label(t)): float(value) for (c, t), value in cr_duration.items()}
@@ -438,12 +497,6 @@ class GateSet:
                 raise ValueError(f"cr_duration names pairs that are not in pairs: {unknown}.")
         else:
             durations = {} if cr_duration is None else {pair: float(cr_duration) for pair in pairs}
-        chosen, reasons = [], []
-        if qubits is None:
-            qubits, reason = _default_qubits(chip)
-            chosen.append(f"qubits={list(qubits)!r}")
-            reasons.append(reason)
-        gateset = cls(chip, qubits, **options)
         for qubit in gateset.qubits:
             gateset.add(drag_sx(chip, qubit, duration=sx_duration))
             gateset.add(drag_sx(chip, qubit, duration=sx_duration if x_duration is None else x_duration,
@@ -456,8 +509,10 @@ class GateSet:
                 others = gateset._reach([target]) - {control}
                 on = echo and gateset.spectators != "none" and bool(others)
             if (control, target) not in durations:
-                plan = _cr_plan(chip, control, target, _charge_line(chip, control, None),
-                                _charge_line(chip, target, None), echo=echo, edge=None, sigmas=2.5, duration=None)
+                plan = plans.get((control, target))
+                if plan is None:
+                    plan = _cr_plan(chip, control, target, _charge_line(chip, control, None),
+                                    _charge_line(chip, target, None), echo=echo, edge=None, sigmas=2.5, duration=None)
                 durations[(control, target)] = plan.duration
                 automatic[(control, target)] = plan.reason
             with warnings.catch_warnings():
