@@ -673,10 +673,12 @@ class Backend(ABC):
         stacked_states : array_like
             Backend-stacked saved states. The trailing dimensions encode ket or matrix entries.
         """
+        from quchip.utils.jax_utils import squared_magnitude
+
         xp = self.array_module
         arr = xp.asarray(self.to_array(stacked_states), dtype=complex)
         if self._is_ket_stack(arr):
-            return xp.abs(arr[..., 0]) ** 2
+            return squared_magnitude(arr[..., 0])
         return xp.real(xp.diagonal(arr, axis1=1, axis2=2))
 
     def ptrace_over_time(self, stacked_states: Any, keep: int | list[int], dims: list[int]) -> Any:

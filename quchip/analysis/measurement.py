@@ -25,7 +25,7 @@ from quchip.engine.reference import (
 from quchip.results.measurement import VNAMeasurement
 from quchip.results.input_output import MeanFieldResponseResult, _LazyDiagnostics
 from quchip.sweep import Sweep, ZippedSweep, _iter_axis_points
-from quchip.utils.jax_utils import contains_tracer
+from quchip.utils.jax_utils import contains_tracer, squared_magnitude
 from quchip.utils.labeling import resolve_label
 
 
@@ -105,7 +105,7 @@ def capture_linear(
     components, delays = propagate_noise(problem.field_channels, problem.scattering, None, excess,
                                          labels, frequency, offsets, xp)
     mode_amplitudes = solved.mode_amplitudes[len(offsets)//2, :, probe] * incoming * amplitude
-    numbers = xp.abs(mode_amplitudes)**2 + xp.real(xp.diag(solved.mode_covariance))
+    numbers = squared_magnitude(mode_amplitudes) + xp.real(xp.diag(solved.mode_covariance))
     route = SolveRoute("linear_response", _HARMONIC, len(problem.mode_labels), array_name(backend))
     return _Acquisition(mean, components, delays,
                         {"solver": route.name, "route": route, "mode_count": len(problem.mode_labels),

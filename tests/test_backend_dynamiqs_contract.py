@@ -443,3 +443,20 @@ def test_rebind_between_numpy_and_python_floats_matches_a_fresh_build(dynamiqs_b
     step = 1e-4
     central = (population(sequence, 0.05 + step)[-1] - population(sequence, 0.05 - step)[-1]) / (2 * step)
     npt.assert_allclose(gradient, central, rtol=1e-5)
+
+
+class TestDynamiqsPopulationHessians:
+    """Populations of saved kets keep exact second derivatives where a level is empty."""
+
+    @pytest.mark.unit
+    def test_ket_history_populations_have_the_analytic_hessian(self, dynamiqs_backend) -> None:
+        """A ket history that starts with empty levels gives the analytic Hessian of a later population."""
+        import jax
+        import jax.numpy as jnp
+
+        def excited(t):
+            kets = jnp.stack([jnp.stack([jnp.cos(s * t), 1j * jnp.sin(s * t), 0.0 * t]) for s in (0.0, 1.0)])
+            return dynamiqs_backend.populations_over_time(kets[..., None])[-1, 1]
+
+        # The last ket gives sin²t, whose second derivative is 2 cos 2t.
+        npt.assert_allclose(jax.hessian(excited)(0.3), 2.0 * np.cos(0.6), rtol=1e-12)

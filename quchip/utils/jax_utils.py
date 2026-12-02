@@ -81,6 +81,17 @@ def array_namespace(array: Any) -> Any:
     return np
 
 
+def squared_magnitude(values: Any) -> Any:
+    """Return ``|z|²`` as ``Re(z z*)`` in the namespace of ``values``.
+
+    The value equals ``abs(z) ** 2``. JAX gives that form a NaN second
+    derivative where a complex entry is exactly zero, e.g. an unpopulated level
+    of a saved initial state. This form keeps every derivative finite.
+    """
+    xp = array_namespace(values)
+    return xp.real(values * xp.conj(values))
+
+
 def is_jax_namespace(xp: Any) -> bool:
     """Return ``True`` if *xp* is ``jax.numpy`` (by module name)."""
     return getattr(xp, "__name__", "").startswith("jax")
