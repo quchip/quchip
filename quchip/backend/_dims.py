@@ -17,6 +17,14 @@ from typing import Any, Sequence
 import numpy as np
 
 
+# Constant generators up to these widths use exact propagation: QuTiP's "diag"
+# method and dynamiqs' Expm. That is Hilbert D=64 for sesolve and Liouvillian
+# D²=1024 (Hilbert D=32) for mesolve, whose setup scales roughly as D⁶ in time
+# and D⁴ in memory.
+MAX_STATIC_HILBERT_DIM = 64
+MAX_STATIC_LIOUVILLIAN_DIM = 1024
+
+
 def validate_two_body_indices(index_a: int, index_b: int, dims: Sequence[int]) -> None:
     r"""Raise ``ValueError`` when two-body device indices are equal or out of range.
 

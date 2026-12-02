@@ -39,6 +39,8 @@ from quchip.utils.memory import dense_bytes, fits_memory, require_memory, sparse
 from quchip.backend._response import coherence_response, linear_response, stationary_condition_number
 from quchip.utils.values import DeferredValue
 from quchip.backend._dims import (
+    MAX_STATIC_HILBERT_DIM,
+    MAX_STATIC_LIOUVILLIAN_DIM,
     default_solver_steps,
     validate_two_body_indices,
 )
@@ -342,12 +344,6 @@ def _require_superoperator_memory(hamiltonian: Any, collapse_ops: Sequence[Any],
 # stored as CSR. Below it CSR uses less memory than dense storage, including in
 # every superoperator term built from the operator.
 _CSR_MAX_FILL = 0.25
-
-# Cap diag at Hilbert D=64 for sesolve and Liouvillian D²=1024 (Hilbert D=32) for mesolve.
-# The mesolve setup scales roughly as D⁶ in time and D⁴ in memory.
-_MAX_STATIC_HILBERT_DIM = 64
-_MAX_STATIC_LIOUVILLIAN_DIM = 1024
-
 
 def _envelope_coefficient(envelope: Any, sample_tlist: Any, rtol: float = _QUTIP_DEFAULT_RTOL,
                           oversized: list[bool] | None = None) -> Any:
@@ -1190,7 +1186,7 @@ class QuTiPBackend(Backend):
 
         dimension = math.prod(engine_result.dims)
         generator_dim = dimension if solver_name == "sesolve" else dimension**2
-        limit = _MAX_STATIC_HILBERT_DIM if solver_name == "sesolve" else _MAX_STATIC_LIOUVILLIAN_DIM
+        limit = MAX_STATIC_HILBERT_DIM if solver_name == "sesolve" else MAX_STATIC_LIOUVILLIAN_DIM
         if generator_dim > limit:
             return resolved
 

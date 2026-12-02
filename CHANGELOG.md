@@ -1156,6 +1156,16 @@ This file records notable user-visible changes to quchip.
 - QuTiP pulse solves sample the built-in envelopes with NumPy when their
   parameters are concrete, instead of compiling JAX operations, so the first
   pulse solve in a session starts about 0.3 to 0.6 s sooner.
+- On the dynamiqs backend, a solve without time-dependent terms uses
+  `dq.method.Expm()` up to Hilbert dimension 64 for `sesolve` or 32 for
+  `mesolve`, as QuTiP selects `diag`. A `method`, `max_steps` or `gradient`
+  in the options keeps adaptive integration. For two coupled 8-level transmons
+  in the lab frame, a 200 ns `sesolve` takes 0.005 s instead of 0.51 s after
+  compilation, and the `mesolve` of two 5-level transmons takes 0.21 s
+  instead of 3.9 s. Expm has no step error, so populations can move by the
+  error of the adaptive integrator, e.g. 3e-7 in a 200 ns lab-frame `sesolve`
+  of two coupled transmons.
+  ([#240](https://github.com/quchip/quchip/pull/240))
 
 #### Compatibility
 

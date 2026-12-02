@@ -101,9 +101,13 @@ result = sequence.simulate(
 | Stiff dynamics | `Kvaerno3`, `Kvaerno5` |
 | Fixed-step reference | `Euler(dt=...)` |
 | Rouchon master equation | `Rouchon1`, `Rouchon2`, `Rouchon3` |
+| Small constant Hamiltonian or Liouvillian | `Expm` |
 
-Pulse boundaries are supplied as discontinuities. `max_steps` limits work and
-is not a step size. Native trajectory calls are described below.
+For a constant generator, quchip automatically selects `Expm` up to Hilbert
+dimension 64 for `sesolve` or 32 for `mesolve`, unless you supply a `method`,
+`max_steps` or a `gradient`. Pulse boundaries are supplied as discontinuities.
+`max_steps` limits work and is not a step size. Native trajectory calls are
+described below.
 
 The default gradient mode supports reverse mode (`jax.grad`). For forward
 mode (`jax.jacfwd` or JVPs), pass `"gradient": dq.gradient.Forward()` in
