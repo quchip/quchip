@@ -1357,11 +1357,9 @@ def test_cross_resonance_chooses_the_shortest_duration_that_keeps_the_control_dr
 @pytest.mark.unit
 def test_standard_takes_each_coupled_pair_with_the_control_that_gives_the_shorter_cr():
     """Without pairs, standard() takes each coupled pair once, with the control whose automatic CR is shorter."""
-    # A chain gives two pairs and a bus three. Each control here sits 100 MHz above its target: 290 ns, not 420 ns.
+    # A chain gives two pairs. Each control here sits 100 MHz above its target: 290 ns, not 420 ns.
     with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\('q1', 'q0'\), \('q2', 'q1'\)\], cr_duration=290\.0\."):
         chain = GateSet.standard(three_transmons())
-    with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\('q1', 'q0'\), \('q0', 'q2'\), \('q2', 'q1'\)\]"):
-        GateSet.standard(three_transmons(bus=True))
     # 150 MHz apart, the CR from the upper qubit takes 640 ns, set by its two-photon 0-2 transition, and the CR from
     # the lower qubit 400 ns. 196 MHz apart, both take 410 ns, and the upper qubit controls.
     for delta, (control, target) in ((0.15, ("t", "c")), (0.196, ("c", "t"))):
@@ -1380,6 +1378,43 @@ def test_standard_takes_each_coupled_pair_with_the_control_that_gives_the_shorte
         refused.schedule([("CX", ("c", "t"))])
     for none in ((), []):
         assert all(name != "ZX90" for name, _ in GateSet.standard(cr_pair(0.1), ["c", "t"], pairs=none).natives)
+
+
+@pytest.mark.unit
+def test_standard_leaves_out_pairs_that_only_a_bus_joins_and_crs_longer_than_5000_ns():
+    """Without pairs, standard() leaves out pairs that only a shared bus joins and pairs whose CR takes over 5000 ns."""
+    with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\]\. .* It left out \[\('q0', 'q1'\), \('q0', 'q2'\), "
+                                               r"\('q1', 'q2'\)\], since only a shared bus joins them.* No pair gets"):
+        GateSet.standard(three_transmons(bus=True))
+    with pytest.warns(AutoChoiceWarning, match="cr_duration="):
+        assert ("ZX90", ("q0", "q2")) in GateSet.standard(three_transmons(bus=True), pairs=[("q0", "q2")]).natives
+    # A direct coupling makes its pair eligible on the bus.
+    qubits = [DuffingTransmon(freq=5.0 + 0.1 * i, anharmonicity=-0.33, levels=3, label=f"q{i}") for i in range(3)]
+    bus = Resonator(freq=6.2, levels=3, label="bus")
+    chip = Chip([*qubits, bus], couplings=[*(Capacitive(q, bus, g=0.06) for q in qubits),
+                                           Capacitive(qubits[0], qubits[1], g=0.01)])
+    chip.wire(*(ChargeDrive(q) for q in qubits))
+    with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\('q1', 'q0'\)\].* It left out "
+                                               r"\[\('q0', 'q2'\), \('q1', 'q2'\)\]"):
+        GateSet.standard(chip)
+    # Two qubits that only their readout resonators join get a CR of about 154 us, so the pair stays out.
+    q0, q1 = (DuffingTransmon(freq=f, anharmonicity=-0.33, levels=3, label=f"q{i}") for i, f in enumerate((5.0, 5.1)))
+    r0, r1 = Resonator(freq=7.0, levels=3, label="r0"), Resonator(freq=7.2, levels=3, label="r1")
+    chip = Chip([q0, r0, r1, q1], couplings=[Capacitive(q0, r0, g=0.05), Capacitive(r0, r1, g=0.005),
+                                             Capacitive(r1, q1, g=0.05)])
+    chip.wire(ChargeDrive(q0), ChargeDrive(q1))
+    with pytest.warns(AutoChoiceWarning, match=r"It left out q0 and q1, since the shorter automatic CR, q1->q0, takes "
+                                               r"\d+ ns, more than 5000 ns\. Pass pairs= to add it\. No pair gets"):
+        GateSet.standard(chip)
+    # The limit keeps a CR of 5000 ns and leaves out one of 5010 ns, whatever a faster pair elsewhere on the chip gives.
+    for g, match in ((8.978e-5, r"pairs=\[\('c', 't'\), \('a', 'b'\)\], cr_duration=\{\('c', 't'\): 5000\.0"),
+                     (8.96e-5, r"pairs=\[\('a', 'b'\)\].* c->t, takes 5010 ns, more than 5000 ns")):
+        c, t, a, b = (DuffingTransmon(freq=f, anharmonicity=-0.33, levels=3, label=label)
+                      for f, label in ((5.1, "c"), (5.0, "t"), (5.6, "a"), (5.5, "b")))
+        chip = Chip([c, t, a, b], couplings=[Capacitive(c, t, g=g), Capacitive(a, b, g=0.003)])
+        chip.wire(*(ChargeDrive(device) for device in (c, t, a, b)))
+        with pytest.warns(AutoChoiceWarning, match=match):
+            GateSet.standard(chip)
 
 
 @pytest.mark.unit

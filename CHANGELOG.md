@@ -500,10 +500,12 @@ This file records notable user-visible changes to quchip.
   of three transmons this takes the ZX90 on the first pair from `5.5e-3` to
   `1.6e-4`. Without `qubits`, `GateSet.standard()` takes the computational
   devices with one charge line. Without `pairs`, it takes each pair of
-  gate-set qubits that a coupling path joins without passing another gate-set
-  qubit, with the control that gives the shorter automatic CR, and leaves out
-  a pair without an automatic CR in either direction. Without `cr_duration`,
-  it gives each pair the
+  gate-set qubits that couple directly or through other devices that reach no
+  third gate-set qubit, with the control that gives the shorter automatic CR.
+  It leaves out the pairs that only a shared bus joins, a pair whose shorter
+  automatic CR takes more than 5000 ns, and a pair without an automatic CR in
+  either direction, and its notice names them. Without `cr_duration`, it
+  gives each pair the
   shortest multiple of 10 ns at which the seed drive on the control's 0-1,
   1-2 and two-photon 0-2 transitions stays at most 0.4 of each detuning, with
   CR edges set by the nearest of these transitions. One notice gives the
