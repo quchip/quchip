@@ -35,8 +35,7 @@ dill==0.4.1
     #   multiprocess
     #   pathos
     #   scqubits
-# Keep the supported lower bound covered alongside 0.3.7 on Python 3.11.
-dynamiqs==0.3.6
+dynamiqs==0.3.7
     # via quchip (pyproject.toml)
 equinox==0.13.8
     # via
@@ -112,7 +111,6 @@ librt==0.15.0
 lineax==0.1.0
     # via
     #   diffrax
-    #   dynamiqs
     #   optimistix
 loky==3.5.6
     # via quchip (pyproject.toml)

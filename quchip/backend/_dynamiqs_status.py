@@ -1,6 +1,6 @@
 """Validate numerical outcomes at the Dynamiqs integration boundary.
 
-Dynamiqs 0.3.6 discards this status after integration. Keep the adapter local:
+Dynamiqs discards this status after integration. Keep the adapter local:
 native integrators still own equations, saving, controllers and adjoints.
 """
 
@@ -43,6 +43,8 @@ def solve_with_status(H: Any, jumps: list[Any], state: Any, times: Any,
         from dynamiqs.integrators.core import diffrax_integrator, rouchon_integrator
         module = rouchon_integrator if type(method) in rouchon else diffrax_integrator
         constructor = getattr(module, f"{solver}_{type(method).__name__.lower()}_integrator_constructor")
+        prepare_save = diffrax_integrator._saveat
+        convert_progress = diffrax_integrator.progress_meter_to_diffrax
     except (ImportError, AttributeError) as exc:
         raise RuntimeError("Native batch status requires a compatible dynamiqs integrator interface.") from exc
 
@@ -61,21 +63,10 @@ def solve_with_status(H: Any, jumps: list[Any], state: Any, times: Any,
         H=H, y0=state, ts=check_times(times, "tsave"), Es=observables,
         method=method, gradient=gradient, options=dq.Options(**options).initialise(), **extra,
     )
-    # Newer dynamiqs passes time to save callbacks and restores native trees
-    # from its device-specific buffers. Keep preparation and restoration paired.
-    prepare_save = getattr(diffrax_integrator, "_saveat", None)
-    if prepare_save is not None:
-        saveat, restore = prepare_save(integrator.ts, integrator.save, integrator.y0)
-    else:
-        saveat = dx.SaveAt(subs=[
-            dx.SubSaveAt(ts=integrator.ts, fn=lambda t, y, args: integrator.save(y)),
-            dx.SubSaveAt(t1=True),
-        ])
-        restore = None
-    progress_meter = integrator.options.progress_meter
-    convert_progress = getattr(diffrax_integrator, "progress_meter_to_diffrax", None)
-    progress_meter = (convert_progress(progress_meter) if convert_progress is not None
-                      else progress_meter.to_diffrax())
+    # dynamiqs passes time to save callbacks and restores native trees from its
+    # device-specific buffers. Keep preparation and restoration paired.
+    saveat, restore = prepare_save(integrator.ts, integrator.save, integrator.y0)
+    progress_meter = convert_progress(integrator.options.progress_meter)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # Native complex-integration warning policy.
         solution = dx.diffeqsolve(
@@ -85,8 +76,7 @@ def solve_with_status(H: Any, jumps: list[Any], state: Any, times: Any,
             adjoint=integrator.adjoint, max_steps=integrator.max_steps,
             progress_meter=progress_meter, throw=False,
         )
-    saved_values = restore(solution.ys) if restore is not None else solution.ys
-    saved = integrator.postprocess_saved(*saved_values)
+    saved = integrator.postprocess_saved(*restore(solution.ys))
     return integrator.result(saved, infos=integrator.infos(solution.stats)), solution.result
 
 
