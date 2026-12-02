@@ -111,7 +111,6 @@ librt==0.15.0
 lineax==0.1.0
     # via
     #   diffrax
-    #   dynamiqs
     #   optimistix
 loky==3.5.6
     # via quchip (pyproject.toml)
