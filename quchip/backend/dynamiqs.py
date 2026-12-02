@@ -906,20 +906,24 @@ class DynamiqsBackend(Backend):
             raise ValueError("EngineResult must contain at least one static or dynamic term.")
         # dynamiqs compares the callables of a Hamiltonian by identity, and each solve builds new ones, so a direct
         # solve compiles again every time. One jitted solve for each configuration takes the operators, signal
-        # programs and times as arguments, and compiles once for each structure.
-        key = ("propagator", kind, *sorted(kwargs.items()))
+        # programs and times as arguments, and compiles once for each structure. Arrays in the solver settings, such
+        # as the PRNG key of LowRank, cannot key the cache, so they are arguments too.
+        arrays, settings = eqx.partition(kwargs, eqx.is_array)
+        key = ("propagator", kind, *sorted(settings.items()))
         cache = self._get_jit_solve_cache()
         solve = cache.get(key)
         if solve is None:
-            solve = cache[key] = jax.jit(partial(self._native_propagator, kind, kwargs))
+            solve = cache[key] = jax.jit(partial(self._native_propagator, kind, settings))
         coeffs = [jnp.asarray(coeff, dtype=jnp.complex128) for coeff in static_coeffs]
         inputs = None if columns is None else jnp.asarray(columns, dtype=jnp.complex128)
         times = jnp.asarray(tlist, dtype=float)
-        return solve(static_ops, coeffs, dyn_ops, dyn_signals, list(collapse_ops), inputs, times)
+        return solve(arrays, static_ops, coeffs, dyn_ops, dyn_signals, list(collapse_ops), inputs, times)
 
-    def _native_propagator(self, kind: str, kwargs: dict[str, Any], static_ops: Any, static_coeffs: Any, dyn_ops: Any,
-                           dyn_signals: Any, collapse_ops: list[Any], columns: Any, times: Any) -> Any:
+    def _native_propagator(self, kind: str, settings: dict[str, Any], arrays: dict[str, Any], static_ops: Any,
+                           static_coeffs: Any, dyn_ops: Any, dyn_signals: Any, collapse_ops: list[Any], columns: Any,
+                           times: Any) -> Any:
         """Return the final propagator, the final superoperator, or the evolved input columns."""
+        kwargs = eqx.combine(arrays, settings)
         hamiltonian = self._assemble_modulated_rhs(static_ops, static_coeffs, dyn_ops, dyn_signals)
         if kind == "mepropagator":
             result = dq.mepropagator(hamiltonian, collapse_ops, times, save_propagators=False, **kwargs)
