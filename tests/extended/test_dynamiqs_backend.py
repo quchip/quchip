@@ -112,6 +112,18 @@ def test_prepare_windowed_scalar_modulation_supports_traced_stop_time() -> None:
     npt.assert_allclose(sample, np.eye(2, dtype=complex), atol=1e-12)
 
 
+@pytest.mark.unit
+def test_propagator_passes_the_arrays_of_a_method_to_dynamiqs(backend: DynamiqsBackend) -> None:
+    """A method that holds arrays, here LowRank with its PRNG key, reaches dynamiqs and does not break the cache key."""
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="q")
+    chip = Chip(devices=[qubit], frame="rotating", backend=backend)
+    chip.wire(ChargeDrive(target=qubit, label="d"))
+    sequence = QuantumSequence(chip)
+    sequence.charge(qubit, envelope=Square(duration=20.0, amplitude=0.02), freq=5.0)
+    with pytest.raises(TypeError, match="LowRank"):
+        sequence.propagator(options={"method": dynamiqs.method.LowRank(2, key=jax.random.PRNGKey(0))})
+
+
 @pytest.mark.validation
 def test_batched_sesolve_handles_heterogeneous_problems_sequentially(backend: DynamiqsBackend) -> None:
     """The inherited dict-form batched API solves each heterogeneous problem independently."""
