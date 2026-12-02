@@ -49,6 +49,8 @@ from quchip.backend._response import coherence_response, linear_response, statio
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.values import DeferredValue
 from quchip.backend._dims import (  # noqa: E402
+    MAX_STATIC_HILBERT_DIM,
+    MAX_STATIC_LIOUVILLIAN_DIM,
     _embed_array,
     default_solver_steps,
     normalize_dims_from_list,
@@ -831,6 +833,40 @@ class DynamiqsBackend(Backend):
             default = default_solver_steps(metadata, tlist)
             if default is not None:
                 resolved["max_steps"] = default
+        return resolved
+
+    def _resolve_automatic_solver_options(
+        self,
+        options: dict[str, Any],
+        *,
+        user_options: dict[str, Any],
+        engine_result: Any,
+        solver_name: str,
+        tlist: Any,
+    ) -> dict[str, Any]:
+        """Select exact exponentiation (``Expm``) for small constant generators.
+
+        A problem without time-dependent terms uses ``dq.method.Expm()`` up to
+        Hilbert dimension 64 for ``sesolve`` or 32 for ``mesolve``, as QuTiP
+        selects ``"diag"``, unless the options supply a ``method``,
+        ``max_steps`` or a ``gradient``.
+        """
+        _ = tlist
+        resolved = dict(options)
+        user = self._normalize_dq_options(user_options)
+        if (
+            solver_name not in ("sesolve", "mesolve")
+            or any(user.get(key) is not None for key in ("method", "max_steps", "gradient"))
+            or engine_result.dynamic_terms
+        ):
+            return resolved
+        dimension = math.prod(engine_result.dims)
+        generator_dim = dimension if solver_name == "sesolve" else dimension**2
+        limit = MAX_STATIC_HILBERT_DIM if solver_name == "sesolve" else MAX_STATIC_LIOUVILLIAN_DIM
+        if generator_dim <= limit:
+            # Expm takes no steps, so the default step budget does not apply.
+            resolved.pop("max_steps", None)
+            resolved["method"] = dq.method.Expm()
         return resolved
 
     @staticmethod
