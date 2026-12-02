@@ -34,7 +34,7 @@ def solve_with_status(H: Any, jumps: list[Any], state: Any, times: Any,
         kwargs = dict(exp_ops=observables, method=method, gradient=gradient, **options)
         result = (dq.mesolve(H, jumps, state, times, **kwargs) if solver == "mesolve"
                   else dq.sesolve(H, state, times, **kwargs))
-        return result, expm_status(result)
+        return result, finite_status(result)
 
     try:
         from dynamiqs._checks import check_times
@@ -80,9 +80,14 @@ def solve_with_status(H: Any, jumps: list[Any], state: Any, times: Any,
     return integrator.result(saved, infos=integrator.infos(solution.stats)), solution.result
 
 
-def expm_status(result: Any) -> Any:
-    """Expm has no termination status and can return NaNs on overflow."""
-    finite = jnp.all(jnp.isfinite(result.states.to_jax()))
+def finite_status(result: Any) -> Any:
+    """Return the status of a method that reports no termination status.
+
+    Expm has no steps, and LowRank raises when its steps run out. Both can
+    return NaNs on overflow. LowRank is checked on its low-rank factors.
+    """
+    states = getattr(result, "lowrank_states", None)
+    finite = jnp.all(jnp.isfinite((result.states if states is None else states).to_jax()))
     if result.expects is not None:
         finite = finite & jnp.all(jnp.isfinite(result.expects))
     return dx.RESULTS.where(finite, dx.RESULTS.successful, dx.RESULTS.nonfinite)

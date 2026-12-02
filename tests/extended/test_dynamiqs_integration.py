@@ -185,3 +185,26 @@ def test_higher_order_gradient_gives_saved_population_hessians() -> None:
     upper, _ = slope_and_curvature(0.029 + step)
     lower, _ = slope_and_curvature(0.029 - step)
     npt.assert_allclose(curvature, (upper - lower) / (2 * step), rtol=1e-4)
+
+
+def test_low_rank_master_equation_matches_the_default_method() -> None:
+    """LowRank at full rank reproduces the default master-equation solve, alone and in a batch."""
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="q", T1=2000.0, T2=1500.0)
+    drive = ChargeDrive(target=qubit, label="drive")
+    chip = Chip(devices=[qubit], control_equipment=ControlEquipment(lines=[drive]), frame="rotating",
+                approximation=RWA(), backend="dynamiqs")
+    sequence = QuantumSequence(chip)
+    pulse = sequence.charge(qubit, envelope=Gaussian(duration=40.0, amplitude=0.029, sigmas=3), freq=qubit.freq)
+    times = np.linspace(0.0, 40.0, 5)
+    # The PRNG key of LowRank is an array, which the compiled solve receives as an argument.
+    method = dynamiqs.method.LowRank(rank=3, ode_method=dynamiqs.method.Dopri8(rtol=1e-9, atol=1e-11),
+                                     key=jax.random.PRNGKey(0))
+
+    reference = [sequence.with_params({"pulse.0.amplitude": amplitude}).simulate(
+        tlist=times, initial_state={"q": 0}).population("q", level=1) for amplitude in (0.02, 0.029)]
+    single = sequence.simulate(tlist=times, initial_state={"q": 0}, options={"method": method})
+    npt.assert_allclose(single.population("q", level=1), reference[1], rtol=0, atol=1e-8)
+
+    batch = sequence.simulate_batch(pulse.vary("amplitude", [0.02, 0.029]), tlist=times, initial_state={"q": 0},
+                                    options={"method": method}, progress=False)
+    npt.assert_allclose(batch.population("q", level=1, reduce="last"), [p[-1] for p in reference], rtol=0, atol=1e-8)
