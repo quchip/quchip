@@ -1400,6 +1400,9 @@ class DynamiqsBackend(Backend):
                         tuple(0 if op.ndim > 2 else None for op in dynamic_ops),
                         0 if state0.shape[0] > 1 else None, 0, 0 if point_e_ops else None, 0)
                 result_type = dq.MESolveResult if solver_name == "mesolve" else dq.SESolveResult
+                if isinstance(method, dq.method.LowRank):
+                    # LowRank returns its own result type, and vmap needs out_axes of the same type.
+                    result_type = dq.MESolveLowRankResult
                 return jax.vmap(solve_point, in_axes=axes, out_axes=(result_type.out_axes(), 0))(
                     static_ops, static_coeffs, dynamic_ops, dynamic_payloads, c_ops, e_ops, state0)
             rhs = self._assemble_modulated_rhs(
