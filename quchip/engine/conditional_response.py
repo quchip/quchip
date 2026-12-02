@@ -8,7 +8,7 @@ from quchip.engine.linear_response import (
     _UnsupportedLinearModel, _build_vacuum_response_problem, _reference_transfers, _sector_response_model,
 )
 from quchip.utils.constants import TWO_PI
-from quchip.utils.jax_utils import contains_tracer, select_array_module
+from quchip.utils.jax_utils import contains_tracer, select_array_module, squared_magnitude
 
 
 def build_conditional_response(
@@ -88,14 +88,15 @@ def build_conditional_response(
     kept = conserving[total]
     lower_state, kept_state = lower @ vector, kept @ vector
     means = xp.einsum("a,ka->k", vector.conj(), kept_state)
-    escape = xp.real(xp.sum(xp.abs(lower_state)**2) + xp.sum(xp.abs(kept_state)**2) - xp.sum(xp.abs(means)**2))
+    escape = (xp.sum(squared_magnitude(lower_state)) + xp.sum(squared_magnitude(kept_state))
+              - xp.sum(squared_magnitude(means)))
     damping = xp.einsum("kab,kac->bc", lower.conj(), lower) + xp.einsum("kab,kac->bc", kept.conj(), kept)
     retained_derivative = xp.einsum("kab,bc,kdc->ad", kept, rho, kept.conj()) - (damping @ rho + rho @ damping) / 2
     escaped_derivative = xp.einsum("kab,bc,kdc->ad", lower, rho, lower.conj())
     metadata.update(
         solver="conditional_response", reference_overlap=overlap, reference_escape_rate=xp.maximum(escape, 0.),
-        reference_stationarity_residual=xp.sqrt(xp.sum(xp.abs(retained_derivative)**2)
-                                               + xp.sum(xp.abs(escaped_derivative)**2)),
+        reference_stationarity_residual=xp.sqrt(xp.sum(squared_magnitude(retained_derivative))
+                                               + xp.sum(squared_magnitude(escaped_derivative))),
         sector_dimensions=sizes, coherence_count=sum(sizes[n] * sizes[n - 1] for n in range(1, len(sizes))),
     )
     inbound, outbound = _reference_transfers(model.references, frequencies)

@@ -107,7 +107,9 @@ is not a step size. Native trajectory calls are described below.
 
 The default gradient mode supports reverse mode (`jax.grad`). For forward
 mode (`jax.jacfwd` or JVPs), pass `"gradient": dq.gradient.Forward()` in
-`options`. Keep graph structure, local dimensions, and term counts fixed
+`options`. For second derivatives, such as `jax.hessian`, pass
+`"gradient": dq.gradient.HigherOrder()` with `Dopri8`, `Dopri5`, `Tsit5` or
+`Euler`. Keep graph structure, local dimensions, and term counts fixed
 through a traced calculation. The first call compiles, and matching later
 calls can reuse that compilation.
 

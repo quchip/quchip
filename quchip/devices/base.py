@@ -34,7 +34,7 @@ from quchip.backend import get_default_backend
 from quchip.backend.protocol import Operator, State
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.parameters import parameter
-from quchip.utils.jax_utils import maybe_concrete_scalar
+from quchip.utils.jax_utils import maybe_concrete_scalar, squared_magnitude
 from quchip.utils.labeling import auto_label
 from quchip.utils.registry import Registrable
 from quchip.utils.state_versioning import StateVersioned
@@ -97,13 +97,13 @@ def _energy_basis_dissipation(device: Any, p: Any) -> tuple[CollapseChannel, ...
             else device.charge_coupling_operator()
         )
         matrix_elements = vectors.conj().T @ physical @ vectors
-        normalization = jnp.abs(matrix_elements[0, 1]) ** 2
+        normalization = squared_magnitude(matrix_elements[0, 1])
         norm_concrete = maybe_concrete_scalar(normalization)
         if norm_concrete is not None and norm_concrete < 1e-24:
             raise ValueError("The selected coupling_channel has a dark 0-to-1 transition.")
         for upper in range(1, record.resolved_dim):
             for lower_index in range(upper):
-                rate_ratio = jnp.abs(matrix_elements[lower_index, upper]) ** 2 / normalization
+                rate_ratio = squared_magnitude(matrix_elements[lower_index, upper]) / normalization
                 ratio_concrete = maybe_concrete_scalar(rate_ratio)
                 if ratio_concrete is not None and ratio_concrete < device.collapse_rate_threshold:
                     continue

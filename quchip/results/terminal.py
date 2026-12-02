@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 import numpy as np
 
 from quchip.results.receiver import gaussian_samples, validate_samples
-from quchip.utils.jax_utils import contains_tracer, select_array_module
+from quchip.utils.jax_utils import contains_tracer, select_array_module, squared_magnitude
 from quchip.utils.labeling import resolve_label
 from quchip.utils.values import copy_value
 
@@ -437,7 +437,10 @@ def measure_result(result: Any, devices: tuple[Any, ...], *, t: Any = None,
         tensor = xp.moveaxis(xp.tensordot(rotation.conj().T, tensor, axes=(1, axis)), 0, axis)
         if not ket:
             tensor = xp.moveaxis(xp.tensordot(rotation.T, tensor, axes=(1, axis+len(dims))), 0, axis+len(dims))
-    diagonal = xp.abs(tensor)**2 if ket else xp.real(xp.diag(tensor.reshape((int(np.prod(dims)),)*2))).reshape(dims)
+    if ket:
+        diagonal = squared_magnitude(tensor)
+    else:
+        diagonal = xp.real(xp.diag(tensor.reshape((int(np.prod(dims)),)*2))).reshape(dims)
     remaining = [i for i in range(len(dims)) if i not in selected]
     probabilities = xp.transpose(diagonal, selected + remaining).reshape(
         (int(np.prod([dims[i] for i in selected])), -1)).sum(axis=-1)

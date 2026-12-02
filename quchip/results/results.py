@@ -575,7 +575,7 @@ class SimulationResult:
         projector = backend.from_array(vector @ backend.array_module.conj(vector.T),
                                        dims=[list(dims), list(dims)])
         series = backend.expect_over_time(projector, self._stacked_states())
-        return backend.array_module.abs(series)
+        return backend.array_module.real(series)
 
     def amplitude_array(self, target: Any, *, frame: Frame = "integration") -> Any:
         """Return the phase-sensitive complex projection ``<target|psi(t)>`` for kets.
@@ -723,8 +723,12 @@ class SimulationResult:
         target, moving = self._resolve_target(target, frame, self.times[-1:])
         if moving is not None:
             return _moving_projection(backend, moving, stacked, amplitude=amplitude)[0]
+        from quchip.utils.jax_utils import squared_magnitude
+
         value = backend.overlap_over_time(target, stacked)[0]
-        return value if amplitude else backend.array_module.abs(value) ** (2 if is_ket else 1)
+        if amplitude:
+            return value
+        return squared_magnitude(value) if is_ket else backend.array_module.real(value)
 
     def iq_readout(self, output: Any, *, means: Any, frequency: Any, receiver: Any,
                    noise_frequencies: Any = None) -> Any:
@@ -1378,10 +1382,12 @@ def _moving_projection(backend: Backend, targets: Any, stacked: Any, *, amplitud
     Kets give ``⟨v(t)|ψ(t)⟩``, or its squared magnitude when ``amplitude`` is
     False. Density matrices give ``⟨v(t)|ρ(t)|v(t)⟩``.
     """
+    from quchip.utils.jax_utils import squared_magnitude
+
     xp = backend.array_module
     states = xp.asarray(backend.to_array(stacked), dtype=complex)
     targets = xp.asarray(targets, dtype=complex)
     if backend._is_ket_stack(states):
         values = xp.einsum("ti,ti->t", xp.conj(targets), states[..., 0])
-        return values if amplitude else xp.abs(values) ** 2
-    return xp.abs(xp.einsum("ti,tij,tj->t", xp.conj(targets), states, targets))
+        return values if amplitude else squared_magnitude(values)
+    return xp.real(xp.einsum("ti,tij,tj->t", xp.conj(targets), states, targets))

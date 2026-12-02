@@ -45,7 +45,7 @@ from quchip.engine.reference import carrier_transfer, has_filter, time_shift
 from quchip.observables import OutputField, is_output_field
 from quchip.results.results import ObservableTrace, OutputFieldTrace
 from quchip.utils.constants import TWO_PI
-from quchip.utils.jax_utils import array_namespace as _array_namespace
+from quchip.utils.jax_utils import array_namespace as _array_namespace, squared_magnitude
 from quchip.utils.labeling import resolve_label
 from quchip.engine.bands import local_mode_bands
 
@@ -555,13 +555,13 @@ def _build_output_traces(
 
         number = xp.real(moments["flux"])
         boundary_flux = (
-            xp.abs(direct) ** 2
+            squared_magnitude(direct)
             + 2.0 * xp.real(xp.conj(direct) * lowering)
             + number
         )
         factor = carrier_transfer(channel.reference.outbound, channel.carrier, xp)
         reported = factor * field
-        reported_flux = xp.abs(factor) ** 2 * boundary_flux
+        reported_flux = squared_magnitude(factor) * boundary_flux
         outbound_shift = time_shift(channel.reference.outbound)
         traces[key] = OutputFieldTrace(
             exposure=observable.exposure,

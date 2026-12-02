@@ -1019,6 +1019,15 @@ This file records notable user-visible changes to quchip.
   the carrier is traced, and the dropped-term record gives the partner at
   `|f| + f_transition`. A zero carrier keeps its conventional half.
   ([#221](https://github.com/quchip/quchip/pull/221))
+- Squared magnitudes of complex amplitudes, such as populations, overlaps,
+  gate fidelities, leakage, photon numbers and filter gains, have exact second
+  derivatives where the amplitude is zero. Before, `jax.hessian` of
+  `result.population(...)` over a saved ket history returned NaN, because JAX
+  gives `abs(z) ** 2` a NaN second derivative at the levels that the initial
+  state leaves empty. Overlaps gave a NaN or zero second derivative where their
+  value was zero. On the dynamiqs backend, Hessians need
+  `options={"gradient": dq.gradient.HigherOrder()}`.
+  ([#238](https://github.com/quchip/quchip/pull/238))
 
 #### Performance
 

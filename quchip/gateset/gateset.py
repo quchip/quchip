@@ -24,7 +24,7 @@ from quchip.gateset.ideals import IDEALS, canonical_name, embed, ideal_unitary, 
 from quchip.gateset.native import NativeGate, bind_pulses
 from quchip.gateset.blocks import computational_states, project_computational
 from quchip.results.propagator import average_fidelity, solver_levels
-from quchip.utils.jax_utils import concrete_array_module, contains_tracer, outside_trace, staging
+from quchip.utils.jax_utils import concrete_array_module, contains_tracer, outside_trace, squared_magnitude, staging
 from quchip.utils.labeling import resolve_label
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AutoChoiceWarning
@@ -291,7 +291,7 @@ class CircuitRun:
         target = _register_state(target, int(round(np.log2(state.shape[0]))))
         if target.ndim == 1:
             if state.ndim == 1:
-                return _value(xp.abs(xp.vdot(target, state)) ** 2)
+                return _value(squared_magnitude(xp.vdot(target, state)))
             return _value(xp.real(xp.vdot(target, state @ target)))
         if state.ndim == 1:
             return _value(xp.real(xp.vdot(state, target @ state)))
@@ -1999,7 +1999,7 @@ class GateSet:
                 step = mapping @ columns
                 state = step @ initial @ step.conj().T
             xp = concrete_array_module(state)
-            populations = xp.abs(state) ** 2 if initial.ndim == 1 else xp.real(xp.diag(state))
+            populations = squared_magnitude(state) if initial.ndim == 1 else xp.real(xp.diag(state))
             return CircuitRun(state=state, probabilities=self._probabilities(populations, order),
                               leakage=_value(1.0 - populations.sum()), ideal=ideal)
         open_system = dissipation and bool(_static_problem(solver_sequence._chip, dissipation=True)
@@ -2010,7 +2010,7 @@ class GateSet:
                                                     backend=self.backend)
             xp = concrete_array_module(propagator.matrix, mapping)
             state = mapping @ xp.asarray(propagator.matrix)[:, 0]
-            populations = xp.abs(state) ** 2
+            populations = squared_magnitude(state)
             return CircuitRun(state=state, probabilities=self._probabilities(populations, order),
                               leakage=_value(1.0 - populations.sum()), result=propagator, ideal=ideal)
         rho = initial if initial.ndim == 2 else np.outer(initial, initial.conj())

@@ -23,7 +23,7 @@ import numpy as np
 from jax import lax
 
 from quchip.backend import EigensystemData
-from quchip.utils.jax_utils import concrete_array_module, contains_tracer
+from quchip.utils.jax_utils import concrete_array_module, contains_tracer, squared_magnitude
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AccuracyWarning
 
@@ -140,7 +140,7 @@ def reference_amplitudes(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:
 def compute_overlaps(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:
     """``|<ref_k | psi_j>|**2`` matrix, shape ``(n_labels, n_dressed)``."""
     amplitudes = reference_amplitudes(reference, evecs)
-    return concrete_array_module(amplitudes).abs(amplitudes) ** 2
+    return squared_magnitude(amplitudes)
 
 
 def _top2_margins(overlaps: jnp.ndarray) -> jnp.ndarray:
