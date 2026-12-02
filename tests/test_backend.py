@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import numpy.testing as npt
 import pytest
@@ -264,19 +266,26 @@ class TestSuperoperatorMemory:
         stored = qutip.liouvillian(hamiltonian, jumps).data_as("csr_matrix").nnz * entry_bytes
         assert stored <= _superoperator_peak_bytes(hamiltonian.to("CSR"), jumps) <= 6 * stored
 
-    def test_mesolve_raises_before_building_a_liouvillian_that_cannot_fit(
+    def test_mesolve_uses_matrix_form_when_the_liouvillian_cannot_fit(
         self, backend: QuTiPBackend, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """mesolve raises MemoryError naming dynamiqs before assembling an oversized Liouvillian."""
+        """Without memory for the Liouvillian, mesolve warns, uses matrix_form, and matches the Liouvillian solve."""
         import qutip
 
+        from quchip import AutoChoiceWarning
         from quchip.utils import memory as _memory
 
-        monkeypatch.setattr(_memory, "available_memory_bytes", lambda: 10**6)
         hamiltonian = qutip.Qobj(np.ones((12, 12)), dtype="Dense")
-        with pytest.raises(MemoryError, match="backend='dynamiqs'"):
-            backend.mesolve(hamiltonian, qutip.basis(12, 0), [0.0, 1.0], c_ops=[qutip.destroy(12)])
-        assert _memory.available_memory_bytes() == 10**6
+        args = (hamiltonian, qutip.basis(12, 0), np.linspace(0.0, 1.0, 5))
+        reference = backend.mesolve(*args, c_ops=[qutip.destroy(12)])
+        monkeypatch.setattr(_memory, "available_memory_bytes", lambda: 10**6)
+        with pytest.warns(AutoChoiceWarning, match="matrix_form"):
+            fallback = backend.mesolve(*args, c_ops=[qutip.destroy(12)])
+        for expected, found in zip(reference.states, fallback.states):
+            npt.assert_allclose(found.full(), expected.full(), rtol=0, atol=1e-6)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", AutoChoiceWarning)
+            backend.mesolve(*args, c_ops=[qutip.destroy(12)], options={"matrix_form": True})
 
     def test_mesolve_matches_qutip_for_driven_lossy_hamiltonians(self, backend: QuTiPBackend) -> None:
         """A driven lossy mode evolves as under QuTiP's own Liouvillian, with or without the drive's partner."""

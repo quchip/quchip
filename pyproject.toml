@@ -16,7 +16,7 @@ classifiers = [
 ]
 dependencies = [
     "numpy",
-    "qutip>=5.0",
+    "qutip>=5.3",
     "scipy",
     "matplotlib",
     "tqdm",

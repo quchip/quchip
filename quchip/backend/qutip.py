@@ -324,6 +324,13 @@ def _superoperator_peak_bytes(hamiltonian: Any, collapse_ops: Sequence[Any]) -> 
     return min(dense, _SPARSE_SUPEROPERATOR_PEAK_COPIES * entry_bytes * entries)
 
 
+def _superoperator_fits(hamiltonian: Any, collapse_ops: Sequence[Any]) -> bool:
+    """Return whether QuTiP can assemble the D²×D² Liouvillian in the available memory."""
+    # The dense bound is an upper bound that needs no operator scan.
+    return (fits_memory(_dense_superoperator_bytes(_operator_parts(hamiltonian)))
+            or fits_memory(_superoperator_peak_bytes(hamiltonian, collapse_ops)))
+
+
 def _require_superoperator_memory(hamiltonian: Any, collapse_ops: Sequence[Any], *, task: str, remedy: str) -> None:
     """Raise before QuTiP assembles a Liouvillian that cannot fit in memory."""
     parts = _operator_parts(hamiltonian)
@@ -1349,12 +1356,16 @@ class QuTiPBackend(Backend):
         """Build a generator once; the returned function solves it from an initial state with ``e_ops``."""
         rhs = self._coerce_solver_rhs(H)
         options = self._runner_options(options)
-        if solver == "mesolve":
-            _require_superoperator_memory(
-                rhs, c_ops or [], task="QuTiP mesolve's D²×D² Liouvillian",
-                remedy="Use backend='dynamiqs', whose mesolve applies the Lindblad generator without "
-                       "forming it, or reduce the device cutoffs.",
+        if solver == "mesolve" and not options.get("matrix_form") and not _superoperator_fits(rhs, c_ops or []):
+            dimension = int(_operator_parts(rhs)[0].shape[0])
+            warnings.warn(
+                f"QuTiP mesolve's D²×D² Liouvillian at Hilbert dimension D = {dimension} does not fit in memory, "
+                "so mesolve uses QuTiP's matrix_form, which applies the Lindblad terms to the D×D density matrix. "
+                "Pass options={'matrix_form': True} to choose it without this warning.",
+                AutoChoiceWarning,
+                stacklevel=user_stacklevel(),
             )
+            options["matrix_form"] = True
         lifted = (None if solver == "sesolve" or options.get("matrix_form")
                   else _lindblad_generator(rhs, c_ops or [], tlist))
 

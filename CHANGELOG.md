@@ -1040,6 +1040,15 @@ This file records notable user-visible changes to quchip.
   values raises, as an `Expm` result does. Saved states are full density
   matrices.
   ([#239](https://github.com/quchip/quchip/pull/239))
+- QuTiP `mesolve` with `options={"matrix_form": True}` no longer checks
+  memory for the D²×D² Liouvillian, which it does not build. Before, a large
+  chip raised `MemoryError` even with `matrix_form`. When the Liouvillian
+  does not fit in memory, `mesolve` now uses `matrix_form` and warns with
+  `AutoChoiceWarning`, instead of raising. On a driven transmon-resonator chip
+  with D = 80 to 240, `matrix_form` agreed with the Liouvillian solve to 2e-6
+  and took 2.3 to 2.5 times longer. Stationary states, propagators with
+  collapse operators and `smesolve` still raise `MemoryError`.
+  ([#241](https://github.com/quchip/quchip/pull/241))
 
 #### Performance
 
@@ -1159,6 +1168,8 @@ This file records notable user-visible changes to quchip.
 
 #### Compatibility
 
+- quchip requires QuTiP 5.3 or later, which added `matrix_form` to `mesolve`.
+  ([#241](https://github.com/quchip/quchip/pull/241))
 - The dynamiqs backend requires dynamiqs 0.3.7 or later, where `QArray` is
   abstract, and no longer limits JAX below 0.11.1. Sparse operators use the
   public constructor and keep JAX gradients. Batched integration uses the
