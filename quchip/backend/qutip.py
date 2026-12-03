@@ -1360,7 +1360,7 @@ class QuTiPBackend(Backend):
             dimension = int(_operator_parts(rhs)[0].shape[0])
             warnings.warn(
                 f"QuTiP mesolve's D²×D² Liouvillian at Hilbert dimension D = {dimension} does not fit in memory, "
-                "so mesolve uses QuTiP's matrix_form, which applies the Lindblad terms to the D×D density matrix. "
+                "so mesolve uses QuTiP's matrix_form, which evaluates the master equation on the D×D density matrix. "
                 "Pass options={'matrix_form': True} to choose it without this warning.",
                 AutoChoiceWarning,
                 stacklevel=user_stacklevel(),

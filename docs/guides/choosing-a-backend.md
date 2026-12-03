@@ -78,7 +78,7 @@ quarter nonzero entries, e.g. a reduced model's bands and jumps, are stored
 as CSR, so these terms stay sparse. Before assembly, quchip estimates peak
 memory from the entries QuTiP keeps, excluding products below the QuTiP
 tidy-up tolerance. If the estimate exceeds available memory, `mesolve` warns
-and uses QuTiP's `matrix_form`, which applies the Lindblad terms to the D×D
+and uses QuTiP's `matrix_form`, which evaluates the master equation on the D×D
 density matrix and is slower. Stationary states, propagators with collapse
 operators and `smesolve` raise `MemoryError`. dynamiqs applies the generator
 without forming it.
