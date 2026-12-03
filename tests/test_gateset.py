@@ -7,6 +7,7 @@ import itertools
 import pickle
 import warnings
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -1382,16 +1383,24 @@ def test_standard_takes_each_coupled_pair_with_the_control_that_gives_the_shorte
         assert all(name != "ZX90" for name, _ in GateSet.standard(cr_pair(0.1), ["c", "t"], pairs=none).natives)
 
 
+class FixedCapacitive(Capacitive):
+    """A 60 MHz capacitive coupling that its parameter g does not set."""
+
+    def interaction(self, a, b, p):
+        return super().interaction(a, b, SimpleNamespace(g=0.06))
+
+
 @pytest.mark.unit
 def test_standard_needs_a_cr_within_5000_ns_on_the_chip_and_without_the_other_qubits():
     """Without pairs, standard() leaves out a pair without a CR within 5000 ns, on the chip or without other qubits."""
 
-    def coupler_chain(*strays):
+    def coupler_chain(*strays, middle=Capacitive):
         qubits = [DuffingTransmon(freq=5.0 + 0.1 * i, anharmonicity=-0.33, levels=3, label=f"q{i}") for i in range(3)]
         couplers = [DuffingTransmon(freq=6.0, anharmonicity=-0.2, levels=3, label=label) for label in ("c01", "c12")]
         devices = {device.label: device for device in (*qubits, *couplers)}
-        links = [("q0", "c01", 0.06), ("c01", "q1", 0.06), ("q1", "c12", 0.06), ("c12", "q2", 0.06), *strays]
-        chip = Chip([*qubits, *couplers], couplings=[Capacitive(devices[a], devices[b], g=g) for a, b, g in links])
+        links = [(Capacitive, "q0", "c01", 0.06), (middle, "c01", "q1", 0.06), (middle, "q1", "c12", 0.06),
+                 (Capacitive, "c12", "q2", 0.06), *((Capacitive, *stray) for stray in strays)]
+        chip = Chip([*qubits, *couplers], couplings=[kind(devices[a], devices[b], g=g) for kind, a, b, g in links])
         chip.wire(*(ChargeDrive(q) for q in qubits))
         return chip
 
@@ -1410,6 +1419,10 @@ def test_standard_needs_a_cr_within_5000_ns_on_the_chip_and_without_the_other_qu
             native = automatic.natives[("ZX90", pair)]
             assert automatic.spectators_of(native) == clean.spectators_of(clean.natives[("ZX90", pair)])
             assert native.seeds == explicit.natives[("ZX90", pair)].seeds
+    # The copy leaves out the coupling objects of q1, so q1 carries no CR there even when a coupling's parameters do
+    # not set its strength.
+    with pytest.warns(AutoChoiceWarning, match=chosen + r".* It left out q0 and q2, since without the couplings"):
+        GateSet.standard(coupler_chain(("q0", "c12", 1e-6), middle=FixedCapacitive))
     # A 1 MHz stray gives q2->q0 a 2970 ns CR on the chip but one of 9230 ns without q1, so only pairs= adds it.
     strong = coupler_chain(("q0", "c12", 1e-3))
     with pytest.warns(AutoChoiceWarning, match=r"It left out q0 and q2, since without .* q2->q0, takes 9230 ns"):

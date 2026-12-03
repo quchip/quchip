@@ -124,6 +124,31 @@ def _shorter_cr(
     return best, found[best], refusals
 
 
+def _without_couplings(chip: "Chip", devices: set[str]) -> "Chip":
+    """Return a copy of the chip without the couplings and effective terms that touch any of the devices."""
+    from quchip.chip.partition import _transform_drive_labels, sub_chip
+    from quchip.control.drive import CouplingDrive
+    from quchip.control.equipment import ControlEquipment
+
+    copies = [device.copy() for device in chip.devices]
+    device_map = {device.label: device for device in copies}
+    kept = [coupling.copy(device_map) for coupling in chip.couplings
+            if not {coupling.device_a_label, coupling.device_b_label} & devices]
+    copy = sub_chip(chip, copies, kept, label=chip.label,
+                    port_network=None if chip.port_network is None else chip.port_network.copy(),
+                    effective_terms=[terms for terms in chip.effective_terms if not set(terms.labels) & devices])
+    equipment = chip.control_equipment
+    if equipment is not None:
+        # A line that drives a coupling of the copy stays, and so does each signal transform of the lines that stay.
+        lines = [line for line in equipment.lines
+                 if not isinstance(line, CouplingDrive) or line.target_label in copy.coupling_map]
+        labels = {line.label for line in lines}
+        chain = [transform for transform in equipment.signal_chain
+                 if all(label in labels for label in _transform_drive_labels(transform))]
+        copy.connect(ControlEquipment(lines=lines, signal_chain=chain).copy(copy.device_map, copy.coupling_map))
+    return copy
+
+
 def _automatic_pairs(
     gateset: "GateSet", *, echo: bool,
 ) -> tuple[list[tuple[str, str]], dict[tuple[str, str], Any], str]:
@@ -146,13 +171,12 @@ def _automatic_pairs(
                 continue
             # A weak stray coupling can open a path that avoids a third gate-set qubit while the CR still runs through
             # that qubit, so the pair must also have a CR within the limit on a copy without the couplings of the
-            # other gate-set qubits. Each parameter of a coupling sets its strength.
+            # other gate-set qubits.
             others = set(qubits) - {first, second}
-            bindings = {f"{coupling.label}.{name}": 0.0 for coupling in chip.couplings
-                        if {coupling.device_a_label, coupling.device_b_label} & others
-                        for name in coupling.parameter_values()}
-            if bindings:
-                alone, alone_plan, alone_refusals = _shorter_cr(chip.with_params(bindings), first, second, echo=echo)
+            if any({coupling.device_a_label, coupling.device_b_label} & others for coupling in chip.couplings) or any(
+                    set(terms.labels) & others for terms in chip.effective_terms):
+                alone, alone_plan, alone_refusals = _shorter_cr(_without_couplings(chip, others), first, second,
+                                                                echo=echo)
                 if alone is None:
                     left_out.append(f"It left out {first} and {second}, since without the couplings of the other "
                                     "gate-set qubits they have no automatic CR. " + " ".join(alone_refusals)
