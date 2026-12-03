@@ -126,7 +126,7 @@ def _shorter_cr(
 
 def _without_couplings(chip: "Chip", devices: set[str]) -> "Chip":
     """Return a copy of the chip without the couplings and effective terms that touch any of the devices."""
-    from quchip.chip.partition import _transform_drive_labels, sub_chip
+    from quchip.chip.partition import sub_chip
     from quchip.control.drive import CouplingDrive
     from quchip.control.equipment import ControlEquipment
 
@@ -139,12 +139,18 @@ def _without_couplings(chip: "Chip", devices: set[str]) -> "Chip":
                     effective_terms=[terms for terms in chip.effective_terms if not set(terms.labels) & devices])
     equipment = chip.control_equipment
     if equipment is not None:
-        # A line that drives a coupling of the copy stays, and so does each signal transform of the lines that stay.
+        # A line that drives a coupling of the copy stays, and each signal transform keeps its part on the lines that
+        # stay, such as the rows of a crosstalk matrix.
         lines = [line for line in equipment.lines
                  if not isinstance(line, CouplingDrive) or line.target_label in copy.coupling_map]
-        labels = {line.label for line in lines}
-        chain = [transform for transform in equipment.signal_chain
-                 if all(label in labels for label in _transform_drive_labels(transform))]
+        removed = [line.label for line in equipment.lines if line not in lines]
+        chain = []
+        for transform in equipment.signal_chain:
+            projected: Any = transform
+            for label in removed:
+                projected = None if projected is None else projected.without_line(label)
+            if projected is not None:
+                chain.append(projected)
         copy.connect(ControlEquipment(lines=lines, signal_chain=chain).copy(copy.device_map, copy.coupling_map))
     return copy
 

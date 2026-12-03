@@ -1450,6 +1450,33 @@ def test_standard_needs_a_cr_within_5000_ns_on_the_chip_and_without_the_other_qu
 
 
 @pytest.mark.unit
+def test_pair_check_copy_keeps_the_crosstalk_between_the_lines_that_stay():
+    """The copy without q2's couplings drops its pump line and keeps xy0 -> xy1, as a matrix entry or a Crosstalk."""
+    from quchip.chip.couplings import TunableCapacitive
+    from quchip.control.drive import ParametricDrive
+    from quchip.control.equipment import CrosstalkMatrix
+    from quchip.control.signal import Crosstalk
+    from quchip.gateset.gateset import _without_couplings
+
+    def pumped(chain):
+        qubits = [DuffingTransmon(freq=5.0 + 0.1 * i, anharmonicity=-0.33, levels=3, label=f"q{i}") for i in range(3)]
+        pump = TunableCapacitive(qubits[1], qubits[2], g_0=0.003, label="g12")
+        chip = Chip(qubits, couplings=[Capacitive(qubits[0], qubits[1], g=0.003), pump])
+        chip.wire(*(ChargeDrive(q, label=f"xy{i}") for i, q in enumerate(qubits)), ParametricDrive(pump, label="pump"),
+                  signal_chain=chain)
+        return chip
+
+    beta = np.eye(4)
+    beta[1, 0] = 0.3
+    matrix = CrosstalkMatrix(("xy0", "xy1", "xy2", "pump"), beta=beta, theta=np.zeros((4, 4)), delay=np.zeros((4, 4)))
+    for chain in ([matrix], [Crosstalk("xy0", "xy1", beta=0.3)]):
+        copy = _without_couplings(pumped(chain), {"q2"})
+        assert [line.label for line in copy.control_equipment.lines] == ["xy0", "xy1", "xy2"]
+        assert [(edge.source, edge.victim, float(edge.beta)) for edge in copy.crosstalks if edge.beta] == [
+            ("xy0", "xy1", 0.3)]
+
+
+@pytest.mark.unit
 def test_cross_resonance_refuses_a_tone_on_a_control_transition_and_warns_near_an_avoided_crossing():
     """On a two-photon resonance the choice refuses and a given duration warns; near |11>-|20> both warn."""
     crossing = r"40.\d MHz from the control's 1-2 transition, near the avoided crossing of \|11> and \|20>"
