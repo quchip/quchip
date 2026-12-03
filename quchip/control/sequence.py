@@ -1672,7 +1672,9 @@ class QuantumSequence:
             uses ``[0, total_duration]``.
         columns : array_like or None, default=None
             ``(d, k)`` lab-frame input states at the first time, in solver
-            coordinates, or a sequence of native kets. Closed systems only.
+            coordinates, or a sequence of native kets. With collapse channels,
+            ``(d², k)`` column-stacked density matrices, or a sequence of
+            native density matrices. Only these inputs evolve.
         frame : FrameSpec or None, default=None
             Integration frame. ``None`` uses the chip's frame, or the rotating
             frame with a warning on a chip without one. A rotating frame is
@@ -1693,7 +1695,8 @@ class QuantumSequence:
         Returns
         -------
         Propagator
-            Lab-frame unitary, block of output states, or superoperator.
+            Lab-frame unitary, superoperator, or block of output states or
+            density matrices.
         """
         from quchip.engine.problem import build_solve_problem
         from quchip.results.propagator import Propagator
@@ -1716,7 +1719,8 @@ class QuantumSequence:
             )
             if columns is not None and not hasattr(columns, "shape"):
                 columns = np.stack(
-                    [np.asarray(state.full() if hasattr(state, "full") else state).reshape(-1) for state in columns],
+                    [np.asarray(state.full() if hasattr(state, "full") else state).reshape(-1, order="F")
+                     for state in columns],
                     axis=1,
                 )
             return Propagator.from_problem(problem, columns=columns)

@@ -2004,7 +2004,8 @@ class GateSet:
         policy : {"asap", "serial"}, default "asap"
             Scheduling policy.
         dissipation : bool, default True
-            Include the chip's collapse channels.
+            Include the chip's collapse channels. The solve then evolves the
+            start density matrix.
         """
         order = self.qubits if qubits is None else tuple(resolve_label(q) for q in qubits)
         circuit = self._circuit(circuit)
@@ -2035,20 +2036,25 @@ class GateSet:
             return CircuitRun(state=state, probabilities=self._probabilities(populations, order),
                               leakage=_value(1.0 - populations.sum()), result=propagator, ideal=ideal)
         rho = initial if initial.ndim == 2 else np.outer(initial, initial.conj())
-        superoperator = solver_sequence.propagator(tlist=[0.0, duration], frame=self.frame, options=self.options,
-                                                   dissipation=dissipation, backend=self.backend)
         start = columns @ rho @ columns.conj().T
-        xp = concrete_array_module(superoperator.matrix, mapping)
-        if superoperator.kind == "superoperator":
+        if open_system:
+            # Only the start density matrix evolves, a d² vector instead of the d² × d² superoperator.
+            result = solver_sequence.propagator(tlist=[0.0, duration], columns=start.reshape(-1, 1, order="F"),
+                                                frame=self.frame, options=self.options, dissipation=True,
+                                                backend=self.backend)
+            xp = concrete_array_module(result.matrix, mapping)
             d = start.shape[0]
-            final = (xp.asarray(superoperator.matrix) @ start.reshape(-1, order="F")).reshape(d, d, order="F")
+            final = xp.asarray(result.matrix)[:, 0].reshape(d, d, order="F")
         else:
-            unitary = xp.asarray(superoperator.matrix)
+            result = solver_sequence.propagator(tlist=[0.0, duration], frame=self.frame, options=self.options,
+                                                dissipation=False, backend=self.backend)
+            xp = concrete_array_module(result.matrix, mapping)
+            unitary = xp.asarray(result.matrix)
             final = unitary @ start @ unitary.conj().T
         state = mapping @ final @ mapping.conj().T
         populations = xp.real(xp.diag(state))
         return CircuitRun(state=state, probabilities=self._probabilities(populations, order),
-                          leakage=_value(1.0 - populations.sum()), result=superoperator, ideal=ideal)
+                          leakage=_value(1.0 - populations.sum()), result=result, ideal=ideal)
 
     def _ideal_output(self, circuit: list[Any], order: Sequence[str], initial: np.ndarray) -> np.ndarray | None:
         """Return the normalized ideal output on the qubits in ``order``, or None when it has no weight.

@@ -537,7 +537,9 @@ This file records notable user-visible changes to quchip.
   PyPI, install qutip-qip from GitHub first.
 - `QuantumSequence.propagator()` returns the lab-frame propagator of a
   schedule from one solve, or its superoperator when the chip has collapse
-  channels. `QuantumSequence.extend()` appends another sequence.
+  channels. With `columns`, only the given input kets evolve, or the given
+  column-stacked density matrices on a chip with collapse channels.
+  `QuantumSequence.extend()` appends another sequence.
 - `ExcitationCutoff(max_total=K)` keeps the product energy labels whose levels
   sum to at most `K`. Set it with `Chip(..., space=...)` or `chip.with_space(...)`.
   It is separate from `RWA()` and `Exact()`, and quchip never sets it. The

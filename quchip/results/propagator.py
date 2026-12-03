@@ -287,8 +287,9 @@ class Propagator:
     Attributes
     ----------
     matrix : array
-        ``(d, d)`` unitary, ``(d, k)`` image of the input states, or
-        ``(d², d²)`` superoperator on column-stacked density matrices.
+        ``(d, d)`` unitary, ``(d, k)`` image of the input states,
+        ``(d², d²)`` superoperator on column-stacked density matrices, or
+        ``(d², k)`` image of the input density matrices.
     kind : {"unitary", "superoperator"}
         Closed or open evolution.
     t0, t1 : float
@@ -302,7 +303,8 @@ class Propagator:
     frame_frequencies : mapping
         Integration-frame frequency of each device in GHz.
     inputs : array or None
-        ``(d, k)`` lab-frame input states at ``t0`` when columns were requested.
+        ``(d, k)`` lab-frame input states, or ``(d², k)`` column-stacked
+        density matrices, at ``t0`` when columns were requested.
     options : mapping
         Solver options of the calculation.
     cutoff : int or None
@@ -331,7 +333,8 @@ class Propagator:
         problem : SolveProblem
             Deterministic problem built on the full retained coordinates.
         columns : array_like or None, default None
-            ``(d, k)`` lab-frame input states at the first time.
+            ``(d, k)`` lab-frame input states at the first time, or ``(d², k)``
+            column-stacked density matrices on a problem with collapse channels.
         """
         backend = problem.backend
         xp = backend.array_module
@@ -345,22 +348,28 @@ class Propagator:
         t0, t1 = times[0], times[-1]
         start = _frame_phases(levels, frequencies, t0, xp)
         end = _frame_phases(levels, frequencies, t1, xp)
+        open_system = bool(engine_result.collapse_terms)
+        # Column stacking: vec(R rho R†) = (R* ⊗ R) vec(rho), so element (i + d j) carries R_i conj(R_j).
+        lift = lambda phases: (phases[:, None] * xp.conj(phases)[None, :]).T.reshape(-1)  # noqa: E731
         inputs = None
         solver_columns = None
         if columns is not None:
             inputs = xp.asarray(columns, dtype=complex)
             if inputs.ndim == 1:
                 inputs = inputs[:, None]
-            if inputs.shape[0] != levels.shape[0]:
-                raise ValueError(f"columns have {inputs.shape[0]} rows; the solver space has {levels.shape[0]}.")
-            solver_columns = xp.conj(start)[:, None] * inputs
+            rows = levels.shape[0] ** 2 if open_system else levels.shape[0]
+            if inputs.shape[0] != rows:
+                space = "column-stacked density matrices of the solver space have" if open_system else (
+                    "the solver space has")
+                raise ValueError(f"columns have {inputs.shape[0]} rows; {space} {rows}.")
+            solver_columns = xp.conj(lift(start) if open_system else start)[:, None] * inputs
         native = backend.solve_propagator(problem, solver_columns)
         matrix = xp.asarray(native)
-        if engine_result.collapse_terms:
+        if open_system:
             kind = "superoperator"
-            # Column stacking: vec(R rho R†) = (R* ⊗ R) vec(rho), so element (i + d j) carries R_i conj(R_j).
-            lift = lambda phases: (phases[:, None] * xp.conj(phases)[None, :]).T.reshape(-1)  # noqa: E731
-            matrix = lift(end)[:, None] * matrix * xp.conj(lift(start))[None, :]
+            matrix = lift(end)[:, None] * matrix
+            if columns is None:
+                matrix = matrix * xp.conj(lift(start))[None, :]
         else:
             kind = "unitary"
             matrix = end[:, None] * matrix if columns is not None else end[:, None] * matrix * xp.conj(start)[None, :]
@@ -405,6 +414,8 @@ class Propagator:
         end = _frame_phases(self.levels, frequencies, self.t1, xp)
         if self.kind == "superoperator":
             lift = lambda phases: (phases[:, None] * xp.conj(phases)[None, :]).T.reshape(-1)  # noqa: E731
+            if self.inputs is not None:
+                return xp.conj(lift(end))[:, None] * self.matrix
             return xp.conj(lift(end))[:, None] * self.matrix * lift(start)[None, :]
         if self.inputs is not None:
             return xp.conj(end)[:, None] * self.matrix
