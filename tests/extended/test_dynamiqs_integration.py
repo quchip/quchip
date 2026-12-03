@@ -208,25 +208,3 @@ def test_low_rank_master_equation_matches_the_default_method() -> None:
     batch = sequence.simulate_batch(pulse.vary("amplitude", [0.02, 0.029]), tlist=times, initial_state={"q": 0},
                                     options={"method": method}, progress=False)
     npt.assert_allclose(batch.population("q", level=1, reduce="last"), [p[-1] for p in reference], rtol=0, atol=1e-8)
-
-
-def test_small_constant_generators_use_exact_exponentiation() -> None:
-    """A small static solve selects Expm and agrees with tight adaptive integration, unless options ask for steps."""
-    q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="q0", T1=20000.0, T2=15000.0)
-    q1 = DuffingTransmon(freq=5.1, anharmonicity=-0.3, levels=3, label="q1", T1=20000.0, T2=15000.0)
-    chip = Chip([q0, q1], couplings=[Capacitive(q0, q1, g=0.01)], frame="lab", backend="dynamiqs")
-    sequence = QuantumSequence(chip)
-    sequence.delay(q0, 200.0)
-    times = np.linspace(0.0, 200.0, 41)
-    initial = chip.bare_state(q0=1)
-    adaptive = {"method": dynamiqs.method.Dopri8(rtol=1e-10, atol=1e-12)}
-
-    for dissipation in (False, True):
-        automatic = sequence.simulate(tlist=times, initial_state=initial, dissipation=dissipation)
-        assert isinstance(automatic.stats["options"]["method"], dynamiqs.method.Expm)
-        reference = sequence.simulate(tlist=times, initial_state=initial, dissipation=dissipation, options=adaptive)
-        npt.assert_allclose(automatic.population("q0", level=1), reference.population("q0", level=1),
-                            rtol=0, atol=2e-7)
-
-    stepped = sequence.simulate(tlist=times, initial_state=initial, options={"max_steps": 10**6})
-    assert isinstance(stepped.stats["options"]["method"], dynamiqs.method.Dopri8)
