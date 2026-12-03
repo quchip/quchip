@@ -372,6 +372,24 @@ This file records notable user-visible changes to quchip.
 
 #### New features
 
+- `quchip.rl` provides reinforcement-learning environments for gate
+  calibration on simulated transmon chips, through the `quchip[rl]` extra
+  (Gymnasium 1.0 or later). Importing it registers `quchip/<task>-v0`, rewarded
+  by the gate error estimated from recorded signals, and
+  `quchip/<task>-Oracle-v0`, rewarded by the true gate error, for the tasks
+  `SX-Isolated`, `CrosstalkCancel`, `DriftTracking` and `ChipCalibration-8q`.
+  An agent sets the amplitude, DRAG, frame frequency and neighbour-line
+  cancellation tones of each qubit's SX gate and observes the pair signals of
+  amplitude, DRAG, Ramsey and crosstalk experiments, with readout errors and
+  finite shots. Random chips (`random_chip`, `DevicePriors`) have couplings,
+  line gains, microwave crosstalk, leakage, thermal decoherence and readout
+  errors, and `Drift` moves frequencies, gains and `T1` in lab time with
+  Ornstein-Uhlenbeck, telegraph and `1/f` processes. A `Processor` simulates
+  each gate on a patch of the chip around it, so the cost grows with the
+  number of gates rather than the chip size. `ConventionalCalibration`,
+  `RandomPolicy`, `ZeroPolicy` and `evaluate` give baselines. PHYSICS.md §18
+  describes the model, the oracle error and the estimators.
+
 - `VNA(chip).resonances()` returns the poles of the weak-probe response on
   the routes of `VNA.sweep()`: for each pole, its lab-frame frequency, its
   response linewidth `κ = −2 Re λ`, its composition over the modes, the
@@ -1259,6 +1277,12 @@ This file records notable user-visible changes to quchip.
   and adds a pump through a directional coupler, a `beam_splitter()`.
 
 #### Development
+
+- `tests/test_rl_components.py`, `tests/test_rl_env.py` and
+  `tests/test_rl_physics.py` cover `quchip.rl`. The physics tests compare
+  the patch engine with whole-circuit quchip solves and dense Liouvillians,
+  and its oracle with analytic two-level limits. The `test` extra installs
+  Gymnasium.
 
 - `CONTRIBUTING.md` documents the release-note format, and the pull request
   template uses checkboxes for AI assistance.

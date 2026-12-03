@@ -1,0 +1,301 @@
+"""Unit tests of the building blocks of quchip.rl that need no Gymnasium."""
+
+from __future__ import annotations
+
+import math
+import sys
+
+import numpy as np
+import pytest
+
+from quchip import Capacitive, ChargeDrive, Chip, DuffingTransmon
+from quchip.approximations import Exact
+from quchip.rl import (
+    Drift,
+    Estimate,
+    ExperimentPlan,
+    GateKnobs,
+    OrnsteinUhlenbeck,
+    PinkNoise,
+    Processor,
+    RandomTelegraph,
+    ReadoutModel,
+    assignment_matrix,
+    estimated_error,
+)
+from quchip.rl._oracle import frame_error
+from quchip.rl.estimators import _rotation, fit_amplitude, fit_detuning, fit_phase, fit_victim, spectator_charge
+
+pytestmark = pytest.mark.unit
+
+
+# --------------------------------------------------------------------------- drift
+def test_ou_step_matches_exact_transition():
+    process = OrnsteinUhlenbeck(sigma=2e-5, correlation_time=600.0)
+    state = np.array([1e-5, -3e-5])
+    noise = np.random.default_rng(7).standard_normal(2)
+    stepped = process.advance(state, 90.0, np.random.default_rng(7))
+    decay = math.exp(-90.0 / 600.0)
+    np.testing.assert_allclose(stepped, state * decay + 2e-5 * math.sqrt(1 - decay ** 2) * noise, rtol=0, atol=1e-18)
+
+
+def test_ou_stationary_variance_and_autocorrelation():
+    process = OrnsteinUhlenbeck(sigma=1.5, correlation_time=10.0)
+    rng = np.random.default_rng(1)
+    start = process.initial(rng, (200_000,))
+    later = process.advance(start, 5.0, rng)
+    # Standard errors at 2e5 samples: variance ~0.007, correlation ~0.002.
+    assert abs(np.var(later) / 1.5 ** 2 - 1.0) < 0.02
+    assert abs(np.corrcoef(start, later)[0, 1] - math.exp(-0.5)) < 0.01
+
+
+def test_telegraph_occupation_and_relaxation():
+    process = RandomTelegraph(values=(-0.3, 0.0), rates=(1 / 7200.0, 1 / 3600.0))
+    assert process.occupation == pytest.approx(1 / 3)
+    rng = np.random.default_rng(2)
+    ones = np.ones(200_000)
+    after = process.advance(ones, 1800.0, rng)
+    expected = process.occupation + (1 - process.occupation) * math.exp(-1800.0 * (1 / 7200.0 + 1 / 3600.0))
+    assert abs(after.mean() - expected) < 0.005
+    np.testing.assert_allclose(process.value(np.array([0.0, 1.0])), [-0.3, 0.0])
+    assert process.std == pytest.approx(0.3 * math.sqrt(2 / 9))
+
+
+def test_pink_noise_variance_is_sum_of_parts():
+    process = PinkNoise(sigma=1e-5, f_min=1e-4, f_max=1e-1)
+    rng = np.random.default_rng(3)
+    values = process.value(process.initial(rng, (100_000,)))
+    assert abs(np.std(values) / 1e-5 - 1.0) < 0.02
+
+
+@pytest.mark.parametrize("dt", [-1.0, math.inf, math.nan])
+def test_drift_rejects_bad_steps(dt):
+    with pytest.raises(ValueError, match="time step"):
+        OrnsteinUhlenbeck(1.0, 1.0).advance(np.zeros(1), dt, np.random.default_rng(0))
+
+
+def test_drift_offsets_sum_processes_and_share_common_amplitude():
+    drift = Drift(frequency=(OrnsteinUhlenbeck(1.0, 1.0), RandomTelegraph((0.0, 2.0))),
+                  common_amplitude=OrnsteinUhlenbeck(0.1, 5.0))
+    state = drift.initial(np.random.default_rng(0), qubits=3, lines=3)
+    offsets = drift.offsets(state, 3, 3)
+    np.testing.assert_allclose(offsets["frequency"], state["frequency"][0] + 2.0 * state["frequency"][1])
+    assert offsets["common_amplitude"].shape == (1,)
+    np.testing.assert_array_equal(offsets["t1"], np.zeros(3))
+    assert not Drift().active
+
+
+# --------------------------------------------------------------------------- readout
+def test_assignment_matrix_is_column_stochastic():
+    matrix = assignment_matrix(p10=0.01, p01=0.03, p12=0.1, p22=0.88)
+    np.testing.assert_allclose(matrix.sum(axis=0), 1.0)
+    assert matrix[1, 0] == pytest.approx(0.01) and matrix[0, 1] == pytest.approx(0.03)
+    with pytest.raises(ValueError):
+        assignment_matrix(p12=0.6, p22=0.6)
+
+
+def test_readout_recorded_applies_each_qubit_matrix():
+    a = assignment_matrix(p10=0.02, p01=0.05)
+    b = assignment_matrix(p10=0.01, p01=0.04, p12=0.1, p22=0.85)
+    model = ReadoutModel({"q0": a, "q1": b})
+    joint = np.random.default_rng(4).dirichlet(np.ones(9)).reshape(3, 3)
+    np.testing.assert_allclose(model.recorded(joint, ["q0", "q1"]), a @ joint @ b.T, atol=1e-15)
+    np.testing.assert_array_equal(model.matrix("q9"), np.eye(3))
+
+
+def test_readout_sample_matches_recorded_distribution():
+    model = ReadoutModel({"q0": assignment_matrix(p10=0.02, p01=0.05, p12=0.1, p22=0.85)})
+    probabilities = np.array([0.6, 0.3, 0.1])
+    recorded = model.recorded(probabilities, ["q0"])
+    counts = model.sample(probabilities, ["q0"], 100_000, np.random.default_rng(5))
+    assert counts.sum() == 100_000
+    chi2 = float(np.sum((counts - 1e5 * recorded) ** 2 / (1e5 * recorded)))
+    assert chi2 < 13.8  # chi-square with 2 degrees of freedom at p = 1e-3
+    np.testing.assert_allclose(model.sample(probabilities, ["q0"], 0, np.random.default_rng(0)), recorded)
+
+
+# --------------------------------------------------------------------------- experiment plans
+def test_experiment_plan_counts_and_validation():
+    plan = ExperimentPlan(amplitude=(4, 0, 1), drag=(0, 2), ramsey=(1000.0, 250.0), victims=True,
+                          victim_gates=(4, 1, 2), shots=64)
+    assert plan.amplitude == (0, 1, 4) and plan.ramsey == (250.0, 1000.0) and plan.victim_gates == (1, 2, 4)
+    assert plan.signal_count(victims=2) == 3 + 2 + 2 * 3 + 2 * 3 * 2
+    assert plan.circuit_count(victims=2) == 2 * 3 + 2 * 2 + 4 * 3 + 4 * 3 * 2
+    with pytest.raises(ValueError, match="distinct"):
+        ExperimentPlan(amplitude=(1, 1))
+    with pytest.raises(ValueError, match="victim_gates"):
+        ExperimentPlan(victim_gates=(0, 4))
+    with pytest.raises(ValueError, match="positive"):
+        ExperimentPlan(ramsey=(0.0,))
+    with pytest.raises(ValueError, match="shots"):
+        ExperimentPlan(shots=True)
+
+
+def test_gate_knobs_key_is_hashable_and_order_free():
+    a = GateKnobs(0.015, 0.27, 5.0, {"xy1": 0.1j, "xy0": -0.05})
+    b = GateKnobs(0.015, 0.27, 5.0, {"xy0": -0.05, "xy1": 0.1j})
+    assert a.key() == b.key() and hash(a.key()) == hash(b.key())
+
+
+# --------------------------------------------------------------------------- estimators
+def _probability_one(unitaries, state=None):
+    state = np.array([1.0, 0.0], dtype=complex) if state is None else state
+    for unitary in unitaries:
+        state = unitary @ state
+    return abs(state[1]) ** 2
+
+
+def test_fit_amplitude_recovers_rotation_error_from_exact_signals():
+    epsilon = 0.0123
+    gate = _rotation(np.array(epsilon), np.array(0.0))
+    ladder = (0, 1, 2, 4, 8)
+    signal = np.array([_probability_one([gate] * (4 * n + 1)) - _probability_one([gate] * (4 * n + 3))
+                       for n in ladder])
+    assert fit_amplitude(signal, ladder) == pytest.approx(epsilon, abs=1e-8)
+
+
+def test_fit_phase_recovers_phase_error_from_exact_signals():
+    delta = -0.031
+    gate = _rotation(np.array(0.0), np.array(delta))
+
+    def framed(theta):
+        z = np.diag([1.0, np.exp(1j * theta)])
+        return z @ gate @ z.conj()
+
+    ladder = (0, 1, 2, 4)
+    signal = []
+    for n in ladder:
+        prefix = [gate] + [gate, framed(math.pi)] * n
+        plus = _probability_one(prefix + [framed(math.pi / 2)])
+        signal.append(plus - _probability_one(prefix + [framed(-math.pi / 2)]))
+    assert fit_phase(np.array(signal), ladder) == pytest.approx(delta, abs=1e-8)
+
+
+@pytest.mark.parametrize("theta", [0.03, 0.5])
+def test_fit_victim_recovers_the_leaked_rotation_from_a_gate_train(theta):
+    axis, contrast, gates = 0.8, 0.9, (1, 4)
+
+    def excited(prepared, count):
+        n = np.array([math.cos(axis), math.sin(axis)])
+        generator = n[0] * np.array([[0, 1], [1, 0]]) + n[1] * np.array([[0, -1j], [1j, 0]])
+        rotation = math.cos(count * theta / 2) * np.eye(2) - 1j * math.sin(count * theta / 2) * generator
+        state = rotation @ np.array([1.0, np.exp(1j * prepared)]) / math.sqrt(2)
+        return abs(state[1]) ** 2
+
+    signal = np.array([[contrast * (excited(0.0, n) - excited(math.pi, n)),
+                        contrast * (excited(math.pi / 2, n) - excited(3 * math.pi / 2, n))] for n in gates])
+    fitted = fit_victim(signal, gates, contrast)
+    single = fit_victim(signal[:1], gates[:1], contrast)
+    assert abs(fitted) == pytest.approx(theta, rel=1e-10)
+    assert abs(single) == pytest.approx(theta, rel=1e-10)
+    assert np.angle(fitted / single) == pytest.approx(0.0, abs=1e-10)
+
+
+def test_fit_detuning_unwraps_long_delays():
+    detuning = 3.7e-4  # 370 kHz: 5.9 turns at 16 us
+    delays = (250.0, 1000.0, 4000.0, 16000.0)
+    phases = 2 * math.pi * detuning * np.array((0.0, *delays)) + 0.4
+    signal = np.concatenate([-np.sin(phases), np.cos(phases)])
+    assert fit_detuning(signal, delays) == pytest.approx(detuning, rel=1e-12)
+
+
+def test_frame_error_is_monotone_and_saturates():
+    detunings = np.linspace(0.0, 2e-3, 2001)
+    values = np.array([frame_error(d, 1000.0) for d in detunings])
+    assert np.all(np.diff(values) >= 0)
+    assert values[-1] == pytest.approx(2 / 3)
+    assert frame_error(-1e-4, 1000.0) == frame_error(1e-4, 1000.0)
+
+
+@pytest.mark.parametrize("spectators", [1, 2, 3])
+def test_spectator_charge_matches_code_space_average_infidelity(spectators):
+    # Rotate one spectator by theta on the code space: target in {0, 1}, spectators all 0 or one 1.
+    theta = 0.07
+    code = [(t, slot) for slot in range(spectators + 1) for t in (0, 1)]
+    d = len(code)
+    c, s = math.cos(theta / 2), math.sin(theta / 2)
+    m = np.zeros((d, d), dtype=complex)
+    for column, (t, slot) in enumerate(code):
+        for row, (t2, slot2) in enumerate(code):
+            if t2 != t:
+                continue
+            if slot == 0 and slot2 == 0 or slot == 1 and slot2 == 1:
+                m[row, column] = c  # the rotated spectator stays
+            elif {slot, slot2} == {0, 1}:
+                m[row, column] = -1j * s  # the rotated spectator flips
+            elif slot == slot2:
+                m[row, column] = c  # another spectator excited: the rotated one leaves to 0 or stays
+    f_avg = (abs(np.trace(m)) ** 2 + np.real(np.vdot(m, m))) / (d * (d + 1))
+    assert 1 - f_avg == pytest.approx(spectator_charge(spectators) * s ** 2, rel=1e-12)
+
+
+def test_estimated_error_charges_code_space_dimension():
+    est = Estimate(epsilon=0.01, phase=0.0, detuning=0.0)
+    isolated = estimated_error(est, spectators=0)
+    assert estimated_error(est, spectators=2) == pytest.approx(isolated * (6 / 7) / (2 / 3), rel=1e-12)
+    victim = Estimate(victims={"q0": 0.05 + 0.0j})
+    assert estimated_error(victim, spectators=1) == pytest.approx(0.8 * math.sin(0.025) ** 2, rel=1e-12)
+
+
+# --------------------------------------------------------------------------- processor preconditions
+def _pair(approximation=None, **overrides):
+    q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="q0", **overrides)
+    q1 = DuffingTransmon(freq=5.1, anharmonicity=-0.3, levels=3, label="q1")
+    extra = {} if approximation is None else {"approximation": approximation}
+    chip = Chip([q0, q1], [Capacitive(q0, q1, g=0.003, label="c01")], frame="rotating", **extra)
+    chip.wire(ChargeDrive(q0, label="xy0"), ChargeDrive(q1, label="xy1"))
+    return chip
+
+
+def test_processor_accepts_a_supported_chip_and_keeps_it_unchanged():
+    chip = _pair(T1=50e3, T2=40e3)
+    before = dict(chip.parameters)
+    processor = Processor(chip)
+    processor.patch(("q0", "q1"))
+    processor.advance(10.0, np.random.default_rng(0))
+    assert dict(chip.parameters) == before
+    assert processor.qubits == ("q0", "q1") and processor.lines == {"q0": "xy0", "q1": "xy1"}
+
+
+def test_processor_rejects_chips_without_excitation_conservation():
+    chip = _pair(approximation=Exact())
+    with pytest.raises(ValueError, match="RWA"):
+        Processor(chip)
+
+
+def test_processor_rejects_a_device_with_two_lines():
+    chip = _pair()
+    chip.wire(ChargeDrive(chip["q0"], label="xy0"), ChargeDrive(chip["q0"], label="xy0b"))
+    with pytest.raises(ValueError, match="two ChargeDrive lines"):
+        Processor(chip)
+
+
+def test_processor_rejects_drive_subclasses():
+    class Shaped(ChargeDrive):
+        pass
+
+    q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="q0")
+    chip = Chip([q0], frame="rotating")
+    chip.wire(Shaped(q0, label="xy0"))
+    with pytest.raises(ValueError, match="ChargeDrive lines only"):
+        Processor(chip)
+
+
+def test_processor_rejects_frequency_dependent_transfer():
+    from quchip import Delay
+
+    q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="q0")
+    chip = Chip([q0], frame="rotating")
+    chip.wire(ChargeDrive(q0, label="xy0"), signal_chain=[Delay("xy0", 1.3)])
+    processor = Processor(chip)
+    with pytest.raises(ValueError, match="flat transfers"):
+        processor.transfer("xy0")
+
+
+# --------------------------------------------------------------------------- optional dependency
+def test_missing_gymnasium_raises_install_hint(monkeypatch):
+    from quchip.rl import _require_gymnasium
+
+    monkeypatch.setitem(sys.modules, "gymnasium", None)
+    with pytest.raises(ImportError, match=r"pip install quchip\[rl\]"):
+        _require_gymnasium()

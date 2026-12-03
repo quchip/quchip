@@ -18,6 +18,7 @@ QuTiP is the default simulation backend. Add integrations as needed:
 python -m pip install 'quchip[dynamiqs]'  # JAX-native simulations
 python -m pip install 'quchip[viz]'       # Chip and control graphs
 python -m pip install 'quchip[scqubits]'  # scqubits interoperability
+python -m pip install 'quchip[rl]'        # Gymnasium calibration environments
 ```
 
 You can combine extras, for example `quchip[dynamiqs,viz]`. See

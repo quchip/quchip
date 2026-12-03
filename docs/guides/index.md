@@ -22,6 +22,9 @@ New to quchip? Start with {doc}`your first chip <defining-and-inspecting-a-chip>
 
 - {doc}`Gate sets and circuits <gate-sets>`:
   calibrate native gates and compose circuits from their cached propagators.
+- {doc}`Calibration environments <calibration-environments>`:
+  train and compare calibration agents on simulated chips with crosstalk,
+  drift, readout errors and finite shots.
 
 ## Microwave networks
 
@@ -61,4 +64,5 @@ Cookbook <../cookbook>
 SQA 2026 examples <from-sqa-2026>
 What happens during a qubit measurement? <continuous-measurement>
 Gate sets and circuits <gate-sets>
+Calibration environments <calibration-environments>
 ```

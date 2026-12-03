@@ -51,12 +51,14 @@ QuTiP is the default simulation backend. The optional dynamiqs backend is JAX-na
 python -m pip install quchip
 ```
 
-Optionally, install support for dynamiqs, graph visualization, or scqubits:
+Optionally, install support for dynamiqs, graph visualization, scqubits, or
+the reinforcement-learning calibration environments:
 
 ```bash
 python -m pip install 'quchip[dynamiqs]'
 python -m pip install 'quchip[viz]'
 python -m pip install 'quchip[scqubits]'
+python -m pip install 'quchip[rl]'
 ```
 
 Extras can be combined. To install the current source instead:

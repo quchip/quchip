@@ -13,7 +13,9 @@ beautifulsoup4==4.15.0
 bleach==6.4.0
     # via nbconvert
 cloudpickle==3.1.2
-    # via loky
+    # via
+    #   gymnasium
+    #   loky
 cmap==0.7.2
     # via dynamiqs
 comm==0.2.3
@@ -45,10 +47,14 @@ equinox==0.13.8
     #   optimistix
 executing==2.2.1
     # via stack-data
+farama-notifications==0.0.6
+    # via gymnasium
 fastjsonschema==2.22.1
     # via nbformat
 fonttools==4.63.0
     # via matplotlib
+gymnasium==1.4.0
+    # via quchip (pyproject.toml)
 iniconfig==2.3.0
     # via pytest
 ipykernel==7.3.0
@@ -168,6 +174,7 @@ numpy==2.5.2
     #   cmap
     #   contourpy
     #   dynamiqs
+    #   gymnasium
     #   jax
     #   jaxlib
     #   matplotlib
@@ -304,6 +311,7 @@ typing-extensions==4.16.0
     #   beautifulsoup4
     #   diffrax
     #   equinox
+    #   gymnasium
     #   jupyter-client
     #   lineax
     #   mypy

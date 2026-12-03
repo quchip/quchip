@@ -44,7 +44,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "pyproject.toml"
       - run: uv venv --python 3.11
-      - run: uv pip install -e '.[docs,dynamiqs]'
+      - run: uv pip install -e '.[docs,dynamiqs,rl]'
       - name: Check public parameter documentation
         run: |
           uv run --no-sync python -m unittest discover -s tests -p test_api_doc_coverage.py
