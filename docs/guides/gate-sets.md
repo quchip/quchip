@@ -11,9 +11,9 @@ reuses its propagator at every place in a circuit where the physics allows it.
 keeps it for `chip.run()`. The standard gate set, from `GateSet.standard()`,
 has a DRAG SX and X on each qubit and an echoed cross-resonance ZX90 on each
 directed pair. Without `qubits`, it takes the computational devices with one
-charge line. Without `pairs`, it takes each pair of qubits that couple
-directly or through other devices that reach no third qubit of the gate set,
-such as a coupler, with the control that gives the shorter CR. Without `cr_duration`, it picks the shortest CR
+charge line. Without `pairs`, it takes each pair of qubits that a coupling
+path joins without passing another qubit of the gate set, with the control
+that gives the shorter CR. Without `cr_duration`, it picks the shortest CR
 duration, in steps of 10 ns, at which the seed CR drive stays weak on the
 control. The seed's Rabi rate on the control's 0-1 and 1-2 transitions, and
 its perturbative two-photon rate on the 0-2 transition, stay at most 0.4 of
@@ -42,13 +42,14 @@ transitions. It warns when the tone is less than 60 MHz from the 1-2
 transition, near the avoided crossing of `|11>` and `|20>`, and when the
 qubits are less than 60 MHz apart.
 
-The standard gate set leaves out a pair without an automatic CR in either
-direction, and a pair whose shorter CR takes more than 5 µs, such as two
-qubits that only their readout resonators join. It also leaves out the pairs
-that only a shared bus joins, a group of other devices that couples to three
-or more qubits, since k qubits on one bus have k(k-1)/2 pairs and each CR
-takes long to calibrate. The notice names each pair that it leaves out, and
-`pairs=` adds it.
+The standard gate set leaves out a pair that has no automatic CR within 5 µs,
+such as two qubits that only their readout resonators join. It checks each pair
+again on a copy of the chip without the couplings of the other qubits, so a
+weak stray coupling that opens a path from q0 to q2 around q1 does not add
+their CR, which still runs mostly through q1. The notice names each pair that
+it leaves out, and `pairs=` adds it. On a shared bus, every pair of its qubits
+gets a CR, and k qubits have k(k-1)/2 pairs, so pass `pairs=` to calibrate only
+the pairs that you use.
 
 `chip.calibrate()` passes `max_nfev`, `explore`, `target`, and `progress` to
 `gateset.calibrate()`, and its other arguments, such as `pairs` and

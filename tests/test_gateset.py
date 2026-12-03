@@ -1357,9 +1357,11 @@ def test_cross_resonance_chooses_the_shortest_duration_that_keeps_the_control_dr
 @pytest.mark.unit
 def test_standard_takes_each_coupled_pair_with_the_control_that_gives_the_shorter_cr():
     """Without pairs, standard() takes each coupled pair once, with the control whose automatic CR is shorter."""
-    # A chain gives two pairs. Each control here sits 100 MHz above its target: 290 ns, not 420 ns.
+    # A chain gives two pairs and a bus three. Each control here sits 100 MHz above its target: 290 ns, not 420 ns.
     with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\('q1', 'q0'\), \('q2', 'q1'\)\], cr_duration=290\.0\."):
         chain = GateSet.standard(three_transmons())
+    with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\('q1', 'q0'\), \('q0', 'q2'\), \('q2', 'q1'\)\]"):
+        GateSet.standard(three_transmons(bus=True))
     # 150 MHz apart, the CR from the upper qubit takes 640 ns, set by its two-photon 0-2 transition, and the CR from
     # the lower qubit 400 ns. 196 MHz apart, both take 410 ns, and the upper qubit controls.
     for delta, (control, target) in ((0.15, ("t", "c")), (0.196, ("c", "t"))):
@@ -1381,22 +1383,39 @@ def test_standard_takes_each_coupled_pair_with_the_control_that_gives_the_shorte
 
 
 @pytest.mark.unit
-def test_standard_leaves_out_pairs_that_only_a_bus_joins_and_crs_longer_than_5000_ns():
-    """Without pairs, standard() leaves out pairs that only a shared bus joins and pairs whose CR takes over 5000 ns."""
-    with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\]\. .* It left out \[\('q0', 'q1'\), \('q0', 'q2'\), "
-                                               r"\('q1', 'q2'\)\], since only a shared bus joins them.* No pair gets"):
-        GateSet.standard(three_transmons(bus=True))
-    with pytest.warns(AutoChoiceWarning, match="cr_duration="):
-        assert ("ZX90", ("q0", "q2")) in GateSet.standard(three_transmons(bus=True), pairs=[("q0", "q2")]).natives
-    # A direct coupling makes its pair eligible on the bus.
-    qubits = [DuffingTransmon(freq=5.0 + 0.1 * i, anharmonicity=-0.33, levels=3, label=f"q{i}") for i in range(3)]
-    bus = Resonator(freq=6.2, levels=3, label="bus")
-    chip = Chip([*qubits, bus], couplings=[*(Capacitive(q, bus, g=0.06) for q in qubits),
-                                           Capacitive(qubits[0], qubits[1], g=0.01)])
-    chip.wire(*(ChargeDrive(q) for q in qubits))
-    with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\('q1', 'q0'\)\].* It left out "
-                                               r"\[\('q0', 'q2'\), \('q1', 'q2'\)\]"):
-        GateSet.standard(chip)
+def test_standard_needs_a_cr_within_5000_ns_on_the_chip_and_without_the_other_qubits():
+    """Without pairs, standard() leaves out a pair without a CR within 5000 ns, on the chip or without other qubits."""
+
+    def coupler_chain(*strays):
+        qubits = [DuffingTransmon(freq=5.0 + 0.1 * i, anharmonicity=-0.33, levels=3, label=f"q{i}") for i in range(3)]
+        couplers = [DuffingTransmon(freq=6.0, anharmonicity=-0.2, levels=3, label=label) for label in ("c01", "c12")]
+        devices = {device.label: device for device in (*qubits, *couplers)}
+        links = [("q0", "c01", 0.06), ("c01", "q1", 0.06), ("q1", "c12", 0.06), ("c12", "q2", 0.06), *strays]
+        chip = Chip([*qubits, *couplers], couplings=[Capacitive(devices[a], devices[b], g=g) for a, b, g in links])
+        chip.wire(*(ChargeDrive(q) for q in qubits))
+        return chip
+
+    # A 1 kHz stray opens a path from q0 to q2 around q1, but their 4250 ns CR runs through q1. Without the couplings
+    # of q1 it takes milliseconds, so either stray keeps the pairs, durations, spectators and seeds of the clean chain.
+    chosen = r"pairs=\[\('q1', 'q0'\), \('q2', 'q1'\)\], cr_duration=\{\('q1', 'q0'\): 280\.0, \('q2', 'q1'\): 250\.0\}"
+    with pytest.warns(AutoChoiceWarning, match=chosen):
+        clean = GateSet.standard(coupler_chain())
+    for stray in (("q0", "c12", 1e-6), ("c01", "c12", 1e-6)):
+        with pytest.warns(AutoChoiceWarning, match=chosen + r".* It left out q0 and q2, since without the couplings of "
+                                                   r"the other gate-set qubits .* q2->q0, takes \d\.\d+e\+0[68] ns"):
+            automatic = GateSet.standard(coupler_chain(stray))
+        with pytest.warns(AutoChoiceWarning):
+            explicit = GateSet.standard(coupler_chain(stray), pairs=[("q1", "q0"), ("q2", "q1")])
+        for pair in (("q1", "q0"), ("q2", "q1")):
+            native = automatic.natives[("ZX90", pair)]
+            assert automatic.spectators_of(native) == clean.spectators_of(clean.natives[("ZX90", pair)])
+            assert native.seeds == explicit.natives[("ZX90", pair)].seeds
+    # A 1 MHz stray gives q2->q0 a 2970 ns CR on the chip but one of 9230 ns without q1, so only pairs= adds it.
+    strong = coupler_chain(("q0", "c12", 1e-3))
+    with pytest.warns(AutoChoiceWarning, match=r"It left out q0 and q2, since without .* q2->q0, takes 9230 ns"):
+        GateSet.standard(strong)
+    with pytest.warns(AutoChoiceWarning, match=r"cr_duration=2970\.0"):
+        assert ("ZX90", ("q2", "q0")) in GateSet.standard(strong, pairs=[("q2", "q0")]).natives
     # Two qubits that only their readout resonators join get a CR of about 154 us, so the pair stays out.
     q0, q1 = (DuffingTransmon(freq=f, anharmonicity=-0.33, levels=3, label=f"q{i}") for i, f in enumerate((5.0, 5.1)))
     r0, r1 = Resonator(freq=7.0, levels=3, label="r0"), Resonator(freq=7.2, levels=3, label="r1")

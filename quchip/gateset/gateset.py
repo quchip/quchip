@@ -100,77 +100,73 @@ def _default_qubits(chip: "Chip") -> tuple[list[str], str]:
 _PAIR_LIMIT = 5000.0
 
 
-def _pair_candidates(gateset: "GateSet") -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """Return the qubit pairs that couple directly or through other devices that reach no third gate-set qubit, and
-    the pairs that only a shared bus joins."""
-    qubits, links = list(gateset.qubits), gateset._links()
-    inside = set(qubits)
-    # True for a pair that a direct coupling or a private group of other devices joins, False for a shared bus only.
-    private: dict[frozenset[str], bool] = {}
-    for first in qubits:
-        for neighbor in links.get(first, ()):
-            if neighbor in inside and neighbor != first:
-                private[frozenset((first, neighbor))] = True
-    seen: set[str] = set()
-    for device in links:
-        if device in inside or device in seen:
-            continue
-        group, frontier = {device}, [device]
-        while frontier:
-            for neighbor in links[frontier.pop()]:
-                if neighbor not in inside and neighbor not in group:
-                    group.add(neighbor)
-                    frontier.append(neighbor)
-        seen |= group
-        touched = sorted({label for member in group for label in links[member] if label in inside}, key=qubits.index)
-        for pair in itertools.combinations(touched, 2):
-            private[frozenset(pair)] = private.get(frozenset(pair), False) or len(touched) == 2
-    ordered = [(first, second) for index, first in enumerate(qubits) for second in qubits[index + 1:]
-               if frozenset((first, second)) in private]
-    return ([pair for pair in ordered if private[frozenset(pair)]],
-            [pair for pair in ordered if not private[frozenset(pair)]])
+def _shorter_cr(
+    chip: "Chip", first: str, second: str, *, echo: bool,
+) -> tuple[tuple[str, str] | None, Any, list[str]]:
+    """Return the direction of the shorter automatic CR between two qubits, its plan, and the refusals."""
+    from quchip.gateset.builtins import _charge_line, _cr_plan, _CRRefusal
+
+    found, refusals = {}, []
+    for control, target in ((first, second), (second, first)):
+        try:
+            with warnings.catch_warnings():
+                # The CR that the gate set builds warns for itself, so the direction left out stays quiet.
+                warnings.simplefilter("ignore")
+                found[(control, target)] = _cr_plan(
+                    chip, control, target, _charge_line(chip, control, None), _charge_line(chip, target, None),
+                    echo=echo, edge=None, sigmas=2.5, duration=None)
+        except _CRRefusal as refusal:
+            refusals.append(str(refusal) if str(refusal).endswith(".") else f"{refusal}.")
+    if not found:
+        return None, None, refusals
+    # The shorter automatic CR, and on a tie the control with the higher dressed frequency.
+    best = min(found, key=lambda pair: (found[pair].duration, -float(chip.freq(pair[0]))))
+    return best, found[best], refusals
 
 
 def _automatic_pairs(
     gateset: "GateSet", *, echo: bool,
 ) -> tuple[list[tuple[str, str]], dict[tuple[str, str], Any], str]:
     """Return the CR pairs that standard() chooses, their CR plans, and a sentence that says how it chose them."""
-    from quchip.gateset.builtins import _charge_line, _cr_plan, _CRRefusal
-
-    chip = gateset.chip
-    candidates, bus_only = _pair_candidates(gateset)
+    chip, qubits = gateset.chip, list(gateset.qubits)
     pairs: list[tuple[str, str]] = []
     plans: dict[tuple[str, str], Any] = {}
     left_out: list[str] = []
-    if bus_only:
-        # A CR on every pair of a bus is sound, but k qubits have k(k - 1)/2 pairs, each a slow calibration.
-        left_out.append(f"It left out {bus_only!r}, since only a shared bus joins them, a group of other devices that "
-                        "couples to three or more gate-set qubits. Pass pairs= to add them.")
-    for first, second in candidates:
-        found, refusals = {}, []
-        for control, target in ((first, second), (second, first)):
-            try:
-                with warnings.catch_warnings():
-                    # The CR that the gate set builds warns for itself, so the direction left out stays quiet.
-                    warnings.simplefilter("ignore")
-                    found[(control, target)] = _cr_plan(
-                        chip, control, target, _charge_line(chip, control, None), _charge_line(chip, target, None),
-                        echo=echo, edge=None, sigmas=2.5, duration=None)
-            except _CRRefusal as refusal:
-                refusals.append(str(refusal) if str(refusal).endswith(".") else f"{refusal}.")
-        if not found:
-            left_out.append(f"It left out {first} and {second}. " + " ".join(refusals))
-            continue
-        # The shorter automatic CR, and on a tie the control with the higher dressed frequency.
-        best = min(found, key=lambda pair: (found[pair].duration, -float(chip.freq(pair[0]))))
-        if found[best].duration > _PAIR_LIMIT:
-            left_out.append(f"It left out {first} and {second}, since the shorter automatic CR, {best[0]}->{best[1]}, "
-                            f"takes {found[best].duration:g} ns, more than {_PAIR_LIMIT:g} ns. Pass pairs= to add it.")
-            continue
-        pairs.append(best)
-        plans[best] = found[best]
-    reason = " ".join(["The pairs are the qubit pairs that couple directly or through other devices that reach no "
-                       "third gate-set qubit, each with the control that gives the shorter automatic CR.", *left_out])
+    for index, first in enumerate(qubits):
+        reached = gateset._reach([first])
+        for second in [label for label in qubits[index + 1:] if label in reached]:
+            best, plan, refusals = _shorter_cr(chip, first, second, echo=echo)
+            if best is None:
+                left_out.append(f"It left out {first} and {second}. " + " ".join(refusals))
+                continue
+            if plan.duration > _PAIR_LIMIT:
+                left_out.append(f"It left out {first} and {second}, since the shorter automatic CR, "
+                                f"{best[0]}->{best[1]}, takes {plan.duration:g} ns, more than {_PAIR_LIMIT:g} ns. "
+                                "Pass pairs= to add it.")
+                continue
+            # A weak stray coupling can open a path that avoids a third gate-set qubit while the CR still runs through
+            # that qubit, so the pair must also have a CR within the limit on a copy without the couplings of the
+            # other gate-set qubits. Each parameter of a coupling sets its strength.
+            others = set(qubits) - {first, second}
+            bindings = {f"{coupling.label}.{name}": 0.0 for coupling in chip.couplings
+                        if {coupling.device_a_label, coupling.device_b_label} & others
+                        for name in coupling.parameter_values()}
+            if bindings:
+                alone, alone_plan, alone_refusals = _shorter_cr(chip.with_params(bindings), first, second, echo=echo)
+                if alone is None:
+                    left_out.append(f"It left out {first} and {second}, since without the couplings of the other "
+                                    "gate-set qubits they have no automatic CR. " + " ".join(alone_refusals)
+                                    + " Pass pairs= to add it.")
+                    continue
+                if alone_plan.duration > _PAIR_LIMIT:
+                    left_out.append(f"It left out {first} and {second}, since without the couplings of the other "
+                                    f"gate-set qubits the shorter automatic CR, {alone[0]}->{alone[1]}, takes "
+                                    f"{alone_plan.duration:g} ns, more than {_PAIR_LIMIT:g} ns. Pass pairs= to add it.")
+                    continue
+            pairs.append(best)
+            plans[best] = plan
+    reason = " ".join(["The pairs are the qubit pairs that a coupling path joins without passing another gate-set "
+                       "qubit, each with the control that gives the shorter automatic CR.", *left_out])
     if not pairs:
         reason += " No pair gets a ZX90."
     return pairs, plans, reason
@@ -490,15 +486,15 @@ class GateSet:
             order.
         pairs : iterable of (control, target), or None, default None
             Directed cross-resonance pairs. The default takes each pair of
-            gate-set qubits that couple directly, or through other devices
-            that reach no third gate-set qubit, such as a coupler, with the
-            control whose automatic CR duration is shorter. A tie takes the
-            control with the higher dressed frequency. It leaves out the pairs
-            that only a shared bus joins, a group of other devices that
-            couples to three or more gate-set qubits, a pair whose shorter
-            automatic CR takes more than 5000 ns, and a pair without an
-            automatic CR in either direction. The notice names each pair that
-            it leaves out.
+            gate-set qubits that a coupling path joins without passing another
+            gate-set qubit, with the control whose automatic CR duration is
+            shorter. A tie takes the control with the higher dressed
+            frequency. It leaves out a pair that has no automatic CR within
+            5000 ns, either on the chip or on a copy without the couplings of
+            the other gate-set qubits. The notice names each pair that it
+            leaves out. On a
+            shared bus, every pair of its qubits gets a ZX90, so pass
+            ``pairs`` to calibrate fewer.
             With a ``cr_duration`` mapping, the default is the pairs of the
             mapping. Pass ``()`` for no ZX90.
         sx_duration : float, default 40.0
@@ -1238,8 +1234,8 @@ class GateSet:
         reached |= self._reach(device for device in sources if device not in reached)
         return tuple(q for q in others if q in reached)
 
-    def _links(self) -> dict[str, set[str]]:
-        """Return the devices that each device of the chip couples to."""
+    def _reach(self, starts: Iterable[str]) -> set[str]:
+        """Return the gate-set qubits that a coupling path from ``starts`` reaches without passing a gate-set qubit."""
         links: dict[str, set[str]] = {}
         for coupling in self.chip.couplings:
             a, b = getattr(coupling, "device_a_label", None), getattr(coupling, "device_b_label", None)
@@ -1247,11 +1243,6 @@ class GateSet:
                 continue
             links.setdefault(a, set()).add(b)
             links.setdefault(b, set()).add(a)
-        return links
-
-    def _reach(self, starts: Iterable[str]) -> set[str]:
-        """Return the gate-set qubits that a coupling path from ``starts`` reaches without passing a gate-set qubit."""
-        links = self._links()
         frontier = list(starts)
         seen = set(frontier)
         reached: set[str] = set()
