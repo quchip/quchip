@@ -48,7 +48,8 @@ class Task:
         Steps per episode; the episode is truncated after the last.
     cancel : bool, default=False
         Give every calibrated qubit cancellation knobs on its neighbours'
-        lines and run the victim experiment.
+        lines. The victim experiment, which measures what they cancel, runs
+        when ``plan.victims`` is also set.
     drift : Drift or None, default=None
         Drift processes; ``None`` keeps the chip static.
     step_time : float, default=60.0
@@ -65,8 +66,8 @@ class Task:
         Idle time in ns over which a frame error is charged.
     duration : float, default=40.0
         Gate duration in ns.
-    substeps : int, default=4
-        Pulse substeps of the decoherence splitting.
+    substeps : int, default=5
+        Pulse substeps of the decoherence splitting; see :class:`Processor`.
     miscalibration : tuple of float, default=(0.03, 0.2)
         Standard deviations of the initial amplitude error (relative) and
         DRAG error (ns), drawn around the starting settings.
@@ -91,7 +92,7 @@ class Task:
     success_error: float = 1e-4
     reference_time: float = 1000.0
     duration: float = 40.0
-    substeps: int = 4
+    substeps: int = 5
     miscalibration: tuple[float, float] = (0.03, 0.2)
     calibrated_start: bool = False
 
@@ -125,11 +126,13 @@ reward and as ``quchip/<name>-Oracle-v0`` with the oracle reward.
 ``SX-Isolated`` calibrates one qubit without neighbours. ``CrosstalkCancel``
 calibrates the middle qubit of a line of three whose neighbours sit 15 to
 40 MHz away, with tunable couplers parked at a residual exchange of 50 to
-200 kHz and -35 to -20 dB of line crosstalk, so cancellation tones on the
-neighbour lines are needed. ``DriftTracking`` keeps a calibrated qubit
-calibrated while its frequency, line gain and T1 drift over 24 hours of lab
-time. ``ChipCalibration-8q`` calibrates every qubit of a ring of eight with
-the crowding of ``CrosstalkCancel``."""
+200 kHz and -35 to -20 dB of line crosstalk; on about nine chips in ten only
+cancellation tones on the neighbour lines bring its error below the success
+threshold. ``DriftTracking`` keeps a calibrated qubit calibrated while its
+frequency, line gain and T1 drift over 24 hours of lab time.
+``ChipCalibration-8q`` calibrates every qubit of a ring of eight with the
+couplers and crosstalk of ``CrosstalkCancel``; its design frequencies of 5.00
+to 5.09 GHz in 30 MHz steps repeat around the ring."""
 
 
 @functools.lru_cache(maxsize=32)
@@ -180,7 +183,7 @@ class _Layout:
                                         ("ramsey", 2 * (len(plan.ramsey) + 1) if plan.ramsey else 0),
                                         ("leakage", len(plan.leakage))]
         if task.cancel and plan.victims:
-            names += [(f"victim{j}", 2 * len(plan.victim_gates)) for j in range(slots)]
+            names += [(f"victim{j}", 2 * len(plan.victim_gates) + 1) for j in range(slots)]
         self.signals: dict[str, slice] = {}
         start = 0
         for name, count in names:
@@ -218,6 +221,11 @@ class CalibrationEnv(gymnasium.Env):
         true error in ``info["error"]``.
     render_mode : {"ansi"} or None, default=None
         Render mode.
+    split : {"train", "test"}, default="train"
+        Stream of chips that resets draw from. The two streams are disjoint
+        for the same seed. A reset's ``"split"`` option changes it for that
+        reset and the ones after it, so environments that reset themselves,
+        such as Gymnasium vector environments, stay on the chosen stream.
     **overrides
         Fields of :class:`Task` to replace.
 
@@ -237,14 +245,15 @@ class CalibrationEnv(gymnasium.Env):
     error on the code space (target in 0 or 1, coupling neighbours with at most
     one excitation), minimized over a frame conjugation of the target and free
     constant Z phases of the neighbours, plus the error of a 1 us idle in the
-    calibrated frame. Decoherence, which no setting can remove, is reported in
-    ``info["total"]`` and ``info["coherence_floor"]``.
+    calibrated frame. ``info["total"]`` is the open-system error of the gate
+    over its duration, without the frame term, and ``info["coherence_floor"]``
+    the error of an idle of that duration, which no setting removes.
     """
 
     metadata: dict[str, Any] = {"render_modes": ["ansi"]}
 
     def __init__(self, task: str | Task = "SX-Isolated", *, reward: str = "measured", render_mode: str | None = None,
-                 **overrides: Any) -> None:
+                 split: str = "train", **overrides: Any) -> None:
         spaces = gymnasium.spaces
         if isinstance(task, str):
             if task not in TASKS:
@@ -258,6 +267,9 @@ class CalibrationEnv(gymnasium.Env):
             raise ValueError("reward must be 'oracle' or 'measured'.")
         if render_mode is not None and render_mode not in self.metadata["render_modes"]:
             raise ValueError(f"Unsupported render mode {render_mode!r}.")
+        if split not in _SPLITS:
+            raise ValueError(f"split must be one of {sorted(_SPLITS)}.")
+        self.split = split
         self.reward_mode = reward
         self.render_mode = render_mode
         task = self.task
@@ -289,8 +301,8 @@ class CalibrationEnv(gymnasium.Env):
         options : mapping or None, default=None
             ``"keep_device"`` (bool) keeps the chip, the drift state and the
             current settings; ``"device_seed"`` (int) draws the chip from this
-            seed; ``"split"`` (``"train"`` or ``"test"``) selects disjoint chip
-            streams for training and evaluation.
+            seed; ``"split"`` (``"train"`` or ``"test"``) sets :attr:`split`,
+            the chip stream of this and later resets.
         """
         options = dict(options or {})
         started = time.perf_counter()
@@ -298,6 +310,9 @@ class CalibrationEnv(gymnasium.Env):
             entropy = seed if seed is not None else int(self.np_random.integers(2 ** 63))
             self._root = np.random.SeedSequence(entropy)
             self.np_random = np.random.default_rng(self._root)
+            if seed is not None:
+                # Assigning np_random marks the seed as unknown; record the seed it came from.
+                self._np_random_seed = int(seed)
             device, mis, drift, shots = self._root.spawn(4)
             self._device_streams = {split: np.random.default_rng(np.random.SeedSequence(device.entropy,
                                                                                       spawn_key=(split, 0)))
@@ -308,8 +323,12 @@ class CalibrationEnv(gymnasium.Env):
             keep = False
         else:
             keep = bool(options.get("keep_device")) and self.processor is not None
+        if "split" in options:
+            if options["split"] not in _SPLITS:
+                raise ValueError(f"split must be one of {sorted(_SPLITS)}.")
+            self.split = str(options["split"])
         if not keep:
-            split = _SPLITS[options.get("split", "train")]
+            split = _SPLITS[self.split]
             if "device_seed" in options:
                 rng = np.random.default_rng(np.random.SeedSequence(int(options["device_seed"]),
                                                                    spawn_key=(split, 1)))
@@ -437,7 +456,11 @@ class CalibrationEnv(gymnasium.Env):
         if self.task.topology == "ring" and size > 2:
             candidates = [(index - 1) % size, (index + 1) % size]
         neighbours = set(self.processor.neighbours(qubit))
-        out: list[str | None] = [f"q{c}" if f"q{c}" in neighbours else None for c in candidates]
+        names = list(dict.fromkeys(f"q{c}" for c in candidates))
+        out: list[str | None] = [name if name in neighbours else None for name in names]
+        if len(out) > self.slots:
+            # Fewer slots than sides: keep the neighbours that exist, in slot order.
+            out = [name for name in out if name is not None]
         return out[: self.slots] + [None] * (self.slots - len(out))
 
     def gate_knobs(self, qubit: str) -> GateKnobs:
@@ -555,7 +578,7 @@ class CalibrationEnv(gymnasium.Env):
                 if name.startswith("victim"):
                     neighbour = self._slots(q)[int(name[6:])]
                     if neighbour is not None:
-                        rows[row, cols] = np.ravel(signals[f"victim:{neighbour}"])
+                        rows[row, cols] = signals[f"victim:{neighbour}"]
                 else:
                     rows[row, cols] = signals[name]
             rows[row, layout.knob_slice] = np.where(
@@ -564,9 +587,9 @@ class CalibrationEnv(gymnasium.Env):
             oracle = processor.oracle(q, knobs, reference_time=task.reference_time)
             for key in keys[:-1]:
                 values[key][row] = oracle[key]
-            contrast = 1.0 - self._readout_error(q)
-            est = estimate(signals, task.plan, contrast=contrast, t2=nominal.t2.get(q),
-                           victim_contrast={n: 1.0 - self._readout_error(n) for n in neighbours})
+            est = estimate(signals, task.plan, contrast=nominal.contrast(q), decay=nominal.decay(q, task.duration),
+                           victim_contrast={n: nominal.contrast(n) for n in neighbours},
+                           victim_decay={n: nominal.decay(n, task.duration) for n in neighbours})
             spectators = len([edge for edge in nominal.edges if q in edge])
             values["estimated_error"][row] = estimated_error(est, reference_time=task.reference_time,
                                                              spectators=spectators)
@@ -582,7 +605,3 @@ class CalibrationEnv(gymnasium.Env):
         info["at_bound"] = at_bound
         self._last_info = info
         return np.clip(rows, -1.0, 1.0), info
-
-    def _readout_error(self, qubit: str) -> float:
-        matrix = self._device()[1].readout.matrix(qubit)
-        return float(matrix[1, 0] + matrix[0, 1])

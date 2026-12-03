@@ -38,7 +38,10 @@ class DevicePriors:
     neighbour_detuning : tuple of float or None, default=None
         If set, every coupling neighbour of a centre qubit sits at a detuning
         whose magnitude is drawn from this range, with a random sign. This
-        replaces the design plan for those neighbours.
+        replaces the design plan for those neighbours. Adjacent centres are
+        placed one after the other; only a pair whose qubits were both placed
+        before, such as the last pair of a ring of centres, can fall outside
+        the range.
     anharmonicity : float, default=-0.3
         Design anharmonicity.
     anharmonicity_spread : float, default=0.005
@@ -75,7 +78,7 @@ class DevicePriors:
     -----
     The defaults follow published transmon processors: frequencies near
     5 GHz with about 300 MHz anharmonicity and a few MHz of coupling;
-    microwave crosstalk between -50 and -25 dB with rare strong outliers;
+    microwave crosstalk between -50 and -25 dB;
     T1 of 50-300 us; readout errors of a few percent with ``P(0|1) > P(1|0)``.
     Crosstalk matters only near frequency collisions, which the
     ``neighbour_detuning`` range controls. With fixed couplings of a few MHz,
@@ -135,6 +138,31 @@ class Nominal:
     coupling: float = 0.0
     levels: int = 3
 
+    def contrast(self, qubit: str) -> float:
+        """Return the readout contrast ``1 - P(1|0) - P(0|1)`` of a qubit.
+
+        Parameters
+        ----------
+        qubit : str
+            Qubit label.
+        """
+        matrix = self.readout.matrix(qubit)
+        return 1.0 - float(matrix[1, 0] + matrix[0, 1])
+
+    def decay(self, qubit: str, duration: float) -> float:
+        """Return the decay per gate of a qubit's pair signals, from its measured ``T1`` and ``T2``.
+
+        Parameters
+        ----------
+        qubit : str
+            Qubit label.
+        duration : float
+            Gate duration in ns.
+        """
+        from quchip.rl.estimators import signal_decay
+
+        return signal_decay(self.t1.get(qubit), self.t2.get(qubit), duration)
+
     def chip(self) -> Any:
         """Return the nominal chip.
 
@@ -143,7 +171,8 @@ class Nominal:
         each qubit's 0-1 frequency, with the others in 0, equals the coarse
         estimate.
         """
-        from quchip import Capacitive, ChargeDrive, Chip, DuffingTransmon, ExcitationCutoff
+        from quchip import Capacitive, ChargeDrive, Chip, DuffingTransmon
+        from quchip.rl.processor import _match_frequencies
 
         devices: list[Any] = [DuffingTransmon(freq=f, anharmonicity=self.anharmonicity, levels=self.levels,
                                               label=label) for label, f in self.frequencies.items()]
@@ -152,14 +181,7 @@ class Nominal:
                      for a, b in self.edges]
         chip = Chip(devices, couplings or None, frame="rotating")
         chip.wire(*[ChargeDrive(d, label=f"xy{d.label[1:]}") for d in devices])
-        for _ in range(30):
-            single = chip.with_space(ExcitationCutoff(1))
-            errors = {label: f - float(single.freq(label)) for label, f in self.frequencies.items()}
-            if max(abs(e) for e in errors.values()) < 1e-10:
-                break
-            chip = chip.with_params({f"{label}.freq": float(chip.parameters[f"{label}.freq"]) + e
-                                     for label, e in errors.items()})
-        return chip
+        return _match_frequencies(chip, self.frequencies)
 
 
 def lattice_edges(topology: str, size: int) -> list[tuple[int, int]]:
@@ -231,11 +253,22 @@ def random_chip(topology: str = "line", size: int = 3, *, priors: DevicePriors |
     plan = plan + rng.normal(0.0, priors.frequency_spread, size)
     if priors.neighbour_detuning is not None:
         low, high = priors.neighbour_detuning
+
+        def offset() -> float:
+            return float(rng.choice([-1.0, 1.0]) * rng.uniform(low, high))
+
+        placed: set[int] = set()
         for centre in centres:
-            for a, b in edges:
-                if centre in (a, b):
-                    other = b if a == centre else a
-                    plan[other] = plan[centre] + rng.choice([-1.0, 1.0]) * rng.uniform(low, high)
+            adjacent = [b if a == centre else a for a, b in edges if centre in (a, b)]
+            if centre not in placed:
+                anchors = [n for n in adjacent if n in placed]
+                if anchors:
+                    plan[centre] = plan[anchors[0]] + offset()
+                placed.add(centre)
+            for other in adjacent:
+                if other not in placed:
+                    plan[other] = plan[centre] + offset()
+                    placed.add(other)
     anharmonicity = priors.anharmonicity + rng.normal(0.0, priors.anharmonicity_spread, size)
 
     devices: list[Any] = []

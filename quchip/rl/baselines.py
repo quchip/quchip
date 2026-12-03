@@ -183,9 +183,17 @@ class ConventionalCalibration:
                 cancel[model.lines[neighbour]] = complex(values[f"cancel{j}.re"], values[f"cancel{j}.im"])
         return GateKnobs(values["amplitude"], values["drag"], values["frequency"], cancel)
 
-    def _errors(self, qubit: str, signals: Mapping[str, np.ndarray], contrast: float = 1.0,
-                victim_contrast: Mapping[str, float] | None = None) -> np.ndarray:
-        est = estimate(signals, self.env.task.plan, contrast=contrast, victim_contrast=victim_contrast)
+    def _errors(self, qubit: str, signals: Mapping[str, np.ndarray], measured: bool = False) -> np.ndarray:
+        """Return the estimated errors, with the measured contrast and decay of the chip if ``measured``."""
+        env = self.env
+        options: dict[str, Any] = {}
+        if measured:
+            nominal, duration = env.nominal, env.task.duration
+            neighbours = [n for n in env.graph["slots"].get(qubit, []) if n is not None]
+            options = {"contrast": nominal.contrast(qubit), "decay": nominal.decay(qubit, duration),
+                       "victim_contrast": {n: nominal.contrast(n) for n in neighbours},
+                       "victim_decay": {n: nominal.decay(n, duration) for n in neighbours}}
+        est = estimate(signals, env.task.plan, **options)
         values = [est.epsilon, est.phase, est.detuning]
         for neighbour in self.env.graph["slots"].get(qubit, []):
             leak = est.victims.get(neighbour, 0j) if neighbour is not None else 0j
@@ -231,16 +239,8 @@ class ConventionalCalibration:
             self.jacobians = {q: self._jacobian(q) for q in env.qubits}
         self.steps += 1
         changes: dict[str, dict[str, float]] = {}
-        readout = env.nominal.readout
         for row, qubit in enumerate(env.qubits):
-            matrix = readout.matrix(qubit)
-            contrast = 1.0 - float(matrix[1, 0] + matrix[0, 1])
-            victim_contrast = {}
-            for neighbour in env.graph["slots"].get(qubit, []):
-                if neighbour is not None:
-                    other = readout.matrix(neighbour)
-                    victim_contrast[neighbour] = 1.0 - float(other[1, 0] + other[0, 1])
-            errors = self._errors(qubit, _signals(env, observation, row), contrast, victim_contrast)
+            errors = self._errors(qubit, _signals(env, observation, row), measured=True)
             jacobian, names = self.jacobians[qubit]
             step = -self.gain * np.linalg.lstsq(jacobian, errors, rcond=1e-10)[0]
             changes[qubit] = dict(zip(names, (float(v) for v in step)))

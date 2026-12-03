@@ -389,7 +389,10 @@ class Patch:
     def steady_state(self) -> np.ndarray:
         """Return the stationary state of the idle Liouvillian.
 
-        Without collapse channels the dressed ground state is returned.
+        Without collapse channels the dressed ground state is returned. When
+        the stationary state is not unique, for example for a lossless device
+        that no coupling links to a lossy one, the state that a long idle
+        reaches from the ground state is returned.
         """
         if self.generator.nnz == 0:
             return self.product_state()
@@ -403,11 +406,26 @@ class Patch:
             system[replaced] = trace
             rhs = np.zeros(index.size, dtype=complex)
             rhs[replaced] = 1.0
-            flat = np.zeros(self.size * self.size, dtype=complex)
-            flat[index] = np.linalg.solve(system, rhs)
-            rho = flat.reshape(self.size, self.size)
+            try:
+                solution = np.linalg.solve(system, rhs)
+            except np.linalg.LinAlgError:
+                solution = None
+            if solution is None or not np.all(np.isfinite(solution)):
+                rho = self._settled()
+            else:
+                flat = np.zeros(self.size * self.size, dtype=complex)
+                flat[index] = solution
+                rho = flat.reshape(self.size, self.size)
             self._steady = 0.5 * (rho + rho.conj().T)
         return self._steady.copy()
+
+    def _settled(self) -> np.ndarray:
+        """Return the state after an idle of 50 times the slowest decay time, from the ground state."""
+        if self._idle_blocks is None:
+            self._idle_blocks = self._build_idle()
+        values = next(block[3] for block in self._idle_blocks if block[0] == 0)
+        rates = -values.real[values.real < -1e-12]
+        return self.idle(self.product_state(), 50.0 / float(rates.min()))
 
     def placement(self, solved: SolvedSegment, start: float, phase: float) -> np.ndarray:
         """Return the diagonal of ``W`` that places a segment at ``start`` with frame ``phase``.

@@ -385,8 +385,9 @@ This file records notable user-visible changes to quchip.
   line gains, microwave crosstalk, leakage, thermal decoherence and readout
   errors, and `Drift` moves frequencies, gains and `T1` in lab time with
   Ornstein-Uhlenbeck, telegraph and `1/f` processes. A `Processor` simulates
-  each gate on a patch of the chip around it, so the cost grows with the
-  number of gates rather than the chip size. `ConventionalCalibration`,
+  each gate on a patch of the chip around it, which takes in the devices that
+  the gate's tones or mixing reach, so the cost grows with the number of
+  gates rather than the chip size. `ConventionalCalibration`,
   `RandomPolicy`, `ZeroPolicy` and `evaluate` give baselines. PHYSICS.md §18
   describes the model, the oracle error and the estimators.
 
@@ -1281,8 +1282,9 @@ This file records notable user-visible changes to quchip.
 - `tests/test_rl_components.py`, `tests/test_rl_env.py` and
   `tests/test_rl_physics.py` cover `quchip.rl`. The physics tests compare
   the patch engine with whole-circuit quchip solves and dense Liouvillians,
-  and its oracle with analytic two-level limits. The `test` extra installs
-  Gymnasium.
+  patch gates with quchip solves of whole lines through their signal chains,
+  and the oracle with analytic two-level, ZZ and decoherence limits. The
+  `test` extra installs Gymnasium.
 
 - `CONTRIBUTING.md` documents the release-note format, and the pull request
   template uses checkboxes for AI assistance.

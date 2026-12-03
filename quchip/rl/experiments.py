@@ -2,8 +2,11 @@
 
 Every experiment is a ladder of circuits in pairs whose ideal outcomes are
 symmetric about 1/2, so the difference of a pair is first-order free of state
-preparation and measurement errors and of the readout contrast. Circuits of a
-ladder share their prefix and run in one pass.
+preparation and measurement offsets. The scale of a pair signal, the readout
+contrast times the polarization of the prepared state, is measured by a
+reference pair: the zero-delay Ramsey pair for the gate qubit, and a doubled
+preparation pulse for each victim. Circuits of a ladder share their prefix
+and run in one pass.
 
 =============  ==========================================================  =====================================
 Experiment     Circuits                                                    Pair signal, first order
@@ -12,12 +15,13 @@ amplitude      ``SX^(4n+1)`` and ``SX^(4n+3)``                             ``sin
 drag           ``SX [SX Z(pi) SX Z(-pi)]^n Z(+-pi/2) SX``                   grows with ``n`` for a phase error
 ramsey         ``SX, idle tau, Z(k pi/2), SX``, tau = 0 and the delays     quadratures of ``2 pi (f - f_frame) tau``
 victim         ``Z_v(phi) SX_v, [SX_q Z_q(a)]^N``, measure ``v``           ``sin(N theta)`` along the leaked axis
+               reference ``SX_v Z_v(k pi) SX_v``                           scale of the victim's signals
 leakage        ``SX^(4n)``, three-state readout                            population of level 2
 =============  ==========================================================  =====================================
 
 ``Z(theta)`` is a virtual Z rotation of the gate qubit's frame by ``theta``.
 The Ramsey circuits run on the gate qubit and its coupling neighbours; the
-others run on the gate's patch, which also holds the devices its tones reach.
+others run on the gate's patch, which also holds the devices the gate reaches.
 
 The victim experiment prepares the neighbour ``v`` on the equator at the
 azimuth ``phi`` in ``0, pi/2, pi, 3pi/2`` and plays the gate ``N`` times. The
@@ -27,7 +31,9 @@ A virtual Z by ``a`` on the gate qubit's frame after every gate keeps the
 leaked rotation axis fixed, so the leaked angle ``theta`` adds up to
 ``N theta`` and the shot noise of its estimate falls as ``1/N``. Trains longer
 than a few gates lose this coherence to the static ZZ between the qubit and
-``v``, which shifts ``v`` while the qubit is excited.
+``v``, which shifts ``v`` while the qubit is excited. The shortest train
+must keep ``N |theta|`` below ``pi / 2``, where ``sin`` is single valued; a
+first train of one gate does so for any leak below 90 degrees.
 """
 
 from __future__ import annotations
@@ -58,11 +64,14 @@ class ExperimentPlan:
         Ramsey delays in ns. A zero delay is always added as the phase
         reference, and each delay is read in both quadratures.
     victims : bool, default=False
-        Run the victim experiment on every coupling neighbour.
+        Run the victim experiment on the gate qubit's neighbours. An
+        environment runs it for tasks with cancellation knobs only.
     victim_gates : tuple of int, default=(1, 4)
         Numbers ``N`` of phase-aligned gates in the victim experiment. Longer
         trains, such as ``(1, 4, 16)``, suit chips whose static ZZ is well
         below ``1 / (2 pi N T)``, such as chips with parked tunable couplers.
+        The shortest train sets the largest leak that the estimate resolves,
+        ``|theta| < pi / (2 N)``.
     leakage : tuple of int, default=()
         Values of ``n`` of the leakage ladder ``SX^(4n)``; empty skips it.
     shots : int, default=256
@@ -104,7 +113,7 @@ class ExperimentPlan:
         """
         ramsey = 2 * (len(self.ramsey) + 1) if self.ramsey else 0
         return (len(self.amplitude) + len(self.drag) + ramsey + len(self.leakage)
-                + (2 * len(self.victim_gates) * victims if self.victims else 0))
+                + ((2 * len(self.victim_gates) + 1) * victims if self.victims else 0))
 
     def circuit_count(self, victims: int = 0) -> int:
         """Number of circuits per qubit, each run ``shots`` times.
@@ -116,7 +125,7 @@ class ExperimentPlan:
         """
         ramsey = 4 * (len(self.ramsey) + 1) if self.ramsey else 0
         return (2 * len(self.amplitude) + 2 * len(self.drag) + ramsey + len(self.leakage)
-                + (4 * len(self.victim_gates) * victims if self.victims else 0))
+                + ((4 * len(self.victim_gates) + 2) * victims if self.victims else 0))
 
 
 class _Recorder:
@@ -177,6 +186,9 @@ def _ramsey(start: Evolution, record: _Recorder, qubit: str, delays: Sequence[fl
 
 def _victim(start: Evolution, record: _Recorder, qubit: str, victim: str, gates: Sequence[int],
             step: float) -> np.ndarray:
+    """Return the reference pair, then the two quadrature pairs of each train."""
+    reference = (record(start.branch().apply(PREP, PREP), victim)
+                 - record(start.branch().apply(PREP, VirtualZ(victim, math.pi), PREP), victim))
     values = np.zeros((len(gates), 4))
     for quarter in range(4):
         evolution = start.branch().apply(VirtualZ(victim, quarter * math.pi / 2), PREP)
@@ -186,7 +198,8 @@ def _victim(start: Evolution, record: _Recorder, qubit: str, victim: str, gates:
                 values[gates.index(count), quarter] = record(evolution, victim)
             if count < max(gates):
                 evolution.apply(VirtualZ(qubit, step))
-    return np.stack([values[:, 0] - values[:, 2], values[:, 1] - values[:, 3]], axis=1)
+    pairs = np.stack([values[:, 0] - values[:, 2], values[:, 1] - values[:, 3]], axis=1)
+    return np.concatenate([[reference], pairs.ravel()])
 
 
 def _leakage(start: Evolution, record: _Recorder, qubit: str, ladder: Sequence[int]) -> np.ndarray:
@@ -221,10 +234,21 @@ def run_experiments(processor: Any, qubit: str, knobs: Any, plan: ExperimentPlan
     victims : sequence of str, optional
         Neighbours probed by the victim experiment.
     victim_knobs : mapping, optional
-        Settings of each victim's preparation gate.
+        Settings of each victim's preparation gate, required for every
+        victim when ``plan.victims`` is set.
     shots : int or None, default=None
         Repetitions per circuit; ``None`` uses ``plan.shots``.
+
+    Returns
+    -------
+    dict
+        Pair signals of each experiment. ``"victim:<label>"`` holds the
+        reference pair, then the two quadrature pairs of each train.
     """
+    victim_knobs = dict(victim_knobs or {})
+    missing = [v for v in victims if v not in victim_knobs] if plan.victims else []
+    if missing:
+        raise ValueError(f"victim_knobs needs the preparation settings of {missing}.")
     record = _Recorder(processor, plan.shots if shots is None else shots, rng)
     gates = {"sx": (qubit, knobs)}
     devices = processor.patch_devices(qubit, [(qubit, knobs)])
@@ -242,7 +266,7 @@ def run_experiments(processor: Any, qubit: str, knobs: Any, plan: ExperimentPlan
         out["leakage"] = _leakage(start, record, qubit, plan.leakage)
     if plan.victims:
         for victim in victims:
-            prep = (victim_knobs or {})[victim]
+            prep = victim_knobs[victim]
             # The victim's preparation runs on the gate's patch; its leaks onto other devices are dropped.
             patch_devices = devices if victim in devices else (*devices, victim)
             evolution = processor.evolution(patch_devices, {"sx": (qubit, knobs), "prep": (victim, prep)})

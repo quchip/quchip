@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -15,7 +16,9 @@ from quchip.rl.readout import ReadoutModel
 
 __all__ = ["GateKnobs", "Processor"]
 
-_TRANSFER_PROBE = 0.05  # GHz offset used to check that the signal chain is flat in frequency
+# GHz offsets at which the signal chain must match its transfer at the reference. Their ratios are far from
+# small rationals, so a flat chain cannot be faked by a delay below about 30 us.
+_TRANSFER_PROBES = (-0.3719, -0.0613, 0.0291, 0.2177)
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,8 @@ def _require_supported(chip: Any) -> None:
     """Raise if the chip breaks an assumption of the patch engine."""
     from quchip.approximations import RWA
     from quchip.control.drive import ChargeDrive
+    from quchip.control.equipment import CrosstalkMatrix
+    from quchip.control.signal import Crosstalk, Delay
 
     if not isinstance(chip.approximation, RWA):
         raise ValueError("The processor needs a chip with the RWA approximation, so that the static Hamiltonian "
@@ -79,9 +84,66 @@ def _require_supported(chip: Any) -> None:
         if type(line) is not ChargeDrive:
             raise ValueError(f"Line {line.label!r} is a {type(line).__name__}; the processor supports ChargeDrive "
                              "lines only.")
+    delays: dict[type, str] = {Delay: "delta_t", Crosstalk: "delay", CrosstalkMatrix: "delay"}
     for transform in equipment.signal_chain:
         if not transform.linear_time_invariant:
             raise ValueError(f"Signal-chain transform {type(transform).__name__} is not linear and time-invariant.")
+        name = delays.get(type(transform))
+        if name is not None and np.any(np.asarray(getattr(transform, name), dtype=float) != 0.0):
+            raise ValueError(f"Signal-chain transform {type(transform).__name__} delays a line; the processor "
+                             "places each gate in its own time slot and supports chains without delays.")
+
+
+def _match_frequencies(chip: Any, targets: Mapping[str, float], *, tolerance: float = 1e-10,
+                      iterations: int = 50) -> Any:
+    """Return the chip with bare frequencies set so that its dressed 0-1 frequencies equal ``targets``.
+
+    The dressed frequencies are those of the one-excitation space. Broyden's
+    method (Broyden, Math. Comp. 19, 577 (1965)) starts from the identity
+    Jacobian, which is exact without couplings, and converges in a few steps
+    even for strongly mixed pairs, where the plain update ``bare += target -
+    dressed`` slows to a contraction of ``1 - 2 sin^2(theta)`` per step for a
+    mixing angle ``theta``.
+
+    Parameters
+    ----------
+    chip : Chip
+        Chip whose device frequencies are adjusted.
+    targets : mapping
+        Dressed 0-1 frequency of each device to adjust, in GHz.
+    tolerance : float, default=1e-10
+        Largest remaining frequency error in GHz.
+    iterations : int, default=50
+        Largest number of dressings.
+    """
+    from quchip import ExcitationCutoff
+
+    labels = list(targets)
+    goal = np.array([float(targets[d]) for d in labels])
+
+    def dressed(values: np.ndarray) -> tuple[Any, np.ndarray]:
+        candidate = chip.with_params({f"{d}.freq": float(v) for d, v in zip(labels, values)})
+        single = candidate.with_space(ExcitationCutoff(1))
+        return candidate, np.array([float(single.freq(d)) for d in labels])
+
+    bare = np.array([float(chip.parameters[f"{d}.freq"]) for d in labels])
+    candidate, values = dressed(bare)
+    inverse = np.eye(len(labels))
+    for _ in range(iterations):
+        residual = goal - values
+        if np.max(np.abs(residual)) < tolerance:
+            return candidate
+        step = inverse @ residual
+        bare = bare + step
+        candidate, new_values = dressed(bare)
+        change = new_values - values
+        values = new_values
+        projected = step @ inverse
+        denominator = float(projected @ change)
+        if abs(denominator) > 1e-300:
+            inverse = inverse + np.outer(step - inverse @ change, projected) / denominator
+    raise RuntimeError("The frequency renormalization did not converge; two devices may be too strongly mixed to "
+                       "assign their dressed frequencies.")
 
 
 class Processor:
@@ -89,17 +151,17 @@ class Processor:
 
     The processor keeps a private *true* chip. Each gate is simulated on the
     patch of its qubit: the qubit, its coupling neighbours within ``hops``,
-    and further devices that the gate's tones reach strongly enough to
-    matter. Patches keep the product labels with at most ``excitations``
-    total excitations.
+    and further devices that the gate reaches strongly enough to matter,
+    through its tones or through their mixing with the patch. Patches keep
+    the product labels with at most ``excitations`` total excitations.
 
     Parameters
     ----------
     chip : Chip
         True chip. It must use the RWA approximation, have one
         :class:`~quchip.ChargeDrive` line per calibrated qubit, local collapse
-        channels, and a signal chain of linear, time-invariant transforms
-        without delays.
+        channels, and a signal chain of linear, time-invariant transforms whose
+        transfer does not depend on frequency, which excludes delays.
     readout : ReadoutModel or None, default=None
         Readout errors. ``None`` reads without error.
     drift : Drift or None, default=None
@@ -109,8 +171,12 @@ class Processor:
     excitations : int, default=3
         Excitation cutoff of the patches. Three keeps a leaked target with one
         excited spectator.
-    substeps : int, default=4
-        Pulse substeps between which decoherence is applied.
+    substeps : int, default=5
+        Pulse substeps between which decoherence is applied. Avoid substeps
+        that last a whole number of anharmonicity periods ``1 / |alpha|``:
+        the dissipator terms that couple the 0-1 and 1-2 coherences then add
+        up over the substeps instead of averaging out. Five substeps of a
+        40 ns gate last 2.4 periods at ``|alpha| = 0.3`` GHz.
     duration : float, default=40.0
         Gate duration in ns.
     sigmas : float, default=3.0
@@ -118,12 +184,14 @@ class Processor:
     options : dict or None, default=None
         QuTiP solver options for pulse segments.
     victim_threshold : float, default=1e-5
-        Squared leaked rotation angle in rad**2 above which a device outside
-        the ``hops`` neighbourhood joins a gate's patch. A spectator rotation
-        of this size costs about ``threshold / 18`` of average gate fidelity.
+        Squared angle in rad**2 above which a device outside the ``hops``
+        neighbourhood joins a gate's patch: the rotation that the gate's
+        tones leak onto it, or the part of its mixing with a patch device
+        that the gate drives or changes. Leaving out a device with a rotation
+        of this size costs about ``threshold / 4`` of average gate fidelity.
     max_devices : int, default=5
         Largest patch. The ``hops`` neighbourhood is always kept; further
-        devices join in order of their leaked rotation until the cap.
+        devices join in order of their squared angle until the cap.
 
     Notes
     -----
@@ -132,11 +200,12 @@ class Processor:
     a device at the patch boundary would lose the shift from its outer
     neighbours, of order ``g**2 / Delta``. Static ZZ with devices outside the
     patch is not included, and tones on lines of devices outside the patch
-    are dropped; :meth:`oracle` reports the largest dropped rotation.
+    are dropped; :meth:`oracle` reports the largest squared angle of a
+    dropped device as ``dropped_leak``.
     """
 
     def __init__(self, chip: Any, *, readout: ReadoutModel | None = None, drift: Drift | None = None,
-                 hops: int = 1, excitations: int = 3, substeps: int = 4, duration: float = 40.0,
+                 hops: int = 1, excitations: int = 3, substeps: int = 5, duration: float = 40.0,
                  sigmas: float = 3.0, options: Mapping[str, Any] | None = None,
                  victim_threshold: float = 1e-5, max_devices: int = 5) -> None:
         _require_supported(chip)
@@ -170,6 +239,8 @@ class Processor:
         self._patches: dict[tuple[str, tuple[str, ...]], Patch] = {}
         self._solved: dict[tuple[Any, ...], SolvedSegment] = {}
         self._frequencies: dict[str, float] | None = None
+        self._mixing: dict[tuple[str, str | None], dict[str, complex]] = {}
+        self._spaces: dict[int, Any] = {}
         self._drift_state: dict[str, list[np.ndarray]] | None = None
         self._offsets = {"frequency": np.zeros(len(self.qubits)), "amplitude": np.zeros(len(self.qubits)),
                          "common_amplitude": np.zeros(1), "t1": np.zeros(len(self.qubits))}
@@ -234,6 +305,8 @@ class Processor:
         self._patches = {}
         self._solved = {}
         self._frequencies = None
+        self._mixing = {}
+        self._spaces = {}
         self._transfers: dict[str, dict[str, complex]] = {}
         self.version = getattr(self, "version", -1) + 1
 
@@ -292,6 +365,39 @@ class Processor:
             self._frequencies = {d.label: float(single.freq(d.label)) for d in self._base.devices}
         return dict(self._frequencies)
 
+    def _admixtures(self, device: str, target: str | None = None) -> dict[str, complex]:
+        """Relative amplitude of each moved excitation in a dressed state of the whole chip.
+
+        The state is the dressed single excitation of ``device``, or with
+        ``target`` also excited the dressed pair. The amplitude of the bare
+        state in which ``device``'s excitation sits on ``d`` instead is
+        returned for every other ``d``, relative to the bare component of the
+        state itself.
+        """
+        key = (device, target)
+        if key not in self._mixing:
+            from quchip import ExcitationCutoff
+
+            excited = {device: 1} if target is None else {device: 1, target: 1}
+            space = self._spaces.get(len(excited))
+            if space is None:
+                space = self._spaces[len(excited)] = self.chip.with_space(ExcitationCutoff(len(excited)))
+            labels = [d.label for d in self._base.devices]
+            dims = tuple(int(d) for d in space.dims)
+            with warnings.catch_warnings():
+                # Near-degenerate labels warn; the amplitudes still bound the mixing, which is all this needs.
+                warnings.simplefilter("ignore")
+                vector = np.asarray(space.state(excited).full()).reshape(-1)
+
+            def component(levels: Mapping[str, int]) -> complex:
+                return complex(vector[int(np.ravel_multi_index(tuple(levels.get(d, 0) for d in labels), dims))])
+
+            main = component(excited)
+            scale = main.conjugate() / abs(main) ** 2
+            moved = {} if target is None else {target: 1}
+            self._mixing[key] = {d: component({**moved, d: 1}) * scale for d in labels if d not in excited}
+        return dict(self._mixing[key])
+
     def transfer(self, line: str) -> dict[str, complex]:
         """Return the delivered complex amplitude on each line per unit programmed on ``line``.
 
@@ -307,8 +413,8 @@ class Processor:
             equipment = self.chip.control_equipment
             reference = 5.0
             values = {k: complex(v) for k, v in equipment.tone_transfer(line, reference).items()}
-            for probe in (reference - _TRANSFER_PROBE, reference + _TRANSFER_PROBE):
-                other = {k: complex(v) for k, v in equipment.tone_transfer(line, probe).items()}
+            for offset in _TRANSFER_PROBES:
+                other = {k: complex(v) for k, v in equipment.tone_transfer(line, reference + offset).items()}
                 if set(other) != set(values) or any(abs(other[k] - values[k]) > 1e-9 * max(1.0, abs(values[k]))
                                                     for k in values):
                     raise ValueError("The signal chain transfer depends on frequency (for example through a "
@@ -364,13 +470,49 @@ class Processor:
                     leaks[device] = max(leaks.get(device, 0.0), angle)
         return leaks
 
+    def _reach(self, members: set[str], gates: Sequence[tuple[str, GateKnobs]]) -> dict[str, float]:
+        """Squared angle in rad**2 by which each device outside ``members`` takes part in the gates.
+
+        Besides the tones leaked onto its line, a device ``d`` takes part
+        through its mixing with a member ``p``, of relative amplitude ``a``.
+        For ``p`` a gate qubit, the gate's drive on ``p`` also drives ``d``,
+        with ``a`` times its amplitude. For another member, the gate moves
+        ``a`` to its value ``a1`` with the gate qubit excited, as when a
+        coupling path from ``p`` to ``d`` runs through the gate qubit, and
+        leaves up to ``|a1 - a|**2`` of population behind, which counts as
+        ``4 |a1 - a|**2``. Both are suppressed by the gate's spectrum at the
+        splitting of ``p`` and ``d``.
+        """
+        reach = {d: a for d, a in self._leaks(gates).items() if d not in members}
+        frequencies = self.frequencies()
+        sigma = self.duration / (2.0 * self.sigmas)
+        for gate_qubit, knobs in gates:
+            line = self.lines[gate_qubit]
+            rotation = self._leaked_angle(gate_qubit, self.delivered(gate_qubit, knobs).get(line, 0.0),
+                                          knobs.frequency) ** 2
+            for p in members:
+                alone = self._admixtures(p)
+                paired = None if p == gate_qubit else self._admixtures(p, gate_qubit)
+                for d, amplitude in alone.items():
+                    if d in members:
+                        continue
+                    window = math.exp(-((2.0 * math.pi * (frequencies[p] - frequencies[d]) * sigma) ** 2))
+                    if paired is None:
+                        angle = rotation * abs(amplitude) ** 2 * window
+                    else:
+                        angle = 4.0 * abs(paired[d] - amplitude) ** 2 * window
+                    reach[d] = max(reach.get(d, 0.0), angle)
+        return reach
+
     def patch_devices(self, qubit: str, gates: Sequence[tuple[str, GateKnobs]] = ()) -> tuple[str, ...]:
         """Return the devices of a patch, in chip order.
 
         The patch keeps ``qubit``, the gate qubits and the neighbourhood of
-        ``qubit`` within ``hops``. Other devices on which the gates' tones
-        drive a squared rotation angle above ``victim_threshold`` join in
-        order of that angle, up to ``max_devices``.
+        ``qubit`` within ``hops``. Other devices join one at a time, largest
+        first, while they act on the patch with a squared angle above
+        ``victim_threshold``, up to ``max_devices``: through the gates' tones
+        on their lines, or through a mixing with a patch device that the
+        gates drive or change within their bandwidth.
 
         Parameters
         ----------
@@ -380,13 +522,12 @@ class Processor:
             Gates played on the patch.
         """
         members = {qubit, *self.neighbours(qubit, self.hops), *(gate_qubit for gate_qubit, _ in gates)}
-        leaks = self._leaks(gates)
-        ranked = sorted((angle, device) for device, angle in leaks.items()
-                        if device not in members and angle > self.victim_threshold)
-        for _angle, device in reversed(ranked):
-            if len(members) >= self.max_devices:
+        while len(members) < self.max_devices:
+            ranked = sorted((angle, device) for device, angle in self._reach(members, gates).items()
+                            if angle > self.victim_threshold)
+            if not ranked:
                 break
-            members.add(device)
+            members.add(ranked[-1][1])
         return tuple(d.label for d in self._base.devices if d.label in members)
 
     def patch(self, devices: Sequence[str]) -> Patch:
@@ -397,7 +538,7 @@ class Processor:
         devices : sequence of str
             Patch devices.
         """
-        from quchip import ChargeDrive, ExcitationCutoff
+        from quchip import ChargeDrive
         from quchip.chip.partition import internal_couplings, sub_chip
 
         devices = tuple(d.label for d in self._base.devices if d.label in set(devices))
@@ -410,14 +551,7 @@ class Processor:
         if lines:
             sub.wire(*lines)
         targets = self.frequencies()
-        for _ in range(30):
-            single = sub.with_space(ExcitationCutoff(1))
-            errors = {d: targets[d] - float(single.freq(d)) for d in devices}
-            if max(abs(e) for e in errors.values()) < 1e-10:
-                break
-            sub = sub.with_params({f"{d}.freq": float(sub.parameters[f"{d}.freq"]) + errors[d] for d in devices})
-        else:
-            raise RuntimeError("The patch frequency renormalization did not converge.")
+        sub = _match_frequencies(sub, {d: targets[d] for d in devices})
         patch = Patch(sub, self.excitations, self.options)
         self._patches[key] = patch
         return patch
@@ -489,7 +623,10 @@ class Processor:
 
         ``error`` is the gauge-optimized coherent infidelity on the code space
         plus the frame term; it excludes decoherence, which the knobs cannot
-        change. ``total`` and ``coherence_floor`` include decoherence.
+        change. ``total`` is the open-system error of the gate over its
+        duration, without the frame term, and ``coherence_floor`` the error of
+        an idle of the same duration against the static evolution in the
+        true frame, which no setting changes.
 
         Parameters
         ----------
@@ -518,8 +655,7 @@ class Processor:
         frequencies = dict(true, **{qubit: float(knobs.frequency)})
         metrics = gate_metrics(patch, solved, qubit, tuple(spectators), frequencies, true_frequencies=true,
                                angle=angle, total=total)
-        outside = [a for d, a in self._leaks([(qubit, knobs)]).items() if d not in patch.devices]
-        metrics["dropped_leak"] = max(outside, default=0.0)
+        metrics["dropped_leak"] = max(self._reach(set(patch.devices), [(qubit, knobs)]).values(), default=0.0)
         metrics["detuning"] = detuning
         metrics["frame"] = frame_error(detuning, reference_time)
         metrics["error"] = metrics["coherent"] + metrics["frame"]

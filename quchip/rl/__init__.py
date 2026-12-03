@@ -68,6 +68,13 @@ def _require_gymnasium() -> Any:
     return gymnasium
 
 
+try:
+    _require_gymnasium()
+except ImportError:
+    # A star import resolves every name of __all__; keep it working without the extra.
+    __all__ = [name for name in __all__ if name not in _ENV_NAMES]
+
+
 def __getattr__(name: str) -> Any:
     if name in _ENV_NAMES:
         from quchip.rl import env
@@ -84,13 +91,13 @@ def _register() -> None:
         return
     from quchip.rl.env import TASKS
 
-    for name, task in TASKS.items():
+    for name in TASKS:
         for suffix, reward in (("", "measured"), ("-Oracle", "oracle")):
             env_id = f"quchip/{name}{suffix}-v0"
             if env_id not in gymnasium.registry:
+                # No TimeLimit: the environment truncates at its own task's max_steps, which follows overrides.
                 gymnasium.register(id=env_id, entry_point="quchip.rl.env:CalibrationEnv",
-                                   kwargs={"task": name, "reward": reward},
-                                   max_episode_steps=task.max_steps)
+                                   kwargs={"task": name, "reward": reward})
 
 
 _register()

@@ -41,7 +41,7 @@ Output:
 ```text
 (1, 26) (1, 3)
 {'amplitude': (0, 6), 'drag': (6, 12), 'ramsey': (12, 22), 'knobs': (22, 25), 'time': (25, 26)}
-true error 1.71e-02, estimated 1.75e-02
+true error 1.71e-02, estimated 1.73e-02
 ```
 
 An observation has one row per calibrated qubit. Its columns hold the pair
@@ -52,9 +52,12 @@ about 1/2, so preparation and readout errors cancel to first order. An action
 is one row of knob changes in `[-1, 1]` per qubit; a value `a` moves a knob by
 `scale * sign(a) * |a|**3`, which keeps fine steps near zero.
 
-`info` reports the true errors of every calibrated qubit: `error` is the
-coherent error of the gate and its frame, `estimated_error` is what the
-experiments infer, and `total` adds decoherence, which no setting removes.
+`info` reports the true errors of every calibrated qubit. `error` is the
+coherent error of the gate plus that of its frame over a 1 µs idle, and
+`estimated_error` is what the experiments infer. `total` is the open-system
+error of the gate over its 40 ns, decoherence included and the frame term
+left out, and `coherence_floor` is the error of an idle of the same length,
+which no setting removes.
 
 ## Change settings in physical units
 
@@ -79,21 +82,24 @@ Output:
 ```text
 {'amplitude': '0.0003', 'drag': '0.1', 'frequency': '0.0001'}
 {'amplitude': '+0.0002', 'drag': '-0.05', 'frequency': '+0'}
-reward -0.020, true error 1.82e-02
+reward -0.025, true error 1.82e-02
 ```
 
-The reward is the change of `-log10` of the error, so a change that raises
-the error, as this guess does, earns a negative reward, and the rewards of an
-episode add up to the change between its first and last errors.
+The reward is the change of the potential `-log10(max(e, 1e-5))`, where `e`
+is the estimated error; the `-Oracle-v0` variants use the true error and a
+floor of `1e-6`. A change that raises the error, as this guess does, earns a
+negative reward, and the rewards of an episode add up to the change of the
+potential between its first and last steps.
 
 ## Calibrate with a conventional model
 
 `ConventionalCalibration` is the textbook procedure: it estimates the rotation
 error, phase error, frame detuning and crosstalk from each observation and
 takes a Newton step. Its Jacobian comes from the nominal chip, which has the
-design anharmonicity, no crosstalk and the coarse frequencies; it never reads
-the true chip. `evaluate()` runs a policy over chips from the test stream and
-summarizes the true errors.
+design anharmonicity, no crosstalk and the qubit frequencies of a coarse
+spectroscopy, off by about 200 kHz; it never reads the true chip. `evaluate()`
+runs a policy over chips of the test split, which `reset()` draws from a
+stream disjoint from the training chips, and summarizes the true errors.
 
 ```python
 from quchip.rl import CalibrationEnv, ConventionalCalibration, ZeroPolicy, evaluate
@@ -113,7 +119,7 @@ Output:
 
 ```text
 ZeroPolicy               1.4e-01 9.9e-02 2.0e-01 | steps to success [nan nan nan]
-ConventionalCalibration  7.7e-06 3.1e-05 1.6e-05 | steps to success [2. 5. 2.]
+ConventionalCalibration  7.3e-07 6.1e-07 2.6e-06 | steps to success [2. 5. 2.]
 ```
 
 ## Cancel crosstalk on a crowded chip
@@ -125,7 +131,9 @@ gate then rotates its neighbours, and the agent can play cancellation tones
 on their lines. The victim experiment prepares each neighbour on the equator
 at four phases, plays the gate 1, 4 and 16 times, and reads the neighbour.
 Virtual Z rotations between the gates keep the leaked rotations in step, so
-the signals grow with the number of gates.
+the signals grow with the number of gates. The first value of each victim
+signal is a reference pair that measures the scale of the neighbour's
+signals.
 
 ```python
 env = CalibrationEnv("CrosstalkCancel")
@@ -141,8 +149,8 @@ Output:
 
 ```text
 {'amplitude': 0, 'drag': 1, 'frequency': 2, 'cancel0.re': 3, 'cancel0.im': 4, 'cancel1.re': 5, 'cancel1.im': 6}
-q0 [ 0.043 -0.066  0.139 -0.131  0.41  -0.461]
-q2 [-0.002 -0.039 -0.053 -0.227 -0.264 -0.674]
+q0 [ 0.977  0.041 -0.08   0.145 -0.107  0.41  -0.436]
+q2 [ 0.943 -0.051 -0.045 -0.059 -0.197 -0.275 -0.691]
 true error 2.61e-02
 ```
 
@@ -155,19 +163,19 @@ print(errors(result["initial_error"][:, 0]), "->", errors(result["final_error"][
 Output:
 
 ```text
-3.4e-01 2.0e-02 1.4e-02 -> 1.5e-05 1.5e-05 1.8e-05
+3.4e-01 2.0e-02 1.4e-02 -> 1.6e-05 9.5e-06 1.4e-05
 ```
 
-Without the cancellation tones the leaked rotations alone would hold the
-error above the success threshold of `1e-4`; the conventional calibration
-sets the tones from the victim signals.
+On about nine chips in ten, the leaked rotations alone would hold the true
+error above the task's success threshold, `Task.success_error = 1e-4`; the
+conventional calibration sets the tones from the victim signals.
 
 ## Track drift
 
 `DriftTracking` starts from a calibrated gate and advances ten minutes of lab
-time per step. The qubit frequency, the line gain and `T1` drift, and the
-reward is the potential of each step rather than its change, so an agent
-earns by keeping the error low.
+time per step. The qubit frequency, the line gain and `T1` drift. The reward
+of each step is its potential minus the potential of the floor, which is
+never positive, so an agent earns by keeping the error low.
 
 ```python
 for policy in (ZeroPolicy(), ConventionalCalibration()):
@@ -179,7 +187,7 @@ Output:
 
 ```text
 ZeroPolicy mean error 9.7e-04
-ConventionalCalibration mean error 1.5e-04
+ConventionalCalibration mean error 1.3e-04
 ```
 
 ## Define a task
@@ -204,17 +212,19 @@ print(env.qubits, observation.shape, env.action_space.shape)
 Output:
 
 ```text
-('q1', 'q2') (2, 38) (2, 7)
+('q1', 'q2') (2, 40) (2, 7)
 ```
 
 ## How the simulation works
 
 A `Processor` holds the true chip. It simulates each gate on a patch around
-its qubit, with the coupling neighbours and the devices that the gate's tones
-reach, and corrects the patch frequencies to those of the whole chip. Gates
-are solved once per setting and placed in circuits by phase rotations, and
-idles are exact solutions of the master equation. The oracle error compares
+its qubit, with the coupling neighbours and the devices that the gate reaches
+through its tones or through their mixing with the patch, and corrects the
+patch frequencies to those of the whole chip. Gates are solved once per
+setting and placed in circuits by phase rotations, and idles are exact
+solutions of the master equation. The oracle error compares
 the gate with the ideal SX on the target and its neighbours, after removing
 the static ZZ phase and the phases that virtual Z rotations track. PHYSICS.md
-§18 gives the model and the tests that validate it against whole-chip quchip
-solves.
+§18 gives the model and its checks: the engine against whole-circuit quchip
+solves on two-device chips, and the patch gates against quchip solves of
+whole lines of four and five devices and against a larger excitation cutoff.

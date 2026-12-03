@@ -14,7 +14,9 @@ Two freedoms are removed before comparison. A conjugation ``Z(a) G Z(-a)`` of
 the target is a change of frame that no circuit of the gate, virtual Z
 rotations and Z-basis measurements can observe. Constant Z phases of the
 spectators are free because a calibration tracks them with virtual Z
-rotations. Both are optimized in closed form.
+rotations. For each conjugation angle the spectator phases are optimal in
+closed form; a grid of 721 angles refined by a bounded scalar search finds the
+angle.
 """
 
 from __future__ import annotations
@@ -180,7 +182,9 @@ def gate_metrics(patch: Patch, solved: SolvedSegment, target: str, spectators: S
         spectator_phase = np.repeat(np.exp(1j * phases), 2)
         out["total"] = _channel_error(patch, indices, frame, g, spectator_phase,
                                       lambda rho: patch.pulse(rho, solved, 0.0, 0.0, dissipation=True))
-        out["coherence_floor"] = _channel_error(patch, indices, frame, np.diag(static), np.ones(d),
+        # The floor compares an idle with the static evolution in the true frame, so no setting changes it.
+        true_frame = _phases(patch, indices, true_frequencies or frequencies, duration)
+        out["coherence_floor"] = _channel_error(patch, indices, true_frame, np.diag(static), np.ones(d),
                                                 lambda rho: patch.idle(rho, duration))
     return out
 

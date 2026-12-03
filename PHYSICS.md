@@ -3721,8 +3721,10 @@ Hamiltonian that conserves the total excitation `N` and has no time-dependent
 terms, single-device collapse channels whose jump operators each change `N` by
 a fixed amount, one plain `ChargeDrive` per calibrated qubit, and a signal
 chain of linear time-invariant transforms whose transfer does not depend on
-frequency. It rejects delays, because a delayed copy would overlap the next
-gate. Each gate's tones are the programmed amplitudes times
+frequency. It rejects transforms that delay a line (`Delay`, and `Crosstalk`
+or `CrosstalkMatrix` with a nonzero delay), because a delayed copy would
+overlap the next gate, and it checks every other chain at four offsets of up
+to 0.37 GHz whose ratios are far from small fractions. Each gate's tones are the programmed amplitudes times
 `equipment.tone_transfer(line, f)`, so gains and crosstalk act on the
 delivered tones and are never visible to the agent.
 
@@ -3735,14 +3737,40 @@ amplitude `A` and width `σ` on a device detuned by `Δ` from the carrier is
 default, as an `ExcitationCutoff` (§17.6). Three leaves room for a target in
 level 1 with one excited neighbour and the transient excitation of a drive.
 
+A device `d` outside the neighbourhood also takes part through its mixing
+with a patch device `p`. Let `a` be the amplitude of the bare excitation of
+`d` in the whole chip's dressed excitation of `p`, relative to its main
+component. If `p` is the gate qubit, the gate drives `d` with `a` times its
+drive on `p`, so `θ_d² = θ² |a|²`. For another patch device, exciting the
+gate qubit moves `a` to `a₁`, its value in the dressed pair state, as when
+the coupling path from `p` to `d` runs through the gate qubit. A gate that is
+fast compared with the splitting leaves up to `|a₁ - a|²` of population
+behind, which counts as `θ_d² = 4 |a₁ - a|²`. Both are weighted by the gate's
+spectrum at the splitting, `exp(-(2π (f_p - f_d) σ)²)`, and ranked with the
+leaks. Dispersive mixing with an outer neighbour, which the gate leaves
+unchanged, adds nothing.
+
+On lines with fixed couplings of 2-4 MHz and the repeated plan of three
+frequencies, devices three hops apart share a design frequency. On 18 random
+lines of four and five devices (default `DevicePriors` with -30 to -20 dB of
+crosstalk and no decoherence), a fourth device joined the patch of the second
+or middle qubit on 6. With it, the patch gate's coherent error matches a
+solve of the whole chip, with the programmed tones through its signal chain,
+to `3.3×10⁻⁷`. Without it, the patch missed up to `1.2×10⁻⁴` on chips with a
+pair within 1 MHz. No device joins this way on the registered tasks, whose
+crowded chips park their couplers.
+
 A device at the patch boundary loses the frequency shift from its outer
-neighbours, of order `g²/Δ`. The processor removes this error. It iterates
-the bare frequencies of all patch devices until each patch-dressed 0-1
-frequency (others in 0) equals the full chip's, which comes from the `N = 1`
-sector of the whole chip. Static ZZ with devices outside the patch, the outer
+neighbours, of order `g²/Δ`. The processor removes this error. It solves for
+the bare frequencies of all patch devices by Broyden's method [broyden],
+starting from the identity Jacobian, until each patch-dressed 0-1 frequency
+(others in 0) equals the full chip's to `1e-10` GHz; the full chip's comes
+from its `N = 1` sector. The plain update `bare += target - dressed` contracts
+only by `1 - 2 sin²θ` per step for a pair with mixing angle `θ`, and stalls on
+strongly mixed pairs. Static ZZ with devices outside the patch, the outer
 neighbours' baths and tones on lines outside the patch stay out. The oracle
-reports the largest squared angle `θ²` left outside the patch as
-`dropped_leak`.
+reports the largest squared angle `θ²`, from tones or mixing, left outside
+the patch as `dropped_leak`.
 
 ### 18.2 Segments, placement and virtual Z
 
@@ -3750,7 +3778,7 @@ A gate is one segment: a `GaussianDRAG` envelope on each reached line, all at
 the carrier `f̂`. `f̂` is the gate qubit's frame frequency knob, and
 virtual-Z rotations and idles of that qubit refer to it. A segment is solved
 once for its settings, starting at `t = 0` with phase zero, as `m` lab-frame
-substep propagators on the retained labels (`m = 4` by default). Because the
+substep propagators on the retained labels (`m = 5` by default). Because the
 static Hamiltonian conserves `N` and every tone shares the carrier, a
 placement at time `τ` with accumulated virtual-Z phase `δ` is the conjugation
 
@@ -3762,9 +3790,19 @@ and a virtual Z by `θ` on a frame adds `θ` to `δ`. With collapse channels,
 decoherence enters between the coherent substeps by Strang splitting with the
 chip's own jump operators projected on the retained labels, the generator
 `P L P` of §17.6. On a two-qutrit chip with a decoherence effect of `2.8e-2` in
-trace distance, the split at `m = 4` differs from quchip's superoperator
-of the whole circuit by `2.5e-4` on the full state and `1.7e-5` on the
-computational block.
+trace distance, the split at `m = 5` differs from quchip's superoperator
+of the whole circuit by `3.9e-5` on the full state and `1.1e-5` on the
+computational block, and by `6.5e-6` and `4.2e-6` at `m = 8`.
+
+The full state converges only when a substep `T/m` is not a whole number of
+anharmonicity periods `1/|α|`. The ladder dissipator has terms that couple the
+0-1 and 1-2 coherences and oscillate at `α`; at such a substep they add up
+over the substeps instead of averaging out. For the 40 ns gate of that chip at
+`|α| = 0.3` GHz, `m = 2, 3, 4, 6` and `12` are such cases and leave `2.4e-4`
+to `3.6e-4` on the full state, mostly in coherences of level 2, while the
+computational block still converges. At `m = 4` this moves the oracle's
+`total` by `7e-6` of its value, against `1e-7` at `m = 5` and `8`. Five
+substeps last 2.4 periods.
 
 ### 18.3 Idles and the initial state
 
@@ -3780,7 +3818,9 @@ trace distance for idles from 10 ns to 20 µs.
 
 Circuits start in the stationary state of the patch's own idle Liouvillian:
 the null vector of the `q = 0` block, from one linear solve with the trace
-condition. With unequal thermal occupations on hybridized neighbours, a
+condition. When that state is not unique, as for a lossless device that no
+coupling links to a lossy one, the circuits start from the state that an idle
+of 50 times the slowest decay time reaches from the ground state. With unequal thermal occupations on hybridized neighbours, a
 product of local thermal states is not stationary and would relax during each
 circuit. Ramsey circuits run on the gate qubit's `hops` neighbourhood only,
 because the cost of the exact idle grows as the cube of the largest block.
@@ -3812,11 +3852,12 @@ duration to each code state beyond its device frequencies, the static ZZ
 between the target and an excited neighbour. The ZZ phase accrues whether or
 not the gate plays, so the gate is not charged for it.
 
-Two freedoms are optimized before the comparison, both in closed form over a
-trigonometric polynomial. A conjugation `Z(a) G Z(-a)` of the target is a
-change of frame that no circuit of the gate, virtual Z rotations and
-Z-basis measurements can observe. Constant Z phases of the neighbours are
-tracked by their own virtual Z rotations. The coherent error is Pedersen's
+Two freedoms are optimized before the comparison. A conjugation
+`Z(a) G Z(-a)` of the target is a change of frame that no circuit of the gate,
+virtual Z rotations and Z-basis measurements can observe; `a` comes from a
+grid of 721 angles refined by a bounded scalar search. Constant Z phases of
+the neighbours are tracked by their own virtual Z rotations; for each `a`
+they are optimal in closed form, each aligning one term of the trace. The coherent error is Pedersen's
 average infidelity [pedersen] `1 - (|Tr(G^† M)|² + Tr(M^† M)) / (d(d + 1))` of
 the closed propagator restricted to `C`, so leakage and population leaving `C`
 count once, through `Tr(M^† M)`. The frame error charges a frame off by
@@ -3824,27 +3865,41 @@ count once, through `Tr(M^† M)`. The frame error charges a frame off by
 `(2/3) sin²(π min(|Δ| T_ref, 1/2))`: exact up to `|Δ| = 1/(2 T_ref)` and
 monotone beyond, so it has no spurious minima on the knob range. The task
 reward uses `error = coherent + frame`. `total` is the error of the open
-Strang channel on the `d²` code-space inputs (Pedersen's channel form), and
+Strang channel of the gate on the `d²` code-space inputs (Pedersen's channel
+form); it covers the gate duration only, without the frame term. The
 `coherence_floor` is the error of an idle of the gate duration against the
-static evolution `D`. No setting can remove that floor.
+static evolution `D`, both in the frame of the true frequencies, so no
+setting changes it.
 
 ### 18.6 Experiments and estimators
 
 The experiments are paired ladders whose ideal outcomes are symmetric about
-1/2, so the difference of a pair is free of SPAM and readout contrast to first
-order (see `quchip.rl.experiments`). Rotation error `ε` comes from
+1/2, so the difference of a pair is free of preparation and readout offsets to
+first order (see `quchip.rl.experiments`). Its scale is not: a pair signal is
+`s e^{-γN}` times its two-level model after `N` gates, where `s` is the
+readout contrast times the polarization `1 - 2p` of a thermal population `p`,
+and `γ = T (1/T1 + 1/T2) / 2` is the decay per gate of a circuit that
+alternates between the poles and the equator. Rotation error `ε` comes from
 `SX^(4n+1)` against `SX^(4n+3)`. Phase error `δ` comes from a DRAG train with
-quadrature analysis. The frame detuning comes from Ramsey quadratures at zero
+quadrature analysis. For small errors every ladder entry is linear in the
+error, so a fit with a free scale identifies only `s ε` and slides to a low
+`s`. The fits therefore bound `s` between the measured scale of a two-gate
+circuit, the zero-delay Ramsey pair, and the readout contrast, and take `γ`
+from the measured `T1` and `T2`. They refine one ladder entry at a time: each
+longer entry joins the fit on a window around the previous estimate, narrower
+in proportion to its number of gates, so `ε` up to `0.5` cannot alias. The frame detuning comes from Ramsey quadratures at zero
 delay and at each delay of the plan, unwrapped as in robust phase estimation
 [kimmel]. For each neighbour `v`, the victim experiment prepares `v` on the
 equator at four azimuths and plays the gate `N` times, with a virtual Z by
 `a = 2π (f̂ - f_v) T` on the gate frame after each gate of duration `T`. That
 Z keeps the axis of the rotation that the gate's tones drive on `v` fixed in
 the frame of `v`, so the leaked angle `θ` adds up to `Nθ` and the shot noise
-of its estimate falls as `1/N`. The static ZZ between the qubit and `v` limits
-`N`: it turns `v` by `2π ζ N T` while the qubit is excited. The default trains
-have one and four gates; the crowded-chip tasks, whose ZZ is a few kHz, use
-one, four and sixteen. An optional `SX^(4n)` ladder with three-state
+of its estimate falls as `1/N`. A reference pair, two preparation pulses
+against two with a `π` virtual Z between them, measures the scale of the
+signals of `v`. The static ZZ between the qubit and `v` limits `N`: it turns
+`v` by `2π ζ N T` while the qubit is excited. The default trains have one and
+four gates; the crowded-chip tasks, whose ZZ is below 0.6 kHz, use one, four
+and sixteen. An optional `SX^(4n)` ladder with three-state
 readout tracks leakage. The estimators fit two-level models and never read the true chip. The estimated
 error charges `ε` and `δ` on `C` as `d (1 - F_pro) / (d + 1)`, and a
 neighbour rotation `θ` as
@@ -3887,16 +3942,25 @@ setting removes, of order `(g/Δ)²` times the spectral weight.
 With fixed couplings of 2-4 MHz this floor exceeds `1e-3` at 10-40 MHz
 detuning. At 50-100 MHz about half of the chips reach `1e-4` without
 cancellation, and on others the floor itself is near `1e-4`. The
-`CrosstalkCancel` and `ChipCalibration-8q` tasks therefore model tunable
-couplers parked at a residual exchange of 50-200 kHz, with neighbours 15-40
-MHz away and -35 to -20 dB of crosstalk. On chips drawn from these
-distributions, the oracle optimum of the middle qubit of `CrosstalkCancel`
-was `2e-6` to `4e-5` (four chips), and without cancellation tones every one of
-32 chips stayed above `1e-4`, with a median of `8e-4`.
+`CrosstalkCancel` task therefore models tunable couplers parked at a residual
+exchange of 50-200 kHz, with neighbours 15-40 MHz away and -35 to -20 dB of
+crosstalk. On chips drawn from these distributions, the oracle optimum of the
+middle qubit was `2e-6` to `4e-5` (four chips). Without cancellation tones,
+the design gate corrected for the line gain, at the true frequency, has an
+error above `1e-4` on 29 of the 32 chips of the test split (seeds 0-31), with
+a median of `6.6e-4`, and on 31 of 32 chips of the training split, with a
+median of `5.2e-4`. On the three test chips below `1e-4`, optimizing the
+amplitude, DRAG and frequency lowered the error by less than 1 %.
+`ChipCalibration-8q` uses the same couplers and crosstalk on a ring of eight
+qubits whose design frequencies 5.00, 5.03, 5.06 and 5.09 GHz repeat, with a
+4 MHz spread. Most neighbours are about 30 MHz apart, and the two pairs where
+the pattern wraps are about 90 MHz apart: of 160 edges in 20 chips, 72 % are
+15-40 MHz apart and 23 % more than 80 MHz.
 
 [pedersen]: https://doi.org/10.1016/j.physleta.2007.02.069
 [kimmel]: https://doi.org/10.1103/PhysRevA.92.062315
 [gillespie]: https://doi.org/10.1103/PhysRevE.54.2084
+[broyden]: https://doi.org/10.1090/S0025-5718-1965-0198670-6
 
 [koch]: https://arxiv.org/abs/cond-mat/0703002
 [vool]: https://arxiv.org/abs/1610.03438
