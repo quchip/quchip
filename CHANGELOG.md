@@ -1032,6 +1032,14 @@ This file records notable user-visible changes to quchip.
   value was zero. On the dynamiqs backend, Hessians need
   `options={"gradient": dq.gradient.HigherOrder()}`.
   ([#238](https://github.com/quchip/quchip/pull/238))
+- On the dynamiqs backend, `options={"method": dq.method.LowRank(...)}`
+  solves the master equation, alone and in batches. Before, the PRNG key that
+  `LowRank` holds entered the cache key of the compiled solve and raised
+  `TypeError: unhashable type`. Arrays that a method or gradient holds are now
+  arguments of the compiled solve. A `LowRank` result with NaN or infinite
+  values raises, as an `Expm` result does. Saved states are full density
+  matrices.
+  ([#239](https://github.com/quchip/quchip/pull/239))
 
 #### Performance
 

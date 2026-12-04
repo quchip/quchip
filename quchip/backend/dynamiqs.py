@@ -1344,14 +1344,17 @@ class DynamiqsBackend(Backend):
         n_c_ops: int,
     ) -> Any:
         """Cache single or vmapped solves by static solver configuration and term counts.
-        JAX keys numerical arguments by pytree structure and shape; no physics values enter this key."""
+        JAX keys numerical arguments by pytree structure and shape; no physics values enter this key.
+        Arrays that the method or gradient holds, e.g. the PRNG key of ``LowRank``, are arguments
+        of the compiled solve."""
+        arrays, (method_static, gradient_static) = eqx.partition((method_obj, gradient), eqx.is_array)
         key = (
             "batch" if batched else "single",
             point_e_ops,
             solver_name,
             tuple(sorted(native_options.items())),
-            method_obj,
-            gradient,
+            method_static,
+            gradient_static,
             bool(has_e_ops),
             int(n_static),
             int(n_dynamic),
@@ -1360,13 +1363,10 @@ class DynamiqsBackend(Backend):
         cache = self._get_jit_solve_cache()
         fn = cache.get(key)
         if fn is not None:
-            return fn
-
-        kwargs: dict[str, Any] = {**native_options, "method": method_obj}
-        if gradient is not None:
-            kwargs["gradient"] = gradient
+            return partial(fn, arrays)
 
         def _solve(
+            method_arrays,
             static_ops,
             static_coeffs,
             dynamic_ops,
@@ -1376,6 +1376,11 @@ class DynamiqsBackend(Backend):
             state0,
             tarr,
         ):
+            method, gradient_mode = eqx.combine(method_arrays, (method_static, gradient_static))
+            kwargs: dict[str, Any] = {**native_options, "method": method}
+            if gradient_mode is not None:
+                kwargs["gradient"] = gradient_mode
+
             def native_solve(hamiltonian, jumps, observables, state):
                 if solver_name == "mesolve":
                     return dq.mesolve(hamiltonian, list(jumps), state, tarr, exp_ops=observables, **kwargs)
@@ -1395,6 +1400,9 @@ class DynamiqsBackend(Backend):
                         tuple(0 if op.ndim > 2 else None for op in dynamic_ops),
                         0 if state0.shape[0] > 1 else None, 0, 0 if point_e_ops else None, 0)
                 result_type = dq.MESolveResult if solver_name == "mesolve" else dq.SESolveResult
+                if isinstance(method, dq.method.LowRank):
+                    # LowRank returns its own result type, and vmap needs out_axes of the same type.
+                    result_type = dq.MESolveLowRankResult
                 return jax.vmap(solve_point, in_axes=axes, out_axes=(result_type.out_axes(), 0))(
                     static_ops, static_coeffs, dynamic_ops, dynamic_payloads, c_ops, e_ops, state0)
             rhs = self._assemble_modulated_rhs(
@@ -1405,7 +1413,7 @@ class DynamiqsBackend(Backend):
 
         jitted = jax.jit(_solve)
         cache[key] = jitted
-        return jitted
+        return partial(jitted, arrays)
 
     def _solve_kwargs(
         self, e_ops: list[Operator] | None, options: dict[str, Any] | None
@@ -1956,10 +1964,10 @@ class DynamiqsBackend(Backend):
         result: Any, solver: str, *, options: dict[str, Any] | None = None,
     ) -> SolverResult:
         """Convert a single dynamiqs ``Result`` into a :class:`SolverResult`."""
-        if isinstance(result.method, dq.method.Expm):
-            from quchip.backend._dynamiqs_status import expm_status, require_success
+        if isinstance(result.method, (dq.method.Expm, dq.method.LowRank)):
+            from quchip.backend._dynamiqs_status import finite_status, require_success
 
-            status = jtu.tree_map(jnp.atleast_1d, expm_status(result))
+            status = jtu.tree_map(jnp.atleast_1d, finite_status(result))
             result = require_success(result, status, ({},), single=True)
         # Keep the stacked ``QArray`` (shape ``(T, n, 1/n)``) intact rather than
         # exploding it into ``T`` separate states: the over-time extractors read
