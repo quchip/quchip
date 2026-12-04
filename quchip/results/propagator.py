@@ -27,7 +27,7 @@ from typing import Any
 import numpy as np
 
 from quchip.utils.constants import TWO_PI
-from quchip.utils.jax_utils import contains_tracer
+from quchip.utils.jax_utils import contains_tracer, squared_magnitude
 
 FRAMES = ("dressed", "lab", "integration")
 
@@ -201,7 +201,7 @@ def average_fidelity(matrix: Any, target: Any) -> Any:
         raise ValueError(f"The target has shape {target.shape}; the propagator has shape {matrix.shape}.")
     dimension = matrix.shape[0]
     kept = xp.real(xp.sum(xp.conj(matrix) * matrix))
-    overlap = xp.abs(xp.sum(xp.conj(target) * matrix)) ** 2
+    overlap = squared_magnitude(xp.sum(xp.conj(target) * matrix))
     return (kept + overlap) / (dimension * (dimension + 1))
 
 
@@ -237,7 +237,7 @@ def subspace_propagator(batch: Any, devices: tuple[str, ...], labels: tuple[tupl
         finals.append(backend.to_array(result._raw_final_state()).reshape(-1))
     xp = _namespace(vectors, finals)
     amplitudes = xp.conj(xp.stack(vectors)) @ xp.stack(finals).T
-    leakage = 1.0 - xp.sum(xp.abs(amplitudes) ** 2, axis=0)
+    leakage = 1.0 - xp.sum(squared_magnitude(amplitudes), axis=0)
     shift = xp.stack([xp.asarray(value, dtype=float) for value in shifts])
     matrix = (xp.exp(1j * TWO_PI * stop * shift)[:, None] * amplitudes
               * xp.exp(-1j * TWO_PI * start * shift)[None, :])

@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 
 from quchip.utils.constants import TWO_PI
-from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar, select_array_module
+from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar, select_array_module, squared_magnitude
 
 
 @dataclass(frozen=True)
@@ -199,7 +199,7 @@ def noise_contributions(elements: tuple[ReferenceElement, ...], frequency: Any, 
         if isinstance(element, ReferenceAmplifier):
             gain, added = element.gain, element.added_noise_density
         else:
-            gain = (xp.abs(xp.asarray(element(frequency))) ** 2 if isinstance(element, ReferenceFilter)
+            gain = (squared_magnitude(xp.asarray(element(frequency))) if isinstance(element, ReferenceFilter)
                     else element.eta)
             occupation = element.loss_occupation if isinstance(element, ReferenceFilter) else element.occupation
             added = (1 - gain) * (0.0 if occupation is None else occupation)

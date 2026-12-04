@@ -8,7 +8,9 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from quchip.utils.jax_utils import concrete_array_module, contains_tracer, is_jax_array, select_array_module
+from quchip.utils.jax_utils import (
+    concrete_array_module, contains_tracer, is_jax_array, select_array_module, squared_magnitude,
+)
 
 from quchip.utils.labeling import resolve_label
 
@@ -206,7 +208,7 @@ class ResonanceResult:
         """
         vectors, _ = self._eigensystem.modes()
         xp = concrete_array_module(vectors)
-        weights = xp.abs(vectors.T) ** 2
+        weights = squared_magnitude(vectors.T)
         return weights / xp.sum(weights, axis=1, keepdims=True)
 
     @property

@@ -38,7 +38,7 @@ from quchip.chip.sw import (
     pathway_attribution,
     sylvester_generator,
 )
-from quchip.utils.jax_utils import concrete_array_module, contains_tracer
+from quchip.utils.jax_utils import concrete_array_module, contains_tracer, squared_magnitude
 
 
 def _sw_dressed_transition(h: Any, lowering: Any, rows: np.ndarray, *, error: Any = None) -> tuple[Any, Any]:
@@ -52,7 +52,7 @@ def _sw_dressed_transition(h: Any, lowering: Any, rows: np.ndarray, *, error: An
     corrected = energies[rows] + xp.real(xp.sum(s[rows, :] * h[:, rows].T, axis=1))
     rotation = expm(-s) if contains_tracer(s) else scipy.linalg.expm(-s)
     states = rotation[:, rows]
-    weight = xp.abs(states[:, 0].conj() @ xp.asarray(lowering) @ states[:, 1]) ** 2
+    weight = squared_magnitude(states[:, 0].conj() @ xp.asarray(lowering) @ states[:, 1])
     return corrected[1] - corrected[0], weight
 
 
@@ -189,7 +189,7 @@ class ReductionMethod:
         indices = xp.asarray(labeling.indices)[rows]
         energies = xp.asarray(eigenvalues)[indices]
         states = xp.asarray(eigenvectors)[:, indices]
-        weight = xp.abs(states[:, 0].conj() @ xp.asarray(lowering) @ states[:, 1]) ** 2
+        weight = squared_magnitude(states[:, 0].conj() @ xp.asarray(lowering) @ states[:, 1])
         return energies[1] - energies[0], weight
 
     def residual_zz(self, ctx: DeviceReductionContext, pair_params: dict, a: str, b: str) -> Any | None:

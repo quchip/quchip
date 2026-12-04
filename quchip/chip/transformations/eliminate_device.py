@@ -37,7 +37,7 @@ import jax
 import numpy as np
 
 from quchip.backend import _backend_context
-from quchip.utils.jax_utils import concrete_array_module, contains_tracer
+from quchip.utils.jax_utils import concrete_array_module, contains_tracer, squared_magnitude
 from quchip.utils.values import DeferredValue
 from quchip.chip.couplings import Capacitive, TunableCapacitive
 from quchip.chip.effective import (
@@ -1179,8 +1179,8 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
                                   mode_label)
             for survivor in touching_labels:
                 row = basis_row(p_index, labels, dims, survivor)
-                effective_params[survivor]["purcell_rate"] += rate * abs(transformed[ground, row]) ** 2
-                effective_params[survivor]["kappa"] += rate * abs(in_energy[0, excited]) ** 2
+                effective_params[survivor]["purcell_rate"] += rate * squared_magnitude(transformed[ground, row])
+                effective_params[survivor]["kappa"] += rate * squared_magnitude(in_energy[0, excited])
 
     mode_owner = chip[mode_label] if local else numeric_mode
     for operator, rate, support, owner_label, name, _paths, owner in contributions:

@@ -56,6 +56,7 @@ from quchip.utils.jax_utils import (
     is_jax_namespace,
     maybe_concrete_scalar,
     raise_if,
+    squared_magnitude,
 )
 
 if TYPE_CHECKING:
@@ -289,7 +290,7 @@ def analyze_dispersive_readout(
         eps = xp.sqrt(n_photons * (half_kappa**2 + delta_0**2))
     delta_j = TWO_PI * (delta_r + frequencies - frequencies[0])
     alpha = -1j * eps / (half_kappa + 1j * delta_j)
-    photons = xp.abs(alpha) ** 2
+    photons = squared_magnitude(alpha)
 
     separation = xp.abs(alpha[1] - alpha[0])
     collected = efficiency * kappa_detected
@@ -358,9 +359,9 @@ def _resonator_linewidths(chip: "Chip", resonator: str, frequency: Any, drive: A
     vectors, _ = system.modes()
     vector = vectors[:, index]
     row = xp.asarray(problem.couplings, dtype=complex)[problem.plane_indices[0]]
-    emitted = xp.abs(row @ vector) ** 2 / xp.sum(xp.abs(vector) ** 2)
+    emitted = squared_magnitude(row @ vector) / xp.sum(squared_magnitude(vector))
     outbound, _ = _PortTransfers(chip, planes)(xp.reshape(xp.asarray(drive, dtype=float), (1,)))
-    return kappa, xp.abs(outbound[0, 0]) ** 2 * emitted
+    return kappa, squared_magnitude(outbound[0, 0]) * emitted
 
 
 def _require_passive_output(chip: "Chip", label: str) -> None:

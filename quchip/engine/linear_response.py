@@ -21,7 +21,7 @@ from quchip.engine.output_network import pad_mixing
 from quchip.engine.reference import ReferencePlane, cw_transfer
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import (
-    concrete_array_module, contains_tracer, maybe_concrete_scalar, raise_if, select_array_module,
+    concrete_array_module, contains_tracer, maybe_concrete_scalar, raise_if, select_array_module, squared_magnitude,
 )
 
 # Two ill-conditioned poles closer than this multiple of their round-off are not resolved.
@@ -127,7 +127,7 @@ def _build_vacuum_response_problem(
             shift = model.channel_block(index, 0, 0)[0, 0]
             kept = model.channel_block(index, 1, 1)
             block = block + 1j * (
-                xp.conj(shift) * kept - 0.5 * xp.abs(shift) ** 2 * identity - 0.5 * kept.conj().T @ kept
+                xp.conj(shift) * kept - 0.5 * squared_magnitude(shift) * identity - 0.5 * kept.conj().T @ kept
             )
         rows.append(model.channel_block(index, 0, 1)[0])
     inbound, outbound = _reference_transfers(model.references, frequencies)

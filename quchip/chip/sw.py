@@ -32,7 +32,7 @@ import numpy as np
 
 from quchip.engine.excitation import sector_eigh
 from quchip.engine.dressing import BareProductReference, Labeling, assign_rowwise_greedy, label_eigensystem
-from quchip.utils.jax_utils import concrete_array_module, contains_tracer, raise_if
+from quchip.utils.jax_utils import concrete_array_module, contains_tracer, raise_if, squared_magnitude
 
 if TYPE_CHECKING:
     from quchip.approximations import Approximation
@@ -427,7 +427,7 @@ def exact_mode_subspace(h: Any, labels: list[str], dims: tuple[int, ...], mode_l
             diagnostics.append(tuple(pair))
     rows = np.array([np.ravel_multi_index(occupation, dims) for occupation in diagnostics])
     xp = concrete_array_module(eigenvectors, labeling.indices)
-    weights = xp.abs(eigenvectors[rows]) ** 2
+    weights = squared_magnitude(eigenvectors[rows])
     best = xp.argmax(weights, axis=1)
     duplicate = xp.any(xp.triu(best[:, None] == best[None, :], k=1))
     ranked = xp.sort(weights, axis=1)

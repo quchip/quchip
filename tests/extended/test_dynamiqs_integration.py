@@ -159,3 +159,29 @@ def test_dropped_term_audit_survives_traced_coupling() -> None:
     assert "amp traced" in seen["summary"]
     assert "detuning traced" in seen["summary"]  # the maximizing entry depends on the traced coupling
     npt.assert_allclose(np.asarray(out), 0.04)  # 2 × the band's 2g max element
+
+
+@pytest.mark.validation
+def test_higher_order_gradient_gives_saved_population_hessians() -> None:
+    """With HigherOrder, a saved-population Hessian matches central differences of the gradient."""
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="q")
+    drive = ChargeDrive(target=qubit, label="drive")
+    chip = Chip(devices=[qubit], control_equipment=ControlEquipment(lines=[drive]), frame="rotating",
+                approximation=RWA(), backend="dynamiqs")
+    sequence = QuantumSequence(chip)
+    sequence.charge(qubit, envelope=Gaussian(duration=40.0, amplitude=0.029, sigmas=3), freq=qubit.freq)
+    times = jnp.linspace(0.0, 40.0, 9)
+    options = {"gradient": dynamiqs.gradient.HigherOrder()}
+
+    def excited(amplitude):
+        result = sequence.with_params({"pulse.0.amplitude": amplitude}).simulate(
+            tlist=times, initial_state={"q": 0}, options=options)
+        return result.population("q", level=1)[-1]
+
+    # The saved history starts in |0⟩, whose empty levels gave a NaN Hessian before.
+    slope_and_curvature = jax.jit(lambda amplitude: jax.jvp(jax.grad(excited), (amplitude,), (1.0,)))
+    step = 1e-4
+    _, curvature = slope_and_curvature(0.029)
+    upper, _ = slope_and_curvature(0.029 + step)
+    lower, _ = slope_and_curvature(0.029 - step)
+    npt.assert_allclose(curvature, (upper - lower) / (2 * step), rtol=1e-4)

@@ -40,7 +40,7 @@ from quchip.results.input_output import (
 )
 from quchip.results.steady_state import SteadyStateResult
 from quchip.sweep import Sweep, ZippedSweep, _axis_metadata, _iter_axis_points
-from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar
+from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar, squared_magnitude
 from quchip.utils.labeling import bare_label_from_mapping, resolve_label
 from quchip.utils.memory import fits_memory
 from quchip.engine.field_statistics import canonical as _canonical_matrix, normal_spectrum, propagate_noise
@@ -606,7 +606,7 @@ class VNA:
         field_rho = field @ rho
         mean = xp.trace(field_rho)
         intensity = xp.real(xp.einsum("ij,ij->", field.conj(), field_rho))
-        coherent_flux = xp.abs(mean) ** 2
+        coherent_flux = squared_magnitude(mean)
         from quchip.analysis.measurement import capture_noise
         components, _ = capture_noise(operating, self.chip.backend, (output_port,), carrier,
                                       xp.asarray(frequency_values))
