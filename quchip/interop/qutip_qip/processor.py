@@ -22,7 +22,7 @@ from . import from_qutip_qip
 
 if TYPE_CHECKING:
     from quchip.control.sequence import QuantumSequence
-    from quchip.gateset import GateSet
+    from quchip.gateset import PulseGateSet
 
 __all__ = ["ChipCompiler", "ChipProcessor"]
 
@@ -66,7 +66,7 @@ class ChipCompiler(GateCompiler):
 
     def __init__(self, num_qubits: int, params: dict[str, Any]) -> None:
         super().__init__(num_qubits, params=params)
-        self.gateset: GateSet = params["gateset"]
+        self.gateset: PulseGateSet = params["gateset"]
 
     def compile(self, circuit: Any, schedule_mode: Any = "ASAP", args: Any = None) -> tuple[dict, dict]:
         """Compile a circuit and return sampled pulse coefficients.
@@ -124,7 +124,7 @@ class _ChipModel:
     The chip owns the Hamiltonian, so the pulse labels carry a zero operator.
     """
 
-    def __init__(self, gateset: "GateSet") -> None:
+    def __init__(self, gateset: "PulseGateSet") -> None:
         self.num_qubits = len(gateset.qubits)
         self.dims: list[int] = []
         self.params: dict[str, Any] = {"gateset": gateset}
@@ -167,11 +167,11 @@ class ChipProcessor(ModelProcessor):
 
     Parameters
     ----------
-    gateset : GateSet
+    gateset : PulseGateSet
         Calibrated gate set.
     """
 
-    def __init__(self, gateset: "GateSet") -> None:
+    def __init__(self, gateset: "PulseGateSet") -> None:
         super().__init__(model=_ChipModel(gateset))
         self.gateset = gateset
         self._default_compiler = ChipCompiler
@@ -372,7 +372,7 @@ class ChipProcessor(ModelProcessor):
 
     def run_analytically(self, init_state: Any = None, qc: Any = None) -> Any:
         raise NotImplementedError("ChipProcessor integrates the chip with run_state; it has no "
-                                  "matrix-exponential run. GateSet.unitary() composes the gate propagators.")
+                                  "matrix-exponential run. PulseGateSet.unitary() composes the gate propagators.")
 
     def add_noise(self, noise: Any) -> None:
         raise NotImplementedError("Noise comes from the chip. Set T1, T2, and the other collapse channels on its "

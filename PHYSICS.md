@@ -3638,7 +3638,7 @@ and it combines with the residual of the halves as a vector of error-generator
 coefficients, not by adding norms. The gate set solves each rotary seed once,
 with the virtual-Z phases fitted, fits from the template and from the two best
 seeds, and keeps the lowest cost. A calibration that runs again from fitted
-knobs and keeps them screens no seeds. `GateSet.standard()` adds the seeds when
+knobs and keeps them screens no seeds. `PulseGateSet.standard()` adds the seeds when
 the target couples to another gate-set qubit, directly or through devices that
 are not gate-set qubits.
 
@@ -3659,7 +3659,7 @@ Inside `jax.jit`, the gate set solves each gate with fixed pulses, and each
 group of overlapping gates that no traced angle reaches, once outside the
 trace, so the compiled function holds only the algebra of the angles.
 
-`GateSet.run()` solves the schedule once and maps the final lab-frame
+`PulseGateSet.run()` solves the schedule once and maps the final lab-frame
 state with `e^{2πi F T}`, `W_c^†`, and the virtual-Z correction of
 §17.2. The qutip-qip processor of `quchip.interop.qutip_qip` integrates the same
 Hamiltonian in the gate set's frame with `qutip.mesolve`, returns to the lab
@@ -3696,7 +3696,7 @@ the check with the other qubits in level 1 are heuristics, not bounds, and
 
 ### 17.7 Bound values
 
-`GateSet.with_params()` evaluates the calibrated gates at other chip and pulse
+`PulseGateSet.with_params()` evaluates the calibrated gates at other chip and pulse
 values without a new calibration. The pulses keep their calibrated carriers,
 phases, virtual-Z corrections and timing, apart from the bound values. The
 dressed computational states and the idle eigensystem come from the bound

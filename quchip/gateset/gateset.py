@@ -156,7 +156,7 @@ def _without_couplings(chip: "Chip", devices: set[str]) -> "Chip":
 
 
 def _automatic_pairs(
-    gateset: "GateSet", *, echo: bool,
+    gateset: "PulseGateSet", *, echo: bool,
 ) -> tuple[list[tuple[str, str]], dict[tuple[str, str], Any], str]:
     """Return the CR pairs that standard() chooses, their CR plans, and a sentence that says how it chose them."""
     chip, qubits = gateset.chip, list(gateset.qubits)
@@ -267,7 +267,7 @@ class CircuitUnitary:
 
 @dataclass
 class CircuitRun:
-    """Result of :meth:`GateSet.run`.
+    """Result of :meth:`PulseGateSet.run`.
 
     Attributes
     ----------
@@ -359,7 +359,7 @@ def _psd_root(matrix: np.ndarray) -> np.ndarray:
 
 
 
-class GateSet:
+class PulseGateSet:
     """Calibrated native gates of a chip and the circuits built from them.
 
     Gate-set solves integrate in the rotating frame with tight tolerances and
@@ -461,11 +461,11 @@ class GateSet:
         self._calibrated_on: dict[tuple[str, tuple[str, ...]], str | None] = {}
         self._stale: dict[tuple[str, tuple[str, ...]], str] = {}
         # A gate set from with_params() keeps the gate set it came from, which holds the pulse structure and timing.
-        self._source: GateSet | None = None
+        self._source: PulseGateSet | None = None
         self._traced = False
         self._traced_chip = False
         self._carrier_bound: frozenset[tuple[str, tuple[str, ...]]] = frozenset()
-        self._frozen: tuple[Any, GateSet] | None = None
+        self._frozen: tuple[Any, PulseGateSet] | None = None
         self._checked: set[tuple[str, tuple[str, ...]]] = set()
         self._chip_paths: frozenset[str] = frozenset()
 
@@ -500,7 +500,7 @@ class GateSet:
         echo: bool = True,
         rotary: bool | None = None,
         **options: Any,
-    ) -> "GateSet":
+    ) -> "PulseGateSet":
         """Return a gate set with DRAG SX and X on each qubit and a ZX90 on each directed pair.
 
         One ``AutoChoiceWarning`` gives the qubits, pairs, and CR durations
@@ -542,7 +542,7 @@ class GateSet:
             to another gate-set qubit, directly or through devices that are
             not gate-set qubits, and the gate set has spectators.
         **options
-            Passed to :class:`GateSet`.
+            Passed to :class:`PulseGateSet`.
         """
         from quchip.gateset.builtins import _charge_line, _cr_plan, cross_resonance, drag_sx
 
@@ -600,7 +600,7 @@ class GateSet:
                                      for (control, target), why in automatic.items()) + ".")
         if chosen:
             keep = "Pass them to keep these choices." if len(chosen) > 1 else "Pass it to keep this choice."
-            warnings.warn(f"GateSet.standard chose {', '.join(chosen)}. {keep} " + " ".join(reasons),
+            warnings.warn(f"PulseGateSet.standard chose {', '.join(chosen)}. {keep} " + " ".join(reasons),
                           AutoChoiceWarning, stacklevel=user_stacklevel())
         return gateset
 
@@ -769,7 +769,7 @@ class GateSet:
         return self._overlap_spaces[cutoff]
 
     @property
-    def _structure(self) -> "GateSet":
+    def _structure(self) -> "PulseGateSet":
         """The gate set whose calibrated pulses give the pulse structure and timing: itself, or its source."""
         return self if self._source is None else self._source
 
@@ -782,7 +782,7 @@ class GateSet:
             raise ValueError(f"A gate set from with_params() evaluates the calibrated gates at bound values, so it "
                              f"cannot {action}. Use the gate set it came from.")
 
-    def _snapshot(self) -> "GateSet":
+    def _snapshot(self) -> "PulseGateSet":
         """Return a frozen copy of the calibrated state, from which :meth:`with_params` copies take their structure.
 
         The snapshot holds its own clone of the chip, so a later change of this
@@ -959,7 +959,7 @@ class GateSet:
                            if path.startswith("pulse.")})
         return MappingProxyType(values)
 
-    def with_params(self, bindings: Mapping[str, Any]) -> "GateSet":
+    def with_params(self, bindings: Mapping[str, Any]) -> "PulseGateSet":
         """Return a gate set that evaluates the calibrated gates at changed chip and pulse values.
 
         Nothing is calibrated again. Each native keeps its calibrated pulses,
@@ -986,7 +986,7 @@ class GateSet:
 
         Returns
         -------
-        GateSet
+        PulseGateSet
             A gate set that runs ``unitary``, ``run`` and ``entry`` but does
             not calibrate or add natives.
 
@@ -1635,7 +1635,7 @@ class GateSet:
                     if len(qubits) == 2 and not any(len(key[1]) == 2 and set(key[1]) == set(qubits)
                                                     for key in self._natives):
                         hint = (f" The gate set has no two-qubit native on {qubits}; "
-                                "GateSet.standard(..., pairs=[(control, target)]) adds a ZX90.")
+                                "PulseGateSet.standard(..., pairs=[(control, target)]) adds a ZX90.")
                     raise _Unresolved(f"No native or rule gives {name} on {qubits}.{hint}")
         return out
 
@@ -1980,7 +1980,7 @@ class GateSet:
     ) -> CircuitRun:
         """Run a circuit's pulse schedule on the chip and return the computational state.
 
-        ``chip.run(circuit)`` calls this method of ``chip.gateset``.
+        ``chip.run(circuit)`` calls this method of ``chip.pulse_gateset``.
 
         The schedule runs with the gate-set solver settings. Under an
         automatic cutoff, a schedule with up to ``m`` gates at once solves
@@ -2133,7 +2133,7 @@ class GateSet:
     def describe(self) -> str:
         """Return one line per native: name, qubits, duration, infidelity, leakage, and status."""
         self._sync_chip()
-        lines = [f"GateSet on {', '.join(self.qubits)}; solver {self.frame} frame, "
+        lines = [f"PulseGateSet on {', '.join(self.qubits)}; solver {self.frame} frame, "
                  f"{'product space' if self.cutoff is None else f'ExcitationCutoff({self.cutoff})'}"]
         lines.append(f"{'gate':>8s} {'qubits':>12s} {'ns':>7s} {'1 - F_avg':>10s} {'leakage':>9s}  status")
         for key, native in self._natives.items():
@@ -2148,7 +2148,7 @@ class GateSet:
         return "\n".join(lines)
 
     def __repr__(self) -> str:
-        return f"GateSet(qubits={self.qubits}, natives={[f'{n}{q}' for n, q in self._natives]})"
+        return f"PulseGateSet(qubits={self.qubits}, natives={[f'{n}{q}' for n, q in self._natives]})"
 
 
 def _keeps_windows(chip: "Chip", kind: str, index: int, name: str) -> bool:
