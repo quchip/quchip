@@ -131,7 +131,7 @@ figure, (axis, overlap_axis) = plt.subplots(
 )
 
 axis.plot(q2_frequencies, q2_frequencies, color="#9AA0A8", linestyle="--", linewidth=1.1)
-axis.axhline(q1_frequency, color="#9AA0A8", linestyle="--", linewidth=1.1, label="bare declarations")
+axis.axhline(q1_frequency, color="#9AA0A8", linestyle="--", linewidth=1.1, label="bare frequencies")
 for branch_index in (0, 1):
     q1_like = q1_branch == branch_index
     axis.plot(
