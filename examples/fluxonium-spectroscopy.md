@@ -581,7 +581,7 @@ fit = minimize(
     callback=lambda coordinates: loss_history.append(
         scipy_objective(coordinates)[0]
     ),
-    options={"maxiter": 160, "ftol": 1.0e-12, "gtol": 1.0e-9},
+    options={"maxiter": 160, "ftol": 1.0e-10, "gtol": 1.0e-6},
 )
 
 recovered_energies = np.asarray(
