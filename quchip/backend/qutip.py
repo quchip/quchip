@@ -1262,15 +1262,23 @@ class QuTiPBackend(Backend):
         rhs = self._coerce_solver_rhs(prepared.rhs)
         options = {**self._runner_options(options), "store_states": False, "store_final_state": True}
         if collapse_ops:
-            if columns is not None:
-                raise ValueError("columns= selects input kets of a closed system. Pass dissipation=False, "
-                                 "or omit columns to compute the superoperator.")
-            _require_superoperator_memory(
-                rhs, collapse_ops, task="QuTiP's D²×D² propagator superoperator",
-                remedy="Reduce the device cutoffs, or set an excitation cutoff.",
-            )
+            if columns is None:
+                _require_superoperator_memory(
+                    rhs, collapse_ops, task="QuTiP's D²×D² propagator superoperator",
+                    remedy="Reduce the device cutoffs, or set an excitation cutoff.",
+                )
             generator = qutip.liouvillian(rhs, collapse_ops)
-            return MESolver(generator, options=options).run(qutip.qeye_like(generator), tlist).final_state.full()
+            solver = MESolver(generator, options=options)
+            if columns is None:
+                return solver.run(qutip.qeye_like(generator), tlist).final_state.full()
+            # Each column-stacked density matrix evolves on its own, so the solve holds d² numbers for each column
+            # instead of the d² × d² superoperator.
+            space = rhs.dims[0]
+            size = int(np.prod(space))
+            block = np.asarray(columns, dtype=complex)
+            finals = [solver.run(Qobj(column.reshape(size, size, order="F"), dims=[space, space]), tlist).final_state
+                      for column in block.T]
+            return np.stack([final.full().reshape(-1, order="F") for final in finals], axis=1)
         space = rhs.dims[0]
         if columns is None:
             start = qutip.qeye(space)

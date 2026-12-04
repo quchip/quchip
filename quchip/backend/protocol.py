@@ -1119,20 +1119,22 @@ class Backend(ABC):
         A problem without collapse channels gives the unitary on the solver
         coordinates, or its action on ``columns``. A problem with collapse
         channels gives the :math:`d^2 \times d^2` superoperator that acts on
-        column-stacked density matrices. Both use the problem's integration
-        frame. The problem's initial state is not used.
+        column-stacked density matrices, or its action on ``columns``. Both
+        use the problem's integration frame. The problem's initial state is not
+        used.
 
         Parameters
         ----------
         problem : SolveProblem
             Deterministic problem whose Hamiltonian, channels, grid ends and options apply.
         columns : array_like or None, default None
-            ``(d, k)`` input states in solver coordinates, closed systems only.
+            ``(d, k)`` input states in solver coordinates, or ``(d², k)``
+            column-stacked density matrices on a problem with collapse channels.
 
         Returns
         -------
         array
-            Dense ``(d, d)``, ``(d, k)`` or ``(d², d²)`` array of the backend's array module.
+            Dense ``(d, d)``, ``(d, k)``, ``(d², d²)`` or ``(d², k)`` array of the backend's array module.
         """
         raise NotImplementedError(f"{type(self).__name__} does not compute propagators.")
 

@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from quchip.engine.ir import EngineResult, FrameSpec, SolveProblem
     from quchip.results.results import SimulationBatchResult, SimulationResult
     from quchip.results.steady_state import SteadyStateResult
+    from quchip.gateset import CircuitRun, GateSet
 
 
 def _format_float(value: float | None) -> str:
@@ -322,18 +323,21 @@ class Chip:
         # values produced under a JAX trace are never retained.
         self._unresolved_hamiltonian_cache: tuple[Any, Any, PhysicsExpr] | None = None
         self._resolved_result_cache: tuple[Any, Any, EngineResult] | None = None
+        # The gate set of run(). Copies, dictionaries, and pickles of the chip leave it out.
+        self._gateset: GateSet | None = None
 
         if frame is not None:
             self.set_frame(frame)
 
     def __getstate__(self) -> dict[str, Any]:
-        """Return the authored state without caches that the chip rebuilds on demand."""
+        """Return the authored state without the gate set and the caches that the chip rebuilds on demand."""
         state = self.__dict__.copy()
-        state.update(_analysis=None, _unresolved_hamiltonian_cache=None, _resolved_result_cache=None)
+        state.update(_analysis=None, _unresolved_hamiltonian_cache=None, _resolved_result_cache=None, _gateset=None)
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__.update(state)
+        self._gateset = None
         self._analysis = ChipAnalysis(self)
 
     # ------------------------------------------------------------------
@@ -1991,6 +1995,128 @@ class Chip:
         from quchip.chip.states import bare_state
 
         return bare_state(self, *components, **device_state_kwargs)
+
+    # ------------------------------------------------------------------
+    # Gate set
+    # ------------------------------------------------------------------
+
+    @property
+    def gateset(self) -> GateSet | None:
+        """Gate set that :meth:`run` uses, or ``None``.
+
+        :meth:`calibrate` builds and keeps a standard gate set, and
+        :meth:`set_gateset` keeps one that you build. The gate set follows
+        in-place changes of the chip. Copies of the chip from :meth:`clone`,
+        :meth:`with_params`, :meth:`with_space`, :meth:`from_dict`, ``copy``,
+        and ``pickle`` have no gate set, and :meth:`to_dict` leaves it out.
+        """
+        return self._gateset
+
+    def set_gateset(self, gateset: GateSet | None) -> None:
+        """Keep a gate set for :meth:`run`, or remove the kept one with ``None``.
+
+        Parameters
+        ----------
+        gateset : GateSet or None
+            Gate set built on this chip.
+
+        Raises
+        ------
+        TypeError
+            ``gateset`` is not a gate set.
+        ValueError
+            The gate set is built on another chip.
+
+        Examples
+        --------
+        >>> gateset = GateSet(chip, ["q0", "q1"])  # doctest: +SKIP
+        >>> gateset.add(drag_sx(chip, "q0"))  # doctest: +SKIP
+        >>> chip.set_gateset(gateset)  # doctest: +SKIP
+        """
+        self._gateset = None if gateset is None else self._own_gateset(gateset)
+
+    def calibrate(self, *selection: Any, **options: Any) -> GateSet:
+        """Calibrate the chip's gate set, built first when the chip has none, and return it.
+
+        Without a gate set, or with arguments of :meth:`GateSet.standard
+        <quchip.gateset.GateSet.standard>`, this builds a standard gate set and
+        keeps it in place of an earlier one. It then calls :meth:`GateSet.calibrate
+        <quchip.gateset.GateSet.calibrate>`. A later call without these
+        arguments calibrates the kept gate set again, for example after an
+        in-place change of the chip.
+
+        Parameters
+        ----------
+        *selection
+            Natives to calibrate, as for :meth:`GateSet.calibrate
+            <quchip.gateset.GateSet.calibrate>`. The default is every native.
+        **options
+            ``max_nfev``, ``explore``, ``target``, and ``progress`` go to
+            :meth:`GateSet.calibrate <quchip.gateset.GateSet.calibrate>`. The
+            others, such as ``pairs`` and ``cr_duration``, go to
+            :meth:`GateSet.standard <quchip.gateset.GateSet.standard>`.
+
+        Returns
+        -------
+        GateSet
+            The calibrated gate set, which :attr:`gateset` now holds.
+
+        Examples
+        --------
+        >>> chip.calibrate()  # doctest: +SKIP
+        >>> chip.run([("H", "q0"), ("CX", ("q0", "q1"))]).fidelity()  # doctest: +SKIP
+        """
+        from quchip.gateset import GateSet
+
+        fit = {name: options.pop(name) for name in ("max_nfev", "explore", "target", "progress") if name in options}
+        gateset = self._gateset
+        if gateset is None or options:
+            gateset = self._gateset = GateSet.standard(self, **options)
+        gateset.calibrate(*selection, **fit)
+        return gateset
+
+    def run(self, circuit: Any, initial: Any = None, **options: Any) -> CircuitRun:
+        """Run a circuit with the chip's gate set and return the computational state.
+
+        This calls :meth:`GateSet.run <quchip.gateset.GateSet.run>` of
+        :attr:`gateset`. To run another gate set on this chip, call its
+        ``run()``.
+
+        Parameters
+        ----------
+        circuit : qutip_qip.circuit.QubitCircuit or iterable of instructions
+            Circuit on the gate set's qubits.
+        initial : str, tuple of bits, array_like, or qutip.Qobj, optional
+            Initial register state. The default is all zeros.
+        **options
+            Passed to :meth:`GateSet.run <quchip.gateset.GateSet.run>`: ``qubits``,
+            ``policy``, and ``dissipation``.
+
+        Returns
+        -------
+        CircuitRun
+            Final state, probabilities, leakage, and the ideal output.
+
+        Raises
+        ------
+        ValueError
+            The chip has no gate set.
+        """
+        if self._gateset is None:
+            raise ValueError("The chip has no gate set. Call chip.calibrate() to build and calibrate a standard one, "
+                             "or chip.set_gateset() to keep one that you build.")
+        return self._gateset.run(circuit, initial, **options)
+
+    def _own_gateset(self, gateset: Any) -> GateSet:
+        """Return ``gateset`` when it is a gate set built on this chip, and raise otherwise."""
+        from quchip.gateset import GateSet
+
+        if not isinstance(gateset, GateSet):
+            raise TypeError(f"set_gateset takes a GateSet or None, not {type(gateset).__name__}.")
+        if gateset.chip is not self:
+            raise ValueError("The gate set is built on another chip. Build one on this chip, or call "
+                             "chip.calibrate().")
+        return gateset
 
     # ------------------------------------------------------------------
     # Control equipment

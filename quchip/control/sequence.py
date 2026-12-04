@@ -97,8 +97,8 @@ if TYPE_CHECKING:
     from quchip.chip.transformations.active_patch import ActivePatchResult
     from quchip.declarative.expr import PhysicsExpr
     from quchip.engine.ir import FrameSpec, SolveBatch, SolveProblem
-    from quchip.results.channel import ChannelResult
-    from quchip.results.propagator import Propagator, PropagatorResult
+    from quchip.results.channel import SubspaceChannel
+    from quchip.results.propagator import Propagator, SubspacePropagator
     from quchip.results.results import SimulationBatchResult, SimulationResult
 
 
@@ -1672,7 +1672,9 @@ class QuantumSequence:
             uses ``[0, total_duration]``.
         columns : array_like or None, default=None
             ``(d, k)`` lab-frame input states at the first time, in solver
-            coordinates, or a sequence of native kets. Closed systems only.
+            coordinates, or a sequence of native kets. With collapse channels,
+            ``(d², k)`` column-stacked density matrices, or a sequence of
+            native density matrices. Only these inputs evolve.
         frame : FrameSpec or None, default=None
             Integration frame. ``None`` uses the chip's frame, or the rotating
             frame with a warning on a chip without one. A rotating frame is
@@ -1693,7 +1695,8 @@ class QuantumSequence:
         Returns
         -------
         Propagator
-            Lab-frame unitary, block of output states, or superoperator.
+            Lab-frame unitary, superoperator, or block of output states or
+            density matrices.
         """
         from quchip.engine.problem import build_solve_problem
         from quchip.results.propagator import Propagator
@@ -1716,7 +1719,8 @@ class QuantumSequence:
             )
             if columns is not None and not hasattr(columns, "shape"):
                 columns = np.stack(
-                    [np.asarray(state.full() if hasattr(state, "full") else state).reshape(-1) for state in columns],
+                    [np.asarray(state.full() if hasattr(state, "full") else state).reshape(-1, order="F")
+                     for state in columns],
                     axis=1,
                 )
             return Propagator.from_problem(problem, columns=columns)
@@ -1777,7 +1781,7 @@ class QuantumSequence:
         dissipation: bool = False,
         progress: bool = False,
         max_workers: int | None = None,
-    ) -> "PropagatorResult":
+    ) -> "SubspacePropagator":
         """Return the propagator of this sequence on the dressed states of a product of levels.
 
         The inputs are the labels that give each selected device one of
@@ -1806,7 +1810,7 @@ class QuantumSequence:
             ``False`` leaves out the chip's collapse channels, so the matrix is
             the propagator of the Hamiltonian alone. ``True`` raises, because
             the matrix cannot include them; :meth:`subspace_channel` does. The result's
-            :attr:`~quchip.results.propagator.PropagatorResult.omitted_channels`
+            :attr:`~quchip.results.propagator.SubspacePropagator.omitted_channels`
             names the channels that the solve left out.
         progress : bool, default=False
             Show backend batch progress when supported.
@@ -1815,7 +1819,7 @@ class QuantumSequence:
 
         Returns
         -------
-        PropagatorResult
+        SubspacePropagator
             Matrix, labels, leakage of each input, frame frequencies, and the batch of solves.
 
         Raises
@@ -1861,7 +1865,7 @@ class QuantumSequence:
         approximation: Approximation | None = None,
         progress: bool = False,
         max_workers: int | None = None,
-    ) -> "ChannelResult":
+    ) -> "SubspaceChannel":
         """Return the channel of this sequence, with collapse channels, on the dressed states of a product of levels.
 
         The labels are those of :meth:`subspace_propagator`: each selected
@@ -1894,7 +1898,7 @@ class QuantumSequence:
 
         Returns
         -------
-        ChannelResult
+        SubspaceChannel
             Superoperator, labels, leakage of each input, frame frequencies,
             included collapse channels, and the batch of solves.
 

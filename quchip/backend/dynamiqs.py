@@ -894,10 +894,14 @@ class DynamiqsBackend(Backend):
         hamiltonian = prepared.rhs
         times = jnp.asarray(tlist, dtype=float)
         if collapse_ops:
-            if columns is not None:
-                raise ValueError("columns= selects input kets of a closed system. Pass dissipation=False, "
-                                 "or omit columns to compute the superoperator.")
             dimension = math.prod(problem.engine_result.dims)
+            if columns is not None:
+                # Each column-stacked density matrix evolves as one batch element.
+                block = jnp.asarray(columns, dtype=jnp.complex128).T.reshape(-1, dimension, dimension)
+                states = dq.asqarray(jnp.swapaxes(block, -1, -2), dims=hamiltonian.dims)
+                result = dq.mesolve(hamiltonian, list(collapse_ops), states, times, save_states=False, **kwargs)
+                final = result.final_state.to_jax()
+                return jnp.swapaxes(final, -1, -2).reshape(final.shape[0], -1).T
             require_memory(16 * 3 * dimension**4, task=f"The D²×D² propagator superoperator at D = {dimension}",
                            remedy="Reduce the device cutoffs, or set an excitation cutoff.")
             result = dq.mepropagator(hamiltonian, list(collapse_ops), times, save_propagators=False, **kwargs)

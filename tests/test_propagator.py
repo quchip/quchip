@@ -112,7 +112,7 @@ def test_excitation_cutoff_propagator_converges_to_the_product_space():
 
 
 def test_superoperator_matches_a_density_matrix_solve():
-    """With T1 and T2, the propagator acts on column-stacked density matrices like mesolve."""
+    """With T1 and T2, the propagator acts on column-stacked density matrices like mesolve, and columns evolve alone."""
     chip = two_transmons(T1=20000.0, T2=15000.0)
     seq = QuantumSequence(chip)
     drag_pulse(seq, chip)
@@ -125,7 +125,12 @@ def test_superoperator_matches_a_density_matrix_solve():
                           states="final")
     final = (np.asarray(channel.matrix) @ rho.reshape(-1, order="F")).reshape(9, 9, order="F")
     assert np.abs(final - np.asarray(result.final_state.full())).max() < 1e-6
-    with pytest.raises(ValueError, match="closed system"):
+    excited = ket(chip.state({"q0": 1}))
+    inputs = np.stack([rho.reshape(-1, order="F"), np.outer(excited, excited).reshape(-1, order="F")], axis=1)
+    block = seq.propagator(frame="rotating", options=TIGHT, columns=inputs)
+    assert block.matrix.shape == (81, 2)
+    assert np.abs(np.asarray(block.matrix) - np.asarray(channel.matrix) @ inputs).max() < 1e-8
+    with pytest.raises(ValueError, match="column-stacked density matrices"):
         seq.propagator(columns=np.eye(9)[:, :2])
 
 
@@ -193,6 +198,33 @@ def test_dynamiqs_propagator_matches_qutip():
     columns, _ = computational_states(reference._problem, ("q0", "q1"), reference.levels)
     block = seq.propagator(frame="rotating", backend="dynamiqs", columns=np.asarray(columns))
     assert np.abs(np.asarray(block.matrix) - np.asarray(full.matrix) @ np.asarray(columns)).max() < 1e-8
+    # With T1 and T2, a column-stacked density matrix evolves alone as the superoperator moves it.
+    noisy = two_transmons(T1=20000.0, T2=15000.0)
+    noisy_seq = QuantumSequence(noisy)
+    drag_pulse(noisy_seq, noisy)
+    channel = noisy_seq.propagator(frame="rotating", backend="dynamiqs")
+    state = ket(noisy.state({"q0": 1})) + ket(noisy.state({}))
+    inputs = (np.outer(state, state.conj()) / 2).reshape(-1, 1, order="F")
+    evolved = noisy_seq.propagator(frame="rotating", backend="dynamiqs", columns=inputs)
+    assert np.abs(np.asarray(evolved.matrix) - np.asarray(channel.matrix) @ inputs).max() < 1e-8
+
+
+@pytest.mark.optional_backend
+def test_dynamiqs_propagator_runs_under_jax_jit():
+    """Inside jax.jit the frame frequencies are traced values, and the propagator applies them as it does eagerly."""
+    jax = pytest.importorskip("jax")
+    pytest.importorskip("dynamiqs")
+    chip = two_transmons()
+    seq = QuantumSequence(chip)
+    drag_pulse(seq, chip)
+
+    def matrix(amplitude):
+        bound = seq.with_params({"pulse.0.amplitude": amplitude})
+        return bound.propagator(frame="rotating", backend="dynamiqs").matrix
+
+    # The first solve runs inside jax.jit, where the chip's dressed frequencies are staged too.
+    traced = np.asarray(jax.jit(matrix)(0.04))
+    np.testing.assert_allclose(traced, np.asarray(matrix(0.04)), atol=1e-12)
 
 
 @pytest.mark.validation
