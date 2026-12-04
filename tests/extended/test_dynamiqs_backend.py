@@ -112,6 +112,18 @@ def test_prepare_windowed_scalar_modulation_supports_traced_stop_time() -> None:
     npt.assert_allclose(sample, np.eye(2, dtype=complex), atol=1e-12)
 
 
+@pytest.mark.unit
+def test_propagator_passes_the_arrays_of_a_method_to_dynamiqs(backend: DynamiqsBackend) -> None:
+    """A method that holds arrays, here LowRank with its PRNG key, reaches dynamiqs and does not break the cache key."""
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="q")
+    chip = Chip(devices=[qubit], frame="rotating", backend=backend)
+    chip.wire(ChargeDrive(target=qubit, label="d"))
+    sequence = QuantumSequence(chip)
+    sequence.charge(qubit, envelope=Square(duration=20.0, amplitude=0.02), freq=5.0)
+    with pytest.raises(TypeError, match="LowRank"):
+        sequence.propagator(options={"method": dynamiqs.method.LowRank(2, key=jax.random.PRNGKey(0))})
+
+
 @pytest.mark.validation
 def test_batched_sesolve_handles_heterogeneous_problems_sequentially(backend: DynamiqsBackend) -> None:
     """The inherited dict-form batched API solves each heterogeneous problem independently."""
@@ -212,3 +224,15 @@ def test_cached_jit_solve_no_stale_value_reuse() -> None:
         assert float(np.max(np.abs(np.asarray(r.expect[0]) - np.asarray(ru.expect[0])))) < 1e-9
     # ... and the two genuinely differ (proves it did not silently return one)
     assert float(np.max(np.abs(np.asarray(r_lo.expect[0]) - np.asarray(r_hi.expect[0])))) > 1e-3
+
+    # Propagators of one structure also share one compiled solve, and each matches a direct dynamiqs solve.
+    u_lo, u_hi = (np.asarray(backend.solve_propagator(p)) for p in (p_lo, p_hi))
+    (solve,) = (value for key, value in cache.items() if key[0] == "propagator")
+    assert solve._cache_size() == 1
+    for p, u in ((p_lo, u_lo), (p_hi, u_hi)):
+        prepared = backend.prepare_hamiltonian(p.engine_result)
+        times, _, _, options, _ = backend._resolve_solve_config(p, prepared)
+        direct = dynamiqs.sepropagator(prepared.rhs, times, save_propagators=False, progress_meter=False,
+                                       method=backend._method_from_dict(options))
+        npt.assert_allclose(u, np.asarray(direct.final_propagator.to_jax()), rtol=0, atol=1e-12)
+    assert float(np.max(np.abs(u_lo - u_hi))) > 1e-3
