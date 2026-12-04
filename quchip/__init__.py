@@ -85,7 +85,7 @@ from quchip.control import (
     TwoPhotonDrive,
 )
 from quchip.control.sequence import QuantumSequence
-from quchip.gateset import GateCalibration, GateSet, Knob, NativeGate, cross_resonance, drag_sx  # noqa: E402
+from quchip.gateset import GateCalibration, Knob, NativeGate, PulseGateSet, cross_resonance, drag_sx  # noqa: E402
 from quchip.declarative import (
     CollapseChannel,
     CosineCoefficient,
@@ -197,9 +197,9 @@ __all__ = [
     "ExcitationCutoff",
     # Gate sets
     "GateCalibration",
-    "GateSet",
     "Knob",
     "NativeGate",
+    "PulseGateSet",
     "cross_resonance",
     "drag_sx",
     # Declarative extension API
