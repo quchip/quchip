@@ -132,9 +132,10 @@ def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw
         or object.
     method
         ``"sw"`` (default) keeps second-order Schrieffer-Wolff terms with the
-        chip's approximation. ``"exact"`` uses the unapproximated static
-        Hamiltonian. For device targets, it diagonalizes the full chip and
-        selects a kept subspace, and it rejects ambiguous computational labels.
+        chip's approximation. ``"exact"`` uses the static Hamiltonian that
+        ``chip.approximation`` retains, without the bands that it discards. For
+        device targets, it diagonalizes the full chip and selects a kept
+        subspace, and it rejects ambiguous computational labels.
         For edge targets, it diagonalizes the selected isolated pair and
         transforms the full chip through that unitary. Surviving noise operators
         follow the captured map, and components keep rate ownership. Control
