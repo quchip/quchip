@@ -55,9 +55,8 @@ _MAX_STEP_WIDTH_FACTOR = 0.5
 def _collect_window_widths_from_signal(signal: SignalProgram) -> tuple[list[float], bool]:
     """Recursively gather ``Window`` widths (ns) and whether any bound is traced.
 
-    Walks the AST via :func:`~quchip.engine.ir.signal_children`, mirroring
-    :func:`_collect_carrier_freqs_from_signal`. ``Window.start``/``stop``
-    are local to the node: an enclosing
+    Walks the AST via :func:`~quchip.engine.ir.signal_children`.
+    ``Window.start``/``stop`` are local to the node: an enclosing
     :class:`~quchip.engine.ir.Shift` only translates the pulse in time and
     never changes its width, so no shift correction is needed here.
     Returns ``(widths, traced)``, where *traced* is ``True`` when any window

@@ -68,7 +68,7 @@ class DeviceReductionContext:
     Attributes
     ----------
     mode_label
-        Its label.
+        Label of the eliminated device.
     survivor_labels
         The touching survivors in bare-label order. The retained Hamiltonian
         and the pair diagnostics use the same order, so every ``("J", a, b)``

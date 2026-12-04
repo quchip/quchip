@@ -1,4 +1,4 @@
-"""Backend protocol and backend-agnostic solver-result containers.
+"""Backend protocol, with the solver-result containers imported from :mod:`quchip.backend.containers`.
 
 quchip keeps the *physics description* separate from the *solver conversion*.
 The engine (``quchip.engine``) emits structured IR (``EngineResult``,

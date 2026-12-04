@@ -7,15 +7,15 @@ Hamiltonian:
    H = \\omega \\, \\hat{n} - K \\, \\hat{n}(\\hat{n} - I)
 
 where :math:`\\omega` is the cavity frequency (GHz, ordinary) and :math:`K`
-is the Kerr nonlinearity (GHz, positive). Eigenvalues are:
+is the Kerr nonlinearity (GHz, non-negative). Eigenvalues are:
 
 .. math::
 
    E_n = \\omega n - K n(n-1)
 
-The Kerr term shifts higher Fock levels down by :math:`K` per photon pair,
-which gives the anharmonic energy ladder. Together with a two-photon parametric
-drive, this ladder stabilises cat states.
+The Kerr term shifts the level with :math:`n` photons down by
+:math:`K n(n-1)`, which gives the anharmonic energy ladder. Together with a
+two-photon parametric drive, this ladder stabilises cat states.
 
 Approximation
 -------------
@@ -65,8 +65,8 @@ class KerrCavity(FockDevice):
         for sweeps / gradients.
     kerr : float
         Non-negative Kerr nonlinearity :math:`K` in GHz. A positive value
-        shifts even-photon levels downward. Usually 1–100 MHz in
-        superconducting circuits.
+        shifts every level with two or more photons downward. Usually 1–100 MHz
+        in superconducting circuits.
     levels : int
         Fock-space truncation dimension. To prevent truncation artefacts,
         choose at least ``4 * (eps2 / K) + 10``. Default 30.
@@ -128,17 +128,18 @@ class KerrCavity(FockDevice):
         gives eigenvalue contributions :math:`-K n(n-1)` for the
         :math:`n`-photon Fock state.
 
-        Returns
-        -------
-        PhysicsExpr
-            Declarative expression for the Hermitian operator
-            ``H = omega*n - K*n*(n-1)`` (GHz), diagonal in the Fock basis.
         Parameters
         ----------
         op : LocalOps
             Fock operator namespace.
         p : ParameterNamespace
             Symbolic ``freq`` and ``kerr`` values.
+
+        Returns
+        -------
+        PhysicsExpr
+            Declarative expression for the Hermitian operator
+            ``H = omega*n - K*n*(n-1)`` (GHz), diagonal in the Fock basis.
         """
 
         n = op.n

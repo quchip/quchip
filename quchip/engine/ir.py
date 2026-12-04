@@ -998,7 +998,7 @@ class CanonicalOperator:
         return xp.repeat(xp.arange(self.shape[0], dtype=int), counts, **repeat_kwargs)
 
     def diagonal(self) -> Any:
-        """Return the main diagonal without building a sparse matrix."""
+        """Return the main diagonal from the stored values, without building a matrix."""
         xp = array_namespace(self.values)
         values = xp.asarray(self.values, dtype=complex)
 

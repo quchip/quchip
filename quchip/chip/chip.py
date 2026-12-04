@@ -1291,15 +1291,15 @@ class Chip:
 
         The amplitude solves ``θ = 2π |m| |A a|`` for the dressed matrix element
         m of the line and the envelope area ``A a`` at amplitude A. See
-        :meth:`ChipAnalysis.rotation_amplitude` for its limits. The value is a
-        starting point for a calibration.
+        :meth:`ChipAnalysis.rotation_amplitude` for the signal chain and the
+        limits. The value is a starting point for a calibration.
 
         Parameters
         ----------
         transition : str, BaseDevice, or pair of mappings
             Transition shorthand or explicit lower/upper bare labels.
         line : str or BaseDrive
-            Wired device-target line without signal-chain transforms.
+            Wired device-target line that plays the pulse.
         envelope : Envelope
             Pulse shape with an ``amplitude`` field.
         angle : scalar, default=pi

@@ -168,8 +168,8 @@ class EliminationResult:
         Per-coupling ``g_over_delta``, ``is_valid`` and ``min_block_gap``.
         ``g_over_delta`` divides the resolved exchange element between the
         coupled devices by their bare detuning. The validity flag uses
-        ``g_over_delta < 0.1`` and remains a native boolean under JAX
-        tracing. It is a perturbative diagnostic. The exact effective-terms
+        ``g_over_delta < 0.1`` and stays a traced JAX boolean under ``jit``
+        and ``grad``. It is a perturbative diagnostic. The exact effective-terms
         route has no such diagnostic and leaves this mapping empty. A
         one-pass section on a shared feedline adds ``kappa_over_delta`` and
         ``is_valid`` under its label. ``kappa_over_delta`` estimates the
