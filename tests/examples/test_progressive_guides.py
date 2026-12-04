@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import io
 import re
 import shutil
@@ -183,7 +184,13 @@ def test_page_outputs_match_a_fresh_execution(page: str, guide_workspace) -> Non
     """Pages without a notebook execute their checks and reproduce their shown output."""
     if page == "guides/scqubits":
         pytest.importorskip("scqubits")
-    executed = execute_page(ROOT / "docs" / f"{page}.md", guide_workspace / "docs" / "images")
+    path = ROOT / "docs" / f"{page}.md"
+    if page == "guides/gate-sets" and importlib.util.find_spec("qutip_qip") is None:
+        # The last section needs qutip-qip, which needs Python 3.12, so the page runs up to it.
+        text = path.read_text(encoding="utf-8").split("## Run qutip-qip circuits")[0]
+        path = guide_workspace / "gate-sets.md"
+        path.write_text(text, encoding="utf-8")
+    executed = execute_page(path, guide_workspace / "docs" / "images")
     assert executed, "the page must contain executable examples"
     for index, (block, printed) in enumerate(executed, start=1):
         _assert_output_matches(printed, block["text"], f"{page}, Python block {index}")

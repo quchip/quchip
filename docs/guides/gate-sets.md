@@ -33,6 +33,23 @@ gateset = chip.calibrate()
 print(gateset.describe())
 ```
 
+Output:
+
+```text
+SX on q0 with spectators q1: 1 - F_avg = 3.008e-05, eigenvalue infidelity = 1.394e-07, leakage = 9.37e-08, status = ok
+X on q0 with spectators q1: 1 - F_avg = 7.840e-06, eigenvalue infidelity = 7.077e-07, leakage = 4.97e-07, status = ok
+SX on q1 with spectators q0: 1 - F_avg = 3.018e-05, eigenvalue infidelity = 1.065e-07, leakage = 9.54e-08, status = ok
+X on q1 with spectators q0: 1 - F_avg = 7.020e-06, eigenvalue infidelity = 4.771e-07, leakage = 4.98e-07, status = ok
+ZX90 on q0, q1: 1 - F_avg = 4.165e-05, eigenvalue infidelity = 1.080e-05, leakage = 5.29e-06, status = ok
+GateSet on q0, q1; solver rotating frame, product space
+    gate       qubits      ns  1 - F_avg   leakage  status
+      SX           q0    40.0   3.01e-05   9.4e-08  ok
+       X           q0    40.0   7.84e-06   5.0e-07  ok
+      SX           q1    40.0   3.02e-05   9.5e-08  ok
+       X           q1    40.0   7.02e-06   5.0e-07  ok
+    ZX90        q0,q1   370.0   4.16e-05   5.3e-06  ok
+```
+
 One notice gives the choices as arguments to pass: `qubits=['q0', 'q1']`,
 `pairs=[('q0', 'q1')]`, and `cr_duration=290.0`. The control's 0-1
 transition, 100 MHz from the tone, sets the duration. The CR in the other
@@ -154,8 +171,15 @@ sequence.
 ```python
 circuit = [("H", "q0"), ("CX", ("q0", "q1"))]
 run = chip.run(circuit)
-print(run.probabilities, 1 - run.fidelity())
-print(1 - gateset.unitary(circuit).fidelity())
+print({state: round(float(p), 4) for state, p in run.probabilities.items()})
+print(f"{float(1 - run.fidelity()):.2e} {float(1 - gateset.unitary(circuit).fidelity()):.2e}")
+```
+
+Output:
+
+```text
+{'00': 0.503, '01': 0.0001, '10': 0.0001, '11': 0.4969}
+1.50e-04 2.09e-04
 ```
 
 `chip.run()` runs a circuit with the gate set that the chip keeps. It solves
@@ -212,7 +236,14 @@ def sx_error(frequency):
     drifted = sx_set.with_params({"q0.freq": frequency})
     return 1 - drifted.unitary([("SX", "q0")]).fidelity()
 
-print(jax.grad(sx_error)(5.101))
+print(f"{float(jax.grad(sx_error)(5.101)):.3g}")
+```
+
+Output:
+
+```text
+SX on q0 with spectators q1: 1 - F_avg = 3.008e-05, eigenvalue infidelity = 1.394e-07, leakage = 9.37e-08, status = ok
+16.6
 ```
 
 A binding of a pulse's start time or duration, or of a delay in the signal
@@ -244,6 +275,12 @@ native = NativeGate("SX", ("q0",), sequence,
 custom = GateSet(chip, ["q0", "q1"])
 custom.add(native)
 custom.calibrate()
+```
+
+Output:
+
+```text
+SX on q0 with spectators q1: 1 - F_avg = 3.008e-05, eigenvalue infidelity = 1.394e-07, leakage = 9.37e-08, status = ok
 ```
 
 A composite native, such as the echoed CR, builds its sequence from other
@@ -287,7 +324,13 @@ from qutip_qip.operations.gates import CX, H
 qc = QubitCircuit(2)
 qc.add_gate(H, targets=0)
 qc.add_gate(CX, controls=0, targets=1)
-print(1 - chip.run(qc).fidelity(), 1 - gateset.unitary(qc).fidelity())
+print(f"{float(1 - chip.run(qc).fidelity()):.2e} {float(1 - gateset.unitary(qc).fidelity()):.2e}")
+```
+
+Output:
+
+```text
+1.50e-04 2.09e-04
 ```
 
 Circuit qubit `i` is `gateset.qubits[i]`, so this is the circuit above, with
