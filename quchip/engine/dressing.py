@@ -4,7 +4,7 @@
 assignments. :class:`BareProductReference` and :class:`EigenstateReference`
 supply vectors and labels, and :func:`compute_overlaps` computes their
 overlaps. The assignment kernels are inspired by SuperGrad's
-``compute_energy_map``. :class:`DressedResult` is the eager, label-keyed view
+``compute_energy_map``. :class:`DressedResult` is the eager, label-keyed result
 of one dressed eigensystem that ``Chip.dress()`` and ``EngineResult.dress()``
 return.
 """
@@ -89,7 +89,7 @@ class BareProductReference:
 
     Optional local vectors map each component's energy states into its solver
     basis, and None denotes an identity factor. The full product matrix is
-    never materialized; identity references reduce directly to ``|evecs|**2``.
+    never built, and identity references reduce directly to ``|evecs|**2``.
     """
 
     dims: tuple[int, ...]
@@ -144,7 +144,7 @@ def compute_overlaps(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:
 
 
 def _top2_margins(overlaps: jnp.ndarray) -> jnp.ndarray:
-    """``top1 - top2`` overlap per row — the shared assignment-confidence margin.
+    """``top1 - top2`` overlap per row, the shared assignment-confidence margin.
 
     Extracts the two largest per-row overlaps via :func:`jax.lax.top_k` and
     returns their difference. All three assignment policies report this exact
@@ -227,7 +227,7 @@ def assign_global_greedy(
 def assign_rowwise_greedy(
     overlaps: jnp.ndarray,
 ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
-    """Confidence-ordered row-greedy assignment — ``O(n_labels * n_dressed)``.
+    """Confidence-ordered row-greedy assignment, ``O(n_labels * n_dressed)``.
 
     The function visits labels (rows) in descending row-max-overlap order. Each
     label takes its highest-overlap *still-available* dressed index, and the
@@ -337,9 +337,9 @@ def ambiguous_assignment(overlap: Any, margin: Any) -> str | None:
 
 
 def warn_weak_assignment(analysis: Any, label: tuple[int, ...], overlap: Any) -> None:
-    """Warn, once per chip analysis, when a queried label keeps less than :data:`WEAK_OVERLAP` of its bare product.
+    """Warn, once per chip analysis, when a requested label keeps less than :data:`WEAK_OVERLAP` of its bare product.
 
-    Every query that selects the dressed state of a label calls this. A traced
+    Every calculation that selects the dressed state of a label calls this. A traced
     overlap does not warn. The warning names the first caller outside quchip.
 
     Parameters
@@ -551,7 +551,7 @@ class DressedResult:
         Sorted dressed eigenvalues in GHz.
     eigenstates : array-like
         Backend eigenstate objects in the same order as ``eigenvalues``, with
-        the phases of ``eigenvector_matrix``. They are materialized lazily on
+        the phases of ``eigenvector_matrix``. They are built lazily on
         first access from the underlying
         :class:`~quchip.backend.containers.EigensystemData`. The dressing and
         sweep hot path never touches them, so the backend builds per-column
@@ -601,7 +601,7 @@ class DressedResult:
 
     @property
     def eigenstates(self) -> Any:
-        """Backend eigenstate kets, materialized lazily from the eigensystem."""
+        """Backend eigenstate kets, built lazily from the eigensystem."""
         assert self._eigensystem is not None, "DressedResult holds its eigensystem"
         return self._eigensystem.eigenstates
 
@@ -671,7 +671,7 @@ def dress_engine_result(
     overlap_threshold: float = 0.5,
     labeling: str = "DE",
 ) -> DressedResult:
-    """Materialize the instantaneous dressed eigensystem of an engine snapshot."""
+    """Compute the instantaneous dressed eigensystem of an engine snapshot."""
     if labeling != "DE":
         raise ValueError(f"Unsupported labeling {labeling!r}. Only 'DE' is implemented.")
     if result._dressing_context is None:
@@ -750,7 +750,7 @@ def _require_eigensystem_memory(dims: Sequence[int]) -> None:
 def labeled_eigensystem(engine_result: "EngineResult", backend: Any) -> tuple[Any, Any, Any, Labeling]:
     """Diagonalize a static analysis result and assign its bare product labels.
 
-    Returns ``(eigenvalues, eigenvector_matrix, eigensystem, labeling)``;
+    Returns ``(eigenvalues, eigenvector_matrix, eigensystem, labeling)``, and
     traced Hamiltonians stay traced. Each eigenvector follows the phase
     convention of :func:`~quchip.engine.dressing.gauge_phases`.
     """

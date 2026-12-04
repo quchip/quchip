@@ -2,7 +2,7 @@
 
 Coupling and effective-term reductions rotate the whole product space by a
 unitary from one isolated interaction. Devices and kept edges keep their
-authored terms. One :class:`~quchip.chip.effective.EffectiveTerms` contribution
+terms as defined. One :class:`~quchip.chip.effective.EffectiveTerms` contribution
 holds the remaining part of the rotated Hamiltonian, which includes earlier
 effective terms and carries their channels and notes through the rotation.
 """
@@ -36,7 +36,7 @@ def isolated_hamiltonian(chip: Any, devices: Any, approximation: Any, *, couplin
                          effective_terms: Any = ()) -> tuple[Any, Any, tuple[int, ...]]:
     """Return ``devices`` with the selected interaction alone: matrix, local product energies and dims.
 
-    The diagonal holds the local product energies. The selected ``couplings``
+    The diagonal holds the local product energies, and the selected ``couplings``
     or ``effective_terms`` supply all other elements. Uses ``chip``'s basis and
     backend.
     """
@@ -82,12 +82,12 @@ def retain_coordinate_change(
     notes: tuple[str, ...],
     removed_owners: tuple[Any, ...] = (),
 ) -> tuple[Any, ReductionMap]:
-    """Rebuild ``chip`` and keep in one contribution everything that its authored terms miss.
+    """Rebuild ``chip`` and keep in one contribution everything that the terms of its devices and couplings miss.
 
     ``rotation`` and ``retained_h`` use the source's local energy product basis
     in ``labels`` order. ``retained_h`` is the source Hamiltonian in the
     rotated coordinates. The rebuilt chip keeps ``devices`` and ``couplings``
-    with their authored parameters. ``retained_h`` minus their Hamiltonian,
+    with their own parameters. ``retained_h`` minus their Hamiltonian,
     assembled at ``approximation``, becomes one :class:`EffectiveTerms` named
     ``label``. This contribution absorbs the source's effective terms, so their
     channels follow the rotation and their notes come before ``notes``. The

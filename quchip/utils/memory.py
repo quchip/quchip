@@ -2,8 +2,9 @@
 
 Call sites name what they allocate, for example the eigensystem of a matrix of
 dimension ``D``, and the estimators below turn that into bytes. Each backend
-adds the cost of its own lowering and solvers. :func:`require_memory` refuses
-an allocation that cannot fit before quchip makes it.
+adds the cost of building its own operators and of its solvers.
+:func:`require_memory` refuses an allocation that cannot fit before quchip makes
+it.
 """
 
 from __future__ import annotations

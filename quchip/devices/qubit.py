@@ -1,4 +1,4 @@
-"""An ideal two-level system with a declared transition frequency."""
+"""An ideal two-level system with a defined transition frequency."""
 
 from __future__ import annotations
 

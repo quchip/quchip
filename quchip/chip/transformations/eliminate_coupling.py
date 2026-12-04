@@ -1,6 +1,6 @@
 """Remove a selected edge through a captured change of coordinates.
 
-Both endpoint devices survive with their authored parameters. The kept matrix
+Both endpoint devices survive with their parameters as defined. The kept matrix
 includes the selected interaction's level-dependent shifts and its
 transformation of every other interaction in the chip.
 """
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 def reduce_coupling(chip: "Chip", target: Any, method: str) -> EliminationResult:
     """Diagonalize an edge exactly or remove its exchange to second order.
 
-    The pair rotation uses only its isolated devices and selected edge. Its
+    The pair rotation uses only its isolated devices and selected edge, and its
     action on the full chip, including parallel and spectator interactions, is
     kept. ``method='sw'`` truncates the Hamiltonian at second order in
     interactions. ``method='exact'`` applies a full unitary transformation. The

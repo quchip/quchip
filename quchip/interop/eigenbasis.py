@@ -150,7 +150,7 @@ class EigenbasisDevice(BaseDevice):
         return _energy_basis_dissipation(self, p)
 
     def unresolved_hamiltonian(self) -> PhysicsExpr:
-        """Return the frozen source spectrum as the authored Hamiltonian."""
+        """Return the frozen source spectrum as the device's own Hamiltonian."""
         return PhysicsExpr.from_matrix(
             jnp.diag(self._energies.astype(jnp.complex128)),
             labels=(self.label,),
@@ -168,11 +168,11 @@ class EigenbasisDevice(BaseDevice):
         return self._energies
 
     def eigenvectors(self) -> Any:
-        """Return the identity map because the authored basis is energy ordered."""
+        """Return the identity map because the device's own basis is energy ordered."""
         return jnp.eye(self.levels, dtype=jnp.complex128)
 
     def charge_coupling_operator(self) -> Any:
-        """Return the supplied charge-like operator in the authored basis."""
+        """Return the supplied charge-like operator in the device's own basis."""
         if self._charge_operator is None:
             raise ValueError(
                 "This imported model did not supply charge_operator, which charge drives and "
@@ -181,7 +181,7 @@ class EigenbasisDevice(BaseDevice):
         return self._charge_operator
 
     def phase_coupling_operator(self) -> Any:
-        """Return the supplied phase-like operator in the authored basis."""
+        """Return the supplied phase-like operator in the device's own basis."""
         if self._phase_operator is None:
             raise ValueError("This imported model did not supply phase_operator.")
         return self._phase_operator
@@ -210,7 +210,7 @@ class EigenbasisDevice(BaseDevice):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "EigenbasisDevice":
-        """Restore a frozen device declaration.
+        """Restore a frozen device definition.
 
         Parameters
         ----------

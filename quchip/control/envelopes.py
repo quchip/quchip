@@ -2,7 +2,7 @@
 
 Envelopes define the local complex pulse shape ``E(t)`` that a drive line plays
 between ``t = 0`` and ``t = duration``. Subclasses are auto-registered for
-serialization *and* as JAX pytrees, so envelope parameters stay differentiable
+serialization and as JAX pytrees, so envelope parameters stay differentiable
 end-to-end. These include duration, amplitude, edge width, DRAG coefficient,
 and all other values stored on the instance.
 
@@ -17,9 +17,9 @@ Conventions
 References
 ----------
 - Motzoi et al., *Simple Pulses for Elimination of Leakage*,
-  PRL 103, 110501 (2009) — motivates Gaussian envelopes with DRAG
+  PRL 103, 110501 (2009): motivates Gaussian envelopes with DRAG
   corrections for short transmon pulses.
-- Krantz et al., APR 6, 021318 (2019), Sec. IV.C — flat-top
+- Krantz et al., APR 6, 021318 (2019), Sec. IV.C: flat-top
   (Gaussian-edge) pulses for two-qubit gates.
 
 Examples
@@ -58,7 +58,7 @@ from quchip.utils.jax_utils import concrete_array_module, is_jax_array, maybe_co
 from quchip.utils.registry import Registrable
 
 def _synthesize_envelope_init(cls: type["Envelope"]) -> Any:
-    """Build a constructor from declared envelope parameters."""
+    """Build a constructor from the envelope parameters that the class defines."""
     signature = build_declared_signature(parameter_fields(cls))
 
     return _synthesize_init(
@@ -70,15 +70,15 @@ def _synthesize_envelope_init(cls: type["Envelope"]) -> Any:
 class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
     """Local complex pulse shape evaluated relative to its scheduled start.
 
-    Concrete subclasses declare ``duration`` and shape parameters with
-    :func:`~quchip.declarative.parameters.parameter`. Constructors are
-    synthesized from those declarations. Times are in ns and values are complex
+    Concrete subclasses define ``duration`` and shape parameters with
+    :func:`~quchip.declarative.parameters.parameter`, and constructors are
+    synthesized from those definitions. Times are in ns and values are complex
     I/Q amplitudes.
 
     Parameters
     ----------
     **params : Any
-        Declared envelope fields. Concrete subclasses define their names,
+        Envelope fields. Concrete subclasses define their names,
         defaults, units, and validation constraints.
     """
 
@@ -113,7 +113,7 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
         self.validate()
 
     def __setattr__(self, name: str, value: Any) -> None:
-        """Validate declared fields on concrete writes without tracing values."""
+        """Validate parameter fields on concrete writes without tracing values."""
         if not name.startswith("_"):
             spec = parameter_fields(type(self)).get(name)
             if spec is not None:
@@ -124,7 +124,7 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
         """Validate relations between concrete parameters."""
 
     def parameter_values(self) -> dict[str, Any]:
-        """Return declared numerical fields available for rebinding."""
+        """Return the numerical parameters available for rebinding."""
         names = parameter_fields(type(self)) or tuple(name for name in vars(self) if not name.startswith("_"))
         return {name: getattr(self, name) for name in names}
 
@@ -134,7 +134,7 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
         Parameters
         ----------
         bindings : mapping[str, Any]
-            Declared field names and replacement values. Unknown names raise
+            Parameter names and replacement values. Unknown names raise
             ``ValueError``.
         """
         from quchip.utils.values import copy_value
@@ -216,7 +216,7 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
         return values.real if real else values
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize the concrete type and its declared parameters."""
+        """Serialize the concrete type and its parameters."""
         data = super().to_dict()
         for name, spec in parameter_fields(type(self)).items():
             if spec.serialize:
@@ -225,7 +225,7 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
 
     @classmethod
     def _from_dict_payload(cls, data: dict[str, Any]) -> "Envelope":
-        """Reconstruct one concrete envelope from declared parameters."""
+        """Reconstruct one concrete envelope from its parameters."""
         params = {
             name: data[name]
             for name, spec in parameter_fields(cls).items()
@@ -234,7 +234,7 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
         return cls(**params)
 
     def __repr__(self) -> str:
-        """Return a constructor-like representation of declared parameters."""
+        """Return a constructor-like representation of the envelope parameters."""
         params = ", ".join(
             f"{name}={getattr(self, name)}" for name in parameter_fields(type(self))
         )

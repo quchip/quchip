@@ -1,6 +1,6 @@
 """Target compilation for :func:`quchip.fit_a_dress`.
 
-Targets come from component declarations and explicit constraints, without
+Targets come from component definitions and explicit constraints, without
 diagonalizing the desired model.
 """
 
@@ -73,7 +73,7 @@ def build_dressed_target_specs(
     chip,
     constraints: dict | None = None,
 ) -> tuple[TargetSpec, ...]:
-    """Compile a desired chip's declared numbers into dressed constraints.
+    """Compile the numbers that a desired chip defines into dressed constraints.
 
     Compilation never calls a dressed-analysis method on ``chip``. Devices and couplings supply
     their component-owned defaults. Explicit constraints extend those defaults, replace the same

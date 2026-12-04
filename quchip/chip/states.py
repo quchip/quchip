@@ -32,12 +32,12 @@ def set_state_order(
     *devices: "str | BaseDevice",
     levels: Mapping[str, int] | None = None,
 ) -> None:
-    """Declare the device order that parses string-state shorthands.
+    """Set the device order that parses string-state shorthands.
 
     After this call, :meth:`Chip.bare_state`, :meth:`Chip.state`, and
     :meth:`Chip.superposition` accept single-string specifications. In these
     strings, each character is one level per device, in *devices* order. Level
-    symbols default to ``g=0, e=1, f=2, h=3``. The digits ``0..9`` are always
+    symbols default to ``g=0, e=1, f=2, h=3``, and the digits ``0..9`` are always
     accepted as energy-level indices.
 
     Every chip device must be named exactly once.
@@ -113,7 +113,7 @@ def normalize_device_state_mapping(
 ) -> dict[str, Any]:
     """Normalize a mapping or string state specification to device-label keys.
 
-    Parse strings with the chip's declared state order. Reject unsupported
+    Parse strings with the state order set on the chip. Reject unsupported
     input types and duplicate device specifications across the mapping and
     keywords.
     """
@@ -205,8 +205,8 @@ def bare_state(
     """Product state, or normalized superposition of product states, from energy levels or local kets.
 
     You can specify each device as an energy-level index (``int``) or as a ket vector
-    in that device's authored local space. Unmentioned devices default to the ground
-    state (level 0). Unlike :meth:`~quchip.Chip.state`, this function does **not**
+    in the local space that the device defines. Unmentioned devices default to the ground
+    state (level 0). Unlike :meth:`~quchip.Chip.state`, this function does not
     diagonalize the coupled system.
 
     One mapping or string, keywords, or both give one product state. Several

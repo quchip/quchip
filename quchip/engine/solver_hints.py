@@ -31,9 +31,9 @@ def _max_abs_carrier_freq(dynamic_terms: tuple[DynamicTerm, ...]) -> float | Non
     """Maximum absolute carrier frequency (rad/ns) across *dynamic_terms*, or ``None`` if none.
 
     Used as an advisory hint so backends can pick a conservative solver
-    step; never participates in physics.
-    Resolved carrier bands own products, powers and frequency cancellation;
-    traced values are omitted from this advisory hint.
+    step, and never participates in physics.
+    Resolved carrier bands own products, powers and frequency cancellation.
+    Traced values are omitted from this advisory hint.
     """
     all_freqs: list[float] = []
     for term in dynamic_terms:
@@ -57,10 +57,10 @@ def _collect_window_widths_from_signal(signal: SignalProgram) -> tuple[list[floa
 
     Walks the AST via :func:`~quchip.engine.ir.signal_children`, mirroring
     :func:`_collect_carrier_freqs_from_signal`. ``Window.start``/``stop``
-    are local to the node -- an enclosing
+    are local to the node: an enclosing
     :class:`~quchip.engine.ir.Shift` only translates the pulse in time and
     never changes its width, so no shift correction is needed here.
-    Returns ``(widths, traced)``; *traced* is ``True`` when any window
+    Returns ``(widths, traced)``, where *traced* is ``True`` when any window
     bound anywhere in the subtree is a JAX tracer, in which case *widths*
     must be treated as incomplete by the caller.
     """
@@ -84,7 +84,7 @@ def _min_positive_window_width(dynamic_terms: tuple[DynamicTerm, ...]) -> float 
     """Narrowest positive concrete ``Window`` width (ns) across *dynamic_terms*, or ``None``.
 
     Returns ``None`` when no term carries a positive-width window, or when
-    any window bound anywhere in the term set is traced -- an incomplete
+    any window bound anywhere in the term set is traced: an incomplete
     ceiling is worse than none for a solver step-size hint.
     """
     all_widths: list[float] = []
@@ -114,8 +114,8 @@ def operator_norm_bound(operator: Any) -> float | None:
 def _static_spectral_span(static_terms: tuple[StaticTerm, ...]) -> float | None:
     """Gershgorin span of the combined Hamiltonian, preserving energy offsets.
 
-    Sum diagonals before taking extrema; bound off-diagonal row radii using
-    existing sparse payloads. No global dense matrix or eigensolve is needed.
+    Sum diagonals before taking extrema, and bound off-diagonal row radii using
+    the existing sparse operators. No global dense matrix or eigensolve is needed.
     """
     from quchip.engine.bands import canonical_to_coo
 
@@ -144,13 +144,13 @@ def _solver_hint_metadata(
     ``max_carrier_freq_ghz`` / ``spectral_bound_ghz`` are ordinary GHz. The
     static spectral bound is template-invariant, so it is precomputed once
     at template compile (:func:`~quchip.engine.assembly.compile_hamiltonian_template`)
-    and passed in here already in ordinary GHz — only the variant-specific
+    and passed in here already in ordinary GHz. Only the variant-specific
     carrier frequency is recomputed per instantiation. Step-budget
     heuristics take the larger of the two: in a rotating frame the static
     spectral span is near-zero while the inter-mode / drive carriers
     dominate the fastest oscillation.
 
-    ``max_step_ns`` is advisory only and never participates in physics; a
+    ``max_step_ns`` is advisory only and never participates in physics. A
     backend may consult it to cap its integrator step so a finite-support
     pulse narrower than the natural step size is not silently skipped.
     Omitted whenever no dynamic term carries a positive-width concrete

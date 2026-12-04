@@ -193,7 +193,7 @@ def stationary_expectations(values: Any, meta: Any, frame: Any, backend: Backend
 
 
 class SteadyStateBatchResult(BatchResult[SteadyStateResult]):
-    """Immutable stationary results reshaped to their declared sweep grid.
+    """Immutable stationary results reshaped to their defined sweep grid.
 
     Attributes
     ----------

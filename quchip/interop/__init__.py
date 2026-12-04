@@ -1,4 +1,4 @@
-"""Third-party model interoperability: ModelMapping authoring surface and registry.
+"""Third-party model interoperability: the ModelMapping base class and its registry.
 
 This package is the library-agnostic foundation for converting circuit-QED
 models to and from quchip devices. Concrete mappings for specific libraries

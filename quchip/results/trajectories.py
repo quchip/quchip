@@ -1,4 +1,4 @@
-"""Native trajectories with captured model context and lazy analysis views."""
+"""Native trajectories with captured model context and analysis computed on request."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -77,7 +77,7 @@ class ClickRecords:
         Weight of the no-click run that the native sampling solves apart, or 0.
     full : array_like of bool, shape (runs,)
         Whether a run filled its dynamiqs ``nmaxclick`` buffer. Its evolution
-        may stop before the end of the solve. QuTiP has no buffer.
+        can stop before the end of the solve. QuTiP has no buffer.
     """
 
     times: tuple[Any, ...]
@@ -219,7 +219,7 @@ class TrajectoryResult(SimulationResult):
         """Return a named expectation of every kept run, shape ``(runs, T)``.
 
         Row i equals ``run(i).expect(key, index)``. The native sampling
-        weights do not enter; :meth:`expect` gives the weighted ensemble mean.
+        weights do not enter. :meth:`expect` gives the weighted ensemble mean.
 
         Parameters
         ----------

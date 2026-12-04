@@ -1,4 +1,4 @@
-"""Structural lowering for exact passive-linear input-output response."""
+"""Build the backend operators of the exact passive-linear input-output response from the model's structure."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ class _UnsupportedLinearModel(Exception):
 
 
 def is_linear_mode(device: Any, backend: Any) -> bool:
-    """Return if the authored local Hamiltonian is a passive harmonic Fock mode."""
+    """Return if the local Hamiltonian that the device defines is a passive harmonic Fock mode."""
     from quchip.approximations import Exact
 
     if not isinstance(device.local_space(), FockSpace) or device._time_terms():

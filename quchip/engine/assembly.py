@@ -12,7 +12,7 @@ Coupling and drive operators split into excitation-change bands with weight
 :class:`~quchip.approximations.RWA` keeps total-excitation-conserving static
 bands and matches delivered-signal bands to operator bands. Time dependence is
 represented by :class:`~quchip.engine.ir.SignalProgram` expressions, which
-backends lower to native coefficients.
+backends convert to native coefficients.
 
 References: Scully & Zubairy, *Quantum Optics* (1997), §5.1; Jaynes & Cummings,
 *Proc. IEEE* 51, 89 (1963); Walls & Milburn, *Quantum Optics* (2008), §10.3;
@@ -182,7 +182,7 @@ def _prepare_engine_assembly(
     *,
     resolution: _SystemResolution | None = None,
 ) -> tuple[_SystemResolution, ResolvedFrame]:
-    """Resolve local bases once, then use that static contract to resolve the frame."""
+    """Resolve local bases once, then use that static resolution to resolve the frame."""
     from quchip.engine.frames import resolve_frame, resolve_reference_frequencies
 
     resolution = _resolve_system(chip, chip.backend) if resolution is None else resolution
@@ -214,9 +214,9 @@ def _project_on_support(
     bases: Mapping[str, BasisRecord],
     backend: Backend,
 ) -> Operator:
-    """Materialize and project a local operator into the resolved support basis.
+    """Build and project a local operator into the resolved support basis.
 
-    An empty ``support`` means the operator spans the full authored chip. A
+    An empty ``support`` means the operator spans the full chip as defined. A
     multi-device operator that is a sum of scalar-weighted single-device
     products projects factor by factor (see :func:`_project_products`) when
     that route needs less memory than the dense projection. Any other
@@ -305,14 +305,14 @@ def _embed_product(backend: Backend, operator: Operator, support: tuple[int, ...
 
 @dataclass(frozen=True)
 class _Memory:
-    """Bytes that lowering an expression node keeps in its value, and needs at most."""
+    """Bytes that converting an expression node to an array keeps in its value, and needs at most."""
 
     held: float
     peak: float
 
 
 def _in_order(children: Sequence[_Memory], new: float, held: float) -> _Memory:
-    """Memory of a node whose children lower in order and stay alive until it allocates ``new`` bytes."""
+    """Memory of a node whose children convert in order and stay alive until it allocates ``new`` bytes."""
     peak = live = 0.0
     for child in children:
         peak = max(peak, live + child.peak)
@@ -321,7 +321,7 @@ def _in_order(children: Sequence[_Memory], new: float, held: float) -> _Memory:
 
 
 def _dense_memory(node: Any, cache: dict[int, _Memory]) -> _Memory:
-    """Memory of lowering ``node`` to a dense array with ``_ARRAY_LOWERER``.
+    """Memory of converting ``node`` to a dense array with ``_ARRAY_LOWERER``.
 
     The cache keys nodes by identity, so a shared subexpression costs one visit.
     """
@@ -399,8 +399,8 @@ def _projection_peaks(
 ) -> tuple[float | None, float]:
     """Estimate the peak bytes of the factor-by-factor and of the dense projection of ``operator``.
 
-    Both estimates follow the depth-first lowering of the expression, in which
-    a node keeps its lowered arguments until it combines them. The
+    Both estimates follow the depth-first conversion of the expression, in which
+    a node keeps its converted arguments until it combines them. The
     factor-by-factor estimate is ``None`` when a term does not factor. The
     estimates cover concrete values. Reverse-mode differentiation also keeps
     intermediate values for the backward pass.
@@ -428,7 +428,7 @@ def _projection_peaks(
 
 
 def _local_products(operator: PhysicsExpr, labels: tuple[str, ...], bases: Mapping[str, BasisRecord]):
-    """Factor authored algebra before choosing product or compact coordinates."""
+    """Factor the algebra as defined before choosing product or compact coordinates."""
     values = _bound_values(operator)
 
     def lower(node: PhysicsExpr) -> Any:
@@ -516,7 +516,7 @@ def _project_dense(
 ) -> Any:
     """Project an operator through its dense native product space.
 
-    Expressions lower to plain arrays, whose allocations follow the estimate of
+    Expressions convert to plain arrays, whose allocations follow the estimate of
     :func:`_projection_peaks`.
     """
     if isinstance(operator, PhysicsExpr):
@@ -755,7 +755,7 @@ def _concrete_port_resolution(
     backend: Backend,
     resolution: _SystemResolution,
 ) -> CanonicalOperator:
-    """Materialize one explicit port in its semantic product basis."""
+    """Build one explicit port in its semantic product basis."""
     labels = port.resolve_targets(chip)
     support = tuple(chip._label_to_index[label] for label in labels)
     records = resolution.bases
@@ -968,7 +968,7 @@ def _dynamic_term(
 
 @dataclass(frozen=True)
 class BandRecord:
-    """One excitation-change band of an authored operator, with its charge vector.
+    """One excitation-change band of an operator as defined, with its charge vector.
 
     ``charges[i]`` is the photon-number change the band applies to
     ``devices[i]``. ``amplitude`` is the band's largest concrete matrix element
@@ -1002,7 +1002,7 @@ def _authored_bands(
     *,
     tag: str | None = None,
 ) -> dict[tuple[int, ...], CanonicalOperator]:
-    """Resolve projected operator bands, retaining authored energy-diagonal structure."""
+    """Resolve projected operator bands, retaining the energy-diagonal structure as defined."""
     labels = tuple(chip.devices[index].label for index in support)
     dims = tuple(bases[label].resolved_dim for label in labels)
     canonical = backend.to_canonical_operator(operator).with_metadata(dims=dims, subsystem_labels=labels, tag=tag)
@@ -1032,7 +1032,7 @@ class _Interaction:
 
 
 def _authored_interaction(coupling: Any, backend: Backend) -> Any:
-    """Read a coupling's authored operator with the chip's backend as the default."""
+    """Read the operator that a coupling defines, with the chip's backend as the default."""
     with _backend_context(backend):
         return coupling.interaction_hamiltonian()
 
@@ -1175,7 +1175,7 @@ def port_band_records(chip: "Chip", port: Any, resolution: _SystemResolution, ba
 
 
 def _keeps_drive_band(drive: BaseDrive, approximation: Approximation, charges: tuple[int, ...]) -> bool:
-    """Single-device drive bands survive unless an explicit ``keep_bands`` excludes them; pumps follow the strategy."""
+    """Single-device drive bands survive unless ``keep_bands`` excludes them, and pumps follow the strategy."""
     if isinstance(drive, CouplingDrive) or (isinstance(approximation, RWA) and approximation.keep_bands is not None):
         return approximation.keeps_operator_band(charges)
     return True
@@ -1293,7 +1293,7 @@ def _resolve_coupling_terms(
 
     the standard rotating-frame interaction picture for a bilinear
     coupling (see e.g. Gambetta et al., *PRA* **74**, 042318 (2006)).
-    Traced carrier frequencies stay dynamic — concreteness is probed
+    Traced carrier frequencies stay dynamic: concreteness is probed
     with :func:`maybe_concrete_scalar`, never by branching on a tracer.
     All emitted operators already carry the 2π factor. Approximation
     advisories go to ``advisories`` when it is given, and to
@@ -1464,8 +1464,8 @@ def _resolve_drives(
     an unconnected drive, a target mismatch, or a definition target that
     disagrees with the map the label resolved from all raise
     ``ValueError``. Sequence scheduling enforces the same invariant at
-    schedule time (:meth:`~quchip.control.sequence.QuantumSequence._schedule_on_drive`);
-    this is the matching guard for ``DriveOp`` lists built directly,
+    schedule time (:meth:`~quchip.control.sequence.QuantumSequence._schedule_on_drive`).
+    This is the matching guard for ``DriveOp`` lists built directly,
     bypassing a ``QuantumSequence``.
     """
     equipment = chip.control_equipment
@@ -1537,7 +1537,7 @@ class _DeliveredSignal:
 
 @dataclass(frozen=True)
 class CompiledDriveTerm:
-    """One projected operator band from an authored drive Hamiltonian term."""
+    """One projected operator band from a drive Hamiltonian term as defined."""
 
     operator: CanonicalOperator
     delivered_key: SignalKey
@@ -1646,7 +1646,7 @@ def _resolved_drive_bands(
     approximation: Approximation,
     space: Any = None,
 ) -> list[_ResolvedDriveBand]:
-    """Attach frame carriers to the retained bands of one drive's authored Hamiltonian."""
+    """Attach frame carriers to the retained bands of the Hamiltonian that one drive defines."""
     single = not isinstance(drive, CouplingDrive)
     frequencies = resolved_frame.frequencies
     origin: TermOrigin = "drive" if single else "coupling"
@@ -1698,7 +1698,7 @@ def _compile_drive_terms(
 ) -> tuple[CompiledDriveTerm, ...]:
     """Band-decompose each drive channel into pre-embedded, 2π-scaled drive terms.
 
-    For each authored Hamiltonian term the operator is split into
+    For each Hamiltonian term that the drive defines, the operator is split into
     single-subsystem excitation-change bands of weight ``w``
     (cf. :mod:`quchip.engine.bands`). The engine combines it with the complete
     delivered signal and a frame factor of the form
@@ -1804,7 +1804,7 @@ def _is_concrete_zero(value: Any) -> bool:
 
 
 def _is_concrete_zero_array(value: Any) -> bool:
-    """Return whether an array payload is safely known to vanish."""
+    """Return whether an array is safely known to vanish."""
     if contains_tracer(value):
         return False
     try:
@@ -1898,7 +1898,7 @@ def _instantiate_coherent_terms(
     template: HamiltonianTemplate,
     control_ops: list["ControlOp"],
 ) -> tuple[tuple[DynamicTerm, ...], tuple[BoundCoherentInput, ...]]:
-    """Bind beta programs and materialize their solve-applied Hamiltonian."""
+    """Bind beta programs and build their solve-applied Hamiltonian."""
     external = {channel.key: channel for channel in template.base_result.slh.external_channels}
     boundary_signals: dict[int, AnalyticSignal] = {}
     bound: list[BoundCoherentInput] = []
@@ -1967,7 +1967,7 @@ def _drive_scalar_program(
     signal: AnalyticSignal,
     term_index: int,
 ) -> SignalProgram:
-    """Return one scalar signal factor from a drive-authored Hamiltonian."""
+    """Return one scalar signal factor from the Hamiltonian that a drive defines."""
     terms = split_dynamic_hamiltonian(drive.hamiltonian(target, signal))
     try:
         scalar, _operator = terms[term_index]
@@ -1983,11 +1983,11 @@ def _drive_scalar_program(
 
 
 def _collect_dropped_terms(chip: "Chip", resolved_frame: "ResolvedFrame") -> tuple[DroppedTerm, ...]:
-    """Gather coupling-declared advisory records outside engine band filtering.
+    """Gather the advisory records that couplings define, outside engine band filtering.
 
-    ``RWA()`` drops are generated inside :func:`_resolve_coupling_terms`;
-    this pass collects whatever a coupling's own model elides. Records
-    that declare ``band_weights`` and no ``frame_frequency`` get one
+    ``RWA()`` drops are generated inside :func:`_resolve_coupling_terms`.
+    This pass collects whatever a coupling's own model elides. Records
+    that set ``band_weights`` and no ``frame_frequency`` get one
     resolved here as ``|Σ wᵢ·f_ref,i|``. This arithmetic keeps traced frame
     frequencies traced.
     """
@@ -2051,7 +2051,7 @@ def _template_from_engine_result(
     base_result: EngineResult,
     resolved_frame: "ResolvedFrame",
 ) -> HamiltonianTemplate:
-    """Attach scheduled-drive structure to an already resolved chip contract."""
+    """Attach scheduled-drive structure to an already resolved chip model."""
     if base_result.resolved_frame is not resolved_frame:
         raise ValueError("The base EngineResult and scheduled drives must use the same resolved frame.")
 

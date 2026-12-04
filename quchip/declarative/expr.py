@@ -1,4 +1,4 @@
-"""One backend-neutral expression tree for authored scalar and operator physics."""
+"""One backend-neutral expression tree for the scalar and operator physics that models define."""
 
 from __future__ import annotations
 
@@ -17,17 +17,17 @@ from quchip.utils.values import copy_value, value_fingerprint
 
 
 class UnboundParameterError(ValueError):
-    """Numerical materialization started without all required values."""
+    """Numerical computation started without all required values."""
 
 
 def is_opaque_callable(value: Any) -> bool:
-    """Return whether *value* is a callable authoring function, not a matrix-like object."""
+    """Return whether *value* is a callable that defines a contribution, not a matrix-like object."""
     return callable(value) and getattr(value, "shape", None) is None
 
 
 @dataclass(frozen=True)
 class PhysicsExpr:
-    """Authored scalar and operator algebra, independent of numerical values.
+    """Scalar and operator algebra as the models define it, independent of numerical values.
 
     Parameters
     ----------
@@ -35,7 +35,7 @@ class PhysicsExpr:
         Expression node kind, such as ``"op"``, ``"add"``, ``"parameter"``
         or ``"matrix"``.
     args : tuple, default ()
-        Node payload in the representation that ``kind`` requires.
+        Node content in the representation that ``kind`` requires.
     labels : tuple[str, ...], default ()
         Ordered endpoint labels for this expression's support.
     """
@@ -54,12 +54,12 @@ class PhysicsExpr:
         symbol: str | None = None,
         unit: str | None = None,
     ) -> "PhysicsExpr":
-        """Create a symbolic declared-parameter leaf.
+        """Create a symbolic leaf for a defined parameter.
 
         Parameters
         ----------
         scope, name : str
-            Dotted owner scope and declared field name.
+            Dotted owner scope and defined field name.
         symbol, unit : str or None
             Optional display symbol and unit metadata.
         """
@@ -91,7 +91,7 @@ class PhysicsExpr:
         Parameters
         ----------
         value : array-like
-            Matrix payload with one local block per ``dims`` entry.
+            Matrix data with one local block per ``dims`` entry.
         labels, dims : tuple
             Matching ordered endpoint labels and positive dimensions.
         name : str or None
@@ -99,8 +99,8 @@ class PhysicsExpr:
         excitation_changes : iterable of int or None
             Total energy-level changes that the matrix can carry (column minus
             row in the captured energy bases). Band decomposition treats all
-            other total changes as structural zeros, even for traced payloads.
-            ``None`` declares no structure.
+            other total changes as structural zeros, even for traced matrices.
+            ``None`` states no structure.
         """
         if len(labels) != len(dims):
             raise ValueError("Matrix labels and dimensions must have the same length.")
@@ -118,14 +118,14 @@ class PhysicsExpr:
     ) -> "PhysicsExpr":
         """Create an opaque matrix-valued contribution from a pure function.
 
-        The function runs only during numerical materialization. Display keeps
-        its declared name and arguments, such as ``X(a, b)``, and does not show
+        The function runs only during numerical computation. Display keeps
+        its given name and arguments, such as ``X(a, b)``, and does not show
         the implementation as symbolic algebra.
 
         Parameters
         ----------
         function : callable
-            Pure callable evaluated during numerical materialization.
+            Pure callable evaluated during numerical computation.
         *arguments : Any
             Expression arguments passed to ``function``.
         labels, dims : tuple
@@ -155,12 +155,12 @@ class PhysicsExpr:
         dims: tuple[int, ...],
         name: str,
     ) -> "PhysicsExpr":
-        """Create a named authored ket contribution.
+        """Create a named ket contribution as the model defines it.
 
         Parameters
         ----------
         value : array-like
-            Ket payload.
+            Ket array.
         labels, dims : tuple
             Matching endpoint labels and dimensions.
         name : str
@@ -182,7 +182,7 @@ class PhysicsExpr:
         Parameters
         ----------
         function : callable
-            Callable that returns a ket during materialization.
+            Callable that returns a ket during numerical computation.
         *arguments : Any
             Expression arguments passed to ``function``.
         labels, dims : tuple
@@ -237,13 +237,13 @@ class PhysicsExpr:
         return replace(self, _bindings=copy_value(dict(bindings), readonly=True))
 
     def parameter_paths(self) -> tuple[str, ...]:
-        """Return referenced dotted parameter paths in authored order."""
+        """Return referenced dotted parameter paths in the order defined."""
         return tuple(dict.fromkeys(
             node.args[0] for node in _walk_expr(self) if node.kind == "parameter"
         ))
 
     def numeric_values(self) -> tuple[Any, ...]:
-        """Return bound and matrix payloads for tracer-safe cache decisions."""
+        """Return bound values and matrix data for tracer-safe cache decisions."""
         values: list[Any] = []
         for node in _walk_expr(self):
             values.extend(node._bindings.values())
@@ -359,7 +359,7 @@ class PhysicsExpr:
         return -1 * self
 
     def latex(self) -> str:
-        """Render the authored expression with familiar mathematical notation."""
+        """Render the expression as defined, with familiar mathematical notation."""
         return _latex(self)
 
     def _repr_latex_(self) -> str:
@@ -375,7 +375,7 @@ class PhysicsExpr:
         t: Any | None = None,
         backend: Any = None,
     ) -> Any:
-        """Materialize this expression and return its dense numerical array.
+        """Compute this expression and return its dense numerical array.
 
         Parameters
         ----------
@@ -384,7 +384,7 @@ class PhysicsExpr:
         t : scalar or None, keyword-only
             Time for signal evaluation.
         backend : backend or None, keyword-only
-            Backend lowering object. ``None`` selects the default.
+            Backend object that builds the operators. ``None`` selects the default.
         """
         if backend is None:
             from quchip.backend import get_default_backend
@@ -400,7 +400,7 @@ class PhysicsExpr:
 
 
 class ParameterNamespace:
-    """Attribute view that exposes one owner's declared fields as symbolic leaves."""
+    """Attribute namespace that exposes one owner's defined fields as symbolic leaves."""
 
     __slots__ = ("_scope", "_fields")
 
@@ -444,12 +444,12 @@ def as_operator_expr(
     scope: str | None = None,
     allowed: Mapping[str, Any] | None = None,
 ) -> PhysicsExpr:
-    """Normalize symbolic, matrix, or opaque callable operator authorship.
+    """Normalize a symbolic, matrix, or opaque callable operator definition.
 
     Parameters
     ----------
     value : PhysicsExpr, callable, or matrix
-        Authored operator representation.
+        Operator representation as defined.
     labels, dims : tuple
         Ordered endpoint labels and matching dimensions.
     name : str
@@ -507,12 +507,12 @@ def as_scalar_expr(
     scope: str | None = None,
     allowed: Mapping[str, Any] | None = None,
 ) -> PhysicsExpr:
-    """Normalize symbolic, numeric, or opaque callable scalar authorship.
+    """Normalize a symbolic, numeric, or opaque callable scalar definition.
 
     Parameters
     ----------
     value : PhysicsExpr, scalar, or callable
-        Authored scalar representation.
+        Scalar representation as defined.
     name : str
         Display name for opaque callables.
     arguments : tuple, default ()
@@ -556,12 +556,12 @@ def as_state_expr(
     scope: str | None = None,
     allowed: Mapping[str, Any] | None = None,
 ) -> PhysicsExpr:
-    """Normalize an authored ket array or opaque callable without evaluating it.
+    """Normalize a defined ket array or opaque callable without evaluating it.
 
     Parameters
     ----------
     value : PhysicsExpr, callable, or array
-        Authored ket representation.
+        Ket representation as defined.
     labels, dims : tuple
         Ordered endpoint labels and matching dimensions.
     name : str
@@ -656,7 +656,7 @@ def _resolve_callable_arguments(
 
 
 def _walk_expr(expr: PhysicsExpr) -> Iterator[PhysicsExpr]:
-    """Yield an expression tree in authored preorder."""
+    """Yield an expression tree in preorder."""
     yield expr
     for arg in expr.args:
         if isinstance(arg, PhysicsExpr):
@@ -698,7 +698,7 @@ def split_dynamic_hamiltonian(expr: PhysicsExpr) -> tuple[tuple[PhysicsExpr, Phy
 
 
 def scalar_signal_program(expr: PhysicsExpr) -> Any:
-    """Lower scalar signal algebra into the backend-neutral signal program."""
+    """Convert scalar signal algebra into the backend-neutral signal program."""
     from quchip.engine.ir import Add, Constant, Multiply, Scale, SignalPower
 
     values = _bound_values(expr)
@@ -743,7 +743,7 @@ def _bound_values(expr: PhysicsExpr, bindings: Mapping[str, Any] | None = None) 
 
 
 def _same_authored_value(first: Any, second: Any) -> bool:
-    """Compare known authored structure and values, using identity for tracers."""
+    """Compare known defined structure and values, using identity for tracers."""
     from quchip.utils.jax_utils import contains_tracer
 
     if first is second:
@@ -779,14 +779,14 @@ def _matching_local_basis(
 
 
 def declared_excitation_changes(expr: Any) -> frozenset[int] | None:
-    """Return the total energy-level changes a matrix contribution declares, if any."""
+    """Return the total energy-level changes a matrix contribution defines, if any."""
     if isinstance(expr, PhysicsExpr) and expr.kind == "matrix":
         return expr.args[3]
     return None
 
 
 def _authored_entry_support(expr: Any) -> np.ndarray | None:
-    """Return a bound on the nonzero entries of authored operator algebra, or ``None``.
+    """Return a bound on the nonzero entries of the operator algebra as defined, or ``None``.
 
     Scalar coefficients do not change the bound, so it also holds for traced values.
     """
@@ -815,7 +815,7 @@ def _authored_entry_support(expr: Any) -> np.ndarray | None:
 
 
 def is_energy_diagonal(expr: Any, bases: Mapping[str, Any]) -> bool:
-    """Return whether authored algebra guarantees zero energy-change weight in captured bases."""
+    """Return whether the algebra as defined guarantees zero energy-change weight in captured bases."""
     from quchip.devices.spaces import ChargeSpace, FockSpace, PhaseGridSpace
 
     if not isinstance(expr, PhysicsExpr):
@@ -869,7 +869,7 @@ def materialize_expr(
     t: Any | None = None,
     local_bases: Mapping[str, Any] | None = None,
 ) -> Any:
-    """Lower symbolic physics, and pass an already-native contribution through unchanged."""
+    """Convert symbolic physics to backend operators, and pass an already-native contribution through unchanged."""
     if not isinstance(expr, PhysicsExpr):
         return expr
     values = _bound_values(expr, bindings)
@@ -974,15 +974,15 @@ def materialize_expr(
 
 
 def _is_scalar(value: Any) -> bool:
-    """Whether a lowered value is a number rather than an operator."""
+    """Whether a converted value is a number rather than an operator."""
     return isinstance(value, Number) or getattr(value, "shape", None) == ()
 
 
 class _ArrayLowerer:
-    """Minimal operator algebra for backend-independent JAX materialization.
+    """Minimal operator algebra for backend-independent JAX computation.
 
     Concrete operands combine on the host, so a constant operator compiles no
-    XLA programs; traced operands stay in JAX.
+    XLA programs. Traced operands stay in JAX.
     """
 
     array_module = jnp
@@ -1058,7 +1058,7 @@ def materialize_array(
     bindings: Mapping[str, Any] | None = None,
     t: Any | None = None,
 ) -> Any:
-    """Materialize authored physics as a backend-independent JAX array."""
+    """Build a backend-independent JAX array from the physics as defined."""
     return _ARRAY_LOWERER.to_array(
         materialize_expr(expr, _ARRAY_LOWERER, bindings=bindings, t=t)
     )
@@ -1069,7 +1069,7 @@ def materialize_scalar(
     *,
     bindings: Mapping[str, Any] | None = None,
 ) -> Any:
-    """Materialize a scalar expression without coercing traced values."""
+    """Compute a scalar expression without coercing traced values."""
     return materialize_expr(expr, _ARRAY_LOWERER, bindings=bindings)
 
 

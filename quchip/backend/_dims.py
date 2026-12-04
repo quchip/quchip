@@ -3,9 +3,9 @@
 These are stateless free functions shared by the concrete backends (QuTiP,
 dynamiqs) and by the :class:`~quchip.backend.protocol.Backend` ABC defaults.
 They take no backend ``self`` and introduce no native type, so they live apart
-from the contract (the ABC) and its payloads (:mod:`quchip.backend.containers`).
+from the ABC and its data containers (:mod:`quchip.backend.containers`).
 
-Unit convention: every frequency here is **ordinary** (not angular) GHz with
+Unit convention: every frequency here is ordinary (not angular) GHz with
 time in ns.
 """
 
@@ -25,7 +25,7 @@ def validate_two_body_indices(index_a: int, index_b: int, dims: Sequence[int]) -
     index_a, index_b : int
         Distinct zero-based subsystem positions.
     dims : sequence of int
-        Subsystem dimensions; indices must be smaller than len(dims).
+        Subsystem dimensions. Indices must be smaller than len(dims).
     """
     n_devices = len(dims)
     if index_a == index_b:
@@ -50,7 +50,7 @@ def compute_two_body_permutation(
     idx_a, idx_b
         Subsystem positions the two-body operator acts on, in any order.
     dims
-        Subsystem dimensions of the full tensor product; only ``len(dims)``
+        Subsystem dimensions of the full tensor product. Only ``len(dims)``
         is read.
 
     Examples
@@ -119,7 +119,7 @@ def default_solver_steps(metadata: dict[str, Any], tlist: Any) -> int | None:
     """Return a heuristic step budget: ~100 steps per period of the fastest scale, min 200,000.
 
     ``nsteps`` is an *abort ceiling* for adaptive integrators, not a
-    step-size choice — the integrator picks its own step and the ceiling
+    step-size choice: the integrator picks its own step and the ceiling
     only decides when to give up, so a generous value costs nothing on a
     converging solve. The 200,000-step floor accommodates high-order methods
     at tight tolerance over long spans without requiring a caller override.
@@ -133,14 +133,14 @@ def default_solver_steps(metadata: dict[str, Any], tlist: Any) -> int | None:
     Parameters
     ----------
     metadata
-        Hamiltonian metadata; reads ``spectral_bound_ghz`` and
+        Hamiltonian metadata. The function reads ``spectral_bound_ghz`` and
         ``max_carrier_freq_ghz`` (both ordinary GHz).
     tlist
-        Save-time grid; only its span ``tlist[-1] - tlist[0]`` (ns) is used.
+        Save-time grid. Only its span ``tlist[-1] - tlist[0]`` (ns) is used.
 
     Returns ``None`` when neither scale is available, the tlist span is
     non-positive, or any input is a JAX tracer (which must not be
-    concretized — the caller falls back to the solver library's default).
+    concretized: the caller falls back to the solver library's default).
     """
     from quchip.utils.jax_utils import maybe_concrete_scalar
 

@@ -1,4 +1,4 @@
-"""Fluxonium authored on a finite phase grid."""
+"""Fluxonium defined on a finite phase grid."""
 
 from __future__ import annotations
 
@@ -146,7 +146,7 @@ class Fluxonium(DeviceModel):
         )
 
     def local_space(self) -> PhaseGridSpace:
-        """Return the authored finite phase-grid space."""
+        """Return the device's own finite phase-grid space."""
         return PhaseGridSpace(points=self.num_basis, extent=self.phi_max)
 
     def local_hamiltonian(self, op: LocalOps, p: Any) -> PhysicsExpr:
@@ -191,15 +191,15 @@ class Fluxonium(DeviceModel):
         return self._basis_record().energy_vectors
 
     def charge_coupling_operator(self) -> Any:
-        """Return the authored charge operator."""
+        """Return the charge operator that the device defines."""
         return jnp.asarray(self.local_space().matrix("n"))
 
     def phase_coupling_operator(self) -> Any:
-        """Return the authored phase operator."""
+        """Return the phase operator that the device defines."""
         return jnp.asarray(self.local_space().matrix("phi"))
 
     def flux_coupling_operator(self) -> Any:
-        """Return the authored flux-line phase operator."""
+        """Return the flux-line phase operator that the device defines."""
         return self.phase_coupling_operator()
 
     def _validate_param_write(self, name: str, value: Any) -> None:

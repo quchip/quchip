@@ -76,8 +76,8 @@ def plot_wavefunction(
 ) -> Figure:
     """Plot the represented-basis probability weights of eigenstate *n*.
 
-    Show the eigenvector probabilities in the device's authored local
-    coordinates. Circuit models can have more native basis coordinates than
+    Show the eigenvector probabilities in the local coordinates that the
+    device defines. Circuit models can have more native basis coordinates than
     retained energy levels. The axis follows the actual length of the
     eigenvector.
 

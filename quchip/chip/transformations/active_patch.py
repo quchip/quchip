@@ -75,10 +75,10 @@ def _warn_on_poor_validity(step: "EliminationResult", target: str, caller: str) 
 
     The reduction proceeds regardless, but a poor ``g/Δ``, or a poor ratio of
     a kept section or response, indicates low approximation quality for that
-    fold. ``is_valid`` may be a *traced* JAX
+    fold. ``is_valid`` can be a traced JAX
     boolean when ``eliminate`` runs under ``jit``/``grad``
     (:class:`~quchip.chip.transformations.result.EliminationResult`'s
-    ``validity`` docstring) — branching a Python ``if`` on a tracer would
+    ``validity`` docstring). Branching a Python ``if`` on a tracer would
     concretize it, so the check is skipped entirely under tracing rather
     than forcing a concrete comparison.
     """
@@ -98,7 +98,7 @@ def _warn_on_poor_validity(step: "EliminationResult", target: str, caller: str) 
 
 
 class _EliminationChain:
-    """Views shared by the results of a chain of eliminations."""
+    """Properties shared by the results of a chain of eliminations."""
 
     chip: Any
     eliminated_labels: tuple[str, ...]

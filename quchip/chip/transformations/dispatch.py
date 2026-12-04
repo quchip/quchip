@@ -3,13 +3,13 @@
 A transformation consumes a chip and produces a new one, so transformations
 compose through ``Chip`` (for example
 ``eliminate(fit_a_dress(chip).chip, "r").chip``). :class:`ChipTransform` is a
-thin *structural* protocol that captures only the ``.chip`` output that every
+thin structural protocol that captures only the ``.chip`` output that every
 transformation result exposes.
 :class:`~quchip.inverse_design.types.FitADressResult` already satisfies it.
 
 ``eliminate`` removes a mode or edge, or diagonalizes effective terms, and
-keeps its calculated correction in ``EffectiveTerms``. Surviving authored
-parameters stay unchanged. The result reports the approximation, diagnostics
+keeps its calculated correction in ``EffectiveTerms``. The surviving
+parameters stay as defined. The result reports the approximation, diagnostics
 and captured coordinate map.
 
 Each target *kind* is an :class:`EliminationTarget`: a pair of
@@ -101,7 +101,7 @@ def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw
 
     - **Device target**: remove a far-detuned mode and keep its calculated
       Hamiltonian correction, transformed channels and interpretation map.
-      Surviving devices and direct couplings keep their authored values. A mode
+      Surviving devices and direct couplings keep their values as defined. A mode
       that connects several survivors contributes a separate mediated exchange edge
       per pair. Each edge reports ``∂J/∂ω_c`` for control retargeting. Capacitive
       legs emit :class:`~quchip.chip.couplings.Capacitive` or
@@ -112,7 +112,7 @@ def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw
     - **Coupling target**: keep both endpoints and remove the selected edge. A
       coordinate change from that isolated pair acts on the entire Hamiltonian,
       including parallel and spectator interactions. The exact route keeps a
-      full unitary transformation. SW keeps terms through second order. The
+      full unitary transformation, and SW keeps terms through second order. The
       correction keeps per-level shifts and does not fold them into endpoint
       frequencies or a uniform cross-Kerr coefficient.
     - **Effective-terms target**: keep every device and edge. Diagonalize the
@@ -120,7 +120,7 @@ def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw
       local Hamiltonians of the devices they act on, for example the junction
       cosine of an energy-participation chip. The rotation acts on the entire
       Hamiltonian, and the correction keeps each level's shift, so dressed
-      queries on the reduced chip return the source spectrum. Only
+      calculations on the reduced chip return the source spectrum. Only
       ``method="exact"`` is implemented.
 
     Parameters
@@ -146,8 +146,8 @@ def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw
         coupling, an effective Hamiltonian or a port with it. It also holds the
         far device of each coupling whose diagonal part depends on such a
         neighbour's level, as for a ``CrossKerr`` edge. It holds each such effective
-        Hamiltonian. It also holds every device that the device's
-        port operators act on. The reduction never assembles the full product space, and
+        Hamiltonian and every device that the device's port operators act on.
+        The reduction never assembles the full product space, and
         devices and couplings outside the patch stay unchanged. Each part of
         the correction and each transformed channel keeps its own support, so
         later patches stay local. The result matches full-chip reduction up to

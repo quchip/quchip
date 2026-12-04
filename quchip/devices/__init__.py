@@ -1,6 +1,6 @@
 """Device models: truncated-Hilbert-space quantum systems that a chip owns.
 
-A device declares its **local** Hamiltonian. Couplings and drives contribute
+A device defines its **local** Hamiltonian. Couplings and drives contribute
 their own local Hamiltonians. See :mod:`quchip.devices.base` for the full
 device protocol.
 

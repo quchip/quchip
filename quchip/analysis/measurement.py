@@ -47,7 +47,7 @@ class _Acquisition:
 
 
 def capture_modes(chip: Any, operating: Any, modes: tuple[str, ...]) -> tuple[Any, Any, Any]:
-    """Read authored Fock-mode observables in the solved stationary frames."""
+    """Read the Fock-mode observables, as the devices define them, in the solved stationary frames."""
     from quchip.engine.observables import prepare_local_op
 
     backend = chip.backend

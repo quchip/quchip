@@ -1,4 +1,4 @@
-"""Continuous-wave scattering through declared Markovian ports."""
+"""Continuous-wave scattering through the Markovian ports that the chip defines."""
 
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ class _OperatingPoint:
 
 @dataclass(frozen=True)
 class PortTone:
-    """A fixed coherent input field that enters through one declared port.
+    """A fixed coherent input field that enters through one defined port.
 
     Attributes
     ----------
@@ -128,7 +128,7 @@ class PortTone:
 
 
 class _ToneAxis(Sweep):
-    """Sweep axis owned by one VNA tone; ``public_name`` labels the result axis."""
+    """Sweep axis owned by one VNA tone, with ``public_name`` as the label of the result axis."""
 
     def __init__(self, values: Any, *, name: str, owner: "VNA", public_name: str) -> None:
         super().__init__(values, name=name)
@@ -520,7 +520,7 @@ class VNA:
         noise features. The returned data supports receiver integration and
         Gaussian sampling without another solve, but it is not a
         quantum-trajectory distribution. The method also captures internal
-        Fock-mode amplitudes and occupations, which you query with
+        Fock-mode amplitudes and occupations, which you read with
         mode_amplitude(device) and photon_number(device).
 
         An excitation-conserving chip solves on the product states with
@@ -791,7 +791,7 @@ class VNA:
     ) -> _OperatingPoint:
         """Solve stationary output statistics in the applicable reference frames.
 
-        Pump tones define the stationary frames when present; otherwise the requested
+        Pump tones define the stationary frames when present. Otherwise the requested
         output plane's own reference frequency does.
         """
         tones = self._tone_values({})
@@ -971,8 +971,8 @@ def _operating_point(
 ) -> _OperatingPoint:
     """Solve the pumped stationary state with every selected plane framed at ``frequency``.
 
-    ``guess`` is the operating state at another probe frequency; the backend
-    may reuse it when it remains stationary in these frames. ``reason``
+    ``guess`` is the operating state at another probe frequency, and the backend
+    can reuse it when it remains stationary in these frames. ``reason``
     explains the route in the diagnostics.
     """
     engine = resolve_stationary_engine(
@@ -1039,7 +1039,7 @@ def _small_signal_matrix(
 
     Rows are output ports and columns are input ports. Around a phase-sensitive
     operating point the linear response is ``delta <b_out> = S delta beta + T
-    conj(delta beta)``; one shifted-Liouvillian factorization serves both source
+    conj(delta beta)``. One shifted-Liouvillian factorization serves both source
     sets for all input columns. ``offset`` is the probe frequency relative to
     the stationary frame, in GHz. At nonzero offset the conjugate input lies
     at the opposite Fourier frequency and contributes no same-carrier ``T``.
@@ -1096,7 +1096,7 @@ def _output_carrier(engine: EngineResult, key: str, tones: Any) -> Any:
     """Return the carrier a plane's outbound run is evaluated at.
 
     A coupling-free composed output inherits the unique tone that structurally
-    feeds it; without one, an outbound reference run has no defined carrier.
+    feeds it. Without one, an outbound reference run has no defined carrier.
     """
     external = {item.key: index for index, item in enumerate(engine.slh.external_channels)}
     row = external[key]

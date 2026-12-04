@@ -241,7 +241,7 @@ def has_colored_noise(elements: tuple[ReferenceElement, ...]) -> bool:
 
 
 def source_occupation(element: ReferenceElement) -> Any:
-    """Return a declared source occupation, or None for implicit vacuum."""
+    """Return the defined source occupation, or None for implicit vacuum."""
     if isinstance(element, ReferenceDelay):
         return None
     if isinstance(element, ReferenceAmplifier):

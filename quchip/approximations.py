@@ -1,4 +1,4 @@
-"""Explicit strategies for reducing an authored Hamiltonian."""
+"""Explicit strategies for reducing the Hamiltonian as the chip defines it."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def _freeze_bands(value: Iterable[tuple[int, ...]] | None) -> frozenset[tuple[in
 
 
 class Approximation(ABC):
-    """Immutable engine strategy applied after the engine assembles the authored physics."""
+    """Immutable engine strategy applied after the engine assembles the physics that the chip defines."""
 
     filters_terms: bool = False
 
@@ -94,7 +94,7 @@ class Approximation(ABC):
 
 @dataclass(frozen=True)
 class Exact(Approximation):
-    """Keep every term in the authored finite-dimensional Hamiltonian."""
+    """Keep every term in the finite-dimensional Hamiltonian as the chip defines it."""
 
 
 @dataclass(frozen=True, init=False)

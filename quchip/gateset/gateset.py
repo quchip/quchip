@@ -522,11 +522,10 @@ class GateSet:
             frequency. It leaves out a pair that has no automatic CR within
             5000 ns, either on the chip or on a copy without the couplings of
             the other gate-set qubits. The notice names each pair that it
-            leaves out. On a
-            shared bus, every pair of its qubits gets a ZX90, so pass
-            ``pairs`` to calibrate fewer.
-            With a ``cr_duration`` mapping, the default is the pairs of the
-            mapping. Pass ``()`` for no ZX90.
+            leaves out. On a shared bus, every pair of its qubits gets a ZX90,
+            so pass ``pairs`` to calibrate fewer. With a ``cr_duration``
+            mapping, the default is the pairs of the mapping. Pass ``()`` for
+            no ZX90.
         sx_duration : float, default 40.0
             SX pulse duration in ns.
         x_duration : float or None, default None
@@ -738,7 +737,7 @@ class GateSet:
 
         Each drive adds a transient excitation, so an automatic cutoff rises
         by one for each gate after the first. The ``(D', D)`` embedding puts
-        the solver coordinates into the larger space; it is ``None`` when the
+        the solver coordinates into the larger space. It is ``None`` when the
         solver chip is kept.
         """
         if count <= 1 or self.cutoff is None or self._space_request != "auto" or self.chip.space is not None:
@@ -1428,7 +1427,7 @@ class GateSet:
             "Pass space= to choose the space.", UserWarning, stacklevel=3)
 
     def _check_cutoff_after(self, keys: list[tuple[str, tuple[str, ...]]]) -> list[tuple[str, tuple[str, ...]]]:
-        """Compare calibrated gates with the next cutoff; on a change, raise the cutoff and return the gates.
+        """Compare calibrated gates with the next cutoff, and on a change raise the cutoff and return the gates.
 
         Only an automatic cutoff is raised. The caller recalibrates in the
         larger space.
@@ -1565,7 +1564,7 @@ class GateSet:
     # ---------------------------------------------------------------- circuits
 
     def _circuit(self, circuit: Any) -> list[Any]:
-        """Return the instructions of a circuit; a qutip-qip circuit goes through ``from_qutip_qip``."""
+        """Return the instructions of a circuit, and a qutip-qip circuit goes through ``from_qutip_qip``."""
         module = sys.modules.get("qutip_qip.circuit")
         qubit_circuit = getattr(module, "QubitCircuit", None)
         if qubit_circuit is not None and isinstance(circuit, qubit_circuit):
@@ -1649,10 +1648,10 @@ class GateSet:
             ``(name, qubits)`` or ``(name, qubits, params)``. RZ compiles to
             ``vz(q, -λ)``, IDLE(T) to a delay, and other names to natives
             through the decomposition rules. A qutip-qip circuit converts
-            with :func:`~quchip.interop.qutip_qip.from_qutip_qip`; its qubit
+            with :func:`~quchip.interop.qutip_qip.from_qutip_qip`. Its qubit
             ``i`` is the gate set's ``qubits[i]``.
         policy : {"asap", "serial"}, default "asap"
-            ``"asap"`` overlaps gates on disjoint qubits; ``"serial"`` runs
+            ``"asap"`` overlaps gates on disjoint qubits, and ``"serial"`` runs
             one gate at a time.
         """
         return self._compile(self._circuit(circuit), policy)[0]
@@ -1793,7 +1792,7 @@ class GateSet:
         return result
 
     def _ideal_parts(self, instruction: Any, order: Sequence[str]) -> list[tuple[np.ndarray, list[int]]]:
-        """Return the ideal of an instruction as gates on positions in ``order``; a global phase has none."""
+        """Return the ideal of an instruction as gates on positions in ``order``, and a global phase has none."""
         name, qubits, params = self._normalize(instruction)
         if name == "GLOBALPHASE":
             return [(_phase_factor(params[0] if params else 0.0) * np.ones((1, 1)), [])]
@@ -1834,7 +1833,7 @@ class GateSet:
         circuit : iterable of instructions
             As for :meth:`schedule`.
         qubits : sequence of str or device, optional
-            Computational qubits of the result; other devices stay in dressed
+            Computational qubits of the result. Other devices stay in dressed
             level 0. The default is every gate-set qubit.
         policy : {"asap", "serial"}, default "asap"
             Scheduling policy.
@@ -1985,7 +1984,7 @@ class GateSet:
 
         The schedule runs with the gate-set solver settings. Under an
         automatic cutoff, a schedule with up to ``m`` gates at once solves
-        with ``m - 1`` more excitations; as in :meth:`unitary`, a gate lasts
+        with ``m - 1`` more excitations. As in :meth:`unitary`, a gate lasts
         until its last delivered field. The final state is mapped into the
         computational frame with the virtual-Z correction.
 
@@ -1997,7 +1996,7 @@ class GateSet:
             Bit string, or a ``2^n`` ket or density matrix in computational
             order. The default is all zeros.
         qubits : sequence of str or device, optional
-            Computational qubits; other devices start and are read in dressed
+            Computational qubits. Other devices start and are read in dressed
             level 0. The default is every gate-set qubit. This sets the order of
             the result only: a qutip-qip circuit's qubit ``i`` is still the gate
             set's ``qubits[i]``.
@@ -2106,7 +2105,7 @@ class GateSet:
         """Return the solver sequence, its duration, the computational columns, the readout map, and the embedding.
 
         The sequence runs on the solver chip, or on a larger space when gates
-        run at the same time (see :meth:`_overlap_space`); the embedding then
+        run at the same time (see :meth:`_overlap_space`). The embedding then
         puts the solver coordinates into it. The readout map takes the final
         lab-frame state to computational amplitudes, with the dressed phases
         and the virtual-Z correction removed.
@@ -2187,5 +2186,5 @@ def _parse_native_path(path: str) -> tuple[tuple[str, tuple[str, ...]], str]:
 
 
 def _chip_fingerprint(chip: "Chip") -> str:
-    """Return a digest of the chip's declaration, so that an in-place change can be noticed."""
+    """Return a digest of the chip's definition, so that an in-place change can be noticed."""
     return hashlib.sha256(json.dumps(chip.to_dict(), sort_keys=True, default=repr).encode()).hexdigest()

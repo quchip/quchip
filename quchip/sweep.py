@@ -1,4 +1,4 @@
-"""Declarative parameter sweeps for chip studies.
+"""Parameter sweeps for chip studies.
 
 Sweep axes compose as Cartesian products or zipped correlated scans. Spectrum
 sweeps dress the chip at each point, keeping eigenvalues and bare→dressed label
@@ -9,7 +9,7 @@ times, mK for temperatures). :class:`Sweep` keeps JAX arrays verbatim, so
 downstream code can differentiate through swept values. :class:`Sweep` promotes
 all other values to ``np.ndarray``, so ``len`` and indexing behave predictably.
 
-The dressed-spectrum machinery here computes the eigenvalues and overlaps of
+The dressed-spectrum code here computes the eigenvalues and overlaps of
 the lab-frame chip Hamiltonian. For a general reference on the dressed-state
 picture of coupled circuit qubits, see Blais, Grimsmo, Girvin & Wallraff,
 *Circuit quantum electrodynamics*, Rev. Mod. Phys. 93, 025005 (2021).
@@ -57,7 +57,7 @@ class ZippedSweep:
 
 
 class Sweep:
-    """Declare a one-dimensional parameter axis.
+    """Define a one-dimensional parameter axis.
 
     Parameters
     ----------
@@ -455,7 +455,7 @@ class SpectrumSweep:
     ----------
     Blais et al., *Circuit quantum electrodynamics*, Rev. Mod. Phys. 93,
     025005 (2021), https://doi.org/10.1103/RevModPhys.93.025005.
-    The reference describes dressed states; grid traversal is quchip policy.
+    The reference describes dressed states. Grid traversal is quchip policy.
     """
 
     def __init__(

@@ -150,7 +150,7 @@ class EliminationResult:
         For more survivors it is keyed by survivor pairs. ``coupling`` names
         the emitted mediated edge. ``j_eff`` and ``dJ_domega_c`` are in the
         units of that edge. Its real strength carries the representable part
-        of the mediated exchange; the retained correction keeps the remainder.
+        of the mediated exchange, and the retained correction keeps the remainder.
         The flux-retargeting derivative remains second-order even with exact
         reduction. ``zz`` is available for the exact route and ``pathways``
         for SW. ``pathways`` lists ``(occupation, amount)`` pairs: each
@@ -199,8 +199,8 @@ class EliminationResult:
         or ``None`` when a transformation supplies no map.
 
     Diagnostic mappings accept device/coupling objects or labels. Exchange
-    pair keys accept either order. Scalar summaries describe the reduction;
-    the retained matrices determine the model's calculations."""
+    pair keys accept either order. Scalar summaries describe the reduction,
+    and the retained matrices determine the model's calculations."""
 
     chip: "Chip"
     effective_params: dict[str, Any]

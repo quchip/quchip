@@ -7,7 +7,7 @@ Hamiltonian:
    H = \\omega \\, \\hat{n} - K \\, \\hat{n}(\\hat{n} - I)
 
 where :math:`\\omega` is the cavity frequency (GHz, ordinary) and :math:`K`
-is the Kerr nonlinearity (GHz, positive).  Eigenvalues are:
+is the Kerr nonlinearity (GHz, positive). Eigenvalues are:
 
 .. math::
 
@@ -145,7 +145,7 @@ class KerrCavity(FockDevice):
         return p.freq * n - p.kerr * (n @ (n - op.I))
 
     def physics_notes(self) -> list[str]:
-        """Return declared Kerr-cavity approximation notes."""
+        """Return the Kerr-cavity approximation notes."""
         notes = super().physics_notes()
         notes.append("Kerr Hamiltonian: H = ω·n̂ − K·n̂(n̂−I)")
         notes.append(

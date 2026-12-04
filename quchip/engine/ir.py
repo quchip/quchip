@@ -1,6 +1,6 @@
 """IR types shared by engine responsibilities and backends.
 
-This module is the *contract* between the engine and its backends. It
+This module sets the conventions between the engine and its backends. It
 defines four families of immutable, JAX-pytree-friendly types:
 
 1. **Signal Program AST**: the subclasses of :class:`SignalNode`
@@ -91,8 +91,8 @@ class SignalNode:
 
     A node describes a time-dependent scalar ``f(t) : ℝ → ℂ``. Subclasses:
 
-    * are ``@dataclass(frozen=True)``. **Every dataclass field is a JAX pytree
-      child**. Defining a subclass registers it automatically, so any sweepable
+    * are ``@dataclass(frozen=True)``. Every dataclass field is a JAX pytree
+      child. Defining a subclass registers it automatically, so any sweepable
       field is differentiable.
     * name the fields that hold child nodes (or tuples of child nodes) in
       ``_signal_child_fields``. This attribute supplies generic traversal
@@ -131,7 +131,7 @@ class SignalNode:
     def rebuild_children(self, transform: Any) -> SignalNode:
         """Reconstruct this node with *transform* applied to each child.
 
-        Non-child fields are preserved; nodes without children pass through
+        Non-child fields are preserved, and nodes without children pass through
         unchanged.
 
         Parameters
@@ -222,7 +222,7 @@ class CoefficientRef(SignalNode):
 
 @dataclass(frozen=True)
 class Window(SignalNode):
-    """Gate *child* to ``[start, stop]``; zero outside."""
+    """Gate *child* to ``[start, stop]``, with zero outside."""
 
     child: SignalNode
     start: float
@@ -539,7 +539,7 @@ jtu.register_pytree_node(
 
 
 def _as_time_coefficient(value: Any, *, owner: str) -> ScalarModulation:
-    """Lower a public component-owned coefficient to the private engine wrapper."""
+    """Convert a public component-owned coefficient to the private engine wrapper."""
     from quchip.declarative.dynamics import TimeCoefficient
 
     if not isinstance(value, TimeCoefficient):
@@ -579,7 +579,7 @@ def signal_window_bounds(signal: Any, shift: Any = 0.0) -> list[tuple[Any, Any]]
 
 
 def evaluate_signal_program(signal: SignalProgram, t: Any, *, xp: Any | None = None) -> Any:
-    """Evaluate a signal program at time(s) *t* (ns); *xp* defaults to NumPy."""
+    """Evaluate a signal program at time(s) *t* (ns), with *xp* defaulting to NumPy."""
     if not isinstance(signal, SignalNode):
         raise TypeError(f"Unsupported signal program node {type(signal).__name__}")
     xp = np if xp is None else xp
@@ -603,8 +603,8 @@ def _freq_key(freq: Any) -> Any:
 
     Concrete scalars hash directly and participate in the carrier
     cancellation rewrite. JAX tracers are unhashable, so the key falls
-    back to ``id(freq)`` — deliberately conservative: two distinct tracer
-    objects carrying the same traced value will NOT be merged (and so
+    back to ``id(freq)``, which is deliberately conservative: two distinct tracer
+    objects carrying the same traced value will not be merged (and so
     their carriers will not cancel), but no incorrect cancellation is
     ever introduced. The traced value itself is never branched on.
     """
@@ -731,9 +731,9 @@ CanonicalLayout: TypeAlias = Literal["dense", "csr", "dia"]
 
 @dataclass(frozen=True)
 class CanonicalOperator:
-    """Backend-free operator with explicit dense/CSR/DIA payload and subsystem metadata.
+    """Backend-free operator with explicit dense/CSR/DIA values and subsystem metadata.
 
-    For ``dense``, the payload is the full 2D matrix. For ``csr``, it is the 1D
+    For ``dense``, ``values`` is the full 2D matrix. For ``csr``, it is the 1D
     nonzero value array paired with ``indices``/``indptr``. For ``dia``, it is
     a 2D ``(n_diags, n_cols)`` array paired with ``offsets``. ``dims`` must
     multiply to ``shape[0]`` and ``subsystem_labels`` names each subsystem.
@@ -743,13 +743,13 @@ class CanonicalOperator:
     layout : {"dense", "csr", "dia"}
         Storage layout of ``values``.
     values : array_like
-        Matrix or sparse payload.
+        Matrix or sparse-layout values.
     shape : tuple of int
         Square operator shape.
     dims : tuple of int
         Subsystem dimensions.
     basis : str
-        Basis convention for the payload.
+        Basis convention for ``values``.
     subsystem_labels : tuple of str
         Labels matching ``dims``.
     indices, indptr, offsets : array_like or None
@@ -882,13 +882,13 @@ class CanonicalOperator:
         Parameters
         ----------
         values, indices, indptr : array_like
-            CSR payload arrays.
+            CSR arrays.
         shape : tuple of int
             Square matrix shape.
         dims : tuple of int
             Subsystem dimensions.
         basis : str
-            Basis convention for the payload.
+            Basis convention for ``values``.
         subsystem_labels : tuple of str
             Labels matching ``dims``.
         tag : str or None, optional
@@ -923,13 +923,13 @@ class CanonicalOperator:
         Parameters
         ----------
         values, offsets : array_like
-            Diagonal payload and integer offsets.
+            Stored diagonals and integer offsets.
         shape : tuple of int
             Square matrix shape.
         dims : tuple of int
             Subsystem dimensions.
         basis : str
-            Basis convention for the payload.
+            Basis convention for ``values``.
         subsystem_labels : tuple of str
             Labels matching ``dims``.
         tag : str or None, optional
@@ -954,7 +954,7 @@ class CanonicalOperator:
         subsystem_labels: tuple[str, ...] | None = None,
         tag: str | None = None,
     ) -> "CanonicalOperator":
-        """Return a metadata-adjusted copy with unchanged payload.
+        """Return a metadata-adjusted copy with unchanged values.
 
         Parameters
         ----------
@@ -981,7 +981,7 @@ class CanonicalOperator:
         Parameters
         ----------
         factor : scalar
-            Multiplier applied to the payload.
+            Multiplier applied to ``values``.
         tag : str or None, optional
             Replacement diagnostic label.
         """
@@ -998,7 +998,7 @@ class CanonicalOperator:
         return xp.repeat(xp.arange(self.shape[0], dtype=int), counts, **repeat_kwargs)
 
     def diagonal(self) -> Any:
-        """Return the main diagonal without materializing a sparse matrix."""
+        """Return the main diagonal without building a sparse matrix."""
         xp = array_namespace(self.values)
         values = xp.asarray(self.values, dtype=complex)
 
@@ -1022,11 +1022,11 @@ class CanonicalOperator:
         return diagonal
 
     def to_dense(self) -> Any:
-        """Materialize the payload as a dense ``shape``-sized matrix.
+        """Return ``values`` as a dense ``shape``-sized matrix.
 
-        Vectorized and array-namespace-preserving (JAX-safe). A traced JAX
-        payload yields a JAX array through ``.at[].set`` / ``.add``. A concrete
-        NumPy payload yields a NumPy array. Callers that need a guaranteed
+        Vectorized and array-namespace-preserving (JAX-safe). Traced JAX
+        values yield a JAX array through ``.at[].set`` / ``.add``. Concrete
+        NumPy values yield a NumPy array. Callers that need a guaranteed
         concrete NumPy matrix must wrap the result in
         ``np.asarray(..., dtype=complex)`` themselves.
         """
@@ -1074,7 +1074,7 @@ class CanonicalOperator:
 
         Two crosstalk-rebuilt operators carrying the same coefficients collapse
         to the same key so they batch into one solve slot. Under ``jax.jit``,
-        the payload is a tracer, possibly hidden inside a backend qarray
+        ``values`` is a tracer, possibly hidden inside a backend qarray
         wrapper such as a sparse-DIA dynamiqs ``QArray``.
         :func:`contains_tracer` detects this case, and the key falls back to
         layout + shape/dtype structure only, so ``tobytes()`` is never called
@@ -1102,7 +1102,7 @@ class CanonicalOperator:
         return base
 
     def _structural_fingerprint(self) -> tuple:
-        """Tracer-safe fallback key: layout + shape/dtype metadata, never payload values."""
+        """Tracer-safe fallback key: layout + shape/dtype metadata, never the stored values."""
 
         def _shape_dtype(a: Any) -> Any:
             if a is None:
@@ -1132,7 +1132,7 @@ TermOrigin: TypeAlias = Literal[
 class StaticTerm:
     """Time-independent Hamiltonian contribution.
 
-    Engine assembly scales the ``operator`` payload by 2π, so backends must not
+    Engine assembly scales ``operator`` by 2π, so backends must not
     re-apply it. ``coefficient`` multiplies ``operator`` and can be a concrete
     scalar or a JAX tracer (for example, sweeps over static couplings or
     detunings). ``origin`` is purely advisory metadata.
@@ -1140,11 +1140,11 @@ class StaticTerm:
     Attributes
     ----------
     operator : CanonicalOperator
-        Angular-frequency operator payload.
+        Operator in angular-frequency units.
     coefficient : scalar
         Scalar multiplier, default one.
     origin : str
-        Component category that authored the term.
+        Component category that defined the term.
     metadata : dict
         Advisory term metadata.
     """
@@ -1159,7 +1159,7 @@ class StaticTerm:
 class DynamicTerm:
     """Time-dependent Hamiltonian contribution ``operator · f(t)``.
 
-    ``f(t)`` is wrapped in :class:`ScalarModulation`, which each backend lowers
+    ``f(t)`` is wrapped in :class:`ScalarModulation`, which each backend converts
     into its native coefficient representation (for example, a QuTiP callback
     or a dynamiqs sampled array). The ``operator`` is 2π-scaled already (see
     module docstring). ``tag`` is an optional human label that does not
@@ -1168,11 +1168,11 @@ class DynamicTerm:
     Attributes
     ----------
     operator : CanonicalOperator
-        Angular-frequency operator payload.
+        Operator in angular-frequency units.
     time_dependence : ScalarModulation
         Scalar coefficient evaluated in time.
     origin : str
-        Component category that authored the term.
+        Component category that defined the term.
     tag : str or None
         Optional diagnostic label.
     """
@@ -1200,7 +1200,7 @@ class CollapseTerm:
     phase : scalar or None
         Coupling phase in radians.
     frame_frequency : scalar or None
-        Accessible-channel carrier in GHz; ``None`` marks a hidden channel.
+        Accessible-channel carrier in GHz, and ``None`` marks a hidden channel.
     """
 
     operator: CanonicalOperator
@@ -1269,7 +1269,7 @@ class SLHChannel:
     accessibility : {"exposed", "hidden"}
         If the channel reaches the modeled experiment boundary.
     collapse : CollapseTerm
-        Component-authored channel record.
+        Channel record that the component defines.
     coupling_operator : CanonicalOperator or None
         Resolved physical coupling operator, when already composed.
     reference : ReferencePlane
@@ -1414,7 +1414,7 @@ class ResolvedSLH:
         dynamic_terms : tuple of DynamicTerm
             Dynamic Hamiltonian contributions.
         collapse_terms : tuple of CollapseTerm
-            Component-authored Lindblad channels.
+            Lindblad channels that the components define.
         """
         exposed: list[SLHChannel] = []
         hidden: list[SLHChannel] = []
@@ -1525,7 +1525,7 @@ class DroppedTerm:
         Short reason (for example ``"discarded by RWA band selection"``).
     band_weights : tuple[int, ...] | None
         Energy-index weights ``column - row``, one per supported device in
-        the owner's declared order (for example ``(1, 1)`` for ``a·b``).
+        the order that the owner defines (for example ``(1, 1)`` for ``a·b``).
         Lowering has positive weight, opposite to the level change.
         ``None`` when not applicable.
     amplitude : Any | None
@@ -1553,8 +1553,8 @@ class DroppedTerm:
 class BoundCoherentInput:
     """One solve-bound incident field, kept outside input-free SLH.
 
-    ``reference_beta`` is the signal scheduled at the authored external
-    reference plane. ``beta`` is shifted by the total duration of the exposure's
+    ``reference_beta`` is the signal scheduled at the external reference plane
+    as defined. ``beta`` is shifted by the total duration of the exposure's
     inbound reference run and is the field composed with the Markov boundary.
     """
 
@@ -1617,9 +1617,9 @@ class EngineResult:
     dropped_terms : tuple of DroppedTerm
         Terms removed by the selected approximation, kept for diagnostics.
     bases : mapping
-        Per-device authored-to-solver basis records.
+        Per-device records of the map from the device's own basis to the solver basis.
     authored : object or None
-        Captured authored physics description.
+        Captured description of the physics as defined.
     resolved_frame : ResolvedFrame
         Frame frequencies and demodulation convention used by assembly.
     approximation : Approximation or None
@@ -1738,7 +1738,7 @@ class EngineResult:
     def _contains_tracer(self) -> bool:
         """Return whether any value-bearing field belongs to a JAX trace.
 
-        Engine IR containers are frozen contracts rather than JAX pytrees, so
+        Engine IR containers are frozen records rather than JAX pytrees, so
         cache guards must inspect their array-bearing fields explicitly.
         """
         operators = (
@@ -1800,7 +1800,7 @@ class EngineResult:
     def hamiltonian(self) -> PhysicsExpr:
         """Return the exact canonical Hamiltonian as an inspectable expression.
 
-        This view derives from the same terms backends receive. Matrix leaves
+        This expression derives from the same terms backends receive. Matrix leaves
         remain opaque, while each dynamic coefficient renders as a named
         function of time.
         """
@@ -1967,7 +1967,7 @@ def _reject_backend_option(options: dict[str, Any], *, cls_name: str) -> dict[st
     """Reject a chip-owned ``"backend"`` key and return a defensive copy of ``options``.
 
     Backend selection is chip-owned, so a ``"backend"`` key in solver options
-    is a contract violation. The returned dict is a fresh copy so callers cannot
+    violates that rule. The returned dict is a fresh copy so callers cannot
     mutate the stored options after construction.
     """
     if "backend" in options:
@@ -2012,7 +2012,7 @@ class SolveProblem:
     run_args : dict
         Native trajectory call keywords, separate from integrator options.
     monitoring : dict or None
-        Captured channel-index to (efficiency, phase) selection; prepare with_monitoring().
+        Captured channel-index to (efficiency, phase) selection. Prepare it with with_monitoring().
     truncation : object or None
         Captured boundary-population plan.
     states : {"all", "final", "none"} or None

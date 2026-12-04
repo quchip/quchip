@@ -1,9 +1,9 @@
 """State preparation in the solver basis.
 
-Product states from energy labels or authored local kets, authored states of
-the full chip, the dressed initial state of a label, and reusable states in
-captured excitation coordinates. The chip's state queries and the solve
-problems call these functions.
+Product states from energy labels or user-defined local kets, user-defined
+states of the full chip, the dressed initial state of a label, and reusable
+states in captured excitation coordinates. The chip's state methods and the
+solve problems call these functions.
 """
 
 from __future__ import annotations
@@ -172,7 +172,7 @@ def label_state(chip: "Chip", spec: Any, result: Any, start: Any) -> State:
     spec : mapping, str, or None
         Level label. None is the all-ground label.
     result : EngineResult
-        Solve contract with the frame, approximation, bases, and excitation space.
+        Engine result of the solve, with the frame, approximation, bases, and excitation space.
     start : scalar
         Start time of the solve, in ns.
 
@@ -215,7 +215,7 @@ def materialize_state_spec(
     state_spec: Any,
     bases: Mapping[str, Any],
 ) -> State:
-    """Materialize one authored state specification in the engine's solver basis.
+    """Build one user-defined state specification in the engine's solver basis.
 
     Labels and an omitted state are dressed states, which :func:`label_state` prepares from the solve's engine result.
     """

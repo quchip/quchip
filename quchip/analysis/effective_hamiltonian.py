@@ -45,9 +45,9 @@ def _computational_p_mask(dims: tuple[int, ...], idx_a: int, idx_b: int) -> np.n
     """Boolean mask over the product basis selecting the four computational states of ``(a, b)``.
 
     ``P`` is ``{|0,0>, |0,1>, |1,0>, |1,1>}`` of the ``(a, b)`` pair with
-    every other device grounded; ``Q`` is everything else. This is the
+    every other device grounded, and ``Q`` is everything else. This is the
     partition :func:`~quchip.chip.sw.sylvester_generator` needs to attribute
-    the ZZ-carrying ``(1_a, 1_b)`` diagonal element — unlike
+    the ZZ-carrying ``(1_a, 1_b)`` diagonal element. Unlike
     :func:`~quchip.chip.sw.mode_blocks`, no single mode is eliminated here.
     """
     occupations = np.indices(dims).reshape(len(dims), -1)
@@ -85,7 +85,7 @@ class StaticZZResult:
         tuples of ``pathways``.
 
     Amounts stay in the array namespace of the chip's parameters (JAX in, JAX
-    out) — traceable and differentiable. The concrete path lists every
+    out) and are traceable and differentiable. The concrete path lists every
     nonzero contribution, so the amounts sum to the second-order correction
     (:func:`~quchip.chip.sw.pathway_attribution`).
     """

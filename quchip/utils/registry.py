@@ -1,13 +1,13 @@
 """Subclass registration and serialization dispatch.
 
-The declaration ``class BaseThing(Registrable, registry_root=True)`` makes a
+The definition ``class BaseThing(Registrable, registry_root=True)`` makes a
 registry for that family. Concrete subclasses register under their qualified
 names. The registry excludes registry roots and abstract classes.
 
 ``to_dict`` supplies the ``type`` tag. A registry root's ``from_dict`` finds
-the concrete class and passes it the payload and all extra arguments. Concrete
-classes implement ``from_dict`` or ``_from_dict_payload``. The default payload
-constructor is ``cls()``.
+the concrete class and passes it the serialized data and all extra arguments.
+Concrete classes implement ``from_dict`` or ``_from_dict_payload``. The default
+``_from_dict_payload`` returns ``cls()``.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def _is_abstract(cls: type) -> bool:
 
 
 class Registrable:
-    """Mixin that owns a subclass registry and the shared (de)serialization contract."""
+    """Mixin that owns a subclass registry and the shared (de)serialization rules."""
 
     #: Per-root mapping ``fully-qualified-name -> concrete subclass``. Installed
     #: fresh on each registry root; inherited (shared) by every subclass below it.
@@ -70,7 +70,7 @@ class Registrable:
         return f"{cls.__module__}.{cls.__qualname__}"
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize the type tag; subclasses add their own fields."""
+        """Serialize the type tag, and subclasses add their own fields."""
         return {"type": type(self)._type_key()}
 
     @classmethod
@@ -80,12 +80,12 @@ class Registrable:
         On the registry root, dispatch to the concrete subclass that
         ``data["type"]`` names, and send ``*args`` / ``**kwargs`` to it. On a
         concrete subclass, use :meth:`_from_dict_payload`. Concrete subclasses
-        that carry a payload override this method directly.
+        that serialize their own fields override this method directly.
 
         Parameters
         ----------
         data : dict
-            Serialized declaration that contains the fully qualified type key.
+            Serialized definition that contains the fully qualified type key.
         *args : object
             Additional positional arguments for reconstruction, for example coupling endpoints.
         **kwargs : object

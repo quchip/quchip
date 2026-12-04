@@ -17,8 +17,9 @@ frames:
   rotating-frame transformation moves each band from the simulation frame to
   the control frame.
 
-An external-plane output request uses a parallel path. One request lowers both
-the resolved ``L`` and ``L dagger L`` moments before the solve. After the
+An external-plane output request uses a parallel path. One request builds the
+backend operators of both the resolved ``L`` and ``L dagger L`` moments before
+the solve. After the
 solve, quchip reconstructs ``S beta + L`` from the solve-bound input and
 propagates the complete field trace to the requested reference plane.
 
@@ -297,7 +298,7 @@ def _append_output_eops(
     engine_result: Any,
     backend: Backend,
 ) -> None:
-    """Lower one field recipe to the moments the backend must evaluate."""
+    """Convert one field recipe to the moments the backend must evaluate."""
     if engine_result.slh.output_network is not None:
         raise NotImplementedError("Branched reference networks currently support stationary VNA measurements. "
                                   "Transient output fields require propagation through the output graph.")
@@ -371,11 +372,11 @@ def recombine_expect(
                               \\cdot w \\cdot t \\big),
 
     with the sign selected by *direction*. ``"demodulate"`` (``+1``) moves the
-    expectation from the simulation's rotating frame back to the control frame.
-    ``"remodulate"`` (``−1``) does the reverse.
+    expectation from the simulation's rotating frame back to the control frame,
+    and ``"remodulate"`` (``−1``) does the reverse.
 
-    Returns two dicts. ``band_sum`` is the raw sum over bands for each key (no
-    phase correction). ``phase_corrected`` is the physically meaningful
+    Returns two dicts: ``band_sum`` is the raw sum over bands for each key (no
+    phase correction), and ``phase_corrected`` is the physically meaningful
     expectation in the control frame.
     """
     if direction not in ("demodulate", "remodulate"):

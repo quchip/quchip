@@ -3,19 +3,19 @@
 A drive builds the complete scheduled analytic signal, then maps its physical
 I/Q quadratures to target-local quantum operators. Control equipment can change
 that signal before the Hamiltonian mapping. Projection, frames, approximation,
-embedding, unit conversion, and backend lowering remain engine responsibilities.
+embedding, unit conversion, and conversion to backend operators remain engine responsibilities.
 
 Conventions:
 
 - Frequencies are in GHz. Times are in ns.
-- Operators are returned in the device's authored local basis, and the engine
+- Operators are returned in the local basis that the device defines, and the engine
   embeds them into the full chip Hilbert space.
 
 References
 ----------
 - Krantz et al., *A quantum engineer's guide to superconducting qubits*,
-  APR 6, 021318 (2019) — microwave control of transmons (Sec. IV).
-- Koch et al., PRA 76, 042319 (2007) — charge vs flux noise and drives
+  APR 6, 021318 (2019): microwave control of transmons (Sec. IV).
+- Koch et al., PRA 76, 042319 (2007): charge vs flux noise and drives
   in the transmon regime.
 """
 
@@ -49,7 +49,7 @@ from quchip.utils.registry import Registrable
 
 
 def _device_operator_expr(device: Any, value: Any, *, name: str) -> Any:
-    """Normalize a device capability into its authored local expression."""
+    """Normalize a device capability into its local expression as the device defines it."""
     dimension = (
         device.local_space().dimension
         if hasattr(device, "local_space")
@@ -63,7 +63,7 @@ def _device_operator_expr(device: Any, value: Any, *, name: str) -> Any:
     )
 
 def _synthesize_drive_init(cls: type["BaseDrive"]) -> Any:
-    """Build a constructor from a target and declared drive fields."""
+    """Build a constructor from a target and the drive fields that the class defines."""
     trailing = tuple(
         inspect.Parameter(
             name,
@@ -109,7 +109,7 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
     label : str | None
         Optional explicit label; otherwise auto-generated.
     **params : Any
-        Numerical parameters declared by the concrete drive class.
+        Numerical parameters defined by the concrete drive class.
 
     Attributes
     ----------
@@ -191,7 +191,7 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
         target.connect(self)
 
     def parameter_values(self) -> dict[str, Any]:
-        """Return drive-owned bindable values declared by the subclass."""
+        """Return drive-owned bindable values defined by the subclass."""
         return {name: getattr(self, name) for name in type(self).__quchip_param_fields__}
 
     def set_parameter_value(self, name: str, value: Any) -> None:
@@ -200,9 +200,9 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
         Parameters
         ----------
         name : str
-            Declared drive parameter name.
+            Name of a parameter that the drive class defines.
         value : Any
-            Replacement value in the parameter's declared units.
+            Replacement value in the units defined for the parameter.
         """
         spec = type(self).__quchip_param_fields__.get(name)
         if spec is None:
@@ -240,7 +240,7 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
         target : BaseDevice
             Connected target device.
         op : LocalOps
-            Target-local authored operators.
+            Target-local operators as the device defines them.
         p : ParameterNamespace
             Bound drive parameters.
         """
@@ -251,7 +251,7 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
         self,
         target: BaseDevice,
     ) -> tuple[tuple[CollapseChannel, tuple[str, ...]], ...]:
-        """Normalize authored line dissipation and infer dependencies."""
+        """Normalize the line dissipation as defined and infer dependencies."""
         fields = type(self).__quchip_param_fields__
         op = LocalOps(target.label, target.local_space(), device=target)
         p = ParameterNamespace(f"drive.{self.label}", fields)
@@ -297,7 +297,7 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
         )
 
     def physics_notes(self) -> list[str]:
-        """Return human-readable declarations of this drive's approximations.
+        """Return human-readable statements of this drive's approximations.
 
         Subclasses append their physical coupling details to the shared target
         line. :meth:`Chip.physics_notes` aggregates these notes.
@@ -341,8 +341,9 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
         """Reconstruct a concrete drive, rebinding it to *target*.
 
         Shared by every standard drive whose only persisted state is its
-        label and declared fields; the registry root's :meth:`from_dict` resolves
-        the concrete class from the serialized ``type`` and forwards here.
+        label and the fields that its class defines. The registry root's
+        :meth:`from_dict` resolves the concrete class from the serialized
+        ``type`` and forwards here.
         Subclasses with extra serialized state override :meth:`from_dict`.
         """
         allowed = {"type", "target_label", "label"}
@@ -397,7 +398,7 @@ class DeviceDrive(BaseDrive):
 
 
 class CouplingDrive(BaseDrive):
-    """Drive authoring base for a two-endpoint coupling Hamiltonian.
+    """Drive base for a two-endpoint coupling Hamiltonian.
 
     Subclasses implement :meth:`hamiltonian` for the coupling physics they
     accept. The base class imposes no parametric-interaction requirement.
@@ -608,7 +609,7 @@ class ParametricDrive(CouplingDrive):
     """Control line pumping a modulable coupling's strength δ(t) in GHz.
 
     Targets a coupling (object or label string). Labels late-bind through
-    :meth:`Chip.connect`. The scheduled envelope is the *real amplitude*
+    :meth:`Chip.connect`. The scheduled envelope is the real amplitude
     ``A(t)``. With an explicit carrier, the pump is
     ``δ(t) = A(t)·cos(2π·freq·t - phase)``. If ``freq`` is omitted, the pump is
     carrier-free and ``δ(t) = A(t)`` directly. Approximation belongs to the

@@ -19,14 +19,14 @@ if TYPE_CHECKING:
 
 
 def _to_dense_array(obj: Any, backend: Backend) -> np.ndarray:
-    """Materialise a backend operator/state as a dense complex ``numpy`` array."""
+    """Convert a backend operator/state to a dense complex ``numpy`` array."""
     return np.asarray(backend.to_array(obj), dtype=complex)
 
 
 def _basis_label(state: tuple[int, ...]) -> str:
     """Format a represented-basis state tuple as a Dirac ket string.
 
-    A single-subsystem state ``(2,)`` becomes ``"|2>"``; a multi-subsystem
+    A single-subsystem state ``(2,)`` becomes ``"|2>"``, and a multi-subsystem
     state ``(0, 1, 2)`` is concatenated into ``"|012>"`` (this matches the
     tensor-product ordering used throughout ``quchip``).
     """
@@ -145,7 +145,7 @@ def _reduce_result(
     """Return ``(times, populations, keep_indices, device_info)`` after tracing out.
 
     When *trace_out* is ``None`` the precomputed ``result.populations`` are
-    reused; otherwise stored states are required and each is partial-traced
+    reused. Otherwise, stored states are required and each is partial-traced
     before populations are re-derived.
     """
     keep_indices = _keep_indices_after_trace(result, trace_out)
@@ -171,7 +171,7 @@ def _normalize_time_index(result: "SimulationResult", index: int) -> int:
     same range with the same message. Supports Python-style negative
     indexing (``-1`` is the last stored time/state): any *index* with
     ``-N <= index < N``, where ``N = len(result.times)``, is accepted and
-    returned as its equivalent non-negative index; anything else raises
+    returned as its equivalent non-negative index. Anything else raises
     ``IndexError``.
     """
     n = len(result.times)
@@ -201,10 +201,10 @@ def _project_density_matrix(
 ) -> tuple[np.ndarray, list[tuple[int, ...]]]:
     """Restrict a density matrix to the computational subspace when requested.
 
-    Performs a double pass over ``_basis_states(dims)`` — an O(D^2 N) set
+    Performs a double pass over ``_basis_states(dims)``, an O(D^2 N) set
     lookup where ``D = prod(dims)`` and ``N = len(plotted_states)``. This is
     fine for the tiny dimensions that visualisation ever sees (a handful of
-    qubits with a few levels each); if this ever becomes a hot path, build a
+    qubits with a few levels each). If this ever becomes a hot path, build a
     state→index dict first.
     """
     all_states = _basis_states(dims)
@@ -224,9 +224,9 @@ def _draw_energy_ladder(
     color: Any,
     linewidth: float,
 ) -> None:
-    """Draw a horizontal energy-level ladder — one ``hlines`` + label per entry.
+    """Draw a horizontal energy-level ladder, with one ``hlines`` and label per entry.
 
-    *entries* is a list of ``(energy, label)`` pairs; the caller owns the
+    *entries* is a list of ``(energy, label)`` pairs. The caller owns the
     energy bookkeeping (bare eigenenergies, ground-shifted dressed levels,
     ...). Only the shared level lines, right-hand represented-basis
     labels, and the common ``x`` framing are rendered here.

@@ -125,7 +125,7 @@ class EliminationOrder:
         return frozenset(patch)
 
     def states(self, labels: frozenset[str]) -> int:
-        """Return the product dimension of ``labels`` in authored coordinates."""
+        """Return the product dimension of ``labels`` in the coordinates that the devices define."""
         return prod(self._dims[label] for label in labels)
 
     def supports(self, label: str | None = None) -> dict[str, frozenset[str]]:
@@ -147,7 +147,7 @@ class EliminationOrder:
         step would give two spectator neighbours ``a`` and ``b`` an exchange
         ``x_ab + x_av x_vb (1/(E_a - E_v) + 1/(E_b - E_v)) / 2`` that is
         nonzero and at least ``0.1 |E'_a - E'_b|``, the fold limit. This
-        screens the predicted fold of the pair; it does not make every later
+        screens the predicted fold of the pair and does not make every later
         fold valid. ``E'_a = E_a + |x_av|^2 / (E_a - E_v)`` is the estimated
         transition of ``a`` after the step. ``v`` also waits when ``E_a`` or
         ``E_b`` equals ``E_v``. The pair does not stop the step when ``x_ab``

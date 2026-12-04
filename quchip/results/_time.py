@@ -10,7 +10,7 @@ from quchip.utils.jax_utils import contains_tracer
 
 
 def require_valid(value: Any, invalid: Any, message: str) -> Any:
-    """Keep coordinate validation active for concrete and traced queries."""
+    """Keep coordinate validation active for concrete and traced inputs."""
     if contains_tracer(invalid):
         import equinox as eqx
 
@@ -21,7 +21,7 @@ def require_valid(value: Any, invalid: Any, message: str) -> Any:
 
 
 def time_selection(times: Any, t: Any, method: str, xp: Any) -> tuple[Any, Any, Any]:
-    """Return bracketing indices and linear weight, preserving query shape."""
+    """Return bracketing indices and linear weight, preserving the shape of ``t``."""
     if method not in ("exact", "nearest", "interpolate"):
         raise ValueError('Lookup method must be "exact", "nearest", or "interpolate".')
     times, query = xp.asarray(times), xp.asarray(t)
@@ -44,7 +44,7 @@ def time_selection(times: Any, t: Any, method: str, xp: Any) -> tuple[Any, Any, 
 
 
 def observable_at(times: Any, t: Any, values: Any, method: str, xp: Any) -> Any:
-    """Query a last-axis time series, retaining native real or complex values."""
+    """Evaluate a last-axis time series, retaining native real or complex values."""
     values = xp.asarray(values)
     if values.ndim == 0 or values.shape[-1] != len(times):
         raise ValueError("Observable values must have len(result.times) entries on their last axis.")

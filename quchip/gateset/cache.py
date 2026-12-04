@@ -1,6 +1,6 @@
 """Gate propagators that are reused at any start time and virtual-Z frame.
 
-Each pulse of a native is lowered alone on the lab-frame problem, which gives
+Each pulse of a native is resolved alone on the lab-frame problem, which gives
 its delivered terms after the signal chain (delays and crosstalk included) and
 their time windows. The native splits into time-disjoint pieces where no
 delivered window is open. A piece is covariant when the conditions below hold,
@@ -19,35 +19,35 @@ structural:
 1. every static term has N-charge 0 and every collapse operator one N-charge
    (checked once for the chip);
 2. the chip has no time-dependent terms of its own, and every transform of its
-   signal chain declares ``linear_time_invariant``, as the built-in delays,
+   signal chain sets ``linear_time_invariant``, as the built-in delays,
    gains, and crosstalk do;
 3. every carrier pulse of the piece has the same ``freq`` ``f_c`` and frame;
-4. every delivered term of a pulse has one N-charge q; a term of a carrier
+4. every delivered term of a pulse has one N-charge q. A term of a carrier
    pulse turns by ``exp(iqθ)`` when the pulse phase turns by θ, and a term of
    a baseband pulse in a carrier piece has charge 0;
 5. the pulse's drive builds its signal with the shared ``signal()``, and
    every term is built from the pulse's envelope, carriers, and the standard
    signal algebra, with no coefficient of absolute time.
 
-Condition 2 lets each pulse be lowered alone: the delivered field of a piece
+Condition 2 lets each pulse be resolved alone: the delivered field of a piece
 is the sum of its pulses' delivered fields, and each moves with its pulse.
 Under conditions 2, 3, and 5, a carrier pulse that starts ``τ`` later gives
 the field of the same pulse with its phase turned by ``-2π f_c τ``, shifted
 by ``τ``, so condition 4 also covers the start time.
 
-The gate set proves condition 4 on the structure of each delivered
-coefficient. It lowers a carrier pulse a second time with a stand-in for its
-phase that has no arithmetic, comparison, hash, conversion, or truth value, so
-the lowering can only store it. The stand-in must reach each delivered tree only as the angle
-of a polar scale, and the tree must equal the first lowering everywhere else.
-Such a polar scale carries phase harmonic 1, and the node types combine
-harmonics: a sum takes their union, a product adds them, a conjugate negates
-them, a real or imaginary part takes both signs, and an integer power adds
-them that many times. A term passes when its only harmonic is its charge, so
-the result holds for every phase, amplitude, and envelope. A lowering that
-computes with the phase, for example one that folds ``cos θ`` into a scale
-factor, fails the term. Signal bands cannot show the harmonic: at zero
-delivered frequency both sidebands of a pulse fall on one band.
+The gate set proves condition 4 on the structure of each delivered coefficient.
+It resolves a carrier pulse a second time with a stand-in for its phase that
+has no arithmetic, comparison, hash, conversion, or truth value, so the
+resolution can only store it. The stand-in must reach each delivered tree only
+as the angle of a polar scale, and the tree must equal the first resolution
+everywhere else. Such a polar scale carries phase harmonic 1, and the node
+types combine harmonics: a sum takes their union, a product adds them, a
+conjugate negates them, a real or imaginary part takes both signs, and an
+integer power adds them that many times. A term passes when its only harmonic
+is its charge, so the result holds for every phase, amplitude, and envelope. A
+resolution that computes with the phase, for example one that folds ``cos θ``
+into a scale factor, fails the term. Signal bands cannot show the harmonic: at
+zero delivered frequency both sidebands of a pulse fall on one band.
 """
 
 from __future__ import annotations
@@ -163,7 +163,7 @@ class Delivered:
 
 class _Phase:
     """A stand-in for a pulse phase. It has no arithmetic, comparison, hash, conversion, or truth value, so a
-    lowering can only store it."""
+    resolution can only store it."""
 
     __slots__ = ()
     __hash__ = None  # type: ignore[assignment]
@@ -190,8 +190,8 @@ def _lowered(chip: Any, op: Any) -> Any:
 
 
 def _probed(chip: Any, op: Any) -> list[tuple[np.ndarray, Any]]:
-    """Lower a pulse with the phase stand-in and return each term's operator and signal; empty when the lowering
-    computes with the phase."""
+    """Resolve a pulse with the phase stand-in and return each term's operator and signal, or an empty list when
+    the resolution computes with the phase."""
     try:
         terms = _lowered(chip, replace(op, phase_offset=_Phase())).dynamic_terms
         return [(_dense(term.operator), term.time_dependence.signal) for term in terms]
@@ -207,7 +207,7 @@ def _holds_phase(value: Any) -> bool:
 
 
 def _same(before: Any, after: Any) -> bool:
-    """Whether two node fields hold the same values; the engine rebuilds envelopes, so compare pytree leaves."""
+    """Whether two node fields hold the same values, compared by pytree leaves since the engine rebuilds envelopes."""
     if before is after:
         return True
     left, left_tree = jtu.tree_flatten(before)
@@ -222,8 +222,8 @@ def _same(before: Any, after: Any) -> bool:
 
 def _harmonics(signal: Any, probed: Any, phase: Any) -> frozenset[int] | None:
     """Return the harmonics of the pulse phase in a delivered signal, or ``None`` when its structure does not
-    prove them. ``probed`` is the same signal lowered with the phase stand-in, which may appear only as the angle
-    of a polar scale; every other field must equal its value in ``signal``, and that angle must equal ``phase``.
+    prove them. ``probed`` is the same signal resolved with the phase stand-in, which may appear only as the angle
+    of a polar scale. Every other field must equal its value in ``signal``, and that angle must equal ``phase``.
     """
     if type(signal) is not type(probed) or not isinstance(signal, _PULSE_LOCAL_NODES):
         return None
@@ -272,9 +272,9 @@ def _harmonics(signal: Any, probed: Any, phase: Any) -> frozenset[int] | None:
 
 
 def lower_pulse(chip: Any, op: Any) -> Delivered:
-    """Lower one scheduled op alone and return its delivered terms.
+    """Resolve one scheduled op alone and return its delivered terms.
 
-    A carrier pulse is lowered a second time with a stand-in for its phase,
+    A carrier pulse is resolved a second time with a stand-in for its phase,
     which shows the phase harmonics of each term. Charges, windows, and
     harmonics depend on the pulse's structure, not on its amplitude or phase.
     """
@@ -341,7 +341,7 @@ class Piece:
 
 
 def split_pieces(supports: list[tuple[float, float] | None]) -> list[tuple[float, float, list[int]]]:
-    """Group pulses into time-disjoint pieces by their delivered spans; touching spans stay apart."""
+    """Group pulses into time-disjoint pieces by their delivered spans, and touching spans stay apart."""
     spans = sorted((lo, hi, index) for index, span in enumerate(supports) if span is not None
                    for lo, hi in [span])
     pieces: list[tuple[float, float, list[int]]] = []
@@ -403,7 +403,7 @@ class GatePropagator:
     Attributes
     ----------
     duration : float
-        Span in ns from the gate start to the end of its authored window or
+        Span in ns from the gate start to the end of its defined window or
         of its last delivered field, whichever is later.
     pieces : list of Piece
         Time-disjoint pieces in time order.

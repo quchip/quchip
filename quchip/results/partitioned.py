@@ -1,8 +1,8 @@
-"""Combined view over per-component solves of a partitioned chip.
+"""Combined result of the per-component solves of a partitioned chip.
 
 Holds the K component :class:`~quchip.results.results.SimulationResult` objects
-and answers observable queries locally. The joint state is materialized only on
-explicit request, because rebuilding it costs the full tensor-product space
+and computes observables locally. The joint state is built only on explicit
+request, because rebuilding it costs the full tensor-product space
 that the partition avoided.
 """
 
@@ -130,7 +130,7 @@ class PartitionedSimulationResult:
         Parameters
         ----------
         t : scalar or array_like
-            Query times in ns.
+            Requested times in ns.
         values : array_like
             Saved values with time on the final axis.
         method : {"exact", "nearest", "interpolate"}, default="exact"
@@ -237,10 +237,10 @@ class PartitionedSimulationResult:
         return dims, order
 
     def _collect_component_ket_trajectories(self) -> list:
-        """Collect each component's saved-state trajectory; requires every component ket-valued.
+        """Collect each component's saved-state trajectory, and require every component to be ket-valued.
 
         Raises if a component solve didn't retain states, or stored density
-        matrices instead of kets — joint-state reconstruction of a
+        matrices instead of kets: joint-state reconstruction of a
         *trajectory* only supports the all-ket case (see :attr:`final_state`
         for the mixed ket/density-matrix case, which is well-defined for a
         single final state).
@@ -259,7 +259,7 @@ class PartitionedSimulationResult:
 
         A tensor product of component kets is itself a valid joint ket, and
         a tensor product of component density matrices is a valid joint
-        density matrix — but a mix of the two is neither: tensoring a ket
+        density matrix, but a mix of the two is neither: tensoring a ket
         with a density matrix is a shape mismatch, not a physical state.
         """
         kets = [backend.is_ket(s) for s in states]
@@ -316,7 +316,7 @@ class PartitionedSimulationResult:
         Parameters
         ----------
         t : scalar
-            Query time in ns.
+            Requested time in ns.
         method : {"exact", "nearest"}, default="exact"
             Time-selection rule.
         frame : {"integration", "lab"}, default="integration"
@@ -358,7 +358,7 @@ class PartitionedSimulationResult:
     def __getattr__(self, name: str) -> Any:
         """Raise a directed failure for any accessor that this class does not implement.
 
-        ``PartitionedSimulationResult`` aggregates only the surface defined
+        ``PartitionedSimulationResult`` aggregates only the methods defined
         above (``expect``, ``population``, ``states``/``final_state``,
         ``check_truncation``, ...). It does not re-implement every
         :class:`~quchip.results.results.SimulationResult` method. Use a missing

@@ -28,7 +28,7 @@ _RC_OVERRIDES: dict[str, object] = {
 
 @contextmanager
 def _quchip_style() -> Iterator[None]:
-    """Apply shared rc-param overrides; revert on exit."""
+    """Apply shared rc-param overrides, and revert them on exit."""
     with mpl.rc_context(rc=cast(Any, _RC_OVERRIDES)):
         yield
 

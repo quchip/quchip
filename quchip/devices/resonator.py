@@ -144,7 +144,7 @@ class Resonator(FockDevice):
         )
 
     def physics_notes(self) -> list[str]:
-        """Return declared harmonic-oscillator and dissipation assumptions."""
+        """Return the harmonic-oscillator and dissipation assumptions that the model states."""
         notes = super().physics_notes()
         if self.internal_quality_factor is not None:
             notes.append("Internal dissipation: photon loss at rate κ_internal = 2π·ω/Q_internal")
@@ -160,9 +160,9 @@ class Resonator(FockDevice):
         thermal-emission channel. See
         :meth:`~quchip.devices.base.BaseDevice.intrinsic_decay_rate` for its
         ``(n̄+1)/T1`` / ``n̄+1`` formulas. This hook reports their summed rate, not
-        either rate alone. A caller that reads one scalar decay rate, e.g. an
-        adiabatic-elimination Purcell fold, then does not under-count decay when
-        both are set. ``None`` only when neither is set.
+        either rate alone, so a caller that reads one scalar decay rate, e.g. an
+        adiabatic-elimination Purcell fold, does not under-count decay when both
+        are set. ``None`` only when neither is set.
         """
         kappa = (
             None

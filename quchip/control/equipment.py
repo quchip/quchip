@@ -18,7 +18,7 @@ from quchip.utils.jax_utils import (
 
 
 class CrosstalkMatrix(SignalTransform, serializable=True):
-    """Dense crosstalk transform and matrix view in control-line order.
+    """Dense crosstalk transform and its matrix form in control-line order.
 
     Attributes
     ----------
@@ -56,7 +56,7 @@ class CrosstalkMatrix(SignalTransform, serializable=True):
         super().__init__(labels=tuple(labels), beta=beta, theta=theta, delay=delay)
 
     def validate(self) -> None:
-        """Check that all crosstalk matrices match the declared line order."""
+        """Check that all crosstalk matrices match the defined line order."""
         shape = (len(self.labels), len(self.labels))
         for name in ("beta", "theta", "delay"):
             matrix = getattr(self, name)
@@ -117,7 +117,7 @@ class CrosstalkMatrix(SignalTransform, serializable=True):
         )
 
     def edges(self) -> list[Crosstalk]:
-        """Return the directed-edge view used by topology and visualization."""
+        """Return the directed crosstalk edges used by topology and visualization."""
         return [
             Crosstalk(
                 source=self.labels[source],
@@ -141,7 +141,7 @@ def _leaves(value: Any):
 
 
 def _as_matrix(matrix: Any) -> Any:
-    """Return *matrix* as an array; nested sequences are stacked, tracers preserved."""
+    """Return *matrix* as an array, with nested sequences stacked and tracers preserved."""
     if matrix is None or hasattr(matrix, "shape"):
         return matrix
     traced = any(_is_traced(leaf) for leaf in _leaves(matrix) if hasattr(leaf, "shape"))
@@ -150,8 +150,8 @@ def _as_matrix(matrix: Any) -> Any:
 class ControlEquipment:
     """Ordered drive lines plus a sequence of signal-chain transforms.
 
-    The equipment pipes complete analytic signals through ``signal_chain``
-    before destination drives author Hamiltonian terms.
+    The equipment passes complete analytic signals through ``signal_chain``
+    before the destination drives build their Hamiltonian terms.
 
     Parameters
     ----------
@@ -218,7 +218,7 @@ class ControlEquipment:
 
         The tone ``exp(-2πi f t)`` on ``line`` passes through the whole signal
         chain, and the value on each reached line at ``t = 0`` is that line's
-        transfer ``H(f)``. A transform that acts on the tone must declare
+        transfer ``H(f)``. A transform that acts on the tone must set
         ``linear_time_invariant``, since only then is the output the same tone
         times ``H(f)``.
 
@@ -268,7 +268,7 @@ class ControlEquipment:
         return edges
 
     def crosstalk_matrix(self) -> CrosstalkMatrix:
-        """Return a dense matrix view of the :class:`Crosstalk` transforms.
+        """Return the :class:`Crosstalk` transforms as a dense matrix.
 
         The matrix uses wiring order (``self.lines``) as the stable axis
         ordering. Column index = source drive, row index = victim drive.
@@ -278,7 +278,7 @@ class ControlEquipment:
         corresponding transform contribute zeros.
 
         Non-:class:`Crosstalk` transforms (``Gain``, ``Delay``) are ignored
-        here, because this is strictly a view of the crosstalk edges.
+        here, because the matrix holds only the crosstalk edges.
 
         Returns
         -------
@@ -321,7 +321,7 @@ class ControlEquipment:
         *,
         labels: tuple[str, ...] | list[str] | None = None,
     ) -> None:
-        """Rehydrate the crosstalk edges from dense matrices.
+        """Rebuild the crosstalk edges from dense matrices.
 
         Removes every crosstalk transform currently in the signal chain and
         replaces them with one :class:`CrosstalkMatrix`. Other signal-chain
@@ -393,7 +393,7 @@ class ControlEquipment:
             Coupling labels to copied couplings.
 
         Coupling-target lines rebind via *coupling_map*, keyed by coupling
-        label; device-target lines rebind via *device_map*.
+        label, and device-target lines rebind via *device_map*.
         """
         copied_lines = []
         for line in self._lines:
@@ -436,8 +436,8 @@ class ControlEquipment:
             Coupling labels to target objects.
 
         Each line's ``target_label`` is resolved against *dev_map* first,
-        then *coupling_map* — device and coupling labels are disjoint by
-        Chip construction, so at most one map holds the label.
+        then *coupling_map*. Device and coupling labels are disjoint by Chip
+        construction, so at most one map holds the label.
         """
         lines: list[BaseDrive] = []
         for line_dict in d.get("lines", []):

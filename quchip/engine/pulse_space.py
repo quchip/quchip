@@ -1,7 +1,7 @@
 """Invariant excitation spaces for deterministic evolution.
 
-Coordinates are product energy labels. Support proofs ignore scalar values;
-unknown support never supplies an exact reduction.
+Coordinates are product energy labels. Support proofs ignore scalar values.
+Unknown support never supplies an exact reduction.
 """
 
 from __future__ import annotations
@@ -87,7 +87,7 @@ class PulseSpace:
         return backend.compact_operator(*self.entries(backend, operator, support), self.size)
 
     def authored(self, backend, operator, support):
-        """Lower a factored authored sum directly into energy coordinates."""
+        """Build the backend operator of a factored sum, as the devices define it, directly in energy coordinates."""
         from quchip.declarative.expr import PhysicsExpr
         from quchip.engine.assembly import _local_products
 

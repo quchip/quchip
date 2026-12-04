@@ -1,4 +1,4 @@
-"""Authored Lindblad dissipation values."""
+"""Lindblad dissipation values as the models define them."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from quchip.utils.jax_utils import maybe_concrete_scalar
 
 
 def collapse_parameter_paths(operator: Any, rate: Any) -> tuple[str, ...]:
-    """Return expression parameter paths in authored operator-then-rate order."""
+    """Return expression parameter paths in the defined operator-then-rate order."""
     paths: list[str] = []
     for value in (operator, rate):
         parameter_paths = getattr(value, "parameter_paths", None)
@@ -55,7 +55,7 @@ def normalize_dissipation(
     allowed: dict[str, Any] | None = None,
     bindings: dict[str, Any] | None = None,
 ) -> tuple[tuple[CollapseChannel, tuple[str, ...]], ...]:
-    """Normalize one owner's authored local dissipation and infer dependencies."""
+    """Normalize the local dissipation that one owner defines and infer dependencies."""
     if not isinstance(authored, tuple):
         raise TypeError(
             f"{type(owner).__name__}.dissipation() must return a tuple of "

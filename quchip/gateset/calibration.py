@@ -12,7 +12,7 @@ where ``V`` is the gate's computational block, ``ℓ`` the leaked amplitudes,
 and ``Z(φ) = Π_q exp(iφ_q n_q)``. At ``γ = arg Tr M``,
 ``|r|² = 1 - F_avg + (d - |Tr M|)² / (d (d + 1))``. The second term is of
 higher order in the gate error, so near a good gate ``|r|²`` and ``1 - F_avg``
-agree to leading order; their optima can still differ slightly.
+agree to leading order. Their optima can still differ slightly.
 
 The knob columns of the Jacobian are forward differences with a fixed step in
 the scaled coordinates, and the phase columns are analytic.
@@ -421,7 +421,7 @@ class _Residual:
         return jacobian
 
     def phase_start(self, block: np.ndarray, leaked: np.ndarray) -> np.ndarray:
-        """Fit only the phases at a fixed block; costs no solve."""
+        """Fit only the phases at a fixed block, with no solve."""
         n_phases = self.z_bits.shape[1]
         product = self.ideal_dagger @ block
         start = np.zeros(n_phases + 1)
@@ -479,7 +479,7 @@ def fit_block(
         Labels of the free-Z qubits.
     screened : sequence of (values, provenance), default ()
         Knob vectors that cost one solve each, with only the phases fitted.
-        The ``keep`` best become starts; with ``max_nfev=0`` all compete.
+        The ``keep`` best become starts, and with ``max_nfev=0`` all compete.
     keep : int, default 2
         Number of screened vectors to fit from.
     """
