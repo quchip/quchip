@@ -164,9 +164,9 @@ class SolveProblemContext:
 
 
 def _validate_tlist(tlist: Any) -> None:
-    """Validate a solve-time grid; shape checks run regardless of tracing.
+    """Validate a solve-time grid, and run the shape checks regardless of tracing.
 
-    ``tlist`` must be one-dimensional and hold at least two points -- both
+    ``tlist`` must be one-dimensional and hold at least two points: both are
     static array facts available on a JAX tracer's abstract shape without
     forcing concretization, so they raise even under ``jax.jit``.
     Finiteness and strict monotonicity are value-dependent and validated
@@ -203,13 +203,13 @@ def prepare_solve_problem_context(
     _product_space: bool = False,
     _default_frame_notes: list[Any] | None = None,
 ) -> SolveProblemContext:
-    """Resolve the frame and keep authored observables and state specifications.
+    """Resolve the frame and keep the observables and state specifications as defined.
 
-    Observables and states are materialized only after assembly resolves every
+    Observables and states are built only after assembly resolves every
     local solver basis. The default ground state stays lazy, so callers that
     supply an explicit state do not pay for unused state construction.
 
-    ``frame`` overrides the chip's declared frame. For ``"auto"``, the solve
+    ``frame`` overrides the frame that the chip defines. For ``"auto"``, the solve
     window ``tlist[-1] - tlist[0]`` gives the duration used for weights. When
     neither sets a frame, the solve uses ``"rotating"`` and warns. If a collapse
     or port operator does not fit that frame, the solve uses the frame that
@@ -391,9 +391,9 @@ def build_solve_batch_from_results(
     """Package homogeneous :class:`EngineResult`s as one :class:`SolveBatch`.
 
     All results must share the same static term objects and the same number of
-    dynamic terms. Each slot's operator payloads must match, by identity or by
+    dynamic terms. Each slot's operators must match, by identity or by
     canonical fingerprint. ``initial_states=None`` gives every point one shared
-    default start. Individual ``None`` entries reuse that start. The batch
+    default start, and individual ``None`` entries reuse that start. The batch
     shares one static Hamiltonian, frame, and start time.
     """
     # Crosstalk rebuilds equal-by-value operators on every instantiation.
@@ -521,7 +521,7 @@ def build_solve_problem(
     configuration, use that two-step form with
     :func:`build_solve_batch_from_results`.
 
-    ``frame`` overrides the chip's declared frame and follows the same
+    ``frame`` overrides the frame that the chip defines and follows the same
     operation-aware ``"auto"`` resolution as
     :func:`prepare_solve_problem_context`. ``_initial_state_frame`` is the
     resolved frame that a ket or density matrix ``initial_state`` is a vector
@@ -611,7 +611,7 @@ def _solve_backend_problems(
     """Group problems by shared operator skeleton and dispatch as :class:`SolveBatch`es.
 
     Problems that share an operator skeleton are merged into one batched solve.
-    A backend may dispatch a large heterogeneous list independently; otherwise
+    A backend may dispatch a large heterogeneous list independently. Otherwise,
     each structural group follows the normal batch path, with incompatible
     results falling back to per-problem ``backend.solve_problem`` calls.
 

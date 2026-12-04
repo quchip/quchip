@@ -1,6 +1,6 @@
-"""Backend-agnostic solver-result and IR-lowering containers.
+"""Backend-agnostic containers for solver results and for the native operators built from the IR.
 
-These frozen/auto dataclasses are the *payloads* that cross the backend boundary. The
+These frozen/auto dataclasses hold the data that crosses the backend boundary. The
 engine or the backends produce them without committing to a solver's native storage.
 A :class:`SolverResult` holds native states but shows a backend-free shape. A
 :class:`PreparedHamiltonian` / :class:`PreparedBatch` opaquely carries any RHS the
@@ -8,8 +8,8 @@ backend's solver accepts.
 
 References
 ----------
-* Johansson, Nation, Nori — *QuTiP 2*, Comput. Phys. Commun. 183, 1760 (2012)
-* Guilmin et al. — *dynamiqs: an open-source Python library for GPU-accelerated
+* Johansson, Nation, Nori, *QuTiP 2*, Comput. Phys. Commun. 183, 1760 (2012)
+* Guilmin et al., *dynamiqs: an open-source Python library for GPU-accelerated
   and differentiable simulation of quantum systems* (2024)
 """
 # An `EigensystemData` defers per-column ket materialization, so the dressing /
@@ -76,7 +76,7 @@ class SolverResult:
     solver
         Dispatched native solver name.
     native
-        Unchanged stochastic result, or None for a deterministic payload.
+        Unchanged stochastic result, or None for a deterministic solve.
     """
 
     times: Any
@@ -90,7 +90,7 @@ class SolverResult:
 
 @dataclass(frozen=True)
 class SteadyStateSolverResult:
-    r"""Backend payload for one stationary Lindblad solve.
+    r"""Backend result of one stationary Lindblad solve.
 
     Attributes
     ----------
@@ -120,7 +120,7 @@ class SteadyStateSolverResult:
 
 @dataclass(frozen=True)
 class LinearResponseSolverResult:
-    r"""Backend payload for one batched passive-linear scattering solve.
+    r"""Backend result of one batched passive-linear scattering solve.
 
     Attributes
     ----------
@@ -207,7 +207,7 @@ class PreparedStationary:
 
 @dataclass
 class EagerBatch:
-    r"""Batched-solve payload with one native RHS per element.
+    r"""Prepared batch with one native RHS per element.
 
     The default :meth:`Backend.solve_batch` dispatches each element's RHS
     through :meth:`Backend.batched_sesolve` / :meth:`Backend.batched_mesolve`.
@@ -219,7 +219,7 @@ class EagerBatch:
     batch_size : int
         Number of batch elements.
     metadata : dict
-        Shared lowering and integration hints.
+        Shared hints for building the native operators and for integration.
     tlist : array_like or None
         Common save-time grid in ns, or None when unspecified.
     """
@@ -232,7 +232,7 @@ class EagerBatch:
 
 @dataclass
 class VmappedBatch:
-    r"""Batched-solve payload with a single natively batched RHS.
+    r"""Prepared batch with a single natively batched RHS.
 
     ``rhs`` covers every element at once. On this dynamiqs path, the
     per-element signals are stacked along a leading batch axis and the solver
@@ -245,7 +245,7 @@ class VmappedBatch:
     batch_size : int
         Number of batch elements.
     metadata : dict
-        Shared lowering and integration hints.
+        Shared hints for building the native operators and for integration.
     tlist : array_like or None
         Common save-time grid in ns, or None when unspecified.
     """
@@ -258,7 +258,7 @@ class VmappedBatch:
 
 @dataclass
 class DeferredBatch:
-    r"""Batched-solve payload whose RHS construction is deferred.
+    r"""Prepared batch whose RHS construction is deferred.
 
     ``shared`` carries backend-private state. The producing backend must
     override :meth:`Backend.solve_batch` to consume it. QuTiP assembles final
@@ -268,11 +268,11 @@ class DeferredBatch:
     Attributes
     ----------
     shared : object
-        Backend-private lowering payload consumed by solve_batch.
+        Backend-private data for building the native operators, consumed by solve_batch.
     batch_size : int
         Number of batch elements.
     metadata : dict
-        Shared lowering and integration hints.
+        Shared hints for building the native operators and for integration.
     tlist : array_like or None
         Common save-time grid in ns, or None when unspecified.
     """
@@ -297,7 +297,7 @@ class EigensystemData:
     diagonalization. The :attr:`eigenstates` property gives the per-column
     backend-native kets lazily.
 
-    Backends populate ``_states_builder``, a callable that materializes the ket
+    Backends populate ``_states_builder``, a callable that builds the ket
     list on demand. Alternatively, backends prime ``_states_cache`` directly
     when the diagonalizer already produced the kets, for example QuTiP's
     ``Qobj.eigenstates``.
@@ -322,7 +322,7 @@ class EigensystemData:
     def eigenstates(self) -> list[Any]:
         """Return per-column backend-native eigenstate kets (built on first access).
 
-        Memoizes only when the materialized kets are tracer-free. Concrete
+        Memoizes only when the built kets are tracer-free. Concrete
         states are cached.
         """
         # Under `jit`/`grad`/`vmap`, the states carry tracers bound to the

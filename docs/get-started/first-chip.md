@@ -3,7 +3,7 @@
 Build a coupled transmon–resonator model, read its dressed frequencies, and
 find bare parameters that meet a design target. Frequencies are in GHz.
 
-## Declare the model
+## Define the model
 
 ```python
 from quchip import Capacitive, Chip, DuffingTransmon, Resonator, fit_a_dress
@@ -15,7 +15,7 @@ chip = Chip([q, r], [qr])
 ```
 
 Labels name the model's parameters: `q.freq`, `q.anharmonicity`, and `qr.g`.
-Inspect the declaration with `describe()`:
+Inspect the definition with `describe()`:
 
 ```python
 print(chip.describe())
@@ -30,7 +30,7 @@ Frame    : None (lab for statics, rotating for solves)
 Approx.  : RWA
 Dressed  : not computed
 Hilbert  : 4 x 5 = 20 levels
-Sectors  : N conserved; dressed queries with N <= 2 diagonalize at most 3 states
+Sectors  : N conserved; dressed calculations with N <= 2 diagonalize at most 3 states
 
 Devices (2)
 ───────────
@@ -46,7 +46,7 @@ qr : q ↔ r
 ```
 
 The `Sectors` line shows that this RWA model conserves the total excitation
-number $N$, the sum of the device levels. Dressed queries therefore diagonalize
+number $N$, the sum of the device levels. Dressed calculations therefore diagonalize
 one small block for each $N$ instead of all 20 levels.
 `chip.excitation_structure()` lists the terms that decide this.
 
@@ -77,7 +77,7 @@ anharmonicities on the diagonal.
 
 ## Change a parameter
 
-`with_params()` returns a new chip, and the source declaration stays available.
+`with_params()` returns a new chip, and the chip you defined stays available.
 
 ```python
 shifted = chip.with_params({"q.freq": 5.1})
@@ -95,12 +95,12 @@ Changed bare / dressed: 5.100 / 5.098685 GHz
 
 ## Inspect the Hamiltonian
 
-`unresolved_hamiltonian()` shows the Hamiltonian you declared. `hamiltonian()` is the
+`unresolved_hamiltonian()` shows the Hamiltonian you defined, and `hamiltonian()` is the
 expression selected for simulation, after basis, frame, and RWA choices. Both show as
 equations in a notebook.
 
 ```python
-declared = chip.unresolved_hamiltonian()
+unresolved = chip.unresolved_hamiltonian()
 resolved = chip.resolve(frame="rotating")
 
 print(resolved.dropped_terms_summary())
@@ -123,8 +123,8 @@ conventions.
 
 ## Fit a dressed target
 
-For `fit_a_dress()`, device values specify desired **dressed** frequencies
-and anharmonicities. Coupling values specify desired full cross-Kerr pulls.
+For `fit_a_dress()`, device values specify the desired dressed frequencies
+and anharmonicities, and coupling values specify the desired full cross-Kerr pulls.
 The fit returns the bare parameters that produce those targets.
 
 ```python
@@ -163,14 +163,19 @@ targets (GHz):
   r.freq [component default]: 7 -> 7 (error +0)
   qr.cross_kerr [component default]: -0.0003 -> -0.0003 (error +7e-16)
 bare parameters (GHz):
-  q.freq: 5 -> 5.00135 [component declaration]
-  q.anharmonicity: -0.25 -> -0.2503 [component declaration]
-  r.freq: 7 -> 6.99865 [component declaration]
+  q.freq: 5 -> 5.00135 [defined value]
+  q.anharmonicity: -0.25 -> -0.2503 [defined value]
+  r.freq: 7 -> 6.99865 [defined value]
   qr.g: 0.0520244 -> 0.0519304 [isolated-pair root solve; positive convention]
 ```
 
 </details>
 
-Continue with [spectra and parameter sweeps](statics-and-parameter-studies.md)
+`fit.history` holds the normalized loss at each parameter vector that the
+solver evaluated. `fit.history_params` and `fit.history_residuals` hold the
+parameters and the target residuals in GHz at the same points, so you can
+follow a fit without running it again.
+
+Continue with [spectra and parameter sweeps](../guides/spectra-and-sweeps.md)
 to sweep the coupled spectrum. For imported or custom models, see
-[scqubits interoperability](../api.md) and [extensions](../extensions.md).
+[scqubits interoperability](../guides/scqubits.md) and [extensions](../extensions.md).

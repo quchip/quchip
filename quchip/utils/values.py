@@ -1,4 +1,4 @@
-"""Ownership and cache keys for authored numerical values."""
+"""Ownership and cache keys for the numerical values that a model defines."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ class TracedKey:
 
 
 def value_fingerprint(value: Any, *, traced: bool = False) -> Any:
-    """Hash the contents of supported values; reject opaque mutable payloads.
+    """Hash the contents of supported values, and reject opaque mutable values.
 
     It rejects a tracer unless ``traced`` is true. If ``traced`` is true, the
     key is the tracer's identity (:class:`TracedKey`). Such keys are valid only
@@ -119,7 +119,7 @@ def scoped_hit(entry: tuple[Any, Any, _T] | None, key: Any) -> TypeGuard[tuple[A
 
 @dataclass(eq=False)
 class DeferredValue:
-    """Evaluate captured inputs on demand; cache only concrete values.
+    """Evaluate captured inputs on demand, and cache only concrete values.
 
     Pickling evaluates the value and stores it, because the captured inputs
     are often local closures.

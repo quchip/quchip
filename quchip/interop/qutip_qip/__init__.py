@@ -59,7 +59,7 @@ def to_qutip_qip(gateset: "GateSet") -> Any:
     Returns
     -------
     ChipProcessor
-        A ``qutip_qip.device.ModelProcessor``; see
+        A ``qutip_qip.device.ModelProcessor``. See
         :class:`~quchip.interop.qutip_qip.processor.ChipProcessor`.
 
     Raises

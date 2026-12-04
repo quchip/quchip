@@ -1,6 +1,6 @@
 """Fit bare chip parameters to a numerical dressed specification.
 
-Devices and couplings declare how their input numbers map to dressed targets.
+Devices and couplings define how their input numbers map to dressed targets.
 The fitter reads the desired chip structurally rather than diagonalizing it,
 and a bounded nonlinear least-squares solve evaluates the candidate chips.
 
@@ -10,10 +10,10 @@ References
 Dispersive regime (cross-Kerr and dressed frequencies):
 
 - Koch et al., *Phys. Rev. A* **76**, 042319 (2007),
-  "Charge-insensitive qubit design derived from the Cooper pair box"
-  — the DuffingTransmon approximation and its dispersive shifts.
+  "Charge-insensitive qubit design derived from the Cooper pair box",
+  for the DuffingTransmon approximation and its dispersive shifts.
 - Gambetta et al., *Phys. Rev. A* **74**, 042318 (2006),
-  "Qubit-photon interactions in a cavity" — dispersive frequency shifts.
+  "Qubit-photon interactions in a cavity", for dispersive frequency shifts.
   Coupling seeding here uses a numerical signed cross-Kerr root, requiring
   a bracket across ``seed_strength_bounds`` without assuming monotonicity.
 
@@ -94,7 +94,7 @@ def _estimate_bare_g(
 ) -> float:
     """Root-seed the signed full cross-Kerr on an isolated two-device copy.
 
-    Require the target to be bracketed by seed_strength_bounds; monotonicity
+    Require the target to be bracketed by seed_strength_bounds. Monotonicity
     is unnecessary for brentq. Preserve the coupling copy/rebind path, including
     constructor-only state. Trials are concrete, so they run on NumPy-backed QuTiP
     whatever the chip's backend. An unbracketed target raises, never saturates."""
@@ -130,7 +130,7 @@ def _estimate_bare_g(
         )
         if spec.source == "component default":
             message += (
-                f" fit_a_dress read the declared {coupling.coupling_strength_name}={target_val!r} "
+                f" fit_a_dress read the bare {coupling.coupling_strength_name}={target_val!r} "
                 f"of {coupling.label!r} as a dressed {spec.kind} target in GHz. "
                 f"Pass the measured value with constraints={{{coupling.label!r}: {{{spec.kind!r}: <GHz>}}}}, "
                 f"or drop the target with constraints={{{coupling.label!r}: {{{spec.kind!r}: None}}}}."
@@ -144,7 +144,7 @@ def _selected_parameter_names(
     device_selection: Mapping[str, tuple[str, ...]],
     coupling_selection: Mapping[str, tuple[str, ...]],
 ) -> list[str]:
-    """Free parameter paths in chip order and declared parameter order."""
+    """Free parameter paths in chip order and in parameter definition order."""
     names = [
         f"{device.label}.{name}"
         for device in chip.devices
@@ -165,8 +165,8 @@ def _resolve_vary(
 ) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
     """Resolve complete device/coupling free-parameter allowlists.
 
-    Absent components and empty selections stay frozen. Accept objects or labels;
-    reject duplicate labels, unknown tunables and bare string selections. Return
+    Absent components and empty selections stay frozen. Accept objects or labels,
+    and reject duplicate labels, unknown tunables and bare string selections. Return
     (device_selection, coupling_selection) mappings."""
     devices_by_label = {device.label: device for device in chip.devices}
     couplings_by_label = {coupling.label: coupling for coupling in chip.couplings}
@@ -208,7 +208,7 @@ def _resolve_vary(
             unknown = [name for name in names if name not in available]
             if unknown:
                 raise ValueError(
-                    f"vary[{label!r}] names {unknown} are not the declared coupling-strength "
+                    f"vary[{label!r}] names {unknown} are not the coupling-strength "
                     f"parameter of {type(coupling).__name__} {label!r}. Available: {list(available)}."
                 )
             coupling_selection[label] = names
@@ -229,8 +229,8 @@ def _pack_initial_params(
     device_selection: Mapping[str, tuple[str, ...]],
     coupling_selection: Mapping[str, tuple[str, ...]],
 ) -> tuple[list[str], np.ndarray]:
-    """Pack selected parameters in declaration order, root-seeding nonlinear
-    cross-Kerr targets; other couplings retain their declared strengths."""
+    """Pack selected parameters in definition order, root-seeding nonlinear
+    cross-Kerr targets. Other couplings retain their defined strengths."""
     names = _selected_parameter_names(chip, device_selection, coupling_selection)
     name_set = set(names)
     values: list[float] = []
@@ -370,7 +370,7 @@ def _parameter_seed_metadata(
             continue
         if coupling is None:
             metadata[name] = (
-                "component declaration",
+                "defined value",
                 None,
             )
             continue
@@ -381,8 +381,8 @@ def _parameter_seed_metadata(
             metadata[name] = ("isolated-pair root solve", "positive convention")
         else:
             metadata[name] = (
-                "component declaration",
-                "declared sign",
+                "defined value",
+                "defined sign",
             )
     return metadata
 
@@ -498,8 +498,8 @@ def fit_a_dress(
 ) -> FitADressResult:
     """Find bare parameters for a numerically specified dressed chip.
 
-    ``fit_a_dress(desired)`` reads component-owned target declarations without
-    evaluating ``desired``. Common spectral devices interpret their declared
+    ``fit_a_dress(desired)`` reads component-owned target definitions without
+    evaluating ``desired``. Common spectral devices interpret their defined
     frequencies and anharmonicities as dressed targets. A ``Capacitive`` edge
     between two non-computational modes targets the dressed ``exchange_rate``.
     Other ``Capacitive`` edges and ``CrossKerr`` couplings target the full
@@ -514,9 +514,9 @@ def fit_a_dress(
     Parameters
     ----------
     chip
-        Desired dressed-chip specification. Component declarations supply
+        Desired dressed-chip specification. Component definitions supply
         numerical targets, and no dressed analysis runs on this object. A chip
-        declared for simulation is not a specification. Its bare coupling
+        defined for simulation is not a specification. Its bare coupling
         strengths become ``cross_kerr`` or ``exchange_rate`` targets, and a
         frequency-only ``vary`` cannot meet them. State such targets explicitly
         with ``constraints``, and read the unmet-target line of ``summary()``.
@@ -607,7 +607,7 @@ def fit_a_dress(
     number from normalized residuals, in the same scaled parameter coordinates that the
     solver uses. A custom :class:`~quchip.declarative.models.DeviceModel` with a
     discovered ``tunable_param_names`` (the derived default, not an explicit
-    declaration) is not automatically fit-ready. An unbounded parameter still needs a
+    definition) is not automatically fit-ready. An unbounded parameter still needs a
     :meth:`~quchip.devices.base.BaseDevice.tunable_param_bounds` rule before the
     optimizer can search it.
 

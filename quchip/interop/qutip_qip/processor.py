@@ -152,10 +152,10 @@ class ChipProcessor(ModelProcessor):
     :class:`ChipCompiler` compiles each circuit with the gate set, and
     ``run_state`` integrates the chip's Hamiltonian in the gate set's frame
     with ``qutip.mesolve``. The default solver options are the gate set's
-    tight QuTiP tolerances and quchip's step bound; an ``options`` argument
+    tight QuTiP tolerances and quchip's step bound, and an ``options`` argument
     overrides them. Register states use the gate set's dressed computational
     basis, first qubit most significant. ``run_state`` starts in the dressed
-    ``|0...0>`` or takes a bit string or a register state;
+    ``|0...0>`` or takes a bit string or a register state.
     :meth:`generate_init_processor_state` maps a register state onto the
     chip, and :meth:`get_final_circuit_state` maps the final chip state back,
     with the dressed phases and the virtual-Z phases removed. Leakage shows
@@ -281,10 +281,9 @@ class ChipProcessor(ModelProcessor):
             :meth:`generate_init_processor_state`. A state with the
             processor's dimensions is a chip state, except on a chip of
             two-level gate-set qubits only, where it reads as a register
-            state. A chip state prepared
-            before a calibration raised the excitation cutoff is put into the
-            current space, and when the circuit runs gates at once in a larger
-            space, into that space.
+            state. A chip state prepared before a calibration raised the
+            excitation cutoff is put into the current space, and when the
+            circuit runs gates at once in a larger space, into that space.
         analytical : bool, default False
             Not supported.
         qc : QubitCircuit, optional

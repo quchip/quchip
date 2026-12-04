@@ -7,14 +7,14 @@ independent of the solver backend.
 References
 ----------
 - Nielsen & Chuang, *Quantum Computation and Quantum Information*,
-  Cambridge University Press (2010) — density matrices, populations.
+  Cambridge University Press (2010): density matrices, populations.
 - Wigner, "On the Quantum Correction for Thermodynamic Equilibrium",
-  *Phys. Rev.* **40**, 749 (1932) — original Wigner-function definition.
+  *Phys. Rev.* **40**, 749 (1932): original Wigner-function definition.
 - Cahill & Glauber, "Density Operators and Quasiprobability Distributions",
-  *Phys. Rev.* **177**, 1882 (1969) — Laguerre-polynomial expansion used
+  *Phys. Rev.* **177**, 1882 (1969): Laguerre-polynomial expansion used
   by :func:`_wigner_from_density_matrix`.
-- Leonhardt, *Essential Quantum Optics*, Cambridge University Press (2010)
-  — modern continuous-variable treatment of the Wigner function.
+- Leonhardt, *Essential Quantum Optics*, Cambridge University Press (2010):
+  modern continuous-variable treatment of the Wigner function.
 """
 # Partial-trace, `expect`, and ket construction all go through `Backend`.
 
@@ -267,13 +267,13 @@ def plot_state(
 def _resolved_candidate_keys(entry: Any) -> list[Any]:
     """Return exact-match candidate keys for *entry*, raw form first.
 
-    The raw *entry* is always a candidate — it matches already-correct
+    The raw *entry* is always a candidate: it matches already-correct
     keys and any exotic hashable ``resolve_label`` cannot handle. A
     ``resolve_label``-resolved form is added when it applies cleanly:
     element-wise for tuples (so a device-object correlator key like
     ``(q0, q1)`` resolves to ``("q0", "q1")``), or directly otherwise.
     ``resolve_label`` raises ``TypeError`` on values it cannot resolve
-    (e.g. the trailing integer of a ``(key, index)`` selector); that
+    (e.g. the trailing integer of a ``(key, index)`` selector), and that
     candidate is skipped.
     """
     candidates = [entry]
@@ -295,7 +295,7 @@ def _collect_expectation_traces(
     When *keys* is ``None`` every recorded trace is returned. Otherwise
     each entry is matched against the registered
     :attr:`~quchip.results.results.SimulationResult.observable_traces`
-    keys FIRST (see :func:`_resolved_candidate_keys`) — including tuple
+    keys first (see :func:`_resolved_candidate_keys`), including tuple
     entries, so a legitimate correlator key like ``("q0", "q1")`` is
     never misread as a list-trace selector. Only when a two-element
     tuple does not itself resolve to a registered key is it interpreted

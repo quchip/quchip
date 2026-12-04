@@ -288,7 +288,7 @@ class VNAMeasurement(MeanFieldResponseResult):
         """Return captured <a> in the mode's stationary frame, in sqrt(photons).
 
         Use ``mode_frequency(mode)`` for that frame's frequency in GHz. The
-        value is the internal field with the full declared wiring included. The
+        value is the internal field with all the defined wiring included. The
         returned array follows the measurement's sweep axes.
 
         Parameters
@@ -301,8 +301,9 @@ class VNAMeasurement(MeanFieldResponseResult):
     def photon_number(self, mode: Any) -> Any:
         """Return captured <a†a>, with coherent and incoherent occupation.
 
-        Available for authored Fock modes and nonlinear modes. The general
-        solver keeps the declared basis projection and truncation. Receiver
+        Available for Fock modes that the devices define, and for nonlinear
+        modes. The general solver keeps the basis projection and truncation as
+        defined. Receiver
         integration and calibration do not change this occupation.
 
         Parameters

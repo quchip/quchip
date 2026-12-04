@@ -21,7 +21,7 @@ The import translates only pairwise ``InteractionTerm`` products of two
 operators. Each term's operator matrices are a frozen snapshot at the source
 parameter point, so the coupling is not differentiable with respect to the
 source circuit parameters. :class:`~quchip.interop.eigenbasis.EigenbasisDevice`
-carries the same frozen-snapshot contract. ``InteractionTermStr`` string
+is a frozen snapshot in the same way. ``InteractionTermStr`` string
 expressions and non-pairwise products raise :class:`NotImplementedError`, and
 the import does not make a partial model. The import converts subsystem
 energies and interaction strengths from the current scqubits unit,
@@ -120,7 +120,7 @@ def _product_interaction(
     matrix_b: np.ndarray,
     add_hc: bool,
 ) -> Callable[[Any, Any, Any], Any]:
-    """Fold possibly complex g into the first frozen factor; the host Coupling
+    """Fold possibly complex g into the first frozen factor, and the host Coupling
     keeps g=1. Add the Hermitian conjugate when requested."""
     matrix_a_g = g_strength * matrix_a
     matrix_b = np.asarray(matrix_b, dtype=complex)
@@ -140,7 +140,7 @@ def _coupling_from_term(
     devices: list[Any],
     index: int,
 ) -> Coupling:
-    """Translate one pairwise operator-product term; reject string expressions
+    """Translate one pairwise operator-product term, and reject string expressions
     and non-pairwise forms rather than importing a partial interaction."""
     from scqubits.core.hilbert_space import InteractionTermStr
 
@@ -212,7 +212,7 @@ def import_hilbertspace(hs: Any, **opts: Any) -> Chip:
 
 
 def _concrete_strength(value: Any, coupling: Any) -> Any:
-    """Require an eager scalar; traced strengths cannot populate a static scqubits object."""
+    """Require an eager scalar. Traced strengths cannot populate a static scqubits object."""
     scalar = maybe_concrete_scalar(value)
     if scalar is None:
         raise ValueError(
@@ -229,9 +229,9 @@ def _coupling_product_factors(
 ) -> tuple[Any, np.ndarray, np.ndarray]:
     """Return the complete interaction as (g, A, B), densified through backend.
 
-    Capacitive factors use authored charge operators or a+a†; cross-Kerr uses
-    number operators; product Coupling uses its authored factors. Reject opaque
-    callable forms. scqubits applies no rotating-wave filtering to these products."""
+    Capacitive factors use the device's own charge operators or a+a†, cross-Kerr
+    uses number operators, and product Coupling uses its factors as defined.
+    Reject opaque callable forms. scqubits applies no rotating-wave filtering to these products."""
 
     def matrix(device: Any, op: Any) -> np.ndarray:
         from quchip.declarative.expr import materialize_expr
@@ -346,7 +346,7 @@ def export_chip(chip: Chip, **opts: Any) -> Any:
     of their own. So if a chip's ``RWA()`` strategy filters a
     :class:`~quchip.chip.couplings.Capacitive`,
     :class:`~quchip.chip.couplings.TunableCapacitive`, or product-form
-    :class:`~quchip.chip.couplings.Coupling`, the export fails closed with
+    :class:`~quchip.chip.couplings.Coupling`, the export raises
     :class:`ValueError`. Silently exporting the full form would reproduce
     different physics than the chip's resolved dynamics.
     :class:`~quchip.chip.couplings.CrossKerr` is exempt because ``n̂_a n̂_b``

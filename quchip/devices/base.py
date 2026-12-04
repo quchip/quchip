@@ -1,8 +1,8 @@
 """Base class for finite local quantum devices.
 
-Devices own local Hamiltonians on an authored :class:`LocalSpace`. Couplings
+Devices own local Hamiltonians on a :class:`LocalSpace` that they define. Couplings
 and drives contribute separate terms. :meth:`unresolved_hamiltonian` returns
-the authored operator, and :meth:`hamiltonian` applies the local basis and
+the operator as the device defines it, and :meth:`hamiltonian` applies the local basis and
 frame policies. Each model must state its approximations and physical
 references.
 
@@ -143,7 +143,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     1. Set ``_type_prefix`` (used for auto-labeling).
     2. Expose a ``freq`` attribute holding the bare ``0 -> 1`` transition
        frequency in GHz, as any JAX-traceable scalar.
-    3. Implement :meth:`unresolved_hamiltonian` on the authored local space.
+    3. Implement :meth:`unresolved_hamiltonian` on the device's own local space.
 
     Noise parameters (all optional, ``None`` means the channel is absent):
 
@@ -170,7 +170,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     * :attr:`computational`: ``True`` if the device represents a computational
       qubit (default ``False``).
 
-    See the module docstring for the full contract.
+    See the module docstring for the full set of rules.
     """
 
     _type_prefix: ClassVar[str] = "device"
@@ -242,8 +242,8 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         """Give post-construction writes the same validation as the constructor.
 
         Construction validates jointly. After construction, every public write
-        is validated *before* the attribute lands. A rejected value therefore
-        never sticks. Checks apply only to concrete scalars, so traced writes
+        is validated *before* the attribute lands, so a rejected value never
+        sticks. Checks apply only to concrete scalars, so traced writes
         go through unchecked.
         """
         # Joint construction validation runs while mutation tracking is still
@@ -261,12 +261,12 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     def _validate_param_write(self, name: str, value: Any) -> None:
         """Constructor-grade validation for one post-construction write.
 
-        The base class checks the noise fields jointly — the same
-        :func:`_validate_noise_params` the constructor runs, with *value*
+        The base class checks the noise fields jointly with the same
+        :func:`_validate_noise_params` that the constructor runs, with *value*
         substituted for the field being written. Without this, e.g.
         ``q.T2 = 3 * q.T1`` after construction would not raise but silently
         drop the pure-dephasing channel (its implied rate goes negative).
-        Subclasses extend (``DeviceModel`` adds declared-parameter sign
+        Subclasses extend (``DeviceModel`` adds defined-parameter sign
         checks) and must call ``super()``.
         """
         if name == "levels" and index(value) < 2:
@@ -289,8 +289,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     # -- Bare-parameter introspection (inverse design / autodiff) ------------
 
     def tunable_params(self) -> dict[str, Any]:
-        """Return ``{name: current_value}`` for every bare parameter the
-        device exposes for fitting / sweeping.
+        """Return ``{name: current_value}`` for every bare parameter that the device exposes for fits and sweeps.
 
         By default, it walks :attr:`tunable_param_names` and reads each
         attribute. Subclasses with derived bare parameters, e.g. circuit-level
@@ -302,10 +301,10 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         return {name: getattr(self, name) for name in self.tunable_param_names}
 
     def default_dressed_targets(self) -> dict[str, Any]:
-        """Return declared numbers interpreted as dressed-fit targets.
+        """Return defined numbers interpreted as dressed-fit targets.
 
         This hook reads component fields and never diagonalizes a chip. A
-        device class opts in by declaring
+        device class opts in by defining
         :attr:`dressed_fit_target_fields`.
         """
         return {
@@ -406,7 +405,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         return cloned
 
     def parameter_values(self) -> dict[str, Any]:
-        """Return declared bindable values, including inactive optional fields."""
+        """Return defined bindable values, including inactive optional fields."""
         from quchip.declarative.parameters import parameter_fields
 
         values = dict(self.tunable_params())
@@ -419,7 +418,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         Parameters
         ----------
         name : str
-            Declared or tunable parameter name.
+            Defined or tunable parameter name.
         value : Any
             Replacement value.
         """
@@ -475,7 +474,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         return candidate
 
     def _commit_parameter_candidate(self, candidate: "BaseDevice") -> None:
-        """Adopt validated attribute storage, including slots declared by extensions."""
+        """Adopt validated attribute storage, including slots defined by extensions."""
         for cls in type(self).__mro__:
             for descriptor in vars(cls).values():
                 if isinstance(descriptor, MemberDescriptorType) and hasattr(candidate, descriptor.__name__):
@@ -505,7 +504,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     @property
     def reference_freq(self) -> Any:
-        """Return the authored readout/frame reference in GHz, or ``None``.
+        """Return the readout/frame reference that the device defines, in GHz, or ``None``.
 
         ``None`` lets each chip calculation resolve its dressed reference.
         An explicit value fixes the readout reference independently of pulse
@@ -559,7 +558,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     @abstractmethod
     def unresolved_hamiltonian(self) -> Operator:
-        """Return the authored local Hamiltonian before engine policies."""
+        """Return the local Hamiltonian as the device defines it, before engine policies."""
         ...
 
     def hamiltonian(self) -> Any:
@@ -572,10 +571,10 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         Parameters
         ----------
         frame : FrameSpec or None, keyword-only
-            Explicit rotating-frame specification; ``None`` uses the lab frame.
+            Explicit rotating-frame specification. ``None`` uses the lab frame.
 
         The default frame is the lab frame. Chip membership does not affect
-        this local calculation; use the chip for coupled-system queries.
+        this local calculation. Use the chip for coupled-system calculations.
         """
         from quchip.chip.chip import Chip
 
@@ -584,7 +583,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     # -- Declared approximations --------------------------------------------
 
     def truncation_boundary(self) -> TruncationBoundary | None:
-        """Return the authored-space cutoff used by sampled truncation checks.
+        """Return the cutoff of the device's own space used by sampled truncation checks.
 
         Intrinsically finite models override this method to return None. Custom
         spaces with a numerical cutoff return a TruncationBoundary describing its
@@ -595,14 +594,14 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     def _truncation_note(self) -> str:
         """Return the Hilbert-truncation physics note.
 
-        Default states the Fock-basis truncation. Models with another authored
+        Default states the Fock-basis truncation. Models that define another
         local space override this hook so the remaining physics notes stay
         shared.
         """
         return f"Hilbert truncation: {self.levels} Fock levels"
 
     def physics_notes(self) -> list[str]:
-        """Return human-readable declarations of this device's approximations.
+        """Return human-readable statements of this device's approximations.
 
         Each entry names a non-obvious assumption, approximation, or truncation
         of this device. Examples include "Hilbert truncation: 3 levels", a
@@ -635,7 +634,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     # -- Fock-space operator defaults --------------------------------------
 
     def local_space(self) -> "LocalSpace":
-        """Return this device's authored local operator space."""
+        """Return this device's own local operator space."""
         from quchip.devices.spaces import FockSpace
 
         return FockSpace(self.levels)
@@ -664,7 +663,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         levels: int | None,
         native_dimension: int,
     ) -> None:
-        """Validate one local-basis policy against its authored dimension."""
+        """Validate one local-basis policy against the dimension that the device defines."""
         if basis not in (None, "native", "eigen"):
             raise ValueError(f"basis must be 'native', 'eigen', or None, got {basis!r}")
         if basis == "native" and levels is not None:
@@ -716,7 +715,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         return self.local_space().operator("n", get_default_backend())
 
     def energy_level_operator(self) -> Operator:
-        """Return the energy-level index expressed in the authored local basis."""
+        """Return the energy-level index expressed in the device's own local basis."""
         from quchip.engine.basis import resolve_device_basis
         import jax
 
@@ -742,7 +741,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         computational ``|0>, |1>`` subspace), ``"n"`` (number), ``"a"``
         (lowering), ``"a_dag"`` (raising), ``"I"`` (identity). The device owns
         this vocabulary. ``"charge"``, ``"phase"`` and ``"flux"`` use the
-        corresponding physical coupling operator when the device declares it.
+        corresponding physical coupling operator when the device defines it.
         Other names are found in :meth:`local_space`. A subclass can override
         this method to supply more derived operators.
         """
@@ -877,16 +876,16 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         return self._pauli_operator("sigma_minus")
 
     def projector(self, i: int, j: int) -> Operator:
-        """``|i><j|`` on the authored local basis.
+        """``|i><j|`` on the device's own local basis.
 
         Parameters
         ----------
         i, j : int
-            Ket and bra indices in the authored local basis.
+            Ket and bra indices in the device's own local basis.
 
         Use ``projector(i, i)`` for the population projector
         ``|i><i|`` and ``projector(i, j)`` for ``|i><j|``. No subspace
-        approximation: the operator acts on the full authored local space.
+        approximation: the operator acts on the device's full local space.
         """
         backend = get_default_backend()
         ket_i = backend.basis(self.local_space().dimension, i)
@@ -902,7 +901,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
             Isolated energy-level indices with ``lower < upper``.
 
         The operator ``|lower><upper| + |upper><lower|`` is returned in the
-        authored local basis.
+        device's own local basis.
         """
         from quchip.engine.basis import resolve_device_basis
 
@@ -984,7 +983,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         self,
         basis: "BasisRecord | None" = None,
     ) -> tuple[tuple[CollapseChannel, tuple[str, ...]], ...]:
-        """Normalize authored local dissipation and infer parameter paths."""
+        """Normalize the local dissipation that the device defines and infer parameter paths."""
         from quchip.declarative.dissipation import normalize_dissipation
         from quchip.declarative.expr import ParameterNamespace
         from quchip.declarative.ops import LocalOps
@@ -1011,7 +1010,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         )
 
     def collapse_operators(self) -> list[Operator]:
-        """Materialize the device's authored Lindblad collapse operators.
+        """Build the Lindblad collapse operators that the device defines.
 
         The built-in channels cover ``T1``, ``T2``, and ``thermal_occupation``.
         Subclasses append channels in :meth:`dissipation`.
@@ -1058,7 +1057,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     @classmethod
     def noise_parameter_names(cls) -> tuple[str, ...]:
-        """Declared fields that :meth:`Chip.set_noise` can configure."""
+        """Defined fields that :meth:`Chip.set_noise` can configure."""
         from quchip.declarative.parameters import parameter_fields
 
         return tuple(
@@ -1121,7 +1120,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         """Emission and absorption channels for one transition.
 
         Returns ``(lower_op, rate * (n_bar + 1))`` (relaxation / stimulated
-        emission) and, when a bath occupation is declared, additionally
+        emission) and, when a bath occupation is defined, additionally
         ``(raise_op, rate * n_bar)`` (thermal absorption).
         ``n_bar is None`` yields the down channel only. An explicit zero
         keeps absorption support fixed during parameter rebinding. A concrete
@@ -1183,13 +1182,13 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
         A drive's label is its stable identity as a control line
         (``chip.wire`` already rejects duplicate labels within one
-        equipment). Clone-and-rewire flows — ``chip.clone()``,
-        ``eliminate()``'s equipment reattachment, ``chip.partition()`` —
+        equipment). Clone-and-rewire flows (``chip.clone()``,
+        ``eliminate()``'s equipment reattachment, ``chip.partition()``)
         build a *fresh* drive object bound to the same label when
         re-wiring a device that already carries a connected drive, so a
         same-label, different-object entry marks a stale copy of the same
         line rather than a second physical line. That stale entry is
-        replaced in place (position preserved); a drive with a distinct
+        replaced in place (position preserved). A drive with a distinct
         label is always appended as an independent line.
         """
         for i, existing in enumerate(self._connected_drives):
@@ -1211,7 +1210,7 @@ def _validate_relaxation(
     collapse_model: Any, coupling_channel: Any, T1: Any, collapse_rate_threshold: Any = 0.0,
     channels: tuple[str, ...] | None = None,
 ) -> None:
-    """Check the relaxation options of an energy-basis device; ``channels=None`` skips the channel names."""
+    """Check the relaxation options of an energy-basis device. ``channels=None`` skips the channel names."""
     if collapse_model not in ("fermi_golden", "ladder"):
         raise ValueError(f"collapse_model must be 'fermi_golden' or 'ladder', got {collapse_model!r}.")
     if channels is not None and coupling_channel not in (None, *channels):

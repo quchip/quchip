@@ -318,7 +318,7 @@ def _arrays(*systems: ResolvedSLH) -> tuple[Any, list[tuple[Any, Any]]]:
 
 
 def _array_module(systems: Sequence[ResolvedSLH]) -> Any:
-    """Return JAX when any operand payload is traced or already a JAX array, else NumPy."""
+    """Return JAX when any operand array is traced or already a JAX array, else NumPy."""
     leaves = [leaf for system in systems for leaf in (system.scattering, *(operator.values for operator in system.L))]
     return select_array_module(contains_tracer(leaves) or any(is_jax_array(leaf) for leaf in leaves))
 
@@ -331,13 +331,13 @@ def _require_joinable(operation: str, upstream: SLHChannel, downstream: SLHChann
     if not _same_carrier(upstream.carrier, downstream.carrier):
         raise ValueError(prefix + "carriers are not statically known to be equal.")
     if downstream.input_occupation is not None:
-        raise ValueError(prefix + "the connected input cannot retain an independent thermal bath declaration.")
+        raise ValueError(prefix + "the connected input cannot keep an independent thermal bath.")
     if upstream.reference.outbound or downstream.reference.inbound:
         raise ValueError(prefix + "reference runs must be empty on the joined legs.")
 
 
 def _same_carrier(first: Any, second: Any) -> bool:
-    """Allow concrete roundoff in static SLH composition; traced carriers require identity."""
+    """Allow concrete roundoff in static SLH composition, and require identity for traced carriers."""
     first_concrete = maybe_concrete_scalar(first)
     second_concrete = maybe_concrete_scalar(second)
     if first_concrete is not None and second_concrete is not None:

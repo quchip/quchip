@@ -1,7 +1,7 @@
 """Weak-drive cross-resonance response of one directed edge.
 
 :func:`analyze_cr_susceptibility` projects a control line onto the target's
-dressed ``0 -> 1`` transition, with the control in ``|0>`` and in ``|1>``. It
+dressed ``0 -> 1`` transition, with the control in ``|0>`` and in ``|1>``, and
 returns the ``IX`` and ``ZX`` coefficients per unit of drive amplitude.
 """
 

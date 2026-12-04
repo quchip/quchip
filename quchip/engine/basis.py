@@ -40,8 +40,8 @@ def _eigenpairs_jvp(
     connection is zero, fixing the parallel-transport gauge
     ``v_i† dv_i = 0``, and eigenvalue tangents are real.
 
-    The rule is linear in ``dH``, so JAX obtains reverse mode by transposition;
-    ``grad``, ``jacfwd``, and ``hessian`` work through traced device parameters.
+    The rule is linear in ``dH``, so JAX obtains reverse mode by transposition,
+    and ``grad``, ``jacfwd``, and ``hessian`` work through traced device parameters.
     An exact degeneracy uses a zero eigenvector connection instead of a NaN.
     Second derivatives at a degeneracy remain undefined because the outer
     derivative passes through the rule's unmasked ``eigh``.
@@ -96,7 +96,7 @@ def _lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
     A traced matrix uses :func:`_differentiable_eigenpairs`, which supports
     forward- and reverse-mode differentiation through device parameters. A
     constant matrix is solved and returned with NumPy, so it is never staged
-    inside ``jit`` and compiles no device program; a custom-derivative call
+    inside ``jit`` and compiles no device program. A custom-derivative call
     would always be staged.
     """
     if contains_tracer(matrix):
@@ -115,22 +115,22 @@ def _lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
 
 @dataclass(frozen=True)
 class BasisRecord:
-    """One device's fixed authored-to-solver transformation.
+    """One device's fixed transformation from its own basis to the solver basis.
 
     Attributes
     ----------
     kind : {"native", "eigen"}
         Selected solver-basis policy.
     vectors : array_like
-        Solver basis vectors as authored-basis columns.
+        Solver basis vectors as columns in the device's own basis.
     energies : array_like
         Retained isolated eigenenergies in GHz.
     energy_vectors : array_like
-        Isolated energy eigenvectors as authored-basis columns.
+        Isolated energy eigenvectors as columns in the device's own basis.
     native_dim, resolved_dim : int
-        Authored and retained local dimensions.
+        Dimension of the device's own basis, and the retained local dimension.
     authored_hamiltonian : array_like or None
-        Captured authored-basis Hamiltonian in GHz, when retained.
+        Captured Hamiltonian in the device's own basis, in GHz, when retained.
     """
 
     kind: Literal["native", "eigen"]
@@ -165,11 +165,11 @@ class BasisRecord:
 
     @property
     def projector(self) -> Any:
-        """Projector onto the retained authored subspace."""
+        """Projector onto the retained subspace of the device's own basis."""
         return self.vectors @ self.vectors.conj().T
 
     def transform_operator(self, operator: Any) -> Any:
-        """Apply the recorded authored-to-solver transformation to an operator.
+        """Transform an operator from the device's own basis to the solver basis with the recorded map.
 
         Parameters
         ----------
@@ -190,7 +190,7 @@ class BasisRecord:
         return self.authored_level_operator()
 
     def authored_level_operator(self) -> Any:
-        """Energy-level index in the authored basis, on the retained subspace."""
+        """Energy-level index in the device's own basis, on the retained subspace."""
         vectors = self.energy_vectors if contains_tracer(self.energy_vectors) else np.asarray(self.energy_vectors)
         indices = np.arange(vectors.shape[1], dtype=complex)
         return jnp.asarray((vectors * indices) @ vectors.conj().T)
@@ -200,10 +200,10 @@ def _diagonal_eigenpairs(hamiltonian: Any, levels: int, label: str | None = None
     """Return the lowest ``levels`` eigenpairs of a Hamiltonian that is diagonal by construction.
 
     The coordinate axes are the eigenvectors. Plain evaluation sorts the
-    energies, and equal energies keep their authored order. Traced energies
-    keep the authored order, so the energy vectors stay concrete. Execution
-    checks that the first ``levels`` authored levels are the lowest, in energy
-    order, and raises an error otherwise.
+    energies, and equal energies keep the order that the device defines.
+    Traced energies keep that order, so the energy vectors stay concrete.
+    Execution checks that the first ``levels`` levels in that order are the
+    lowest, in energy order, and raises an error otherwise.
     """
     axes = np.eye(hamiltonian.shape[0], dtype=complex)
     if not contains_tracer(hamiltonian):
@@ -224,7 +224,7 @@ def _reject_reordered_levels(label: str | None, reordered: Any) -> None:
     if np.any(reordered):
         owner = "a diagonal local Hamiltonian" if label is None else f"device {label!r}"
         raise ValueError(
-            f"Traced values put the energy levels of {owner} out of their authored order. "
+            f"Traced values put the energy levels of {owner} out of index order. "
             "Under JAX tracing, quchip keeps that order, while plain evaluation sorts the levels by energy. "
             "Keep the retained levels lowest and in energy order, for example with fewer levels or with an "
             "eigenbasis truncation below a turnover. Alternatively, evaluate without JAX transformations."
@@ -238,9 +238,9 @@ def resolve_local_basis(
     levels: int | None = None,
     authored_hamiltonian: Any = None,
 ) -> BasisRecord:
-    """Resolve one fixed local solver basis from a static authored Hamiltonian.
+    """Resolve one fixed local solver basis from a static Hamiltonian as defined.
 
-    ``authored_hamiltonian`` is the authored form of ``hamiltonian``. The
+    ``authored_hamiltonian`` is ``hamiltonian`` in the form that the device defines. The
     record keeps it, and its algebra can prove a diagonal matrix.
     """
     from quchip.declarative.expr import PhysicsExpr, _authored_entry_support
@@ -295,7 +295,7 @@ def resolve_device_basis(
     basis: Literal["native", "eigen"],
     levels: int | None = None,
 ) -> BasisRecord:
-    """Resolve a device from its exact authored static Hamiltonian.
+    """Resolve a device from the exact static Hamiltonian that it defines.
 
     Concrete device values give a concrete record, also inside a JAX trace.
     """

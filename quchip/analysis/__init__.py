@@ -3,18 +3,18 @@
 Sub-modules
 -----------
 cross_resonance
-    :func:`analyze_cr_susceptibility` — the dressed weak-drive ``IX`` and
+    :func:`analyze_cr_susceptibility`: the dressed weak-drive ``IX`` and
     ``ZX`` response of one directed edge per unit of drive amplitude.
 dispersive_readout
-    :func:`analyze_dispersive_readout` — closed-form steady-state readout
+    :func:`analyze_dispersive_readout`: closed-form steady-state readout
     figures of merit (pointer states, SNR, assignment error, measurement
     dephasing) from a chip's dressed pulls and resonator linewidth.
 effective_hamiltonian
-    :func:`analyze_static_zz` — exact static ZZ between two devices plus its
-    2nd-order SW virtual-pathway attribution. :func:`effective_hamiltonian` —
+    :func:`analyze_static_zz`: exact static ZZ between two devices plus its
+    2nd-order SW virtual-pathway attribution. :func:`effective_hamiltonian`:
     the des-Cloizeaux effective Hamiltonian on a labeled computational
     subspace, with eigenvalues exactly the labeled dressed energies.
-    :func:`effective_hamiltonian_between_states` — the same construction
+    :func:`effective_hamiltonian_between_states`: the same construction
     specialized to exactly two explicit bare states (e.g. a static exchange
     rate between two single-excitation states).
 """

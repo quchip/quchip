@@ -5,7 +5,7 @@ linear chip, or a conserving chip under an infinitesimal probe, keeps its mode
 or one-excitation equations. A conserving chip under a finite drive keeps the
 product labels with total excitation ``N <= K``. Every other calculation uses
 the backend's stationary Liouvillian on the product space, or on the retained
-labels of an excitation cutoff. Static queries diagonalize the blocks of a
+labels of an excitation cutoff. Static calculations diagonalize the blocks of a
 conserving chip or of an excitation cutoff, and otherwise the full static
 model.
 """
@@ -55,7 +55,7 @@ class SolveRoute:
         ``"sector_stationary"`` for the excitation sectors ``N <= K``, and
         ``"stationary_resolvent"`` for the backend's stationary Liouvillian on
         the product space or on the retained labels of an excitation cutoff.
-        Static queries use ``"sector_eigensystem"`` or ``"full_eigensystem"``.
+        Static calculations use ``"sector_eigensystem"`` or ``"full_eigensystem"``.
     reason : str
         Why the planner chose the route.
     dimension : int
@@ -93,7 +93,7 @@ class Workflow:
     sectors : bool
         Whether the planner can solve the workflow on excitation sectors.
         The sector route needs concrete values, because it solves on host
-        NumPy arrays; traced values use the backend's Liouvillian.
+        NumPy arrays. Traced values use the backend's Liouvillian.
     """
 
     name: str
@@ -282,24 +282,24 @@ def liouvillian_route(backend: Any, engine_result: Any, reason: str) -> SolveRou
 
 
 def static_route(chip: Any, structure: Any) -> SolveRoute:
-    """Return how static dressed queries diagonalize a chip.
+    """Return how static dressed calculations diagonalize a chip.
 
     Parameters
     ----------
     chip : Chip
-        Chip whose static model is queried.
+        Chip whose static model is diagonalized.
     structure : ExcitationStructure
         Excitation structure of that static model.
     """
     arrays = array_name(chip.backend)
     if structure.cutoff is not None:
         return SolveRoute("sector_eigensystem", f"The excitation cutoff keeps N <= {structure.cutoff}, so a dressed "
-                          "query diagonalizes the class of totals that holds its label.",
+                          "calculation diagonalizes the class of totals that holds its label.",
                           structure.largest_block(structure.cutoff), arrays)
     if structure.conserves:
-        return SolveRoute("sector_eigensystem", "The static model conserves N, so a dressed query diagonalizes "
+        return SolveRoute("sector_eigensystem", "The static model conserves N, so a dressed calculation diagonalizes "
                           "the sector of its label.", structure.largest_block(2), arrays)
-    return SolveRoute("full_eigensystem", "The static model does not conserve N, so dressed queries diagonalize "
+    return SolveRoute("full_eigensystem", "The static model does not conserve N, so dressed calculations diagonalize "
                       "the full static model. chip.excitation_structure() lists the terms that change N.",
                       prod(chip.dims), arrays)
 

@@ -148,13 +148,13 @@ class FitADressResult:
         bounds, the source of its starting point, and any coupling-sign choice.
     solver_info
         ``scipy`` solver metadata (``method``, ``status``, ``message``, ``nfev``,
-        ``jacobian``). It also holds the identifiability receipt that each
-        :func:`~quchip.inverse_design.fit.fit_a_dress` call records. The receipt
+        ``jacobian``). It also holds the identifiability report that each
+        :func:`~quchip.inverse_design.fit.fit_a_dress` call records. The report
         contains ``n_free_parameters`` (length of ``final_params``) and
         ``n_target_residuals`` (length of ``final_targets``). Its
         ``underdetermined_by_count`` is ``True`` when the former exceeds the
         latter, a necessary but not sufficient identifiability condition. The
-        receipt also contains the final scaled-Jacobian rank, the condition
+        report also contains the final scaled-Jacobian rank, the condition
         number, the singular values, and any weak parameter directions.
 
         Rank uses normalized residuals in the solver's scaled parameter
@@ -188,7 +188,7 @@ class FitADressResult:
         return self.solver_info.get("message")
 
     def summary(self) -> str:
-        """Return a compact target, parameter, and identifiability receipt."""
+        """Return a compact target, parameter, and identifiability report."""
         status = {True: "converged", False: "stopped", None: "status unavailable"}[self.converged]
         rank = self.solver_info.get("jacobian_rank", "?")
         n_parameters = self.solver_info.get("n_free_parameters", len(self.final_params))

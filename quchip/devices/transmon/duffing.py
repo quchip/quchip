@@ -42,11 +42,11 @@ References
   2.6 (Duffing form); Eqs. 2.11–2.12 (regime of validity).
 * Didier, Sete, da Silva & Rigetti, *Analytical modeling of
   parametrically modulated transmon qubits*, *Physical Review A*
-  **97**, 022330 (2018) — anharmonic-oscillator sector used in
+  **97**, 022330 (2018): anharmonic-oscillator sector used in
   pulse-level modelling.
 * Krantz, Kjaergaard, Yan, Orlando, Gustavsson & Oliver, *A quantum
   engineer's guide to superconducting qubits*, *Applied Physics
-  Reviews* **6**, 021318 (2019) — §III.B for the Duffing form, §V for
+  Reviews* **6**, 021318 (2019): §III.B for the Duffing form, §V for
   the ``T1`` / ``T2`` / thermal channels that the base class attaches.
 
 Noise hooks inherited from :class:`~quchip.devices.base.BaseDevice`
@@ -152,7 +152,7 @@ class DuffingTransmon(FockDevice):
         return duffing_expr(op, p.freq, p.anharmonicity)
 
     def physics_notes(self) -> list[str]:
-        """Return declared Duffing-approximation validity notes."""
+        """Return the validity notes of the Duffing approximation."""
         notes = super().physics_notes()
         notes.append("Validity: transmon regime E_J/E_C ≳ 50; higher-order cosine terms dropped")
         return notes

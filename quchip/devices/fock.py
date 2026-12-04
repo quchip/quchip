@@ -1,4 +1,4 @@
-"""Convenience base for devices authored in a truncated Fock space."""
+"""Convenience base for devices defined in a truncated Fock space."""
 
 from __future__ import annotations
 
@@ -13,9 +13,10 @@ from quchip.declarative.ops import LocalOps
 class FockDevice(DeviceModel):
     """Device with explicit conventional oscillator coupling operators.
 
-    Subclasses own their Hamiltonian and approximation. This base declares only
+    Subclasses own their Hamiltonian and approximation. This base defines only
     the standard Fock-space operators used by charge, phase, and
     frequency-modulating drives.
+
     Parameters
     ----------
     levels : int, keyword-only, default 2
@@ -33,14 +34,14 @@ class FockDevice(DeviceModel):
 
     @abstractmethod
     def local_hamiltonian(self, op: LocalOps, p: Any) -> PhysicsExpr:
-        """Declare this device's local Hamiltonian in its Fock space.
+        """Define this device's local Hamiltonian in its Fock space.
 
         Parameters
         ----------
         op : LocalOps
             Fock operator namespace.
         p : ParameterNamespace
-            Symbolic declared parameters.
+            Symbolic defined parameters.
         """
         ...
 

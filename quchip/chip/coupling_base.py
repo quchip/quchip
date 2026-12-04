@@ -88,7 +88,7 @@ class BaseCoupling(StateVersioned, Registrable, ABC, registry_root=True):
         self.label = label if label is not None else auto_label(type(self)._type_prefix)
 
     def copy(self, device_map: dict[str, BaseDevice]) -> "BaseCoupling":
-        """Copy authored values and rebind endpoints.
+        """Copy the defined values and rebind endpoints.
 
         Parameters
         ----------
@@ -118,7 +118,7 @@ class BaseCoupling(StateVersioned, Registrable, ABC, registry_root=True):
         name : str
             Local parameter name.
         value : Any
-            Replacement value in the parameter's declared units.
+            Replacement value in the units that the parameter defines.
         """
         fields = getattr(type(self), "__quchip_param_fields__", None)
         if fields is not None and name in fields:
@@ -163,7 +163,7 @@ class BaseCoupling(StateVersioned, Registrable, ABC, registry_root=True):
             if not isinstance(current, str) and current is not resolved:
                 raise ValueError(
                     f"Coupling {self.label!r} references a different device object labeled {label!r}. "
-                    "Use the declared chip device or its label."
+                    "Use the device on the chip or its label."
                 )
             endpoints[attr] = resolved
         for attr, resolved in endpoints.items():
@@ -182,7 +182,7 @@ class BaseCoupling(StateVersioned, Registrable, ABC, registry_root=True):
         The default is ``"g"``, the conventional coupling-strength symbol and
         the attribute name on :class:`~quchip.chip.couplings.Coupling`.
         :class:`~quchip.declarative.models.CouplingModel` overrides it with the
-        name of its first declared parameter field. A subclass with a different
+        name of its first defined parameter field. A subclass with a different
         primary-scalar convention overrides it directly.
         """
         return "g"
@@ -203,7 +203,7 @@ class BaseCoupling(StateVersioned, Registrable, ABC, registry_root=True):
     def default_dressed_target(self) -> tuple[str, Any]:
         """Return this edge's component-owned inverse-design constraint.
 
-        The method reads the value directly from the declared coupling scalar
+        The method reads the value directly from the defined coupling scalar
         and does not evaluate a chip-level observable.
         """
         return self.default_fit_observable, self.coupling_strength
@@ -212,13 +212,13 @@ class BaseCoupling(StateVersioned, Registrable, ABC, registry_root=True):
     def interaction_hamiltonian(self) -> Operator:
         """Return the full ``H_int`` on the local ``H_a ⊗ H_b`` subspace.
 
-        Couplings author one complete interaction, and the selected engine
+        Couplings define one complete interaction, and the selected engine
         approximation determines which resolved bands are retained.
         """
         ...
 
     def physics_notes(self) -> list[str]:
-        """Return human-readable declarations of this coupling's approximations."""
+        """Return human-readable statements of this coupling's approximations."""
         return [
             f"Coupled devices: '{self.device_a_label}' ↔ '{self.device_b_label}'",
         ]

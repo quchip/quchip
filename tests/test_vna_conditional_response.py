@@ -287,7 +287,7 @@ def test_compiled_response_rejects_reordered_levels(cascade):
         with pytest.raises(ValueError, match="conserv"):
             signal(frequency)
         # The cached executable checks the traced level order during execution.
-        with pytest.raises(jax.errors.JaxRuntimeError, match="out of their authored order"):
+        with pytest.raises(jax.errors.JaxRuntimeError, match="out of index order"):
             compiled(frequency).block_until_ready()
 
 

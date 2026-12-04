@@ -1,6 +1,6 @@
 """Library-agnostic registry and dispatch for third-party model mappings.
 
-A :class:`ModelMapping` subclass authors a one-directional or bidirectional
+A :class:`ModelMapping` subclass defines a one-directional or bidirectional
 conversion between a third-party circuit-QED object and a quchip device.
 Subclasses register at class-definition time, keyed by the third-party type
 they import from, the ``(library, quchip type)`` pair they export to, or both.
@@ -104,7 +104,7 @@ class ModelMapping:
             if cls.target is None:
                 raise TypeError(
                     f"{cls.__qualname__} overrides export_model but does not set 'target'. "
-                    "Export mappings must declare the quchip device type they produce."
+                    "Export mappings must name the quchip device type they produce."
                 )
             if cls.library is None:
                 raise TypeError(
@@ -176,7 +176,7 @@ def import_object(obj: Any, **opts: Any) -> Any:
     LookupError
         No mapping is registered for ``type(obj)`` or any of its base classes.
         The message names the missing source key and shows a skeleton for
-        authoring a new :class:`ModelMapping`.
+        writing a new :class:`ModelMapping`.
 
     Parameters
     ----------
@@ -197,7 +197,7 @@ def import_object(obj: Any, **opts: Any) -> Any:
             return mapping_cls().import_model(obj, **opts)
     raise LookupError(
         f"No ModelMapping registered for {source_key(type(obj))!r} (or any base class). "
-        f"Author one:\n{_AUTHORING_SKELETON}"
+        f"Write one:\n{_AUTHORING_SKELETON}"
     )
 
 

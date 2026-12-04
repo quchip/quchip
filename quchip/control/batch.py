@@ -21,7 +21,7 @@ class BatchAxis:
     """One batchable axis over a scheduled entry or sequence-level field.
 
     :meth:`PulseHandle.vary`, :meth:`DelayHandle.vary`, or
-    :meth:`QuantumSequence.vary` creates this axis.
+    :meth:`QuantumSequence.vary` creates this axis, and
     :meth:`QuantumSequence.build_batch` consumes it.
 
     Attributes
@@ -146,7 +146,7 @@ class PulseHandle(_BaseEntryHandle):
     """Reference to one scheduled pulse entry.
 
     Sweepable fields: ``freq``, ``phase``, ``start_time``, ``detuning``, and
-    declared envelope parameters (for example ``amplitude``, ``duration``,
+    the envelope's parameters (for example ``amplitude``, ``duration``,
     ``sigmas``).
 
     Parameters

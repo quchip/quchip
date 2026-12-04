@@ -398,7 +398,7 @@ def _mode_reflection_transfer(
 
     With ``Ω = 2π(f − freq)``, the reflection is
     ``S(f) = ((κ_i − κ_e)/2 − iΩ) / ((κ_e + κ_i)/2 − iΩ)``. The square root is
-    continuous in frequency; ``reference_freq`` selects the branch with a
+    continuous in frequency, and ``reference_freq`` selects the branch with a
     nonnegative real part there.
     """
     values = (frequency, freq, external_rate, internal_rate, reference_freq)
@@ -442,7 +442,7 @@ class PortNetwork:
     Parameters
     ----------
     scattering : array-like or mapping, optional
-        Authored instantaneous scattering matrix or labeled entries.
+        User-defined instantaneous scattering matrix or labeled entries.
     label : str, optional
         Network label.
     """
@@ -455,7 +455,7 @@ class PortNetwork:
         scattering: Any = None,
         label: str | None = None,
     ) -> None:
-        """Create an empty network, optionally with an authored scattering map.
+        """Create an empty network, optionally with a user-defined scattering map.
 
         Parameters
         ----------
@@ -497,7 +497,7 @@ class PortNetwork:
         scattering: Any = None,
         label: str | None = None,
     ) -> "PortNetwork":
-        """Build a network containing ``ports`` in declaration order.
+        """Build a network containing ``ports`` in the order given.
 
         Parameters
         ----------
@@ -521,12 +521,12 @@ class PortNetwork:
 
     @property
     def ports(self) -> tuple[Port, ...]:
-        """Return network-owned quantum coupling ports in declaration order."""
+        """Return network-owned quantum coupling ports in the order they were defined."""
         return tuple(self._ports)
 
     @property
     def components(self) -> tuple[SLHComponent, ...]:
-        """Return all graph components in declaration order."""
+        """Return all graph components in the order they were defined."""
         return tuple(self._components.values())
 
     @property
@@ -876,7 +876,7 @@ class PortNetwork:
         contain filters with :meth:`to_dict`. ``Chip.clone()`` and
         ``Chip.with_params()`` preserve the callable.
 
-        Declare ``thermal_occupation`` in quanta, constant across the modeled
+        Set ``thermal_occupation`` in quanta, constant across the modeled
         band, for a matched absorptive realization that emits (1-|H|²)n. A
         scalar transfer alone does not distinguish absorption from reflection.
         Colored thermal emission cannot feed a quantum coupling through a
@@ -1455,7 +1455,7 @@ class PortNetwork:
         Parameters
         ----------
         data : mapping
-            Serialized network payload.
+            Serialized network data.
         """
         unknown = set(data) - {
             "label",
@@ -1527,7 +1527,7 @@ class PortNetwork:
         """Return an independent sub-network of field-graph components reachable from ``ports``.
 
         Every reachable component is copied with its connections, exposures, tracked
-        parameters, and filter callables. Authored boundary scattering is limited to
+        parameters, and filter callables. User-defined boundary scattering is limited to
         the kept planes. A reachable subgraph that also touches an unselected port
         raises, because cutting it would change the SLH dynamics.
 
@@ -1592,7 +1592,7 @@ class PortNetwork:
         Parameters
         ----------
         template : PortNetwork
-            A network without quantum ports or authored boundary scattering.
+            A network without quantum ports or user-defined boundary scattering.
         prefix : str
             A label prefix for the copied components, unique in this network.
 
@@ -1610,9 +1610,9 @@ class PortNetwork:
         if template is self:
             raise ValueError("A PortNetwork cannot include itself.")
         if template._ports:
-            raise ValueError("Included networks cannot own quantum ports; declare ports on the host network.")
+            raise ValueError("Included networks cannot own quantum ports; define ports on the host network.")
         if template._authored_scattering is not None:
-            raise ValueError("Included networks cannot author boundary scattering; declare it on the host network.")
+            raise ValueError("Included networks cannot define boundary scattering; define it on the host network.")
         if any(label.startswith(f"{prefix}/") for label in self._components):
             raise ValueError(f"Prefix {prefix!r} is already used in this PortNetwork.")
 
@@ -1741,7 +1741,7 @@ class PortNetwork:
         return self._copy_graph(replacements, None)
 
     def _restricted_boundary(self, keep: set[str]) -> Any:
-        """Return the authored boundary scattering limited to planes inside ``keep``."""
+        """Return the user-defined boundary scattering limited to planes inside ``keep``."""
         authored = self._authored_scattering
         if authored is None:
             return None
@@ -1803,7 +1803,7 @@ class PortNetwork:
         """Return the boundary convention and approximation scope."""
         notes = [
             "This instantaneous Markovian boundary uses b_out = S b_in + L; scalar S is unitary after "
-            "explicit loss dilation; declared thermal input states enter the quantum dynamics.",
+            "explicit loss dilation; thermal input states set with thermal_occupation enter the quantum dynamics.",
             "Reference sections shift incident and reported fields at external planes only; they do not "
             "enter S, L, or H and cannot sit inside feedback loops. Acyclic output mixing preserves joint noise.",
         ]
@@ -2499,7 +2499,7 @@ class PortNetwork:
         boundary: str,
         port_devices: Mapping[str, tuple[str, ...]],
     ) -> Any:
-        """Return one carrier for a statically composed output channel; ``None`` without coupling."""
+        """Return one carrier for a statically composed output channel, or ``None`` without coupling."""
         sources = cls._active_mapping_sources(mapping)
         if not sources:
             return None

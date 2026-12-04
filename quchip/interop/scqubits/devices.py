@@ -40,7 +40,7 @@ def _units_per_ghz() -> float:
 
 
 def _export_levels(device: Any) -> int:
-    """Return the device's requested retained dimension, or its authored size."""
+    """Return the device's requested retained dimension, or its size as defined."""
     return int(device.projection_levels or device.levels)
 
 

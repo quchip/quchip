@@ -18,9 +18,9 @@ from quchip.utils.values import copy_value, value_fingerprint
 
 @dataclass(frozen=True, eq=False)
 class OperatorProjection:
-    """Captured authored coordinates for operators of surviving components.
+    """Captured coordinates, as the devices define them, for operators of surviving components.
 
-    The rectangular embedding maps target authored coordinates into the source
+    The rectangular embedding maps the targets' own coordinates into the source
     product space. ``parents`` are earlier maps in the order they apply. An
     operator passes through each map whose source devices it acts on, and its
     other devices keep their coordinates. A chain of local reductions therefore
@@ -104,7 +104,7 @@ class OperatorProjection:
         return replace(advance(parent), overrides=tuple((key, advance(p)) for key, p in parent.overrides))
 
     def with_current_operators(self, owner_keys: tuple[str, ...]) -> OperatorProjection:
-        """Mark operators already authored in this retained space, preserving their lineage."""
+        """Mark operators already defined in this retained space, preserving their lineage."""
         if not owner_keys:
             return self
         current = type(self)(self.target_labels, self.target_dims, self.target_labels,
@@ -124,11 +124,12 @@ class OperatorProjection:
                   owner_key: str | None = None) -> tuple[Any, tuple[str, ...], tuple[int, ...]]:
         """Carry a dense operator into the target coordinates through every map of the lineage.
 
-        ``labels`` and ``dims`` give the operator's tensor order in authored
-        coordinates. Each map acts when the operator acts on one of its source
-        devices. Other labels are spectators. They keep their coordinates and
-        follow the map's targets in the returned order. An operator whose owner
-        a map holds in retained coordinates starts at that map's override.
+        ``labels`` and ``dims`` give the operator's tensor order in the devices'
+        own coordinates. Each map acts when the operator acts on one of its
+        source devices. Other labels are spectators, which keep their
+        coordinates and follow the map's targets in the returned order. An
+        operator whose owner a map holds in retained coordinates starts at that
+        map's override.
         """
         operator, labels, dims, _acted = _walk(self._steps(), operator, tuple(labels), tuple(dims), owner_key)
         return operator, labels, dims
@@ -173,7 +174,7 @@ class OperatorProjection:
               excitation_changes: frozenset[int] | None = None, dims: tuple[int, ...] | None = None) -> PhysicsExpr:
         """Project a live local array without allocating its full-space identity embedding.
 
-        ``excitation_changes`` declares the source operator's total energy-level
+        ``excitation_changes`` states the source operator's total energy-level
         changes. Pass it only when the captured map conserves the total level
         index, so that the projected operator carries the same changes.
         ``dims`` is needed only for spectator labels outside this map.
@@ -303,7 +304,7 @@ def retained_support(chip: Any, labels: tuple[str, ...], owner_key: str | None =
     chip : Chip
         Chip whose captured maps the operator follows.
     labels : tuple[str, ...]
-        Devices the operator acts on in authored coordinates.
+        Devices the operator acts on in their own coordinates.
     owner_key : str or None, default=None
         Owner whose operator a map can already hold in retained coordinates.
     """
@@ -335,10 +336,10 @@ def retained_operator(chip: Any, operator: Any, labels: tuple[str, ...], backend
                       local_bases: Mapping[str, Any] | None = None) -> PhysicsExpr | None:
     """Return a surviving component's operator in the retained coordinates of ``chip``.
 
-    The operator acts on ``labels`` in their authored coordinates. The result
+    The operator acts on ``labels`` in their own coordinates. The result
     acts on the targets of every captured map it meets and on its other
     devices, in device order. It is ``None`` when no captured map acts on the
-    operator. The result keeps the operator's declared level changes when
+    operator. The result keeps the operator's stated level changes when
     every map it crosses conserves the total level index.
     """
     owners, _reached = _retained_owners(chip, tuple(labels), owner_key)
@@ -358,13 +359,13 @@ def retained_operator(chip: Any, operator: Any, labels: tuple[str, ...], backend
 
 @dataclass(frozen=True, eq=False)
 class EffectiveTerms:
-    """Retained matrix terms in the named devices' authored coordinates.
+    """Retained matrix terms in the named devices' own coordinates.
 
     ``hamiltonian`` is in GHz. Channels carry unscaled operators and rates in
     1/ns. These terms already express the reduction's selected approximation,
     so assembly changes their frame without dropping further operator bands.
     Values are captured at construction. If you edit a surviving device, its
-    authored terms change, but this captured correction is not recalculated.
+    own terms change, but this captured correction is not recalculated.
     ``projection`` carries the source coordinates of surviving operators.
     Channels already stored here are in retained coordinates and bypass
     ``projection``.
@@ -374,7 +375,7 @@ class EffectiveTerms:
     labels : tuple[str, ...]
         Device labels defining the retained tensor-product order.
     dims : tuple[int, ...]
-        Authored dimensions aligned with ``labels``.
+        Dimensions of the devices' own spaces, aligned with ``labels``.
     hamiltonian : array-like
         Hermitian retained Hamiltonian in GHz.
     channels : tuple[CollapseChannel, ...], default=()
@@ -387,16 +388,16 @@ class EffectiveTerms:
         Approximations stated by the producer of these terms, reported by
         :meth:`physics_notes` after the notes derived from the terms.
     excitation_changes : mapping of str to iterable of int, or None, default=None
-        Structure declared by the producer. A mapping states that the
+        Structure stated by the producer. A mapping states that the
         Hamiltonian and ``projection`` conserve the retained devices' total
         energy-level index. It also gives the total level changes, column minus
         row, that each named channel can carry. Band decomposition then treats
-        every other change as zero, even for traced values. ``None`` declares
+        every other change as zero, even for traced values. ``None`` states
         no structure.
     omitted_responses : mapping of str to iterable of str, default={}
         Labels of the removed modes whose kept response, a multiport pole or
         a one-port section, the time-domain field of each named channel omits.
-        A reduction declares them for the channels that it carries from such a
+        A reduction states them for the channels that it carries from such a
         mode. A solve rejects diffusive monitoring of these channels with
         a nonzero efficiency, also when the port network no longer holds the
         response.
@@ -479,7 +480,7 @@ class EffectiveTerms:
         object.__setattr__(self, "channels", channels)
 
     def expression(self, matrix: Any = None) -> PhysicsExpr:
-        """Return a captured matrix through the authored-expression path.
+        """Return a captured matrix as a symbolic expression.
 
         Parameters
         ----------
@@ -493,7 +494,7 @@ class EffectiveTerms:
         )
 
     def channel_expression(self, channel: CollapseChannel) -> PhysicsExpr:
-        """Return one retained jump operator with its declared level changes.
+        """Return one retained jump operator with its stated level changes.
 
         Parameters
         ----------
@@ -534,7 +535,9 @@ class EffectiveTerms:
             raise ValueError(f"Effective terms {self.label!r} target unknown devices {sorted(unknown)}.")
         actual = tuple(chip[label].local_space().dimension for label in self.labels)
         if actual != self.dims:
-            raise ValueError(f"Effective terms {self.label!r} require authored dimensions {self.dims}; got {actual}.")
+            raise ValueError(
+                f"Effective terms {self.label!r} require the devices' own dimensions {self.dims}; got {actual}."
+            )
 
     def fingerprint(self) -> Any:
         return value_fingerprint(
@@ -578,12 +581,12 @@ class EffectiveTerms:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> EffectiveTerms:
-        """Recreate validated retained terms from their numerical payload.
+        """Recreate validated retained terms from their numerical data.
 
         Parameters
         ----------
         data : dict[str, Any]
-            Payload produced by :meth:`to_dict`.
+            Dictionary produced by :meth:`to_dict`.
         """
         required = {"label", "labels", "dims", "hamiltonian", "channels", "projection"}
         if not required <= set(data) <= required | {"notes", "excitation_changes", "omitted_responses"}:

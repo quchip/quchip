@@ -276,7 +276,7 @@ class Port:
         Parameters
         ----------
         data : dict[str, Any]
-            Payload produced by :meth:`to_dict`.
+            Dictionary produced by :meth:`to_dict`.
         """
         targets = data["targets"]
         target: Any = targets[0] if len(targets) == 1 else targets

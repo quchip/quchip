@@ -1,6 +1,6 @@
 """Diagonalize selected effective terms through a captured change of coordinates.
 
-Every device and edge survives with its authored parameters. An exact rotation
+Every device and edge survives with its parameters as defined. An exact rotation
 diagonalizes the selected terms together with the local Hamiltonians of the
 devices they act on. The kept matrix holds the resulting level-dependent shifts
 and the effect of the rotation on every other interaction in the chip.
@@ -31,9 +31,9 @@ def reduce_effective_terms(chip: "Chip", target: Any, method: str) -> Eliminatio
 
     The rotation uses only the selected terms and the isolated local
     Hamiltonians of the devices they act on. Dressed states take the bare label
-    of largest overlap. Its action on the full chip, including couplings and
-    other effective terms, is kept, so dressed queries on the reduced chip
-    return the source spectrum at the chip's approximation. Only
+    of largest overlap. The rotation's action on the full chip, including
+    couplings and other effective terms, is kept, so dressed calculations on
+    the reduced chip return the source spectrum at the chip's approximation. Only
     ``method='exact'`` is implemented, because a second-order expansion is not
     reliable for a strong nonlinearity such as a junction cosine. Exact
     derivatives require a locally stable dressed assignment and nondegenerate
@@ -61,7 +61,7 @@ def reduce_effective_terms(chip: "Chip", target: Any, method: str) -> Eliminatio
     notes = [
         f"Diagonalized effective terms '{terms_label}' exactly with the local Hamiltonians of "
         f"{', '.join(group_labels)} and retained the complete correction; device parameters and "
-        "edges stay authored.",
+        "edges stay as defined.",
         "Dressed states take the bare label of largest overlap; levels near the Fock truncation "
         "carry its error.",
         "The full-space coordinate map includes the effect on couplings and other effective terms.",

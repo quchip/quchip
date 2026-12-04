@@ -66,8 +66,8 @@ if TYPE_CHECKING:
 
 
 _CUTOFF_SPECTRUM_ERROR = (
-    "The full dressed spectrum (chip.dress() and the views built on it) is not available under an "
-    "excitation cutoff, and this chip keeps only N <= {max_total}. Use label queries such as chip.energy(), "
+    "The full dressed spectrum (chip.dress() and the methods built on it) is not available under an "
+    "excitation cutoff, and this chip keeps only N <= {max_total}. Use calculations by label, such as chip.energy(), "
     "chip.freq(), chip.state() or chip.compact_state(), or chip.with_space(None) for the full product space."
 )
 # Perturbative orders as words, for the truncation advisory.
@@ -192,14 +192,14 @@ class ChipAnalysis:
     """Dressed-state analysis, caching, and dressed-basis helpers.
 
     Every :class:`~quchip.chip.chip.Chip` owns one ``ChipAnalysis``, and the
-    chip forwards common dressed quantities. The namespace exposes the frozen
-    static contract via :meth:`engine_result` and keeps less-common analysis
-    methods grouped.
+    chip forwards common dressed quantities. The namespace gives the frozen
+    static engine result through :meth:`engine_result` and keeps less-common
+    analysis methods grouped.
 
     Caching: :meth:`dress` keys its cache on a structural signature covering
     the backend identity and the ``state_version`` of every device and
     coupling. Any change that increments a version invalidates the cache on the
-    next access. The first query that uses a cached static model reports its
+    next access. The first calculation that uses a cached static model reports its
     approximation advisories once.
 
     Parameters
@@ -288,7 +288,7 @@ class ChipAnalysis:
         )
 
     def engine_result(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> EngineResult:
-        """Return the resolved static lab-frame contract used by analysis."""
+        """Return the resolved static lab-frame engine result used by analysis."""
         from quchip.engine.assembly import _build_static_analysis_result
 
         self._require_full_space()
@@ -674,12 +674,12 @@ class ChipAnalysis:
         return lambda label: lookup(label)[0]
 
     def _dressed_dimension(self, total: int) -> int:
-        """Return the largest matrix that dressed queries up to total level index ``total`` diagonalize.
+        """Return the largest matrix that dressed calculations up to total level index ``total`` diagonalize.
 
         Parameters
         ----------
         total : int
-            Largest total energy-level index of the queried labels.
+            Largest total energy-level index of the requested labels.
         """
         model = self._sector_model()
         return self._chip.total_dim if model is None else model.structure.largest_block(total)
@@ -781,7 +781,7 @@ class ChipAnalysis:
 
     @staticmethod
     def _array_labeled_concrete(kernel_labeling: Labeling) -> bool:
-        """Check array labeling for tracers without materializing lazy eigenstates."""
+        """Check array labeling for tracers without computing lazy eigenstates."""
         return not contains_tracer((kernel_labeling.indices, kernel_labeling.overlaps))
 
     def _eigenvalue_of_label(
@@ -826,11 +826,11 @@ class ChipAnalysis:
         ``overlap_threshold`` are flagged in :attr:`DressedResult.hybridized_labels` and trigger a
         user warning.
 
-        :class:`DressedResult` is the eager, dict-materialized view.
-        Materialization makes the assignment indices concrete and is **not
-        traceable**. In ``jax.jit``/``grad``/``vmap``, call :meth:`energy`,
-        :meth:`freq`, :meth:`dispersive_shift`, or :meth:`state`, which go
-        directly through the array kernel.
+        :class:`DressedResult` is the eager result, built as dicts. Building
+        it makes the assignment indices concrete and is not traceable. In
+        ``jax.jit``/``grad``/``vmap``, call :meth:`energy`, :meth:`freq`,
+        :meth:`dispersive_shift`, or :meth:`state`, which go directly through
+        the array kernel.
 
         Parameters
         ----------
@@ -875,7 +875,7 @@ class ChipAnalysis:
         return result
 
     def _ensure_dressed(self) -> DressedResult:
-        """Materialize the cached dict view only from concrete labeling."""
+        """Build the cached dict result only from concrete labeling."""
         _, _, _, kernel_labeling = self._compute_array_labeled()
         if not self._array_labeled_concrete(kernel_labeling):
             raise RuntimeError(DRESS_TRACING_ERROR)
@@ -919,7 +919,7 @@ class ChipAnalysis:
         return self._ensure_dressed().eigenvalues
 
     def _dressed_state(self, **device_states: int) -> Any:
-        """Gather the assigned eigenvector column under tracing; eagerly use the dressed view.
+        """Gather the assigned eigenvector column under tracing; eagerly use the dressed result.
 
         A conserving chip, or a chip with an excitation cutoff, takes the column
         from the block of the label's total level.
@@ -1099,7 +1099,7 @@ class ChipAnalysis:
         Each drive must expose exactly one local Hamiltonian channel. Without
         applying the signal chain, the method returns the physical matrix
         element of each control line's drive operator, for combination with
-        declared signal-chain phasors. This weak-drive projection gives
+        defined signal-chain phasors. This weak-drive projection gives
         effective driven-Hamiltonian coefficients. See Magesan and Gambetta,
         Phys. Rev. A 101, 052308 (2020), DOI 10.1103/PhysRevA.101.052308.
 
@@ -1394,7 +1394,7 @@ class ChipAnalysis:
         generated port pair, port, drive and collapse channel under the chip's
         approximation, and the largest entry of each term that breaks
         conservation. :meth:`~quchip.engine.excitation.ExcitationStructure.largest_block`
-        gives the largest matrix that dressed queries diagonalize. Each call
+        gives the largest matrix that dressed calculations diagonalize. Each call
         reads the chip as it is, and the record keeps no reference to it.
 
         Returns

@@ -21,7 +21,7 @@ def _choice(parameters: Mapping[str, Any], names: tuple[str, ...]) -> tuple[str,
 
 
 def attenuation_value(parameters: Mapping[str, Any]) -> Any:
-    """Convert authored power transmission or positive dB loss to transmission."""
+    """Convert a defined power transmission or positive dB loss to transmission."""
     name, value = _choice(parameters, ("eta", "loss_db"))
     eta = value if name == "eta" else 10 ** (-value / 10)
     if not contains_tracer(eta) and not 0 <= eta <= 1:
@@ -38,14 +38,14 @@ def amplifier_values(parameters: Mapping[str, Any]) -> tuple[Any, Any]:
 
 
 def noise_parameters(thermal_occupation: Any = None) -> dict[str, Any]:
-    """Validate a constant thermal population in quanta; None means implicit vacuum."""
+    """Validate a constant thermal population in quanta, where None means implicit vacuum."""
     values = {} if thermal_occupation is None else {"thermal_occupation": thermal_occupation}
     thermal_occupation_value(values)
     return values
 
 
 def thermal_occupation_value(parameters: Mapping[str, Any]) -> Any | None:
-    """Return the declared thermal quanta, preserving an explicit zero."""
+    """Return the defined thermal quanta, preserving an explicit zero."""
     if parameters.get("thermal_occupation") is None:
         return None
     _, value = _choice(parameters, ("thermal_occupation",))

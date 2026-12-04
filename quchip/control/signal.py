@@ -145,7 +145,7 @@ class AnalyticSignal:
         t : array-like
             Evaluation times in ns.
         xp : array namespace or None, default=None
-            Numerical array module; inferred when omitted.
+            Numerical array module, inferred when omitted.
         """
         return evaluate_signal_program(self.program, t, xp=xp)
 
@@ -241,21 +241,21 @@ def _decode_field(value: Any) -> Any:
 
 
 class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnlyDeclarativeMeta):
-    """A signal-map transform with shared parameter and setting declarations.
+    """A signal-map transform with shared parameter and setting definitions.
 
-    Implement ``apply`` and declare ``serializable=True`` on classes whose
+    Implement ``apply`` and set ``serializable=True`` on classes whose
     fields can be saved. Import the extension before loading its instances.
     Set the class attribute ``linear_time_invariant = True`` only when
     ``apply`` is linear and time-invariant, so that a tone leaves it as the
     same tone times a complex transfer. Calibration seeds such as
     :meth:`~quchip.chip.analysis.ChipAnalysis.rotation_amplitude` need that
     transfer and refuse other transforms. Gate sets reuse a gate propagator at
-    a new start time only when every transform of the chain declares it.
+    a new start time only when every transform of the chain sets it.
 
     Parameters
     ----------
     **values : Any
-        Settings and numerical parameters declared by the concrete transform.
+        Settings and numerical parameters defined by the concrete transform.
     """
 
     _serializable = False
@@ -277,7 +277,7 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
         self.validate()
 
     def validate(self) -> None:
-        """Validate relationships between declared fields after construction or rebinding."""
+        """Validate relationships between defined fields after construction or rebinding."""
 
     def __setattr__(self, name: str, value: Any) -> None:
         spec = parameter_fields(type(self)).get(name)
@@ -286,11 +286,11 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
         super().__setattr__(name, value)
 
     def parameter_values(self) -> dict[str, Any]:
-        """Return the transform's declared numerical values."""
+        """Return the transform's defined numerical values."""
         return {name: getattr(self, name) for name in parameter_fields(type(self))}
 
     def copy(self) -> "SignalTransform":
-        """Copy authored fields while preserving native differentiation leaves."""
+        """Copy the defined fields while preserving native differentiation leaves."""
         copied = copy.copy(self)
         copied.__dict__ = copy_value(vars(self))
         return copied
@@ -301,9 +301,9 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
         Parameters
         ----------
         name : str
-            Declared numerical field name.
+            Name of a defined numerical field.
         value : Any
-            Replacement value in the field's declared units.
+            Replacement value in the field's units.
         """
         if name not in parameter_fields(type(self)):
             raise KeyError(name)
@@ -313,7 +313,7 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
         return rebound
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize declared fields for a class that opted into persistence."""
+        """Serialize the defined fields for a class that opted into persistence."""
         if not self._serializable:
             raise TypeError(f"{type(self).__name__} requires serializable=True to save its instances.")
         fields: dict[str, Any] = {**parameter_fields(type(self)), **setting_fields(type(self))}
@@ -357,7 +357,7 @@ class Delay(SignalTransform, serializable=True):
     line : str or object
         Drive label or drive object.
     delta_t : float
-        Delay in ns; positive values shift the signal later.
+        Delay in ns. Positive values shift the signal later.
     """
 
     linear_time_invariant = True

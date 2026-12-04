@@ -1,7 +1,7 @@
 """Runtime-checkable Protocols for physical-operator drive dispatch.
 
-Devices expose their *physical* charge / phase / flux operators in their
-authored local basis. Drives require these declarations so that their matrix
+Devices expose their *physical* charge / phase / flux operators in the local
+basis that they define. Drives require these operators so that their matrix
 elements stay physically explicit. The engine then applies the device's
 resolved local-basis transformation together with every other attached
 operator.
@@ -11,7 +11,7 @@ These Protocols are :func:`typing.runtime_checkable`, so
 it defines the named method, without explicit subclassing. This includes
 :class:`~quchip.interop.eigenbasis.EigenbasisDevice` and external devices.
 
-The accessors follow the common operator extension contract. Symbolic
+The accessors follow the common rules of operator extensions. Symbolic
 expressions are preferred, but matrices and pure JAX callables stay valid. The
 engine resolves every form through the same local-basis boundary.
 """
@@ -25,7 +25,7 @@ from quchip.backend.protocol import Operator
 
 @runtime_checkable
 class ChargeCoupled(Protocol):
-    """Device exposes the physical charge operator in its authored local basis.
+    """Device exposes the physical charge operator in the local basis that it defines.
 
     :class:`~quchip.control.drive.ChargeDrive` dispatches against this
     Protocol and emits drives using :meth:`charge_coupling_operator`.
@@ -34,7 +34,7 @@ class ChargeCoupled(Protocol):
     """
 
     def charge_coupling_operator(self) -> Operator:
-        """Return the physical charge operator in the authored local basis."""
+        """Return the physical charge operator in the local basis that the device defines."""
         ...
 
 
@@ -49,7 +49,7 @@ class PhaseCoupled(Protocol):
     """
 
     def phase_coupling_operator(self) -> Operator:
-        """Return the physical phase-space coupling operator in the authored basis."""
+        """Return the physical phase-space coupling operator in the basis that the device defines."""
         ...
 
 
@@ -62,7 +62,7 @@ class FluxCoupled(Protocol):
     """
 
     def flux_coupling_operator(self) -> Operator:
-        """Return the physical flux-line coupling operator in the authored basis."""
+        """Return the physical flux-line coupling operator in the basis that the device defines."""
         ...
 
 

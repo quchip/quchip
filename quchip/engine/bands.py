@@ -25,9 +25,9 @@ Implementation
 --------------
 The canonical entry points keep sparse layouts (CSR / DIA) when their
 structural metadata is concrete. Differentiable values can stay JAX-traced,
-because the declared indices and offsets keep the sparsity pattern statically
-known under ``jit``. Dense traced payloads keep every candidate band, because
-they carry no equivalent structural declaration.
+because the stored indices and offsets keep the sparsity pattern statically
+known under ``jit``. Dense traced operators keep every candidate band, because
+they carry no equivalent structural information.
 """
 
 from __future__ import annotations
@@ -91,7 +91,7 @@ def _concrete_parent_norm(values: Any) -> float | None:
 
 
 def canonical_to_dense_array(canonical: CanonicalOperator) -> Any:
-    """Materialize *canonical* densely, preserving its array namespace (JAX-safe).
+    """Build *canonical* as a dense array, preserving its array namespace (JAX-safe).
 
     Alias for :meth:`CanonicalOperator.to_dense`.
     """
@@ -113,12 +113,12 @@ def prune_zero_diagonals(canonical: CanonicalOperator) -> CanonicalOperator:
     Operator algebra that cancels terms exactly keeps the union of the
     operands' diagonal offsets, so the cancelled diagonals stay stored as
     explicit zeros. The solver applies these dead zeros at every integration
-    step, and this function drops them from concrete (tracer-free) payloads.
-    Traced payloads pass through unchanged, so the stored structure stays
+    step, and this function drops them from concrete (tracer-free) operators.
+    Traced operators pass through unchanged, so the stored structure stays
     statically known under ``jit``.
 
-    Non-DIA layouts pass through unchanged. CSR structure is the layout's
-    sparsity declaration, and dense has no structural metadata to prune. If
+    Non-DIA layouts pass through unchanged. CSR structure is the layout's own
+    sparsity pattern, and dense has no structural metadata to prune. If
     every diagonal is zero, the function keeps the first one, so the operator
     stays constructible.
     """
@@ -162,11 +162,11 @@ def _decompose_dense_bands(
     dims: tuple[int, ...],
     total_changes: frozenset[int] | None = None,
 ) -> dict[tuple[int, ...], Any]:
-    """Partition by product-basis level changes; prune only concrete relative norms.
+    """Partition by product-basis level changes, and prune only concrete relative norms.
 
-    ``total_changes`` declares which total level changes the operator can
-    carry; candidate bands outside it are structurally zero and are skipped
-    even when the payload is traced.
+    ``total_changes`` gives the total level changes that the operator can
+    carry, and candidate bands outside it are structurally zero and are
+    skipped even when the values are traced.
     """
     if not contains_tracer(matrix):
         matrix = np.asarray(matrix)
@@ -210,7 +210,7 @@ def decompose_bands(
 
 
 def _all_entries_coo(canonical: CanonicalOperator) -> tuple[Any, Any, Any]:
-    """Densify and emit every ``(row, col)`` — fallback when no structural
+    """Densify and emit every ``(row, col)``, the fallback when no structural
     metadata is available to keep the COO sparsity pattern static under jit."""
     dense = canonical_to_dense_array(canonical)
     n_rows, n_cols = dense.shape
@@ -220,13 +220,13 @@ def _all_entries_coo(canonical: CanonicalOperator) -> tuple[Any, Any, Any]:
 
 
 def canonical_to_coo(canonical: CanonicalOperator) -> tuple[Any, Any, Any]:
-    """Flatten a canonical payload to ``(rows, cols, values)`` COO arrays.
+    """Flatten a canonical operator to ``(rows, cols, values)`` COO arrays.
 
-    Dispatches on layout. Concrete dense and DIA payloads drop only
+    Dispatches on layout. Concrete dense and DIA operators drop only
     exactly-zero entries (``value != 0``, no tolerance).
 
     CSR is already explicitly sparse and keeps its stored ``nnz``. Traced
-    payloads keep their layout-native sparsity (CSR through indices/indptr, DIA
+    operators keep their layout-native sparsity (CSR through indices/indptr, DIA
     through offsets), so the COO size stays static under jit. The
     fanout-everything fallback fires only when the layout's *structural*
     metadata is traced, or for dense, which has no structural metadata.
@@ -391,14 +391,14 @@ def decompose_canonical_bands(
 
     Chooses the most compact representation for each band:
 
-    * Sparse payloads with concrete structure (CSR/DIA) go through the COO
+    * Sparse operators with concrete structure (CSR/DIA) go through the COO
       path and emit sparse bands, including when their values are traced.
-    * Dense payloads, or sparse payloads with traced structure, take
+    * Dense operators, or sparse operators with traced structure, take
       :func:`decompose_bands` and emit dense bands.
 
     Copies the subsystem metadata (``dims``, ``basis``, ``subsystem_labels``,
     ``tag``) onto every band, so downstream engine operations can still find each
-    band's subsystem. ``total_changes`` optionally declares the weights the
+    band's subsystem. ``total_changes`` optionally gives the weights the
     operator can carry, and the function skips other weights as structural zeros.
     """
     if dim < 1:
@@ -450,8 +450,8 @@ def _decompose_product_canonical_bands(
 ) -> dict[tuple[int, ...], CanonicalOperator]:
     """Decompose an N-subsystem product operator by per-subsystem level change.
 
-    ``total_changes`` declares the total level changes the operator can carry;
-    bands with any other total weight are skipped as structural zeros.
+    ``total_changes`` gives the total level changes the operator can carry,
+    and bands with any other total weight are skipped as structural zeros.
     """
     if not dims or any(dim < 1 for dim in dims):
         raise ValueError(f"dims must contain positive subsystem dimensions, got {dims}")

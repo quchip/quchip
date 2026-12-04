@@ -1,6 +1,6 @@
-"""Human-readable text summaries — the ``describe()`` surface.
+"""Human-readable text summaries: the ``describe()`` surface.
 
-This *view* layer renders what the user built (devices, couplings, control
+This layer renders what the user built (devices, couplings, control
 wiring, scheduled pulses) as a sectioned plain-text report, and what a
 transform derived, e.g. an ``eliminate()`` fold report. It never calculates
 physics beyond ordinary arithmetic on already-derived quantities, and never
@@ -8,7 +8,7 @@ concretizes a traced value except for display. Tracers render as ``<traced>``
 even on this debugging surface.
 
 Units come from the declarative :func:`~quchip.declarative.parameters.parameter`
-metadata (``unit=``), so extension authors who declare units get correct
+metadata (``unit=``), so extension authors who define units get correct
 ``describe()`` output for free.
 """
 
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 
 def format_value(value: Any) -> str:
-    """Render one parameter value compactly; traced values stay symbolic."""
+    """Render one parameter value compactly, keeping traced values symbolic."""
     if value is None:
         return "None"
     if isinstance(value, bool):
@@ -52,7 +52,7 @@ def _param_text(name: str, value: Any, unit: str | None) -> str:
 
 
 def _declared_param_line(obj: Any) -> str:
-    """One indented line joining an object's declared parameters with units."""
+    """One indented line joining an object's defined parameters with units."""
     fields = parameter_fields(type(obj))
     parts = [
         _param_text(name, getattr(obj, name), spec.unit)
@@ -77,13 +77,13 @@ def _sector_line(chip: "Chip") -> str:
     block = structure.largest_block(2)
     if structure.cutoff is not None:
         classes = ", ".join(str(group) for group in structure.classes(structure.cutoff))
-        return f"cutoff classes {classes}; dressed queries with N <= 2 diagonalize at most {block} states"
+        return f"cutoff classes {classes}; dressed calculations with N <= 2 diagonalize at most {block} states"
     if structure.conserves:
-        return f"N conserved; dressed queries with N <= 2 diagonalize at most {block} states"
+        return f"N conserved; dressed calculations with N <= 2 diagonalize at most {block} states"
     breaking = ", ".join(f"{term.label} ({format_changes(term.changes)})" for term in structure.breaking)
     verdict = "N not proven conserved" if any(term.changes is None for term in structure.breaking) else (
         "N not conserved")
-    return f"{verdict} by {breaking}; dressed queries diagonalize all {block} states"
+    return f"{verdict} by {breaking}; dressed calculations diagonalize all {block} states"
 
 
 def describe_chip(chip: "Chip") -> str:
@@ -187,7 +187,7 @@ def describe_chip(chip: "Chip") -> str:
 
 
 def _envelope_text(envelope: Any) -> str:
-    """Compact envelope rendering: type name plus its declared parameters."""
+    """Compact envelope rendering: type name plus its defined parameters."""
     fields = parameter_fields(type(envelope))
     parts = []
     for name, spec in fields.items():
@@ -355,9 +355,9 @@ def _classify_notes(notes: list[str]) -> tuple[str | None, str | None, list[str]
     The method tag and the "Dropped: ..." summary are literal substrings
     ``eliminate()`` always emits for a device target; a retarget conversion
     note always opens with ``"drive '<label>': "`` (:func:`quchip.chip.retarget._flux_bridge_rule`
-    and any rule following the same convention). Everything else — the
+    and any rule following the same convention). Everything else (the
     coupling-elimination summary, a folded-direct-coupling note, the
-    per-pair exchange-formula note — is not itemized further here and
+    per-pair exchange-formula note) is not itemized further here and
     renders verbatim.
     """
     method: str | None = None

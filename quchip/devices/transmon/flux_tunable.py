@@ -1,18 +1,18 @@
 """Symmetric/asymmetric-SQUID flux-tunable transmon.
 
-``freq`` is the calibrated local ``0 -> 1`` transition at ``flux_bias``.
-Together they anchor a SQUID dispersion. Moving ``flux_bias`` keeps that
+``freq`` is the calibrated local ``0 -> 1`` transition at ``flux_bias``, and
+together they anchor a SQUID dispersion. Moving ``flux_bias`` keeps that
 calibration and updates ``freq``, so the local Duffing Hamiltonian follows the
 new operating point. Supplying both ``freq`` and ``flux_bias`` defines a new
 anchor instead. :meth:`FluxTunableTransmon.frequency_at` and
 :meth:`FluxTunableTransmon.flux_for_frequency` inspect the same dispersion
 without changing the device.
 
-**Declared approximations**
+**Approximations**
 
 * Transmon regime: E_J ≫ E_C (exponential charge-dispersion suppression).
 * Duffing truncation: the cosine Josephson potential is expanded to quartic
-  order. The anharmonicity is α ≈ −E_C.
+  order, and the anharmonicity is α ≈ −E_C.
 * Adiabatic flux: the SQUID dispersion underlying :meth:`frequency_at` /
   :meth:`flux_for_frequency` is a static calibration-anchor relation with no
   Landau–Zener physics. Time-dependent flux tuning during gates is applied
@@ -47,7 +47,7 @@ References
 * Koch et al., PRA 76, 042319 (2007), §II and §III.
 * Krantz et al., APR 6, 021318 (2019), §II.B and §V.A.
 * Renger et al., *A superconducting qubit-resonator quantum processor with
-  effective all-to-all connectivity* — flux-tunable qubits and MOVE/CZ gates.
+  effective all-to-all connectivity*: flux-tunable qubits and MOVE/CZ gates.
 
 Examples
 --------
@@ -98,7 +98,8 @@ def _check_anharmonicity(value: Any) -> None:
     ``anharmonicity`` must be strictly negative: ``E_C = |anharmonicity|``
     feeds a division in :attr:`FluxTunableTransmon._E_J_max`, so zero
     divides by zero, and a positive value is unphysical for a transmon
-    (α ≈ −E_C < 0). Concrete scalars only; traced values pass unchecked.
+    (α ≈ −E_C < 0). Only concrete scalars are checked, and traced values pass
+    unchecked.
     """
     concrete = maybe_concrete_scalar(value)
     if concrete is not None and concrete >= 0.0:
@@ -118,13 +119,14 @@ def _check_asymmetry(value: Any) -> None:
 def _check_flux_bias_dispersion(flux_bias: Any, asymmetry: Any) -> None:
     """Raise ``ValueError`` if the SQUID dispersion factor is concretely zero.
 
-    ``flux_bias`` itself is unrestricted — any real value is a valid
+    ``flux_bias`` itself is unrestricted: any real value is a valid
     calibration anchor. The dispersion factor
     ``sqrt(cos²(π·flux_bias) + asymmetry²·sin²(π·flux_bias))`` vanishes only
     at the joint condition ``asymmetry == 0`` and ``flux_bias`` a
     half-integer (a symmetric SQUID's effective E_J is exactly zero at half
     flux quantum), which makes :attr:`FluxTunableTransmon._E_J_max` diverge.
-    Concrete scalars only; either input being traced skips the check.
+    Only concrete scalars are checked, and either input being traced skips the
+    check.
     """
     fb = maybe_concrete_scalar(flux_bias)
     d = maybe_concrete_scalar(asymmetry)
@@ -260,15 +262,15 @@ class FluxTunableTransmon(FockDevice):
     def local_hamiltonian(self, op: LocalOps, p: Any) -> PhysicsExpr:
         """Return the Duffing Hamiltonian built from the calibrated freq and anharmonicity.
 
+        ``H = ω n + (α/2) n(n − I)``. Rebinding ``flux_bias`` first updates
+        the stored ``freq`` through the anchored SQUID dispersion.
+
         Parameters
         ----------
         op : LocalOps
             Fock operator namespace.
         p : ParameterNamespace
             Symbolic calibrated and flux parameters.
-
-        ``H = ω n + (α/2) n(n − I)``. Rebinding ``flux_bias`` first updates
-        the stored ``freq`` through the anchored SQUID dispersion.
         """
         return duffing_expr(op, p.freq, p.anharmonicity)
 
@@ -287,7 +289,7 @@ class FluxTunableTransmon(FockDevice):
         ``s(Φ) = (E_J(Φ)/E_J,max)^(1/4) = (cos²(πΦ) + d² sin²(πΦ))^(1/8)``
         takes it relative to Φ = 0, so ``g`` of a capacitive coupling and a
         charge-drive amplitude refer to the sweet spot. ``s`` depends on the
-        static ``flux_bias``. A ``FluxDrive`` pulse does not change it.
+        static ``flux_bias``, and a ``FluxDrive`` pulse does not change it.
         """
         expression = self._symbolic_charge_scale() * super().charge_coupling_operator()
         return expression.with_bindings(_parameter_bindings(self))
@@ -378,7 +380,7 @@ class FluxTunableTransmon(FockDevice):
         return jnp.arccos(jnp.sqrt(jnp.clip(cos2, 0.0, 1.0))) / jnp.pi
 
     def physics_notes(self) -> list[str]:
-        """Return declared SQUID-transmon calibration-anchor assumptions."""
+        """Return the SQUID-transmon calibration-anchor assumptions that the model states."""
         notes = super().physics_notes()
         notes.append("Time-varying flux enters via an external FluxDrive (δω n̂ modulation)")
         return notes

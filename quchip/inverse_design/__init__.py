@@ -1,7 +1,7 @@
 """Inverse design from a numerical dressed-chip specification.
 
-Component classes declare which input numbers are dressed targets and which
-bare parameters usually move. :func:`fit_a_dress` compiles those declarations
+Component classes define which input numbers are dressed targets and which
+bare parameters usually move. :func:`fit_a_dress` compiles those definitions
 without evaluating the desired chip, then solves the resulting static
 observable problem with SciPy, using an exact JAX Jacobian when available. The
 fitted chip stays traceable and differentiable downstream.

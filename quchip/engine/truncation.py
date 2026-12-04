@@ -121,7 +121,7 @@ def boundary_sampling_frequency(plan: TruncationPlan | None) -> float | None:
 
 
 def compile_truncation(plan: TruncationPlan, backend: Any) -> TruncationPlan:
-    """Lower captured cutoff projectors through the ordinary frame-band machinery."""
+    """Convert captured cutoff projectors to backend operators through the ordinary frame-band machinery."""
     if plan.sampled:
         return plan
     operators = []
@@ -225,7 +225,7 @@ def evaluate_boundaries(result: Any) -> tuple[TruncationPlan, tuple[Any, ...]]:
 def check_truncation(result: Any, *, threshold: float = DEFAULT_TRUNCATION_THRESHOLD) -> dict[Any, Any]:
     """Report the maximum sampled boundary population of each device in a solved result.
 
-    Each device model declares the levels at its cutoff, and a basis with fewer
+    Each device model defines the levels at its cutoff, and a basis with fewer
     retained than native levels adds its highest retained energy level. The
     check reads these populations from the saved states, or from the samples
     that :func:`with_truncation` adds to a request, and warns for each value

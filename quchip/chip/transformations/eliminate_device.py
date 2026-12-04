@@ -1,11 +1,12 @@
 """Device-target elimination: adiabatic reduction of a far-detuned mode.
 
-A mode that touches **one** survivor (leaf) contributes a kept Hamiltonian correction, plus
+A mode that touches one survivor (leaf) contributes a kept Hamiltonian correction, plus
 inherited channels when the removed components dissipate. Surviving devices keep their
-authored parameters and local bases. A mode can touch **two or more** survivors: a bus /
+parameters and local bases as defined. A mode can touch two or more survivors: a bus /
 tunable-coupler (bridge), or several survivors at the same time. Such a mode also induces a
 mediated exchange ``J = g_a g_b / 2 · (1/Δ_a + 1/Δ_b)`` between every survivor pair, which its
-own edge represents. Authored direct couplings keep their parameters, channels and controls.
+own edge represents. Direct couplings that the chip defines keep their parameters, channels and
+controls.
 
 For capacitive legs, a fixed eliminated mode emits a :class:`~quchip.chip.couplings.Capacitive`.
 A frequency-controlled mode (or a direct edge that is already modulable) emits a
@@ -91,7 +92,7 @@ if TYPE_CHECKING:
 
 
 class _MediatedExchange(CouplingModel):
-    """First-transition exchange; all other retained elements stay in EffectiveTerms."""
+    """First-transition exchange. All other retained elements stay in EffectiveTerms."""
 
     g: Scalar = parameter(unit="GHz")
 
@@ -632,7 +633,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     """Adiabatically eliminate a far-detuned device and fold its effect into the survivors.
 
     See :func:`~quchip.chip.transformations.dispatch.eliminate` for the full
-    physics contract and the ``method`` semantics.
+    description of the physics and the meaning of ``method``.
 
     Parameters
     ----------
@@ -699,7 +700,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
         ):
             raise NotImplementedError(
                 "Network-connected elimination does not yet lift a transformed port from a "
-                "projected survivor basis back into its authored local space."
+                "projected survivor basis back into its own local space."
             )
         unsupported = [
             port.label
