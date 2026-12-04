@@ -496,7 +496,10 @@ This file records notable user-visible changes to quchip.
   Reports also give the eigenvalue infidelity and the gate's channel as a
   `SubspaceChannel`. When a CR target couples to another gate-set qubit, the
   echoed ZX90 also tries rotary starts, in which the target tone turns the
-  target so that most of its static ZZ with that qubit averages out. On a chain
+  target so that most of its static ZZ with that qubit averages out. A pair
+  whose cancellation tone drives the target at `|α|/8` or more before any turn, as
+  when line crosstalk carries the CR tone to the target's line, builds without
+  rotary starts, with a warning. On a chain
   of three transmons this takes the ZX90 on the first pair from `5.5e-3` to
   `1.6e-4`. Without `qubits`, `GateSet.standard()` takes the computational
   devices with one charge line. Without `pairs`, it takes each pair of

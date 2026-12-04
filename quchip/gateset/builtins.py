@@ -477,7 +477,11 @@ def cross_resonance(
         stays. The target tone's peak Rabi rate stays below ``|α|/8``
         of the target, in the seeds and in the fit, and the rotary starts
         keep the target's peak rate from both tones below ``|α|/8`` in both
-        control states. The weak-drive rule of an automatic ``duration``
+        control states. A pair whose cancellation tone reaches this rate
+        before any rotary turn, as when line crosstalk carries the CR tone to
+        the target's line, builds as with ``rotary=False``, without rotary
+        seeds or the cancellation-amplitude bound, with an
+        ``AccuracyWarning``. The weak-drive rule of an automatic ``duration``
         holds for the seed without rotary turns; the rotary starts can drive
         the control harder, and the fit screens them. Needs ``echo`` and
         ``cancel``.
@@ -530,22 +534,33 @@ def cross_resonance(
             rate /= 8
             peak = max(abs(t0), abs(t1))
             upper = rate / peak
-            # With N turns, the two tones together drive the target at a peak rate N/A ± ZX in the two control
-            # states, so the turns stop where that rate reaches |α|/8. Each turn also moves the target-tone
-            # amplitude by the same step, so more turns than (upper + |a_c|)/step exceed its bound.
-            most = rate * area - 1 / (4 * halves)
-            step = abs(complex(amplitudes(1.0)[1] - cancellation))
-            if step > 0:
-                most = min(most, (upper + cancel_amplitude) / step)
-            for turns in _rotary_turns(shape, most):
-                for sign in (1, -1):
-                    cr, cancellation = amplitudes(sign * turns)
-                    if abs(cancellation) < upper:
-                        seeds.append(Seed({"cr_amplitude": float(abs(cr)), "cr_phase": float(np.angle(cr)),
-                                           "cancel_amplitude": float(abs(cancellation)),
-                                           "cancel_phase": float(np.angle(cancellation))},
-                                          f"rotary {turns:.2f} turns {'along' if sign > 0 else 'against'} ZX",
-                                          screen=True))
+            if cancel_amplitude >= upper:
+                # Line crosstalk that carries the CR tone to the target's line can need a cancellation tone above
+                # the bound before any rotary turn. The pair then builds as with rotary=False.
+                warnings.warn(f"{name} on {control_label}->{target_label} builds without rotary seeds: its "
+                              f"cancellation tone drives {target_label} at {cancel_amplitude * peak * 1e3:.1f} MHz "
+                              f"before any rotary turn, at or above the |α|/8 = {rate * 1e3:.1f} MHz that the rotary "
+                              "seeds keep. Line crosstalk that carries the CR tone to the target's line can cause "
+                              "this.",
+                              AccuracyWarning, stacklevel=user_stacklevel())
+                upper = None
+            else:
+                # With N turns, the two tones together drive the target at a peak rate N/A ± ZX in the two control
+                # states, so the turns stop where that rate reaches |α|/8. Each turn also moves the target-tone
+                # amplitude by the same step, so more turns than (upper + |a_c|)/step exceed its bound.
+                most = rate * area - 1 / (4 * halves)
+                step = abs(complex(amplitudes(1.0)[1] - cancellation))
+                if step > 0:
+                    most = min(most, (upper + cancel_amplitude) / step)
+                for turns in _rotary_turns(shape, most):
+                    for sign in (1, -1):
+                        cr, cancellation = amplitudes(sign * turns)
+                        if abs(cancellation) < upper:
+                            seeds.append(Seed({"cr_amplitude": float(abs(cr)), "cr_phase": float(np.angle(cr)),
+                                               "cancel_amplitude": float(abs(cancellation)),
+                                               "cancel_phase": float(np.angle(cancellation))},
+                                              f"rotary {turns:.2f} turns {'along' if sign > 0 else 'against'} ZX",
+                                              screen=True))
     frequency = chip.freq(target_label)
 
     def tones(sequence: QuantumSequence, sign: float) -> tuple[Any, Any]:

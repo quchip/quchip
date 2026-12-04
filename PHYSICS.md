@@ -3615,7 +3615,10 @@ vanishes for a symmetric tone. The seeds take `N` at the zeros of this integral
 below a peak target-tone Rabi rate of `|α|/8` of the target, and the knob keeps
 the same bound. The two tones together drive the target at a peak rate of
 `N/∫E dt ± 1/(4h ∫E dt)` in the two control states, so the seeds also stop at
-the `N` where this rate reaches `|α|/8`. The weak-drive rule of an automatic
+the `N` where this rate reaches `|α|/8`. A pair whose cancellation tone meets or
+exceeds the target-tone bound already at `N = 0`, as when line crosstalk carries
+the CR tone to the target's line, gets no rotary seeds and no
+cancellation-amplitude bound, as with `rotary=False`. The weak-drive rule of an automatic
 CR duration holds for the template, at `N = 0`; a rotary seed can drive the
 control harder, and the fit screens it. The zeros are whole turns for a square tone and lie between
 whole turns for Gaussian edges: `N = 0.72, 1.62, 2.59, 3.58, 4.58` for a 200 ns

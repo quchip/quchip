@@ -528,6 +528,26 @@ def test_standard_adds_rotary_seeds_when_the_target_has_a_spectator():
 
 
 @pytest.mark.unit
+def test_rotary_cr_builds_without_seeds_when_its_cancellation_tone_exceeds_the_bound():
+    """Full crosstalk onto a target with |α| = 150 MHz needs a cancellation tone above |α|/8 before any rotary turn."""
+    from quchip.control.signal import Crosstalk
+
+    control = DuffingTransmon(freq=5.06, anharmonicity=-0.33, levels=3, label="c")
+    target = DuffingTransmon(freq=5.0, anharmonicity=-0.15, levels=3, label="t")
+    chip = Chip([control, target], couplings=[Capacitive(control, target, g=0.003)])
+    chip.wire(ChargeDrive(control, label="xc"), ChargeDrive(target, label="xt"),
+              signal_chain=[Crosstalk("xc", "xt", beta=1.0)])
+    with pytest.warns(AccuracyWarning, match="without rotary seeds"):
+        gateset = GateSet.standard(chip, ["c", "t"], pairs=[("c", "t")], cr_duration=400.0, rotary=True)
+    native = gateset.native("ZX90", ("c", "t"))
+    assert not native.seeds
+    # As calibrate() does: build the echoed template, whose start must lie inside its knob bounds.
+    sequence, knobs = native._build(gateset)
+    native.sequence, native.knobs = sequence, dict(knobs)
+    gateset._check_template(native)
+
+
+@pytest.mark.unit
 def test_screened_seeds_cost_one_solve_each_and_the_two_best_are_fitted():
     """A screen solves each seed once. Without a knob search the best start wins; with one, the two best are fitted."""
     from quchip.gateset.calibration import fit_block
