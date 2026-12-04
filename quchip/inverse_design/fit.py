@@ -130,7 +130,7 @@ def _estimate_bare_g(
         )
         if spec.source == "component default":
             message += (
-                f" fit_a_dress read the declared {coupling.coupling_strength_name}={target_val!r} "
+                f" fit_a_dress read the bare {coupling.coupling_strength_name}={target_val!r} "
                 f"of {coupling.label!r} as a dressed {spec.kind} target in GHz. "
                 f"Pass the measured value with constraints={{{coupling.label!r}: {{{spec.kind!r}: <GHz>}}}}, "
                 f"or drop the target with constraints={{{coupling.label!r}: {{{spec.kind!r}: None}}}}."
@@ -208,7 +208,7 @@ def _resolve_vary(
             unknown = [name for name in names if name not in available]
             if unknown:
                 raise ValueError(
-                    f"vary[{label!r}] names {unknown} are not the declared coupling-strength "
+                    f"vary[{label!r}] names {unknown} are not the coupling-strength "
                     f"parameter of {type(coupling).__name__} {label!r}. Available: {list(available)}."
                 )
             coupling_selection[label] = names
@@ -370,7 +370,7 @@ def _parameter_seed_metadata(
             continue
         if coupling is None:
             metadata[name] = (
-                "component declaration",
+                "defined value",
                 None,
             )
             continue
@@ -381,8 +381,8 @@ def _parameter_seed_metadata(
             metadata[name] = ("isolated-pair root solve", "positive convention")
         else:
             metadata[name] = (
-                "component declaration",
-                "declared sign",
+                "defined value",
+                "defined sign",
             )
     return metadata
 

@@ -90,7 +90,7 @@ chip = Chip(
     approximation=RWA(),
 )
 
-authored_hamiltonian = chip.unresolved_hamiltonian()
+unresolved_hamiltonian = chip.unresolved_hamiltonian()
 resolved_hamiltonian = chip.hamiltonian()
 
 f01 = chip.freq(qubit)

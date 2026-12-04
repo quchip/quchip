@@ -135,7 +135,7 @@ def signal_check(chip: Any) -> str:
     equipment = chip.control_equipment
     for transform in () if equipment is None else equipment.signal_chain:
         if not getattr(transform, "linear_time_invariant", False):
-            return f"the signal transform {type(transform).__name__} does not declare linear_time_invariant"
+            return f"the signal transform {type(transform).__name__} does not set linear_time_invariant"
     return ""
 
 

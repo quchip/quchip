@@ -535,7 +535,9 @@ class EffectiveTerms:
             raise ValueError(f"Effective terms {self.label!r} target unknown devices {sorted(unknown)}.")
         actual = tuple(chip[label].local_space().dimension for label in self.labels)
         if actual != self.dims:
-            raise ValueError(f"Effective terms {self.label!r} require authored dimensions {self.dims}; got {actual}.")
+            raise ValueError(
+                f"Effective terms {self.label!r} require the devices' own dimensions {self.dims}; got {actual}."
+            )
 
     def fingerprint(self) -> Any:
         return value_fingerprint(

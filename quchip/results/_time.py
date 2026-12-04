@@ -33,7 +33,8 @@ def time_selection(times: Any, t: Any, method: str, xp: Any) -> tuple[Any, Any, 
     left = xp.maximum(right - 1, 0)
     if method == "exact":
         right = require_valid(right, xp.any(times[right] != query),
-                              'No saved time equals the query; select a saved time or use method="nearest" explicitly.')
+                              "No saved time equals the requested time; select a saved time or use "
+                              'method="nearest" explicitly.')
         return right, right, xp.zeros_like(query)
     if method == "nearest":
         index = xp.where(query - times[left] <= times[right] - query, left, right)

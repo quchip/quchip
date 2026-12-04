@@ -245,7 +245,7 @@ class ControlEquipment:
             reached = {key[0] for key in signals}
             if not transform.linear_time_invariant and reached & set(transform.referenced_lines()):
                 raise ValueError(
-                    f"{type(transform).__name__} acts on the signal of line {line!r} but does not declare "
+                    f"{type(transform).__name__} acts on the signal of line {line!r} but does not set "
                     "linear_time_invariant, so the chain has no single transfer at the drive frequency."
                 )
             signals = transform.apply(signals)

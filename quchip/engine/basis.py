@@ -224,7 +224,7 @@ def _reject_reordered_levels(label: str | None, reordered: Any) -> None:
     if np.any(reordered):
         owner = "a diagonal local Hamiltonian" if label is None else f"device {label!r}"
         raise ValueError(
-            f"Traced values put the energy levels of {owner} out of their authored order. "
+            f"Traced values put the energy levels of {owner} out of index order. "
             "Under JAX tracing, quchip keeps that order, while plain evaluation sorts the levels by energy. "
             "Keep the retained levels lowest and in energy order, for example with fewer levels or with an "
             "eigenbasis truncation below a turnover. Alternatively, evaluate without JAX transformations."

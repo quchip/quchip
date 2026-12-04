@@ -1225,7 +1225,7 @@ class Backend(ABC):
 
     def _stationary_liouvillian(self, engine_result: "EngineResult") -> Any:
         """Convert a static engine description to the backend's native generator."""
-        raise NotImplementedError(f"{type(self).__name__} must implement stationary lowering")
+        raise NotImplementedError(f"{type(self).__name__} must build the stationary Liouvillian")
 
     def prepare_stationary(
         self, engine_result: "EngineResult", *, prepared: PreparedStationary | None = None,

@@ -63,7 +63,7 @@ def _synthesize_envelope_init(cls: type["Envelope"]) -> Any:
 
     return _synthesize_init(
         cls, signature, Envelope.__init__,
-        doc=f"Initialize {cls.__name__} from its declared parameters.",
+        doc=f"Initialize {cls.__name__} from its parameters.",
     )
 
 
@@ -105,7 +105,7 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
         values = resolve_declared_params(type(self), params)
         if "duration" not in values:
             raise TypeError(
-                f"{type(self).__name__} must declare "
+                f"{type(self).__name__} must define "
                 "`duration: Scalar = parameter(positive=True)`."
             )
         for name, value in values.items():

@@ -163,7 +163,7 @@ class BaseCoupling(StateVersioned, Registrable, ABC, registry_root=True):
             if not isinstance(current, str) and current is not resolved:
                 raise ValueError(
                     f"Coupling {self.label!r} references a different device object labeled {label!r}. "
-                    "Use the declared chip device or its label."
+                    "Use the device on the chip or its label."
                 )
             endpoints[attr] = resolved
         for attr, resolved in endpoints.items():

@@ -60,7 +60,7 @@ class LocalSpace(ABC):
 
     def truncation_boundary(self) -> TruncationBoundary | None:
         """Describe a cutoff, or return None for an intrinsically finite space."""
-        raise NotImplementedError(f"{type(self).__name__} does not declare a truncation boundary")
+        raise NotImplementedError(f"{type(self).__name__} does not define a truncation boundary")
 
     def operator(self, name: str, backend: Any) -> Any:
         """Convert one named local operator to a backend operator through ``backend``.

@@ -30,7 +30,7 @@ Frame    : None (lab for statics, rotating for solves)
 Approx.  : RWA
 Dressed  : not computed
 Hilbert  : 4 x 5 = 20 levels
-Sectors  : N conserved; dressed queries with N <= 2 diagonalize at most 3 states
+Sectors  : N conserved; dressed calculations with N <= 2 diagonalize at most 3 states
 
 Devices (2)
 ───────────
@@ -100,7 +100,7 @@ expression selected for simulation, after basis, frame, and RWA choices. Both sh
 equations in a notebook.
 
 ```python
-declared = chip.unresolved_hamiltonian()
+unresolved = chip.unresolved_hamiltonian()
 resolved = chip.resolve(frame="rotating")
 
 print(resolved.dropped_terms_summary())
@@ -163,9 +163,9 @@ targets (GHz):
   r.freq [component default]: 7 -> 7 (error +0)
   qr.cross_kerr [component default]: -0.0003 -> -0.0003 (error +7e-16)
 bare parameters (GHz):
-  q.freq: 5 -> 5.00135 [component declaration]
-  q.anharmonicity: -0.25 -> -0.2503 [component declaration]
-  r.freq: 7 -> 6.99865 [component declaration]
+  q.freq: 5 -> 5.00135 [defined value]
+  q.anharmonicity: -0.25 -> -0.2503 [defined value]
+  r.freq: 7 -> 6.99865 [defined value]
   qr.g: 0.0520244 -> 0.0519304 [isolated-pair root solve; positive convention]
 ```
 

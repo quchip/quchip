@@ -77,13 +77,13 @@ def _sector_line(chip: "Chip") -> str:
     block = structure.largest_block(2)
     if structure.cutoff is not None:
         classes = ", ".join(str(group) for group in structure.classes(structure.cutoff))
-        return f"cutoff classes {classes}; dressed queries with N <= 2 diagonalize at most {block} states"
+        return f"cutoff classes {classes}; dressed calculations with N <= 2 diagonalize at most {block} states"
     if structure.conserves:
-        return f"N conserved; dressed queries with N <= 2 diagonalize at most {block} states"
+        return f"N conserved; dressed calculations with N <= 2 diagonalize at most {block} states"
     breaking = ", ".join(f"{term.label} ({format_changes(term.changes)})" for term in structure.breaking)
     verdict = "N not proven conserved" if any(term.changes is None for term in structure.breaking) else (
         "N not conserved")
-    return f"{verdict} by {breaking}; dressed queries diagonalize all {block} states"
+    return f"{verdict} by {breaking}; dressed calculations diagonalize all {block} states"
 
 
 def describe_chip(chip: "Chip") -> str:

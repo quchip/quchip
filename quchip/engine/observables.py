@@ -83,7 +83,7 @@ def prepare_local_op(
     local = materialize_expr(authored, backend)
     if local.shape != (basis.native_dim, basis.native_dim):
         raise ValueError(
-            f"Authored operator for {dev.label!r} must have shape "
+            f"Operator for {dev.label!r} in the device's own basis must have shape "
             f"{(basis.native_dim, basis.native_dim)}, got {local.shape}."
         )
     if basis.kind == "native":

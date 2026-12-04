@@ -700,7 +700,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
         ):
             raise NotImplementedError(
                 "Network-connected elimination does not yet lift a transformed port from a "
-                "projected survivor basis back into its authored local space."
+                "projected survivor basis back into its own local space."
             )
         unsupported = [
             port.label

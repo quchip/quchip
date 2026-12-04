@@ -190,7 +190,7 @@ def test_unbracketed_default_coupling_target_names_the_declared_value_and_overri
     r = Resonator(freq=7.0, levels=4, label="r")
     desired = Chip([q, r], [Capacitive(q, r, g=0.05, label="qr")])
 
-    with pytest.raises(ValueError, match=r"declared g=0\.05 of 'qr' as a dressed cross_kerr target") as exc_info:
+    with pytest.raises(ValueError, match=r"bare g=0\.05 of 'qr' as a dressed cross_kerr target") as exc_info:
         fit_a_dress(desired, constraints={"q": {"freq": 4.95}})
 
     message = str(exc_info.value)

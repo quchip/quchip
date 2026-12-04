@@ -85,7 +85,7 @@ def bare_local_kets(
                 raise ValueError(f"State for '{label}' must be a ket vector, got a non-ket state")
             if shape is not None and shape[0] != basis.native_dim:
                 raise ValueError(
-                    f"Authored state dimension for '{label}' is {val.shape[0]}, "
+                    f"State dimension for '{label}' in the device's own basis is {val.shape[0]}, "
                     f"expected {basis.native_dim}."
                 )
 
@@ -259,8 +259,8 @@ def materialize_state_spec(
         return state
     if shape[0] != authored_dim or len(shape) not in (1, 2) or (len(shape) == 2 and shape[1] != 1):
         raise ValueError(
-            "Initial-state dimension must match the authored or resolved chip space; "
-            f"got {shape}, authored {authored_dim}, resolved {resolved_dim}."
+            "Initial-state dimension must match the chip space as defined or as resolved; "
+            f"got {shape}, defined {authored_dim}, resolved {resolved_dim}."
         )
 
     authored = backend.to_array(state).reshape(authored_dim, 1)

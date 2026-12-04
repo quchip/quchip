@@ -412,7 +412,7 @@ class ParameterNamespace:
         try:
             spec = self._fields[name]
         except KeyError as exc:
-            raise AttributeError(f"No declared parameter {name!r} on {self._scope!r}.") from exc
+            raise AttributeError(f"No parameter {name!r} on {self._scope!r}.") from exc
         return PhysicsExpr.parameter(
             scope=self._scope,
             name=name,
@@ -633,10 +633,10 @@ def _resolve_callable_arguments(
     bindings: dict[str, Any] = {}
     for item in inspect.signature(function).parameters.values():
         if item.kind not in (item.POSITIONAL_ONLY, item.POSITIONAL_OR_KEYWORD):
-            raise TypeError("Opaque functions may only declare positional parameters.")
+            raise TypeError("Opaque functions may only take positional parameters.")
         if allowed is not None and item.name not in allowed:
             raise ValueError(
-                f"Opaque function argument {item.name!r} is not declared; "
+                f"Opaque function argument {item.name!r} is not a field; "
                 f"available fields are {sorted(allowed)}."
             )
         if not hasattr(owner, item.name):
@@ -705,7 +705,7 @@ def scalar_signal_program(expr: PhysicsExpr) -> Any:
 
     def lower(node: PhysicsExpr) -> Any:
         if node.labels:
-            raise TypeError("Signal-program lowering accepts scalar expressions only.")
+            raise TypeError("Signal programs accept scalar expressions only.")
         if node.kind == "signal":
             return node.args[0]
         if node.kind == "literal":
@@ -887,7 +887,7 @@ def materialize_expr(
         if node.kind == "signal":
             if t is None:
                 raise ValueError(
-                    "t is required to materialize a time-dependent expression. "
+                    "t is required to evaluate a time-dependent expression. "
                     f"Time-dependent terms: {', '.join(_time_dependent_terms(expr))}. "
                     "Pass t= in ns, e.g. matrix(t=0.0)."
                 )

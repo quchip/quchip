@@ -208,7 +208,7 @@ class ChargeBasisTransmon(DeviceModel):
     def _truncation_note(self) -> str:
         policy = self.basis or "inherits chip (native when standalone)"
         return (
-            f"Authored integer-charge basis: {self.num_basis} states; "
+            f"Integer-charge basis: {self.num_basis} states; "
             f"solver basis: {policy}; retained levels: {self.projection_levels}"
         )
 

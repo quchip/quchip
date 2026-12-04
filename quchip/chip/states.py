@@ -84,12 +84,12 @@ def parse_state_string(chip: "Chip", s: str) -> dict[str, int]:
     if chip._state_order is None:
         raise ValueError(
             "String-state shorthand requires chip.set_state_order(...) to "
-            "declare device order first."
+            "set the device order first."
         )
     if len(s) != len(chip._state_order):
         raise ValueError(
             f"State string {s!r} has {len(s)} chars but {len(chip._state_order)} "
-            f"devices are declared in state order {chip._state_order}."
+            f"devices are in state order {chip._state_order}."
         )
     out: dict[str, int] = {}
     for label, ch in zip(chip._state_order, s):

@@ -331,7 +331,7 @@ def _require_joinable(operation: str, upstream: SLHChannel, downstream: SLHChann
     if not _same_carrier(upstream.carrier, downstream.carrier):
         raise ValueError(prefix + "carriers are not statically known to be equal.")
     if downstream.input_occupation is not None:
-        raise ValueError(prefix + "the connected input cannot retain an independent thermal bath declaration.")
+        raise ValueError(prefix + "the connected input cannot keep an independent thermal bath.")
     if upstream.reference.outbound or downstream.reference.inbound:
         raise ValueError(prefix + "reference runs must be empty on the joined legs.")
 

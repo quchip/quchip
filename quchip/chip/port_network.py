@@ -1610,9 +1610,9 @@ class PortNetwork:
         if template is self:
             raise ValueError("A PortNetwork cannot include itself.")
         if template._ports:
-            raise ValueError("Included networks cannot own quantum ports; declare ports on the host network.")
+            raise ValueError("Included networks cannot own quantum ports; define ports on the host network.")
         if template._authored_scattering is not None:
-            raise ValueError("Included networks cannot author boundary scattering; declare it on the host network.")
+            raise ValueError("Included networks cannot define boundary scattering; define it on the host network.")
         if any(label.startswith(f"{prefix}/") for label in self._components):
             raise ValueError(f"Prefix {prefix!r} is already used in this PortNetwork.")
 
@@ -1803,7 +1803,7 @@ class PortNetwork:
         """Return the boundary convention and approximation scope."""
         notes = [
             "This instantaneous Markovian boundary uses b_out = S b_in + L; scalar S is unitary after "
-            "explicit loss dilation; declared thermal input states enter the quantum dynamics.",
+            "explicit loss dilation; thermal input states set with thermal_occupation enter the quantum dynamics.",
             "Reference sections shift incident and reported fields at external planes only; they do not "
             "enter S, L, or H and cannot sit inside feedback loops. Acyclic output mixing preserves joint noise.",
         ]

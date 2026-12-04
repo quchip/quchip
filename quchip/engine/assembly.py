@@ -242,7 +242,7 @@ def _project_on_support(
         shape = getattr(operator, "shape", None)
         if shape != (authored_dimension, authored_dimension):
             raise ValueError(
-                "A support-free operator must span the full authored chip space; "
+                "A support-free operator must span the full chip space as defined; "
                 f"expected {(authored_dimension, authored_dimension)}, got {shape}."
             )
     names = ", ".join(labels)
@@ -252,7 +252,7 @@ def _project_on_support(
         require_memory(
             factored,
             task=f"The factor-by-factor projection of an operator on {names}",
-            remedy="Author the operator with fewer products of sums, or reduce the device cutoffs.",
+            remedy="Write the operator with fewer products of sums, or reduce the device cutoffs.",
         )
         projected = _project_products(operator, labels, bases)
     if projected is None:
@@ -260,7 +260,7 @@ def _project_on_support(
             dense,
             task=f"The dense projection of an operator on {names} at native dimension "
                  f"N = {prod(record.native_dim for record in records)}",
-            remedy="Author the operator as a short sum of single-device products, or reduce the device cutoffs.",
+            remedy="Write the operator as a short sum of single-device products, or reduce the device cutoffs.",
         )
         projected = _project_dense(operator, labels, bases, backend)
     resolved_dims = [record.resolved_dim for record in records]
@@ -1515,7 +1515,7 @@ def _resolve_drives(
         declared_target = "coupling" if isinstance(drive, CouplingDrive) else "device"
         if declared_target != resolved_kind:
             raise ValueError(
-                f"Drive '{drive.label}' declares target '{declared_target}', but target "
+                f"Drive '{drive.label}' expects target '{declared_target}', but target "
                 f"'{drive_op.target_label}' resolved as '{resolved_kind}' on the chip."
             )
         resolved.append((drive, drive_op, device))

@@ -66,8 +66,8 @@ if TYPE_CHECKING:
 
 
 _CUTOFF_SPECTRUM_ERROR = (
-    "The full dressed spectrum (chip.dress() and the views built on it) is not available under an "
-    "excitation cutoff, and this chip keeps only N <= {max_total}. Use label queries such as chip.energy(), "
+    "The full dressed spectrum (chip.dress() and the methods built on it) is not available under an "
+    "excitation cutoff, and this chip keeps only N <= {max_total}. Use calculations by label, such as chip.energy(), "
     "chip.freq(), chip.state() or chip.compact_state(), or chip.with_space(None) for the full product space."
 )
 # Perturbative orders as words, for the truncation advisory.

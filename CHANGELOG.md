@@ -74,6 +74,11 @@ This file records notable user-visible changes to quchip.
   `chip.freq()` and frame references still raise for an ambiguous label
   (overlap below one half or a vanishing margin). Partitioned results no
   longer warn when they build the joint state. The memory guard stays.
+- Printed text and error messages use the words of the docs: "defined" in
+  place of "declared" and "authored", and "calculation" in place of "query".
+  In fit reports, `FitParameterReport.seed_source` reads `"defined value"` in
+  place of `"component declaration"`, and `sign_choice` reads
+  `"defined sign"` in place of `"declared sign"`. Public names are unchanged.
 - The dynamiqs `steadystate()` counts the Liouvillian nullity only up to
   `diagnostic_max_dimension` (default 16), as the QuTiP backend does. Above
   it, the singular value decomposition, which cost about ten times the solve,

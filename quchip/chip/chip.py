@@ -1488,7 +1488,7 @@ class Chip:
         """
         notes: dict[str, list[str]] = {
             "chip": [
-                "Collapse operators are authored per component, transformed into the fixed "
+                "Collapse operators are defined per component, transformed into the fixed "
                 "local solver bases, and combined with the interacting Hamiltonian — the "
                 "local-Lindblad approximation, not a global dressed-basis master equation."
             ]

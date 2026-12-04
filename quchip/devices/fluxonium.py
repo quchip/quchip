@@ -219,7 +219,7 @@ class Fluxonium(DeviceModel):
     def _truncation_note(self) -> str:
         policy = self.basis or "inherits chip (native when standalone)"
         return (
-            f"Authored phase grid: {self.num_basis} points over "
+            f"Phase grid: {self.num_basis} points over "
             f"[-{self.phi_max:.3g}, {self.phi_max:.3g}); solver basis: {policy}; "
             f"retained levels: {self.projection_levels}"
         )

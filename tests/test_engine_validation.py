@@ -162,7 +162,7 @@ class TestResolveDrivesValidation:
             start_time=0.0,
             drive_label="d0",
         )
-        with pytest.raises(ValueError, match="declares target"):
+        with pytest.raises(ValueError, match="expects target"):
             _resolve_drives(_FakeChip(), [op])
 
 

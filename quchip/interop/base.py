@@ -104,7 +104,7 @@ class ModelMapping:
             if cls.target is None:
                 raise TypeError(
                     f"{cls.__qualname__} overrides export_model but does not set 'target'. "
-                    "Export mappings must declare the quchip device type they produce."
+                    "Export mappings must name the quchip device type they produce."
                 )
             if cls.library is None:
                 raise TypeError(
@@ -197,7 +197,7 @@ def import_object(obj: Any, **opts: Any) -> Any:
             return mapping_cls().import_model(obj, **opts)
     raise LookupError(
         f"No ModelMapping registered for {source_key(type(obj))!r} (or any base class). "
-        f"Author one:\n{_AUTHORING_SKELETON}"
+        f"Write one:\n{_AUTHORING_SKELETON}"
     )
 
 

@@ -201,9 +201,9 @@ def test_traced_diagonal_basis_keeps_authored_order_and_rejects_reordered_levels
         return chip.resolve().collapse_terms[0].operator.to_dense()
 
     compiled = jax.jit(operator)
-    # At f=10 the energies 0, 7 and 8 are in authored order. Both calls build the same exact entries.
+    # At f=10 the energies 0, 7 and 8 are in index order. Both calls build the same exact entries.
     np.testing.assert_allclose(compiled(10.), operator(10.), atol=2e-14)
-    # At f=9 the energies 0, 6 and 6 tie. The stable sort keeps their authored order, as tracing does.
+    # At f=9 the energies 0, 6 and 6 tie. The stable sort keeps their index order, as tracing does.
     np.testing.assert_allclose(compiled(9.), operator(9.), atol=2e-14)
     # At f=-1 the energies 0, -4 and -14 are reversed. Plain evaluation sorts them, and one phase remains.
     operator(-1.)
@@ -211,9 +211,9 @@ def test_traced_diagonal_basis_keeps_authored_order_and_rejects_reordered_levels
     with pytest.raises(ValueError, match="operator bands with different phases"):
         operator(5.)
     for frequency in (-1., 5.):
-        with pytest.raises(jax.errors.JaxRuntimeError, match="out of their authored order"):
+        with pytest.raises(jax.errors.JaxRuntimeError, match="out of index order"):
             compiled(frequency).block_until_ready()
-        with pytest.raises(ValueError, match="out of their authored order"):
+        with pytest.raises(ValueError, match="out of index order"):
             jax.grad(lambda f: jnp.real(operator(f)[1, 0]))(frequency)
 
 
@@ -233,7 +233,7 @@ def test_traced_eigen_truncation_keeps_only_the_lowest_levels():
     np.testing.assert_allclose(compiled(3.), energies(3.), atol=1e-14)
     # At f=1 the energies are 0, 1, 1.1, 0.3 and -1.4. Plain evaluation keeps levels 4, 0 and 3.
     np.testing.assert_allclose(energies(1.), [-1.4, 0., .3], atol=1e-14)
-    with pytest.raises(jax.errors.JaxRuntimeError, match="out of their authored order"):
+    with pytest.raises(jax.errors.JaxRuntimeError, match="out of index order"):
         compiled(1.).block_until_ready()
 
 

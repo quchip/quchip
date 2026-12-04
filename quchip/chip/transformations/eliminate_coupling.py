@@ -97,7 +97,7 @@ def reduce_coupling(chip: "Chip", target: Any, method: str) -> EliminationResult
         pair_after = second_order(pair_h, pair_e, pair_s)
 
     notes = [f"Removed '{coupling_label}' and retained its complete {method} Hamiltonian correction; "
-             "device parameters and remaining edges stay authored.",
+             "device parameters and remaining edges stay as defined.",
              "The full-space coordinate map includes the effect on parallel and spectator interactions.",
              "Surviving channel operators follow the captured map; control operators are not transformed yet."]
     final, mapping = retain_coordinate_change(

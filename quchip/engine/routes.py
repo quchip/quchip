@@ -294,12 +294,12 @@ def static_route(chip: Any, structure: Any) -> SolveRoute:
     arrays = array_name(chip.backend)
     if structure.cutoff is not None:
         return SolveRoute("sector_eigensystem", f"The excitation cutoff keeps N <= {structure.cutoff}, so a dressed "
-                          "query diagonalizes the class of totals that holds its label.",
+                          "calculation diagonalizes the class of totals that holds its label.",
                           structure.largest_block(structure.cutoff), arrays)
     if structure.conserves:
-        return SolveRoute("sector_eigensystem", "The static model conserves N, so a dressed query diagonalizes "
+        return SolveRoute("sector_eigensystem", "The static model conserves N, so a dressed calculation diagonalizes "
                           "the sector of its label.", structure.largest_block(2), arrays)
-    return SolveRoute("full_eigensystem", "The static model does not conserve N, so dressed queries diagonalize "
+    return SolveRoute("full_eigensystem", "The static model does not conserve N, so dressed calculations diagonalize "
                       "the full static model. chip.excitation_structure() lists the terms that change N.",
                       prod(chip.dims), arrays)
 

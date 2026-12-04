@@ -88,7 +88,7 @@ def _synthesize_drive_init(cls: type["BaseDrive"]) -> Any:
 
     return _synthesize_init(
         cls, signature, BaseDrive.__init__,
-        doc=f"Initialize {cls.__name__} from its target and declared fields.",
+        doc=f"Initialize {cls.__name__} from its target and fields.",
     )
 
 

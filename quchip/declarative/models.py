@@ -127,7 +127,7 @@ def _validate_explicit_tunable_param_names(
         seen.add(name)
         if name not in param_fields and inspect.getattr_static(cls, name, _MISSING) is _MISSING:
             raise ValueError(
-                f"{cls.__name__}.tunable_param_names names {name!r}, which is not a declared parameter() "
+                f"{cls.__name__}.tunable_param_names names {name!r}, which is not a parameter() "
                 f"field or class attribute of {cls.__name__}. Available parameter() fields: "
                 f"{sorted(param_fields)}."
             )
@@ -192,7 +192,7 @@ def _synthesize_device_init(cls: Any) -> Any:
 
     return _synthesize_init(
         cls, signature, DeviceModel.__init__,
-        doc=f"Initialize {cls.__name__} from its declared parameters.",
+        doc=f"Initialize {cls.__name__} from its parameters.",
     )
 
 
@@ -234,7 +234,7 @@ def _synthesize_coupling_init(cls: Any) -> Any:
 
     return _synthesize_init(
         cls, signature, CouplingModel.__init__,
-        doc=f"Initialize {cls.__name__} from its endpoints and declared fields.",
+        doc=f"Initialize {cls.__name__} from its endpoints and fields.",
     )
 
 

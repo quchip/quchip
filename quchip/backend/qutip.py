@@ -1243,7 +1243,7 @@ class QuTiPBackend(Backend):
             operators = self._collapse_operators(problem.engine_result)
             if not operators:
                 raise ValueError(
-                    "mcsolve requires a declared jump channel; use a deterministic solver for closed evolution."
+                    "mcsolve requires a defined jump channel; use a deterministic solver for closed evolution."
                 )
             kwargs["c_ops"] = operators
         else:

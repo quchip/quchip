@@ -48,7 +48,7 @@ def with_monitoring(problem: Any, efficiencies: Mapping[Any, Any], *, phases: Ma
     if problem.solver not in ("ssesolve", "smesolve", "dssesolve", "dsmesolve"):
         raise ValueError("Monitoring requires an explicitly selected native diffusive solver.")
     if not problem.dissipation:
-        raise ValueError("Monitoring requires declared dissipation.")
+        raise ValueError("Monitoring requires dissipation.")
     slh = problem.engine_result.slh
     selected = {_index(slh, key): (eta, 0.0) for key, eta in efficiencies.items()}
     for key, phase in (phases or {}).items():

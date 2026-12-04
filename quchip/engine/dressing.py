@@ -744,7 +744,7 @@ def _require_eigensystem_memory(dims: Sequence[int]) -> None:
 
     dimension = int(np.prod(dims))
     require_memory(eigensystem_bytes(dimension), task=f"Full static eigensystem (dimension {dimension})",
-                   remedy="Use a conserving model with labeled sector queries or reduce the model.")
+                   remedy="Use a model that conserves N and calculate by label, or reduce the model.")
 
 
 def labeled_eigensystem(engine_result: "EngineResult", backend: Any) -> tuple[Any, Any, Any, Labeling]:

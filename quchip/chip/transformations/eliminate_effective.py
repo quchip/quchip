@@ -61,7 +61,7 @@ def reduce_effective_terms(chip: "Chip", target: Any, method: str) -> Eliminatio
     notes = [
         f"Diagonalized effective terms '{terms_label}' exactly with the local Hamiltonians of "
         f"{', '.join(group_labels)} and retained the complete correction; device parameters and "
-        "edges stay authored.",
+        "edges stay as defined.",
         "Dressed states take the bare label of largest overlap; levels near the Fock truncation "
         "carry its error.",
         "The full-space coordinate map includes the effect on couplings and other effective terms.",

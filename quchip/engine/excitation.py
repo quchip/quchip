@@ -282,7 +282,7 @@ def _energy_matrix(node: Any, support: tuple[str, ...], backend: Any, bases: Map
     dimension = prod(record.native_dim for record in records)
     require_memory(dense_bytes(dimension, dimension, copies=_ENERGY_MATRIX_COPIES),
                    task="Excitation-number proof on local support",
-                   remedy="Use factored operators or declare their excitation_changes.")
+                   remedy="Use factored operators or set their excitation_changes.")
     with jax.ensure_compile_time_eval(), backend.eager_operators():
         matrix = backend.to_array(materialize_expr(node, backend, bindings=bindings, local_bases=bases))
     if contains_tracer(matrix):
@@ -630,7 +630,7 @@ def round_off_advisory(structure: ExcitationStructure) -> str | None:
     return (
         f"The total excitation number N changes only through entries of at most {largest:.1e} GHz in {names}, "
         f"far below the largest local level span of {span:.3g} GHz. quchip decides conservation from exact "
-        f"operator structure, so dressed queries diagonalize the complete {prod(structure.dims)}-state static "
+        f"operator structure, so dressed calculations diagonalize the complete {prod(structure.dims)}-state static "
         "model instead of N sectors. Remove these entries if they are round-off, or the terms if they are "
         "switched off."
     )
