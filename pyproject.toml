@@ -26,9 +26,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# dynamiqs 0.3.6 fails to import with jax>=0.11.1; drop the jax bound once a
-# dynamiqs release includes https://github.com/dynamiqs/dynamiqs/pull/1145.
-dynamiqs = ["dynamiqs>=0.3.6", "jax<0.11.1"]
+dynamiqs = ["dynamiqs>=0.3.7"]
 viz = ["pyvis"]
 scqubits = ["scqubits>=4.2", "qutip<5.3.1"]
 # The processor uses the circuit API of qutip-qip 0.5, from its development versions on,

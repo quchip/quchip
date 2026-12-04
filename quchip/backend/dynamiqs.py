@@ -1918,7 +1918,7 @@ class DynamiqsBackend(Backend):
         """Restore vectorized final-only ME states, preserving subsystem dimensions."""
         state = result.final_state
         if solver == "mesolve" and state.vectorized:
-            # Native Expm (0.3.4 to 0.3.6) unvectorizes sampled saves but retains ylast as a vector.
+            # Native Expm returns a vectorized final state when it saves no states.
             state = dq.asqarray(dq.unvectorize(state).to_jax(), dims=state.dims)
         return state
 

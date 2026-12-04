@@ -77,7 +77,7 @@ stay available for focused work. They carry no runtime budget.
 | Push to `main` | Relevant docs build/deployment; no repeated test or benchmark run |
 | Manual pre-merge run | `validation` on Python 3.11 |
 | Manual benchmark run | Closed-system ladder or conditional-response suite against the selected comparison ref |
-| Weekly dependency canary | `unit` and `e2e` on Python 3.11 and 3.12 with fresh dependencies |
+| Weekly dependency canary | `unit` and `e2e` on Python 3.11 and 3.12 with fresh dependencies, with and without the `test` extra |
 
 Open new PRs as drafts (`gh pr create --draft`). Drafts run the fast checks,
 and marking a PR ready for review starts validation. While the PR is ready,

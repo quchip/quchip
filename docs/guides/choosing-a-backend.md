@@ -231,7 +231,7 @@ the native timestep to check discretization and norm/positivity errors. Native
 advanced jump-sampling averages include the no-click contribution, so an
 unweighted mean of the kept jump paths does not reproduce them.
 
-Dynamiqs 0.3.6 `Event` can exhaust `nmaxclick` before the evolution completes. The
+Dynamiqs 0.3.7 `Event` can exhaust `nmaxclick` before the evolution completes. The
 raw result remains accessible, but quchip analysis views reject the incomplete
 evolution. Increase the buffer and rerun. Fixed-step click buffers can truncate
 records without truncating the state evolution. Check saturation before
@@ -245,8 +245,8 @@ including repeated sets. Legacy uint32 keys have a trailing dimension of two.
 `solve_many([problem, ...])` keeps each point's explicit keys. Solving a built
 batch point alone replays its assigned noise and skips quantum partitioning.
 
-Validated native contracts use QuTiP 5.2.3 and Dynamiqs 0.3.6; CI also checks QuTiP
-5.3.0. Dynamiqs diffusive SSE supports outer JIT with a static tuple time grid. Its
+Validated native contracts use QuTiP 5.3.0 and 5.3.1 and Dynamiqs 0.3.7.
+Dynamiqs diffusive SSE supports outer JIT with a static tuple time grid. Its
 fixed-noise Euler pathwise derivative is checked against a central finite
 difference, which is not an unbiased ensemble-gradient claim for jump events.
 Dynamiqs SME supports eager execution. Outer vmap with shared concrete efficiencies

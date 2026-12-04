@@ -17,7 +17,7 @@ from jax.core import Tracer
 try:
     from jax.extend.core import get_opaque_trace_state
 except ImportError:  # JAX before 0.10 exports it only from jax.core.
-    from jax.core import get_opaque_trace_state
+    from jax.core import get_opaque_trace_state  # type: ignore[attr-defined, no-redef, unused-ignore]
 
 
 def copy_value(value: Any, *, readonly: bool = False) -> Any:
