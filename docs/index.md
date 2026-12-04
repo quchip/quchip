@@ -65,7 +65,7 @@ the fluxonium study. The fluxonium measurements are from
   <a href="guides/steady-state-and-vna.html"><strong>Readout and fridge wiring</strong><span>Calculate microwave response and receiver noise.</span><b aria-hidden="true">→</b></a>
   <a href="guides/model-reduction.html"><strong>Model reduction</strong><span>Remove spectators and check the reduced dynamics.</span><b aria-hidden="true">→</b></a>
   <a href="guides/gradients-and-fitting.html"><strong>Gradients and parameter fitting</strong><span>Differentiate observables and infer model parameters.</span><b aria-hidden="true">→</b></a>
-  <a href="guides/gate-sets.html"><strong>Gate sets and circuits</strong><span>Calibrate native gates and compose circuits.</span><b aria-hidden="true">→</b></a>
+  <a href="guides/gate-sets.html"><strong>Gate sets and circuits</strong><span>Calibrate native gates and run circuits.</span><b aria-hidden="true">→</b></a>
 </div>
 ```
 

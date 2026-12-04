@@ -1,6 +1,6 @@
 # Gate sets and circuits
 
-A gate set turns a chip into calibrated gates. You declare native gates as pulse
+A gate set turns a chip into calibrated gates. You define native gates as pulse
 templates with knobs, calibrate each native against its ideal unitary, and then
 compose circuits from the calibrated gates. quchip solves each native once and
 reuses its propagator at every place in a circuit where the physics allows it.
@@ -102,7 +102,7 @@ ideal gate, and a status. A status other than `"ok"` comes with a warning:
   qubits come closer in frequency, and a change that makes them too long for
   the kept duration raises an error. For a sweep that brings the qubits close,
   pass a `cr_duration` that is long enough at the closest point. A native that
-  you declare keeps its template, so declare it again when its carrier comes
+  you define keeps its template, so define it again when its carrier comes
   from the chip.
 
 `gateset.calibration("ZX90", ("q0", "q1")).summary()` prints the full report.
@@ -254,7 +254,7 @@ of the pulses of its parts, so a binding of a part does not reach it. A
 binding of a pulse carrier, and any traced chip value, makes the gate set
 solve each gate at each placement.
 
-## Declare your own native
+## Define your own native
 
 A native is a `QuantumSequence` that starts at time 0, its knobs, and its
 ideal. Knobs name pulse fields, with optional bounds and scales. This SX on

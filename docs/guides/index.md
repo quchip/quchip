@@ -17,8 +17,8 @@ start with the one that matches your question. New to quchip? Start with
    excitation space, and truncate the excitation number.
 5. {doc}`Gradients and parameter fitting <gradients-and-fitting>`:
    differentiate dressed observables and pulse responses, and fit parameters.
-6. {doc}`Gate sets and circuits <gate-sets>`: calibrate native gates and
-   compose circuits from their cached propagators.
+6. {doc}`Gate sets and circuits <gate-sets>`: calibrate native gates, and
+   compose and run circuits with them, including qutip-qip circuits.
 7. {doc}`Resonance fluorescence and photon correlations <resonance-fluorescence>`:
    read the output spectrum, `g1` and `g2` of a driven emitter.
 8. {doc}`Import circuits from scqubits <scqubits>`: turn scqubits devices and

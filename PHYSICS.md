@@ -3575,16 +3575,15 @@ with phase `-arg m`, where `m = Σ_l H_l(f) m_l` is the delivered `0 -> 1`
 element of §6.2.1: the dressed element of each line that the signal chain
 reaches, times the chain's transfer at the carrier. The seeds are
 `β = 1/(4π |α|)` and the amplitude of `Chip.rotation_amplitude()`,
-`A = θ/(2π |m| |∫E dt|)` (§6.2.1). The
-knobs are the amplitude and `β`, which keeps the fit small. The pulse
-detuning is an optional knob, bounded to ±5 MHz. It can lower the joint error,
-for example by centering the carrier between the frequencies that a spectator
-ZZ shift gives, but near the optimum of `β` a detuning and a change of `β` act
-almost alike. With both knobs and a spectator in the block, the fit on two
-transmons 100 MHz apart moved to the detuning bound with `β ≈ ±10 ns`. For an
-X fit with `spectators="none"` next to a neighbor 100 MHz away with
-`g = 3 MHz`, scored with the neighbor in `|0>`, a 30 ns ±4σ pulse has
-`1 - F_avg = 1.5e-4`, mostly population left in the neighbor. The defaults
+`A = θ/(2π |m| |∫E dt|)` (§6.2.1). The knobs are the amplitude and `β`, which
+keeps the fit small. The pulse detuning is an optional knob, bounded to ±5 MHz.
+It can lower the joint error, for example by centering the carrier between the
+frequencies that a spectator ZZ shift gives, but near the optimum of `β` a
+detuning and a change of `β` act almost alike. With both knobs and a spectator
+in the block, the fit on two transmons 100 MHz apart moved to the detuning bound
+with `β ≈ ±10 ns`. For an X fit with `spectators="none"` next to a neighbor 100
+MHz away with `g = 3 MHz`, scored with the neighbor in `|0>`, a 30 ns ±4σ pulse
+has `1 - F_avg = 1.5e-4`, mostly population left in the neighbor. The defaults
 (40 ns, ±3σ) give `1.9e-6`.
 
 `cross_resonance()` drives the control at the target frequency. The seeds are
@@ -3594,70 +3593,71 @@ the complex amplitudes `a` of the CR tone and `c` of the target tone that solve
 z_a a + z_c c = 1/(4 h ∫E dt),        x_a a + x_c c = s N/∫E dt
 ```
 
-for `h` halves. With `m_0` and `m_1` the delivered elements (§6.2.1) of the
-CR tone on the target's `0 -> 1` transition with the control in 0 and in 1,
+for `h` halves. With `m_0` and `m_1` the delivered elements (§6.2.1) of the CR
+tone on the target's `0 -> 1` transition with the control in 0 and in 1,
 `z_a = (m_0 - m_1)/2` and `x_a = (m_0 + m_1)/2`. On a line without transforms
 these are the susceptibility coefficients `C_Z/A` and `C_I/A` of §9.2.
-`z_c = (t_0 - t_1)/2` and `x_c = (t_0 + t_1)/2` come from the delivered
-elements `t_0` and `t_1` of the target tone, so crosstalk between the two
-lines enters both equations. The chain enters at the carrier frequency only,
-so envelope bandwidth and delays that differ between paths are left out. The first equation sets the ZX angle to π/2
-over the gate. The template has `N = 0`, so the target tone cancels IX. The
-echoed form runs CR+, the calibrated X on the control, CR- with both tones
-shifted by π, and X again. The Gaussian edges have `σ = 6/(2π|Δ|)` for the
-control-target detuning `Δ`. The joints between the edges and the plateau
-leave a spectral tail at `Δ` that falls as `Δ⁻³`.
+`z_c = (t_0 - t_1)/2` and `x_c = (t_0 + t_1)/2` come from the delivered elements
+`t_0` and `t_1` of the target tone, so crosstalk between the two lines enters
+both equations. The chain enters at the carrier frequency only, so envelope
+bandwidth and delays that differ between paths are left out. The first equation
+sets the ZX angle to π/2 over the gate. The template has `N = 0`, so the target
+tone cancels IX. The echoed form runs CR+, the calibrated X on the control, CR-
+with both tones shifted by π, and X again. The Gaussian edges have
+`σ = 6/(2π|Δ|)` for the control-target detuning `Δ`. The joints between the
+edges and the plateau leave a spectral tail at `Δ` that falls as `Δ⁻³`.
 
 Rotary seeds (Sundaresan et al., PRX Quantum 1, 020318 (2020)) have `N > 0` and
 `s = ±1`. The target tone then turns the target by `N` turns per half about the
 ZX axis, along it or against it. CR- reverses the tone, and IX commutes with ZX
-and with the X on the control, so the two turns cancel for any `N`. With `θ(t)
-= 2πN ∫_0^t E / ∫_0^T E` on one half, a static `ζ Z_t Z_s/4` between the target
-and a spectator gives a first-order term of size `(πζ/2) |∫ cos(θ(t) - θ(T)/2)
-dt|` in the error generator after the gate for that half. The sine part
-vanishes for a symmetric tone. The seeds take `N` at the zeros of this integral
-below a peak target-tone Rabi rate of `|α|/8` of the target, and the knob keeps
-the same bound. The two tones together drive the target at a peak rate of
-`N/∫E dt ± 1/(4h ∫E dt)` in the two control states, so the seeds also stop at
-the `N` where this rate reaches `|α|/8`. A pair whose cancellation tone meets or
-exceeds the target-tone bound already at `N = 0`, as when line crosstalk carries
-the CR tone to the target's line, gets no rotary seeds and no
-cancellation-amplitude bound, as with `rotary=False`. The weak-drive rule of an automatic
-CR duration holds for the template, at `N = 0`; a rotary seed can drive the
-control harder, and the fit screens it. The zeros are whole turns for a square tone and lie between
-whole turns for Gaussian edges: `N = 0.72, 1.62, 2.59, 3.58, 4.58` for a 200 ns
-half with 47.7 ns edges. The ZX term adds ±1/8 turn per half with the control
-state, so the two control branches have different zeros and a residual of first
-order in `ζ` stays: the seeds reduce this term but do not remove it. In a model
-of the control, target, and spectator with only these IX, ZX, and ZZ terms and
-instantaneous echoes, the norm of the target-spectator part of the error
-generator at `N = 2.59` is 6% of its value at `N = 0`, and the part beyond
-first order falls as `ζ²`. The ZZ during the echo pulses, when the tones are
-off, also contributes. The first echo falls after the target has turned by `N`
-turns, so this part depends on `N` too, and it combines with the residual of
-the halves as a vector of error-generator coefficients, not by adding norms.
-The gate set solves each rotary seed once, with the virtual-Z phases fitted,
-fits from the template and from the two best seeds, and keeps the lowest cost.
-A calibration that runs again from fitted knobs and keeps them screens no
-seeds. `GateSet.standard()` adds the seeds when the target couples to another
-gate-set qubit, directly or through devices that are not gate-set qubits.
+and with the X on the control, so the two turns cancel for any `N`. With
+`θ(t) = 2πN ∫_0^t E / ∫_0^T E` on one half, a static `ζ Z_t Z_s/4` between the
+target and a spectator gives a first-order term of size
+`(πζ/2) |∫ cos(θ(t) - θ(T)/2) dt|` in the error generator after the gate for
+that half. The sine part vanishes for a symmetric tone. The seeds take `N` at
+the zeros of this integral below a peak target-tone Rabi rate of `|α|/8` of the
+target, and the knob keeps the same bound. The two tones together drive the
+target at a peak rate of `N/∫E dt ± 1/(4h ∫E dt)` in the two control states, so
+the seeds also stop at the `N` where this rate reaches `|α|/8`. A pair whose
+cancellation tone meets or exceeds the target-tone bound already at `N = 0`, as
+when line crosstalk carries the CR tone to the target's line, gets no rotary
+seeds and no cancellation-amplitude bound, as with `rotary=False`. The
+weak-drive rule of an automatic CR duration holds for the template, at `N = 0`.
+A rotary seed can drive the control harder, and the fit screens it. The zeros
+are whole turns for a square tone and lie between whole turns for Gaussian
+edges: `N = 0.72, 1.62, 2.59, 3.58, 4.58` for a 200 ns half with 47.7 ns edges.
+The ZX term adds ±1/8 turn per half with the control state, so the two control
+branches have different zeros and a residual of first order in `ζ` stays: the
+seeds reduce this term but do not remove it. In a model of the control, target,
+and spectator with only these IX, ZX, and ZZ terms and instantaneous echoes, the
+norm of the target-spectator part of the error generator at `N = 2.59` is 6% of
+its value at `N = 0`, and the part beyond first order falls as `ζ²`. The ZZ
+during the echo pulses, when the tones are off, also contributes. The first echo
+falls after the target has turned by `N` turns, so this part depends on `N` too,
+and it combines with the residual of the halves as a vector of error-generator
+coefficients, not by adding norms. The gate set solves each rotary seed once,
+with the virtual-Z phases fitted, fits from the template and from the two best
+seeds, and keeps the lowest cost. A calibration that runs again from fitted
+knobs and keeps them screens no seeds. `GateSet.standard()` adds the seeds when
+the target couples to another gate-set qubit, directly or through devices that
+are not gate-set qubits.
 
 ### 17.5 Circuits
 
-A circuit compiles to one `QuantumSequence`. Each gate occupies its authored
-window, extended to its last delivered field when a line delays it. Gates whose
+A circuit compiles to one `QuantumSequence`. Each gate occupies its window as
+defined, extended to its last delivered field when a line delays it. Gates whose
 windows do not overlap reuse their cached propagators through the placement
 rule, idle intervals use the eigensystem of the static lab Hamiltonian, and
 overlapping gates are solved together once per placement. With a line delay,
 gates that follow each other on the delayed line overlap and are solved
 together. Under an automatic excitation cutoff, a circuit with overlapping
 gates is solved in one piece instead (§17.6). The composed unitary matches a
-direct solve of the same schedule to the solver tolerance. With QuTiP, the linear interpolation of windowed
-envelopes adds an error that the solver's `rtol` sets (§12). On the dynamiqs
-backend, RZ angles can be JAX tracers. Inside `jax.jit`, the gate set solves
-each gate with fixed pulses, and each group of overlapping gates that no traced
-angle reaches, once outside the trace, so the compiled function holds only the
-algebra of the angles.
+direct solve of the same schedule to the solver tolerance. With QuTiP, the
+linear interpolation of windowed envelopes adds an error that the solver's
+`rtol` sets (§12). On the dynamiqs backend, RZ angles can be JAX tracers.
+Inside `jax.jit`, the gate set solves each gate with fixed pulses, and each
+group of overlapping gates that no traced angle reaches, once outside the
+trace, so the compiled function holds only the algebra of the angles.
 
 `GateSet.run()` solves the schedule once and maps the final lab-frame
 state with `e^{2πi F T}`, `W_c^†`, and the virtual-Z correction of
@@ -3673,8 +3673,9 @@ space has more than 64 states, the gate set selects
 raises `K` until each template block, its leakage, and its average gate
 fidelity change by less than `1e-6` at `K + 1`. After calibration it compares
 each calibrated gate at `K` and `K + 1`. When one changes by more, it raises
-`K` and calibrates again from the fitted knobs, up to the full product space. Both checks use the block with
-the other gate-set qubits in level 0 and again with all of them in level 1. A
+`K` and calibrates again from the fitted knobs, up to the full product space.
+Both checks use the block with the other gate-set qubits in level 0 and again
+with all of them in level 1. A
 cached gate acts on every register state, and the second context holds the
 most excitations, so it comes closest to the cutoff. Under the RWA the cutoff
 projector commutes with `N`, so the placement rule of §17.2 still holds.
@@ -3683,15 +3684,15 @@ Each drive adds a transient excitation to the state it acts on, so gates that
 run at the same time need more headroom than one gate. On a chain of four
 transmons at `K = n + 2`, one echoed CR gate matches the full space to `3e-8`,
 but two at once differ by `5e-6`, and four 10 ns X gates at once by `8e-4`.
-Under an automatic cutoff, `unitary()` and `run()` count the gates at
-once from the windows of §17.5, which end at each gate's last delivered field,
-and solve a circuit with up to `m` of them in one piece at `K + m - 1`, capped
-at the full product space. Gates at once can end with population above `K`, for example
-in `|22>` after two strong pulses on levels without anharmonicity. Composed on
-the `K` space, each window would drop that population at its end, and the
-dropped amplitudes would add up over later windows. The extra excitation per
-gate and the check with the other qubits in level 1 are heuristics, not
-bounds, and `space=` sets the cutoff by hand.
+Under an automatic cutoff, `unitary()` and `run()` count the gates at once from
+the windows of §17.5, which end at each gate's last delivered field, and solve a
+circuit with up to `m` of them in one piece at `K + m - 1`, capped at the full
+product space. Gates at once can end with population above `K`, for example in
+`|22>` after two strong pulses on levels without anharmonicity. Composed on the
+`K` space, each window would drop that population at its end, and the dropped
+amplitudes would add up over later windows. The extra excitation per gate and
+the check with the other qubits in level 1 are heuristics, not bounds, and
+`space=` sets the cutoff by hand.
 
 ### 17.7 Bound values
 

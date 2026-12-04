@@ -132,7 +132,7 @@ each prepared qubit state.
 - [Readout and fridge wiring](https://docs.quchip.org/guides/steady-state-and-vna): calculate VNA traces, their resonances, and qubit readout with receiver noise.
 - [Model reduction](https://docs.quchip.org/guides/model-reduction): compare a reduced model with the full pulse simulation, remove a readout from its feedline, solve in an exact excitation space, and truncate the excitation number.
 - [Gradients and parameter fitting](https://docs.quchip.org/guides/gradients-and-fitting): differentiate spectra and pulse responses, and fit model parameters.
-- [Gate sets and circuits](https://docs.quchip.org/guides/gate-sets): calibrate native gates and compose circuits from them.
+- [Gate sets and circuits](https://docs.quchip.org/guides/gate-sets): calibrate native gates, and compose and run circuits with them, including qutip-qip circuits.
 - [Resonance fluorescence and photon correlations](https://docs.quchip.org/guides/resonance-fluorescence): read the output spectrum, `g1` and `g2` of a driven emitter.
 - [Import circuits from scqubits](https://docs.quchip.org/guides/scqubits): turn scqubits devices and coupled systems into quchip models and back.
 - [Extending quchip](https://docs.quchip.org/extensions): define custom models, controls, dissipation and interoperability mappings.
