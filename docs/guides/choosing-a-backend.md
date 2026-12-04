@@ -101,9 +101,24 @@ result = sequence.simulate(
 | Stiff dynamics | `Kvaerno3`, `Kvaerno5` |
 | Fixed-step reference | `Euler(dt=...)` |
 | Rouchon master equation | `Rouchon1`, `Rouchon2`, `Rouchon3` |
+| Constant Hamiltonian or Liouvillian | `Expm` |
 
 Pulse boundaries are supplied as discontinuities. `max_steps` limits work and
 is not a step size. Native trajectory calls are described below.
+
+`Expm` exponentiates a constant generator once for each save interval and
+takes no steps. For two coupled 8-level transmons in the lab frame, a 200 ns
+`sesolve` took 0.005 s instead of 0.51 s after compilation on an Apple-silicon
+Mac. Its accuracy is that of `jax.scipy.linalg.expm`, which scales the matrix
+too little before it squares
+([jax-ml/jax#17756](https://github.com/jax-ml/jax/issues/17756)). In a 1 µs
+lab-frame `sesolve` of two coupled transmons with save intervals of 2.5 to
+10 ns, the final `Expm` state differed from the exact state by 3.5e-6 up to a
+global phase, and the `Dopri8` state by 7.5e-7. When one save interval times
+the 1-norm of the generator reaches about 7e5, for example with 50 µs save
+intervals in a lab-frame `mesolve` of two transmons, the exponential is NaN
+and the solve fails. quchip therefore does not select `Expm` automatically.
+Compare an `Expm` result with `Dopri8` before you rely on its phases.
 
 The default gradient mode supports reverse mode (`jax.grad`). For forward
 mode (`jax.jacfwd` or JVPs), pass `"gradient": dq.gradient.Forward()` in

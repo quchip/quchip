@@ -1240,6 +1240,9 @@ This file records notable user-visible changes to quchip.
   It splits the field with a 90° hybrid and cross-correlates the two lines.
   The fridge guide copies one readout line for two feedlines with `include()`
   and adds a pump through a directional coupler, a `beam_splitter()`.
+- The backend guide lists dynamiqs `Expm` for a constant Hamiltonian or
+  Liouvillian and states the accuracy limits that it takes from JAX's matrix
+  exponential. ([#240](https://github.com/quchip/quchip/pull/240))
 
 #### Development
 
