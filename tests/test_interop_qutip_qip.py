@@ -15,17 +15,17 @@ from qutip_qip.operations.gates import CX, H, IDLE, ISWAP, PHASE, RZ, SQRTX, SQR
 from qutip_qip.operations.measurement import Mz  # noqa: E402
 
 from quchip import AutoChoiceWarning, Capacitive, ChargeDrive, Chip, DuffingTransmon, Qubit, Resonator  # noqa: E402
-from quchip.gateset import GateSet, drag_sx  # noqa: E402
+from quchip.gateset import PulseGateSet, drag_sx  # noqa: E402
 from quchip.interop.qutip_qip import from_qutip_qip, to_qutip_qip  # noqa: E402
 from quchip.interop.qutip_qip.processor import ChipCompiler  # noqa: E402
 
 
-def two_qubit_gateset(**noise: float) -> GateSet:
+def two_qubit_gateset(**noise: float) -> PulseGateSet:
     q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q0", **noise)
     q1 = DuffingTransmon(freq=5.1, anharmonicity=-0.33, levels=3, label="q1", **noise)
     chip = Chip([q0, q1], couplings=[Capacitive(q0, q1, g=0.003, label="J")])
     chip.wire(ChargeDrive(q0, label="xy0"), ChargeDrive(q1, label="xy1"))
-    return GateSet.standard(chip, ["q0", "q1"], pairs=[("q0", "q1")], sx_duration=20.0, cr_duration=200.0)
+    return PulseGateSet.standard(chip, ["q0", "q1"], pairs=[("q0", "q1")], sx_duration=20.0, cr_duration=200.0)
 
 
 @pytest.mark.unit
@@ -61,7 +61,7 @@ def test_from_qutip_qip_keeps_gate_set_names_and_resolves_the_rest():
 
 @pytest.mark.e2e
 def test_processor_runs_circuits_like_the_gate_set():
-    """run_state on the chip Hamiltonian reproduces GateSet.run in the dressed computational frame."""
+    """run_state on the chip Hamiltonian reproduces PulseGateSet.run in the dressed computational frame."""
     gateset = two_qubit_gateset()
     with warnings.catch_warnings():
         # Building the processor calibrates nothing.
@@ -90,7 +90,7 @@ def test_processor_runs_circuits_like_the_gate_set():
     assert np.abs(fresh - gateset.run(bell, "00").state).max() < 1e-7
     assert np.abs(fresh - final.full().ravel()).max() > 1e-6
     with pytest.raises(KeyError, match="pairs="):
-        GateSet.standard(gateset.chip, ["q0", "q1"], pairs=()).schedule([("CX", ("q0", "q1"))])
+        PulseGateSet.standard(gateset.chip, ["q0", "q1"], pairs=()).schedule([("CX", ("q0", "q1"))])
     assert {"xy0.i", "xy0.q", "xy0@q1.i", "xy0@q1.q", "xy1.i"} <= set(processor.get_control_labels())
     virtual = QubitCircuit(2)
     virtual.add_gate(RZ(0.4), targets=0)
@@ -112,7 +112,7 @@ def test_processor_takes_noise_from_the_chip():
     q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q0", T1=2000.0, T2=1500.0)
     chip = Chip([q0])
     chip.wire(ChargeDrive(q0, label="xy0"))
-    gateset = GateSet.standard(chip, ["q0"], sx_duration=20.0)
+    gateset = PulseGateSet.standard(chip, ["q0"], sx_duration=20.0)
     gateset.calibrate(max_nfev=0)
     processor = to_qutip_qip(gateset)
     qc = QubitCircuit(1)
@@ -142,7 +142,7 @@ def test_processor_runs_gates_at_once_in_the_space_of_run():
     q1 = DuffingTransmon(freq=5.3, anharmonicity=-0.2, levels=3, label="q1")
     chip = Chip([q0, q1, Resonator(freq=7.0, levels=8, label="r")])
     chip.wire(ChargeDrive(q0, label="xy0"), ChargeDrive(q1, label="xy1"))
-    gateset = GateSet(chip, ["q0", "q1"])
+    gateset = PulseGateSet(chip, ["q0", "q1"])
     gateset.add(drag_sx(chip, "q0", duration=4.0))
     gateset.add(drag_sx(chip, "q1", duration=4.0))
     with warnings.catch_warnings():
@@ -166,7 +166,7 @@ def test_processor_keeps_states_prepared_before_the_first_calibration():
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.21, levels=4, label="q")
     chip = Chip([q, Resonator(freq=6.5, levels=17, label="r")])
     chip.wire(ChargeDrive(q, label="xy"))
-    gateset = GateSet.standard(chip, ["q"], sx_duration=6.0)
+    gateset = PulseGateSet.standard(chip, ["q"], sx_duration=6.0)
     processor = to_qutip_qip(gateset)
     start = processor.generate_init_processor_state()
     qc = QubitCircuit(1)
@@ -186,7 +186,7 @@ def test_processor_reads_register_states_on_two_level_chips():
     q0, q1 = Qubit(freq=5.0, label="q0"), Qubit(freq=5.1, label="q1")
     chip = Chip([q0, q1], couplings=[Capacitive(q0, q1, g=0.003)])
     chip.wire(ChargeDrive(q0), ChargeDrive(q1))
-    gateset = GateSet.standard(chip, ["q1", "q0"], pairs=())
+    gateset = PulseGateSet.standard(chip, ["q1", "q0"], pairs=())
     processor = to_qutip_qip(gateset)
     empty = QubitCircuit(2)
     register = qutip.basis([2, 2], [0, 1])
@@ -203,7 +203,7 @@ def test_processor_compiles_again_with_its_compiler_after_a_chip_change():
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q")
     chip = Chip([q])
     chip.wire(ChargeDrive(q))
-    processor = to_qutip_qip(GateSet(chip, ["q"]))
+    processor = to_qutip_qip(PulseGateSet(chip, ["q"]))
 
     class Counting(ChipCompiler):
         calls = 0

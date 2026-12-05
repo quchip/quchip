@@ -22,7 +22,7 @@ from . import from_qutip_qip
 
 if TYPE_CHECKING:
     from quchip.control.sequence import QuantumSequence
-    from quchip.gateset import GateSet
+    from quchip.gateset import PulseGateSet
 
 __all__ = ["ChipCompiler", "ChipProcessor"]
 
@@ -45,7 +45,7 @@ class ChipCompiler(GateCompiler):
     num_qubits : int
         Number of circuit qubits.
     params : dict
-        Processor parameters, with the gate set under ``"gateset"``.
+        Processor parameters, with the gate set under ``"pulse_gateset"``.
 
     Attributes
     ----------
@@ -66,7 +66,7 @@ class ChipCompiler(GateCompiler):
 
     def __init__(self, num_qubits: int, params: dict[str, Any]) -> None:
         super().__init__(num_qubits, params=params)
-        self.gateset: GateSet = params["gateset"]
+        self.pulse_gateset: PulseGateSet = params["pulse_gateset"]
 
     def compile(self, circuit: Any, schedule_mode: Any = "ASAP", args: Any = None) -> tuple[dict, dict]:
         """Compile a circuit and return sampled pulse coefficients.
@@ -89,10 +89,10 @@ class ChipCompiler(GateCompiler):
         policies = {"ASAP": "asap", None: "serial", False: "serial"}
         if schedule_mode not in policies:
             raise ValueError(f"schedule_mode must be 'ASAP' or None; got {schedule_mode!r}.")
-        sequence, placements, self.global_phase = self.gateset._compile(from_qutip_qip(circuit, self.gateset),
-                                                                      policies[schedule_mode])
-        self.schedule, self.duration, _, self.chip_to_register, self.embedding = self.gateset._readout(
-            sequence, placements, self.global_phase, self.gateset.qubits)
+        sequence, placements, self.global_phase = self.pulse_gateset._compile(
+            from_qutip_qip(circuit, self.pulse_gateset), policies[schedule_mode])
+        self.schedule, self.duration, _, self.chip_to_register, self.embedding = self.pulse_gateset._readout(
+            sequence, placements, self.global_phase, self.pulse_gateset.qubits)
         self.tlist, coeffs = _samples(self.schedule, self.duration)
         return {label: self.tlist for label in coeffs}, coeffs
 
@@ -124,10 +124,10 @@ class _ChipModel:
     The chip owns the Hamiltonian, so the pulse labels carry a zero operator.
     """
 
-    def __init__(self, gateset: "GateSet") -> None:
-        self.num_qubits = len(gateset.qubits)
+    def __init__(self, pulse_gateset: "PulseGateSet") -> None:
+        self.num_qubits = len(pulse_gateset.qubits)
         self.dims: list[int] = []
-        self.params: dict[str, Any] = {"gateset": gateset}
+        self.params: dict[str, Any] = {"pulse_gateset": pulse_gateset}
         self.labels: list[str] = []
 
     def get_all_drift(self) -> list[Any]:
@@ -167,13 +167,13 @@ class ChipProcessor(ModelProcessor):
 
     Parameters
     ----------
-    gateset : GateSet
+    pulse_gateset : PulseGateSet
         Calibrated gate set.
     """
 
-    def __init__(self, gateset: "GateSet") -> None:
-        super().__init__(model=_ChipModel(gateset))
-        self.gateset = gateset
+    def __init__(self, pulse_gateset: "PulseGateSet") -> None:
+        super().__init__(model=_ChipModel(pulse_gateset))
+        self.pulse_gateset = pulse_gateset
         self._default_compiler = ChipCompiler
         self.pulse_mode = "continuous"
         self._compiled: ChipCompiler | None = None
@@ -190,10 +190,10 @@ class ChipProcessor(ModelProcessor):
         runs again before each use. Each space is recorded, so a chip state
         prepared in an earlier one can be put into the current one.
         """
-        columns, _ = self.gateset._states(self.gateset.qubits)
-        dims = [int(d) for d in self.gateset.solver_chip.dims]
+        columns, _ = self.pulse_gateset._states(self.pulse_gateset.qubits)
+        dims = [int(d) for d in self.pulse_gateset.solver_chip.dims]
         self.model.dims = dims if int(np.prod(dims)) == columns.shape[0] else [columns.shape[0]]
-        levels = solver_levels(self.gateset._lab_problem().engine_result)
+        levels = solver_levels(self.pulse_gateset._lab_problem().engine_result)
         if not self._spaces or not np.array_equal(self._spaces[-1], levels):
             self._spaces.append(levels)
         return columns
@@ -204,7 +204,7 @@ class ChipProcessor(ModelProcessor):
         Parameters
         ----------
         qc : QubitCircuit
-            Circuit on ``len(gateset.qubits)`` qubits.
+            Circuit on ``len(pulse_gateset.qubits)`` qubits.
         schedule_mode : {"ASAP", None}, default "ASAP"
             Scheduling, see :meth:`ChipCompiler.compile`.
         compiler : ChipCompiler, optional
@@ -229,7 +229,7 @@ class ChipProcessor(ModelProcessor):
         stop = compiler.duration if compiler.duration > 0 else 1.0
         with _backend_context(_coerce_backend("qutip")):
             problem = build_solve_problem(schedule._chip, schedule._materialize_drive_ops(), [0.0, stop],
-                                          states="final", frame=self.gateset.frame, _product_space=True)
+                                          states="final", frame=self.pulse_gateset.frame, _product_space=True)
         backend = problem.backend
         prepared = backend.prepare_hamiltonian(problem.engine_result, problem.tlist, rtol=DEFAULT_OPTIONS["rtol"])
         self._hamiltonian = backend._coerce_solver_rhs(prepared.rhs)
@@ -246,8 +246,8 @@ class ChipProcessor(ModelProcessor):
 
     def _gates_state(self) -> tuple[Any, ...]:
         """Return what a compiled schedule depends on: the cutoff, the calibration versions, and the chip."""
-        return (self.gateset.cutoff, tuple(sorted(self.gateset._versions.items())),
-                _chip_fingerprint(self.gateset.chip))
+        return (self.pulse_gateset.cutoff, tuple(sorted(self.pulse_gateset._versions.items())),
+                _chip_fingerprint(self.pulse_gateset.chip))
 
     def get_full_tlist(self, tol: float = 1.0e-10) -> Any:
         return None if self._compiled is None else self._compiled.tlist
@@ -372,7 +372,7 @@ class ChipProcessor(ModelProcessor):
 
     def run_analytically(self, init_state: Any = None, qc: Any = None) -> Any:
         raise NotImplementedError("ChipProcessor integrates the chip with run_state; it has no "
-                                  "matrix-exponential run. GateSet.unitary() composes the gate propagators.")
+                                  "matrix-exponential run. PulseGateSet.unitary() composes the gate propagators.")
 
     def add_noise(self, noise: Any) -> None:
         raise NotImplementedError("Noise comes from the chip. Set T1, T2, and the other collapse channels on its "

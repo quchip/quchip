@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from quchip.gateset.ideals import VIRTUAL, canonical_name, rule_table
 
 if TYPE_CHECKING:
-    from quchip.gateset import GateSet
+    from quchip.gateset import PulseGateSet
 
 __all__ = ["from_qutip_qip", "to_qutip_qip"]
 
@@ -42,18 +42,18 @@ def _require_qutip_qip() -> None:
         raise ImportError(f"quchip needs qutip-qip 0.5 or later; found qutip-qip {qutip_qip.__version__}." + _SOURCE)
 
 
-def to_qutip_qip(gateset: "GateSet") -> Any:
+def to_qutip_qip(pulse_gateset: "PulseGateSet") -> Any:
     """Return a qutip-qip processor that runs circuits with a gate set.
 
-    Circuit qubit ``i`` is ``gateset.qubits[i]``. Calibrate the gate set first to
+    Circuit qubit ``i`` is ``pulse_gateset.qubits[i]``. Calibrate the gate set first to
     run calibrated gates. A circuit that uses a native without a calibration
     runs it with its template values, which for the built-in natives are
     closed-form seeds from the chip, and fitted virtual-Z phases, as
-    :meth:`~quchip.gateset.GateSet.run` does, with a warning.
+    :meth:`~quchip.gateset.PulseGateSet.run` does, with a warning.
 
     Parameters
     ----------
-    gateset : GateSet
+    pulse_gateset : PulseGateSet
         Natives and decomposition rules of the processor.
 
     Returns
@@ -70,13 +70,13 @@ def to_qutip_qip(gateset: "GateSet") -> Any:
     _require_qutip_qip()
     from .processor import ChipProcessor
 
-    return ChipProcessor(gateset)
+    return ChipProcessor(pulse_gateset)
 
 
-def from_qutip_qip(circuit: Any, gateset: "GateSet") -> list[tuple[Any, ...]]:
+def from_qutip_qip(circuit: Any, pulse_gateset: "PulseGateSet") -> list[tuple[Any, ...]]:
     """Convert a qutip-qip circuit into gate-set instructions.
 
-    Circuit qubit ``i`` becomes ``gateset.qubits[i]``. A gate whose name the
+    Circuit qubit ``i`` becomes ``pulse_gateset.qubits[i]``. A gate whose name the
     gate set has as a native or a rule keeps its name and angles, and RZ stays
     virtual, as does PHASE with its global phase. qutip-qip first resolves
     every other gate into CX, RX, RY, and RZ. The circuit's global phase
@@ -87,16 +87,16 @@ def from_qutip_qip(circuit: Any, gateset: "GateSet") -> list[tuple[Any, ...]]:
     circuit : qutip_qip.circuit.QubitCircuit or iterable of qutip_qip.circuit.GateInstruction
         Circuit to convert. Measurements and classically controlled gates are
         not supported.
-    gateset : GateSet
+    pulse_gateset : PulseGateSet
         Gate set whose qubits, natives, and rules the instructions use.
 
     Returns
     -------
     list of tuple
         ``(name, qubits, params)`` instructions for
-        :meth:`~quchip.gateset.GateSet.schedule`,
-        :meth:`~quchip.gateset.GateSet.unitary`, and
-        :meth:`~quchip.gateset.GateSet.run`.
+        :meth:`~quchip.gateset.PulseGateSet.schedule`,
+        :meth:`~quchip.gateset.PulseGateSet.unitary`, and
+        :meth:`~quchip.gateset.PulseGateSet.run`.
 
     Raises
     ------
@@ -106,8 +106,8 @@ def from_qutip_qip(circuit: Any, gateset: "GateSet") -> list[tuple[Any, ...]]:
     _require_qutip_qip()
     from qutip_qip.circuit import QubitCircuit
 
-    labels = gateset.qubits
-    known = {name for name, _ in gateset.natives} | set(rule_table(gateset._user_rules)) | set(VIRTUAL)
+    labels = pulse_gateset.qubits
+    known = {name for name, _ in pulse_gateset.natives} | set(rule_table(pulse_gateset._user_rules)) | set(VIRTUAL)
     out: list[tuple[Any, ...]] = []
     if isinstance(circuit, QubitCircuit):
         if circuit.num_qubits > len(labels):
@@ -139,7 +139,7 @@ def from_qutip_qip(circuit: Any, gateset: "GateSet") -> list[tuple[Any, ...]]:
                               if canonical_name(item.operation.name) not in known})
             if unknown:
                 raise ValueError(f"qutip-qip resolves {gate.name} into {unknown}, which the gate set does not have.")
-            out.extend(from_qutip_qip(resolved, gateset))
+            out.extend(from_qutip_qip(resolved, pulse_gateset))
             continue
         qubits = tuple(labels[i] for i in instruction.qubits)
         params = tuple(float(v) for v in gate.arg_value) if gate.is_parametric else ()

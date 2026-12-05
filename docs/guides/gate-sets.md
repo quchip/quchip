@@ -8,7 +8,7 @@ reuses its propagator at every place in a circuit where the physics allows it.
 ## Calibrate a standard gate set
 
 `chip.calibrate()` builds the chip's standard gate set, calibrates it, and
-keeps it for `chip.run()`. The standard gate set, from `GateSet.standard()`,
+keeps it for `chip.run()`. The standard gate set, from `PulseGateSet.standard()`,
 has a DRAG SX and X on each qubit and an echoed cross-resonance ZX90 on each
 directed pair. Without `qubits`, it takes the computational devices with one
 charge line. Without `pairs`, it takes each pair of qubits that a coupling
@@ -41,7 +41,7 @@ X on q0 with spectators q1: 1 - F_avg = 7.840e-06, eigenvalue infidelity = 7.077
 SX on q1 with spectators q0: 1 - F_avg = 3.018e-05, eigenvalue infidelity = 1.065e-07, leakage = 9.54e-08, status = ok
 X on q1 with spectators q0: 1 - F_avg = 7.020e-06, eigenvalue infidelity = 4.771e-07, leakage = 4.98e-07, status = ok
 ZX90 on q0, q1: 1 - F_avg = 4.165e-05, eigenvalue infidelity = 1.080e-05, leakage = 5.29e-06, status = ok
-GateSet on q0, q1; solver rotating frame, product space
+PulseGateSet on q0, q1; solver rotating frame, product space
     gate       qubits      ns  1 - F_avg   leakage  status
       SX           q0    40.0   3.01e-05   9.4e-08  ok
        X           q0    40.0   7.84e-06   5.0e-07  ok
@@ -70,9 +70,9 @@ the pairs that you use.
 
 `chip.calibrate()` passes `max_nfev`, `explore`, `target`, and `progress` to
 `gateset.calibrate()`, and its other arguments, such as `pairs` and
-`cr_duration`, to `GateSet.standard()`. With these, it builds a new gate set.
+`cr_duration`, to `PulseGateSet.standard()`. With these, it builds a new gate set.
 Without them, a later call calibrates the kept gate set again. To keep a gate
-set that you build, call `chip.set_gateset(gateset)`.
+set that you build, call `chip.set_pulse_gateset(gateset)`.
 
 `calibrate()` prints a line for each native as its fit ends, and
 `progress=False` turns this off. Each calibration reports the average gate
@@ -138,11 +138,11 @@ virtual Z on every qubit of the block. Static ZZ and drive crosstalk during
 the gate are part of the error. The report also gives the error with all
 spectators in `|0>`, with each other qubit in `|1>`, and in the state of the
 other qubits where it is largest. Pass
-`GateSet(..., spectators="none")` to fit with the other qubits in `|0>`.
+`PulseGateSet(..., spectators="none")` to fit with the other qubits in `|0>`.
 
 Static ZZ between a CR target and another qubit adds an error during the CR
 tones that the echo does not remove. When the target couples to another
-gate-set qubit, directly or through a bus, `GateSet.standard()` gives the
+gate-set qubit, directly or through a bus, `PulseGateSet.standard()` gives the
 echoed ZX90 rotary starts. In each, the target tone also turns the target
 about the ZX axis by N turns per half, along the axis or against it, and the
 echo turns it back. N takes the values at which this turn alone would average
@@ -154,7 +154,7 @@ template and from the two best starts, and keeps the best fit.
 `calibration.seed` names the start. On a chain of three transmons 100 MHz
 apart with `g = 3 MHz`, the ZX90 on the first pair goes from `5.5e-3` to
 `1.6e-4`, with about three times the solves. Pass `rotary=True` or
-`rotary=False` to `GateSet.standard()` or `cross_resonance()` to choose.
+`rotary=False` to `PulseGateSet.standard()` or `cross_resonance()` to choose.
 
 The fit places the gate at time 0. A gate with one carrier, such as the
 built-in SX and X, has the same error at every start time. The echoed CR uses
@@ -222,13 +222,13 @@ rotation. The dressed states and the idle evolution follow the changed chip.
 
 ```python
 import jax
-from quchip.gateset import GateSet, drag_sx
+from quchip.gateset import PulseGateSet, drag_sx
 
 d0 = DuffingTransmon(freq=5.1, anharmonicity=-0.33, levels=3, label="q0")
 d1 = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q1")
 pair = Chip([d0, d1], couplings=[Capacitive(d0, d1, g=0.003, label="J")], backend="dynamiqs")
 pair.wire(ChargeDrive(d0, label="xy0"), ChargeDrive(d1, label="xy1"))
-sx_set = GateSet(pair, ["q0", "q1"], backend="dynamiqs")
+sx_set = PulseGateSet(pair, ["q0", "q1"], backend="dynamiqs")
 sx_set.add(drag_sx(pair, "q0"))
 sx_set.calibrate()
 
@@ -272,7 +272,7 @@ pulse = sequence.schedule("xy0", envelope=GaussianDRAG(duration=40.0, sigmas=3.0
 native = NativeGate("SX", ("q0",), sequence,
                     knobs={"amplitude": Knob(pulse, "amplitude"), "beta": Knob(pulse, "beta", scale=0.1)},
                     ideal="SX", free_z=("q0",))
-custom = GateSet(chip, ["q0", "q1"])
+custom = PulseGateSet(chip, ["q0", "q1"])
 custom.add(native)
 custom.calibrate()
 ```
@@ -306,7 +306,7 @@ or a dynamiqs `Dopri8` method at `rtol=1e-10` and `atol=1e-12`. In checks on
 chips of two and three transmons, the calibrated errors changed by less than
 2e-5 of their value against solves with `adams` at `rtol=1e-10` and
 `atol=1e-12`, and the calibrations ran six to seven times faster. Pass
-`options=` to `GateSet` or `GateSet.standard()` to replace these settings, in
+`options=` to `PulseGateSet` or `PulseGateSet.standard()` to replace these settings, in
 the form of the backend that solves.
 
 ## Run qutip-qip circuits
