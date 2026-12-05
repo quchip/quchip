@@ -11,7 +11,8 @@ chip = Chip(devices, couplings, backend="qutip")
 result = sequence.simulate(duration=100.0, backend="qutip")
 ```
 
-Install `quchip[dynamiqs]` and set `backend="dynamiqs"` on the chip or solve.
+Install `quchip[dynamiqs]` and set `backend="dynamiqs"` on the chip or solve, or call
+`set_default_backend("dynamiqs")` to use it for every chip without its own backend.
 quchip cannot convert traced Hamiltonian values, operator arrays, port parameters, and
 pulse coefficients to QuTiP objects, but you can bind traced parameters on a QuTiP chip
 and then call `simulate(backend="dynamiqs")`.

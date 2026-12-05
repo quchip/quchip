@@ -35,3 +35,7 @@ docs/.wrangler/
 /EXAMPLES_PLAN.md
 /docs/superpowers/
 /RELEASE_NOTES_*.md
+
+# LaTeX build files of the model figure
+tools/*.aux
+tools/*.dvi

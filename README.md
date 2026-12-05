@@ -22,20 +22,13 @@
   <a href="https://docs.quchip.org"><img src="https://github.com/quchip/quchip/actions/workflows/docs.yml/badge.svg?branch=main" alt="Documentation build status"></a>
 </p>
 
-`quchip` is an open-source Python toolkit to model quantum devices. Its
-built-in models cover circuit QED, and custom Hamiltonians, operators, and
-loss channels describe other systems. Define the chip once and use the same
-model for dressed-state analysis, model reduction, control sequences,
-open-system simulation, parameter sweeps, and JAX gradients.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://docs.quchip.org/_static/readme/guide_overview-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="https://docs.quchip.org/_static/readme/guide_overview.png">
-  <img src="https://docs.quchip.org/_static/readme/guide_overview.png" alt="Four quchip calculations: an avoided crossing of two transmons, the populations of a transmon during a short Gaussian pulse that leaks into the second excited state, a VNA trace sampled through fridge wiring, and fluxonium energies fitted to measured spectroscopy" width="1084">
-</picture>
-
-Each panel uses the model of one of the [guides](#guides). The
-fluxonium measurements are from [Stefanski *et al.*](https://arxiv.org/abs/2411.13437).
+`quchip` is an open-source Python package to model quantum devices. Define a
+chip once, by its devices, couplings, losses, control lines, and ports, and
+use it for static spectra, steady-state responses, and lossy pulse dynamics.
+quchip can reduce a large chip by capping its excitation number or
+eliminating devices, and with the JAX backend one derivative can run through
+all three simulations. The built-in models cover circuit QED, and custom Hamiltonians,
+operators, and loss channels describe other systems.
 
 > [!WARNING]
 > quchip is an alpha-stage 0.x project. Minor releases can change public APIs, so pin an exact version when reproducibility matters.
@@ -64,65 +57,111 @@ cd quchip
 python -m pip install .
 ```
 
-## Define and inspect a chip
+## Define and simulate a chip
+
+A transmon with a control line couples to a readout resonator on a feedline,
+and both lose energy. `quchip` uses GHz for ordinary frequencies, ns for
+time, and mK for temperature.
 
 ```python
-from quchip import RWA, Capacitive, Chip, DuffingTransmon, Resonator
+import numpy as np
+from quchip import (
+    RWA, Capacitive, ChargeDrive, Chip, DuffingTransmon, Gaussian, PortNetwork,
+    QuantumSequence, Resonator, SpectrumSweep, Sweep, VNA,
+)
 
-qubit = DuffingTransmon(
-    freq=5.0,
-    anharmonicity=-0.30,
-    levels=6,
-    label="q",
-)
-readout = Resonator(
-    freq=6.8,
-    levels=10,
-    internal_quality_factor=6800,
-    label="r",
-)
+qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.30, levels=4, T1=30_000.0, label="q")
+readout = Resonator(freq=6.8, levels=4, internal_quality_factor=100_000, label="r")
 coupling = Capacitive(qubit, readout, g=0.060, label="qr")
 
-chip = Chip(
-    [qubit, readout],
-    couplings=[coupling],
-    frame="rotating",
-    approximation=RWA(),
-)
+feedline = PortNetwork(label="feedline")
+coupler = feedline.port("coupler", target=readout, external_quality_factor=6800)
+port = feedline.expose("port", at=coupler)
+xy = ChargeDrive(qubit, label="xy")
 
-unresolved_hamiltonian = chip.unresolved_hamiltonian()
-resolved_hamiltonian = chip.hamiltonian()
-
-f01 = chip.freq(qubit)
-f12 = chip.transition_frequency(qubit, 1, 2)
-fr0 = chip.freq(readout, when={qubit: 0})
-fr1 = chip.freq(readout, when={qubit: 1})
-chi_z = (fr0 - fr1) / 2
-print(f"f01 = {f01:.4f} GHz, f12 = {f12:.4f} GHz, chi_Z = {1e3 * chi_z:.3f} MHz")
+chip = Chip([qubit, readout], couplings=[coupling], port_network=feedline,
+            frame="rotating", approximation=RWA())
+chip.wire(xy)
 ```
 
-```text
-f01 = 4.9980 GHz, f12 = 4.6986 GHz, chi_Z = 0.285 MHz
+The same chip serves three families of simulations. Sweep the qubit through
+the readout for the static spectrum:
+
+```python
+qubit_freqs = np.linspace(6.5, 7.1, 121)
+sweep = SpectrumSweep(chip, [Sweep(qubit_freqs, name="q.freq")],
+                      evals_count=3, overlap_threshold=0.0)
+energies = sweep.run(progress=False).eigenvalues
+transitions = energies[:, 1:] - energies[:, :1]
 ```
-
-`unresolved_hamiltonian()` keeps the local device and coupling expressions as you defined them, and `hamiltonian()` applies the chip's basis, frame, and approximation. Both return inspectable symbolic expressions. If a resolved expression is time-dependent and you need its numerical array, call `.matrix(t=...)`.
-
-The remaining calls read dressed transition frequencies and the resonator frequency conditioned on the qubit state. With quchip's $Z=|0\rangle\langle0|-|1\rangle\langle1|$, half the ground-minus-excited difference is the coefficient $\chi_Z$ of $Z\,n_r$.
-
-[Your first chip](https://docs.quchip.org/get-started/first-chip) inspects a similar model's Hamiltonian and dropped terms, changes a parameter, and fits bare parameters to dressed targets.
-
-## Add dynamics and readout
-
-The [pulses guide](https://docs.quchip.org/guides/pulses-and-readout) adds control lines and pulse sequences to the chip above. It compares short and selective Gaussian qubit drives in the full multilevel model, reads them as gates, then simulates conditional resonator readout.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://docs.quchip.org/_static/readme/hello_dispersive_readout_iq-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="https://docs.quchip.org/_static/readme/hello_dispersive_readout_iq.png">
-  <img src="https://docs.quchip.org/_static/readme/hello_dispersive_readout_iq.png" alt="Conditional resonator IQ paths with emphasized final points" width="560">
+  <source media="(prefers-color-scheme: dark)" srcset="https://docs.quchip.org/_static/readme/readme_spectrum-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://docs.quchip.org/_static/readme/readme_spectrum.png">
+  <img src="https://docs.quchip.org/_static/readme/readme_spectrum.png" alt="The two lowest transitions of the chip against the bare qubit frequency, with an avoided crossing where the qubit meets the readout" width="542">
 </picture>
 
-During the readout pulse, the resonator field follows a different path for
-each prepared qubit state.
+Probe the port for the steady-state response, with the qubit in |0⟩ and in
+|1⟩:
+
+```python
+probe = np.linspace(6.798, 6.805, 351)
+vna = VNA(chip)
+s11 = {level: vna.sweep(probe, when={qubit: level}).s(port, port) for level in (0, 1)}
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://docs.quchip.org/_static/readme/readme_response-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://docs.quchip.org/_static/readme/readme_response.png">
+  <img src="https://docs.quchip.org/_static/readme/readme_response.png" alt="The reflection at the port against the probe frequency, with one dip for each qubit state" width="542">
+</picture>
+
+Drive the qubit with a 10 ns Gaussian pulse for the lossy pulse dynamics:
+
+```python
+shape = Gaussian(duration=10.0, sigmas=3.0)
+pi_pulse = shape.with_params({"amplitude": chip.rotation_amplitude(qubit, xy, shape)})
+sequence = QuantumSequence(chip)
+sequence.schedule(xy, envelope=pi_pulse, freq=chip.freq(qubit))
+result = sequence.simulate(initial_state={qubit: 0})
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://docs.quchip.org/_static/readme/readme_pulse-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://docs.quchip.org/_static/readme/readme_pulse.png">
+  <img src="https://docs.quchip.org/_static/readme/readme_pulse.png" alt="The populations of the lowest three transmon levels during the pulse, with a small transient population of the third level" width="542">
+</picture>
+
+On the dynamiqs backend, JAX differentiates the three together, here with
+respect to the coupling:
+
+```python
+import jax
+import jax.numpy as jnp
+from quchip import set_default_backend
+
+set_default_backend("dynamiqs")  # the JAX backend, from quchip[dynamiqs]
+
+
+def predictions(g):
+    coupled = chip.with_params({"qr.g": g})
+    shift = coupled.dispersive_shift(qubit, readout)
+    lifetime = 1 / VNA(coupled).resonances()["q"].linewidth
+    pulse = sequence.with_params({"qr.g": g})
+    final = pulse.simulate(tlist=[0.0, 10.0], initial_state={qubit: 0})
+    return jnp.stack([shift, lifetime, final.population(qubit, 1)[-1]])
+
+
+slopes = jax.jacrev(predictions)(0.060)
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://docs.quchip.org/_static/readme/readme_derivatives-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://docs.quchip.org/_static/readme/readme_derivatives.png">
+  <img src="https://docs.quchip.org/_static/readme/readme_derivatives.png" alt="The dispersive shift, the qubit lifetime, and the population after the pulse against the coupling, each with the tangent line that the derivative from the code above gives" width="1084">
+</picture>
+
+[Your first chip](https://docs.quchip.org/get-started/first-chip) inspects a similar model's Hamiltonian and dropped terms, changes a parameter, and fits bare parameters to dressed targets.
 
 ## Guides
 
@@ -149,17 +188,15 @@ The spectra, pulses, model reduction and gradients guides are also Jupyter noteb
 
 ## How quchip works
 
-A predictive chip model needs more than a Hamiltonian: device physics, control-line transformations, frames, approximations, dissipation, and measured observables each need an explicit place in it. Gain, delay, and crosstalk stay properties of the control chain instead of being folded into Hamiltonian coefficients by hand.
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://docs.quchip.org/_static/readme/quchip_pipeline_dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="https://docs.quchip.org/_static/readme/quchip_pipeline_light.png">
-  <img src="https://docs.quchip.org/_static/readme/quchip_pipeline_light.png" alt="quchip pipeline from defined devices and control parameters through model resolution, simulation, observables, and gradients" width="1084">
+  <source media="(prefers-color-scheme: dark)" srcset="https://docs.quchip.org/_static/readme/quchip_model-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://docs.quchip.org/_static/readme/quchip_model.png">
+  <img src="https://docs.quchip.org/_static/readme/quchip_model.png" alt="A chip and a reduced chip feed static spectra, pulse dynamics, and steady-state responses, and derivatives run from the predictions back to the chip's parameters" width="1084">
 </picture>
 
-QuTiP is the default simulation backend. The optional dynamiqs backend is JAX-native and keeps the defined device and control parameters differentiable through a solve. The [backend guide](https://docs.quchip.org/reference/backends-and-solvers.html) compares their numerical and workflow tradeoffs. The scqubits integration imports and exports selected device and composite models.
+From the parts of a chip, quchip builds the triple (S, L, H) of the SLH formalism: a Hamiltonian H, coupling operators L to its external channels, and a scattering matrix S between those channels. H is H₀ for the undriven chip plus a drive term for each control line. Each family of simulations uses only the filled entries under its equation, and the probe of a steady-state response enters through L. A reduction returns a smaller chip in the same parameters θ, and derivatives run from the predictions back to θ. By default, quchip applies the rotating-wave approximation and records each term that it drops.
 
-`quchip` uses GHz for ordinary frequencies, ns for time, and mK for temperature. The [physics guide](https://docs.quchip.org/physics) documents the implemented conventions and approximations.
+quchip runs time evolution on QuTiP, the default backend, or on dynamiqs, the JAX backend, and the [backend guide](https://docs.quchip.org/reference/backends-and-solvers.html) compares the two. It also exchanges selected device and composite models with scqubits and runs qutip-qip circuits on a chip's calibrated gates. The [physics guide](https://docs.quchip.org/physics) documents the implemented conventions and approximations.
 
 ## Project status and contributing
 

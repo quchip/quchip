@@ -1,0 +1,163 @@
+% The model figure of the README: one chip model in its parameters theta.
+% The parts of a chip build its scattering matrix S, loss operators L and
+% Hamiltonian H_0 + u_l D_l. A reduction returns a smaller chip of the same
+% form. Each family of simulations uses the filled entries, and the dashed
+% path is the derivative of the predictions with respect to theta. Colors are
+% the light quchip tokens, and theme_figures.py derives the dark variant.
+%
+% Build from this folder, with TeX Live (stix2, dvisvgm) and rsvg-convert:
+%
+%   latex model_figure.tex
+%   dvisvgm --no-fonts --exact-bbox --bbox=3pt model_figure.dvi -o ../docs/images/quchip_model.svg
+%   rsvg-convert -w 2168 ../docs/images/quchip_model.svg -o ../docs/images/quchip_model.png
+%   python3 theme_figures.py quchip_model
+\documentclass[tikz,dvisvgm]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{stix2}
+\usepackage{amsmath,amssymb}
+\usetikzlibrary{arrows.meta,calc,decorations.pathmorphing}
+
+\definecolor{qink}{HTML}{16181C}
+\definecolor{qmuted}{HTML}{50565A}
+\definecolor{qsoft}{HTML}{6D7277}
+\definecolor{qfaded}{HTML}{9AA0A8}
+\definecolor{qline}{HTML}{DBDEE1}
+\definecolor{qpanel}{HTML}{F2F4F6}
+\definecolor{qaccent}{HTML}{C92F33}
+\definecolor{qblue}{HTML}{246FA8}
+% devices are ink, couplings and ports blue, controls and parameters accent
+\colorlet{cdev}{qink}
+\colorlet{cint}{qblue}
+\colorlet{cdrv}{qaccent}
+
+\tikzset{
+  every node/.style={inner sep=2pt},
+  note/.style={font=\scriptsize, text=qmuted, align=center},
+  lbl/.style={font=\footnotesize, text=qink, inner sep=1pt},
+  kick/.style={font=\footnotesize, text=qsoft, inner sep=1pt},
+  card/.style={rounded corners=2.5pt, line width=0.5pt, draw=qline,
+    fill=white, font=\footnotesize, align=center, inner xsep=5pt,
+    inner ysep=3pt, text=qink},
+  hair/.style={qline, line width=0.5pt},
+  flow/.style={-{Stealth[length=2.0mm, width=1.6mm]}, line width=0.7pt, qink},
+  grad/.style={-{Stealth[length=1.9mm, width=1.6mm]}, line width=0.6pt,
+    qaccent, dash pattern=on 2.6pt off 1.9pt},
+  gradline/.style={line width=0.6pt, qaccent, dash pattern=on 2.6pt off 1.9pt},
+  dev/.style={circle, draw=cdev, fill=white, font=\footnotesize,
+    line width=0.6pt, inner sep=1pt, minimum size=5.6mm},
+  edge/.style={cint, line width=0.9pt},
+  glabel/.style={font=\scriptsize, text=cint, inner sep=1pt},
+}
+% a family card: y, name, equation, then on/off for S, L, H_0, u_l D_l
+\newcommand{\family}[7]{%
+  \node[fam] at (\xf,#1) {};
+  \node[lbl] at (\xf,#1+0.47) {#2};
+  \node[eq] at (\xf,#1+0.04) {#3};
+  \node[#4] at (\xf-1.17,#1-0.44) {$S$};
+  \node[#5] at (\xf-0.43,#1-0.44) {$L$};
+  \node[#6] at (\xf+0.31,#1-0.44) {$H_0$};
+  \node[#7] at (\xf+1.12,#1-0.44) {$u_lD_l$};}
+% a triple in the family tokens: y, node prefix, prime
+\newcommand{\triple}[3]{%
+  \foreach \n/\x/\s in {S/-1.39/S, L/-0.54/L, H/0.31/H_0, U/1.4/u_lD_l}
+    \node[on] (#2\n) at (\xc+\x,#1) {$\s#3$};
+  \begin{scope}[every node/.style={inner sep=0pt, font=\footnotesize}]
+    \node[anchor=base east] at ([xshift=-1.5pt]#2S.base west) {$($};
+    \node[anchor=base west] at ([xshift=1pt]#2S.base east) {$,$};
+    \node[anchor=base west] at ([xshift=1pt]#2L.base east) {$,$};
+    \node[anchor=base] at ($(#2H.base east)!0.5!(#2U.base west)$) {$+$};
+    \node[anchor=base west] at ([xshift=1.5pt]#2U.base east) {$)$};
+  \end{scope}}
+\begin{document}
+\color{qink}
+\begin{tikzpicture}[x=1cm, y=1cm, text=qink,
+  fam/.style={card, minimum width=4.5cm, minimum height=1.6cm},
+  pred/.style={card, minimum width=2.9cm, minimum height=1.3cm},
+  eq/.style={font=\footnotesize, inner sep=0pt},
+  on/.style={font=\scriptsize, text=qink, fill=qpanel, draw=qfaded,
+    line width=0.4pt, rounded corners=1pt, inner xsep=1.5pt, inner ysep=1.2pt,
+    minimum width=0.56cm, minimum height=0.36cm},
+  off/.style={on, text=qfaded, fill=white, draw=qline},
+  gone/.style={dev, draw=qfaded, densely dashed, text=qfaded},
+  glyph/.style={line width=0.7pt, qink},
+  bus/.style={line width=0.7pt, qink}]
+\def\xret{0}\def\xc{2.85}\def\xbus{5.6}\def\xf{8.3}\def\xp{12.6}\def\rail{14.75}
+\def\ya{1.85}\def\yb{0}\def\yc{-1.85}\def\ybot{-3.0}\def\ytop{3.15}
+\def\ym{1.42}\def\yr{-1.25}
+
+% ------------------------------------------------------- column kickers --
+\foreach \x/\k in {\xc/Model,\xf/Simulations,\xp/Predictions}
+  \node[kick] at (\x,\ytop) {\k};
+
+% ---------------------------------------------------------------- chip --
+\node[card, minimum width=4.3cm, minimum height=2.3cm] (chip) at (\xc,\ym) {};
+\node[dev] (d1) at (\xc-0.85,\ym+0.3) {$d$};
+\node[dev] (d2) at (\xc+0.85,\ym+0.3) {$d'$};
+\draw[edge] (d1)--(d2) node[glabel, midway, above=1pt] {$V_{dd'}$};
+\draw[cdrv, line width=0.6pt, -{Stealth[length=1.5mm, width=1.3mm]}]
+  (\xc-1.85,\ym+0.3)--(d1.west)
+  node[pos=0.45, above=1pt, font=\scriptsize, text=cdrv] {$u_l(t)$};
+\draw[qfaded, line width=0.6pt, decorate,
+  decoration={snake, amplitude=0.7pt, segment length=3.2pt, post length=1.6mm},
+  -{Stealth[length=1.5mm, width=1.3mm]}] (d1.south)--++(0,-0.45);
+\node[font=\scriptsize, text=qsoft, anchor=west] at (\xc-0.76,\ym-0.22) {$\gamma_k$};
+\draw[cint, line width=0.6pt, -{Stealth[length=1.5mm, width=1.3mm]}]
+  (d2.east)--(\xc+1.85,\ym+0.3) node[pos=0.55, above=1pt, glabel] {port};
+\triple{\ym-0.8}{t}{}
+% the parameters the parts carry
+\node[card, draw=qaccent, line width=0.6pt, rounded corners=1.5pt, inner sep=0pt,
+  minimum size=0.46cm, font=\small, text=qaccent] (theta) at (chip.north west) {$\theta$};
+
+% -------------------------------------------------------- reduced chip --
+\node[card, minimum width=4.3cm, minimum height=1.7cm] (red) at (\xc,\yr) {};
+\node[gone] (r1) at (\xc-0.85,\yr+0.3) {$d$};
+\node[dev] (r2) at (\xc+0.85,\yr+0.3) {$d'$};
+\draw[qline, line width=0.9pt, densely dashed] (r1)--(r2);
+\triple{\yr-0.47}{r}{'}
+\draw[flow, qmuted] (chip.south)--(red.north) node[midway, right=2pt, note] {reduce};
+
+% ------------------------------------------------------------ families --
+\draw[bus] (chip.east)--(\xbus,\ym);
+\draw[bus] (red.east)--(\xbus,\yr);
+\draw[bus, line cap=rect] (\xbus,\ya)--(\xbus,\yc);
+\foreach \y in {\ya,\yb,\yc} \draw[flow] (\xbus,\y)--(\xf-2.25,\y);
+\family{\ya}{Static spectra}{$H_0\,|m\rangle = E_m\,|m\rangle$}{off}{off}{on}{off}
+\family{\yb}{Pulse dynamics}
+  {$\dot\rho = -i\,[H_0 + u_lD_l,\, \rho] + \mathcal{D}[L]\,\rho$}{off}{on}{on}{on}
+\family{\yc}{Steady-state responses}{$b_{\mathrm{out}} = S\,b_{\mathrm{in}} + L$}{on}{on}{on}{off}
+
+% --------------------------------------------------------- predictions --
+\foreach \y/\n in {\ya/pa,\yb/pb,\yc/pc} {
+  \draw[flow] (\xf+2.25,\y)--(\xp-1.45,\y);
+  \node[pred] (\n) at (\xp,\y) {};
+}
+% dressed levels and one transition
+\begin{scope}[shift={(\xp-0.72,\ya)}]
+  \foreach \h in {-0.38,-0.03,0.21,0.38} \draw[glyph] (-0.5,\h)--(0.42,\h);
+  \draw[qsoft, line width=0.5pt, {Stealth[length=1.1mm,width=1mm]}-{Stealth[length=1.1mm,width=1mm]}]
+    (0.2,-0.36)--(0.2,-0.05);
+\end{scope}
+\node[font=\footnotesize, anchor=west] at (\xp+0.05,\ya) {$E_m(\theta)$};
+% a damped Rabi oscillation
+\begin{scope}[shift={(\xp-0.72,\yb)}]
+  \draw[hair] (-0.62,-0.38)--(0.62,-0.38);
+  \draw[glyph] plot[domain=-0.6:0.6, samples=90, variable=\u]
+    (\u,{-0.38+0.99*exp(-0.9*(\u+0.6))*(1-cos(540*(\u+0.6)/1.2))/2});
+\end{scope}
+\node[font=\footnotesize, anchor=west] at (\xp+0.05,\yb) {$\rho(t;\theta)$};
+% a reflection dip
+\begin{scope}[shift={(\xp-0.72,\yc)}]
+  \draw[hair] (-0.62,-0.38)--(0.62,-0.38);
+  \draw[glyph] plot[domain=-0.6:0.6, samples=90, variable=\u]
+    (\u,{0.32-0.62/(1+(\u/0.12)^2)});
+\end{scope}
+\node[font=\footnotesize, anchor=west] at (\xp+0.05,\yc) {$S_{pq}(\omega;\theta)$};
+
+% --------------------------------------------------------- derivatives --
+\foreach \y in {\ya,\yb,\yc} \draw[gradline] (\xp+1.45,\y)--(\rail,\y);
+\draw[grad, rounded corners=3pt]
+  (\rail,\ya)--(\rail,\ybot)--(\xret,\ybot)--(\xret,\ym+1.15)--(theta.west);
+\node[font=\scriptsize, text=qaccent, anchor=south] at (\xc,\ybot+0.04)
+  {derivatives $\partial y/\partial\theta$};
+\end{tikzpicture}
+\end{document}

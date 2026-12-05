@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import importlib.util
-import io
 import re
 import shutil
 import subprocess
@@ -20,6 +19,7 @@ import pytest
 from nbconvert.preprocessors import ExecutePreprocessor
 
 from tools.execute_markdown import execute_page
+from tools.readme_figures import readme_example
 from tools.sync_example_outputs import DEFAULT_PAIRS, GUIDE_PAIRS, render_cell_outputs
 
 
@@ -36,7 +36,6 @@ GUIDE_OUTPUT_RTOL = 1e-10
 GUIDE_OUTPUT_ATOL = 2e-9
 DYNAMIQS_NOTEBOOKS = {"gradients-and-fitting", "fluxonium-spectroscopy"}
 LOCAL_PATH_RE = re.compile(r"/Users/|/home/|/private/|/tmp/|[A-Za-z]:\\|site-packages")
-README_EXAMPLE_RE = re.compile(r"```python\n(.*?)\n```\n\n```text\n(.*?)\n```", re.DOTALL)
 README_FIGURE_RE = re.compile(r"https://docs\.quchip\.org/_static/readme/([\w.-]+\.png)")
 
 
@@ -137,15 +136,34 @@ def test_rendered_output_does_not_depend_on_stream_flushes() -> None:
     assert render_cell_outputs(split) == render_cell_outputs(whole)
 
 
-def test_readme_example_reproduces_its_output() -> None:
-    """The README chip prints the frequencies that the README shows."""
-    examples = README_EXAMPLE_RE.findall((ROOT / "README.md").read_text(encoding="utf-8"))
-    assert len(examples) == 1
-    code, expected = examples[0]
-    captured = io.StringIO()
-    with contextlib.redirect_stdout(captured):
-        exec(compile(code, str(ROOT / "README.md"), "exec"), {"__name__": "__readme__"})
-    _assert_output_matches(captured.getvalue(), expected)
+def test_readme_example_gives_the_values_of_its_figures() -> None:
+    """The README chip gives the splitting, reflection dips and final population of its figures."""
+    example = readme_example(derivatives=False)
+    chip, qubit, readout = (example[name] for name in ("chip", "qubit", "readout"))
+    transitions, probe = np.asarray(example["transitions"]), np.asarray(example["probe"])
+    reflection = [np.abs(np.asarray(example["s11"][level])) for level in (0, 1)]
+    # The qubit and the readout cross with a splitting of 2g.
+    np.testing.assert_allclose(np.min(transitions[:, 1] - transitions[:, 0]), 2 * 0.060, rtol=1e-9)
+    # The two dips are one dispersive shift apart, to within a step of the probe grid.
+    dips = [probe[trace.argmin()] for trace in reflection]
+    assert abs(dips[1] - dips[0] - float(chip.dispersive_shift(qubit, readout))) < probe[1] - probe[0]
+    # When these values change, redraw the README figures with tools/readme_figures.py.
+    np.testing.assert_allclose([trace.min() for trace in reflection], [0.87265122, 0.86078585], rtol=1e-6)
+    np.testing.assert_allclose(float(example["result"].population(qubit, 1)[-1]), 0.96685224, rtol=1e-6)
+
+
+@pytest.mark.validation
+def test_readme_derivatives_match_central_differences() -> None:
+    """The README derivatives equal central differences of its three predictions."""
+    pytest.importorskip("dynamiqs")
+    example = readme_example()
+    predictions, slopes = example["predictions"], np.asarray(example["slopes"])
+    # A 0.1 MHz step keeps the third-order error and the roundoff of the resonance below 1e-5.
+    coupling, step = 0.060, 1e-4
+    difference = (np.asarray(predictions(coupling + step)) - np.asarray(predictions(coupling - step))) / (2 * step)
+    np.testing.assert_allclose(difference, slopes, rtol=1e-4)
+    # When these values change, redraw the README figures with tools/readme_figures.py.
+    np.testing.assert_allclose(slopes, [-0.018901626, -148100.29, 0.21824544], rtol=1e-4)
 
 
 def test_readme_figures_are_current_copies_of_the_docs_figures() -> None:
