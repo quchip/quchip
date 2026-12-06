@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import warnings
+from copy import copy as shallow_copy
 from pathlib import Path
 
 import jupytext
@@ -16,6 +17,7 @@ import matplotlib
 import nbformat
 import numpy as np
 import pytest
+from matplotlib import font_manager, style
 from nbconvert.preprocessors import ExecutePreprocessor
 
 from tools.execute_markdown import execute_page
@@ -126,6 +128,16 @@ def test_committed_notebooks_show_no_warnings_or_local_paths() -> None:
             assert not stderr, f"{stem} code cell {index} writes to stderr:\n{stderr}"
             rendered = render_cell_outputs(cell)
             assert LOCAL_PATH_RE.search(rendered) is None, f"{stem} code cell {index} shows a local path"
+
+
+def test_docs_style_finds_a_font_that_ships_with_matplotlib(caplog) -> None:
+    """A font warning would enter the output of every replayed plot cell on a machine without STIX Two Text."""
+    manager = shallow_copy(font_manager.fontManager)
+    shipped = Path(matplotlib.get_data_path())
+    manager.ttflist = [font for font in manager.ttflist if shipped in Path(font.fname).parents]
+    with style.context(ROOT / "docs/_static/quchip.mplstyle"), caplog.at_level("WARNING", "matplotlib.font_manager"):
+        manager.findfont(font_manager.FontProperties(family=matplotlib.rcParams["font.family"]))
+    assert [record.getMessage() for record in caplog.records if record.name == "matplotlib.font_manager"] == []
 
 
 def test_rendered_output_does_not_depend_on_stream_flushes() -> None:
