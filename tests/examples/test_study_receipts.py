@@ -38,8 +38,8 @@ def test_fluxonium_model_reproduces_the_published_spectrum_and_readout() -> None
     assert receipt["readout_model_points"] == 351
     assert math.isclose(receipt["spectrum_median_absolute_error_mhz"], 1.5924, rel_tol=1.0e-3)
     assert math.isclose(receipt["spectrum_p95_absolute_error_mhz"], 6.0768, rel_tol=1.0e-3)
-    assert math.isclose(receipt["chi_rmse_mhz"], 0.7652, rel_tol=1.0e-3)
-    assert math.isclose(receipt["readout_frequency_rmse_mhz"], 1.0848, rel_tol=1.0e-3)
+    assert math.isclose(receipt["chi_rmse_mhz"], 0.7681, rel_tol=1.0e-3)
+    assert math.isclose(receipt["readout_frequency_rmse_mhz"], 1.0898, rel_tol=1.0e-3)
 
 
 def test_fluxonium_fit_recovers_the_circuit_energies_on_held_out_points() -> None:

@@ -226,9 +226,13 @@ deleted.
 ## Add the readout resonator
 
 The released model couples a resonator to the fluxonium oscillator coordinate
-$c$ through $g(ca^\dagger+c^\dagger a)$. `CouplingModel` is quchip's public
-extension point for defining that interaction without changing the device
-models.
+$c$ through $g(ca^\dagger+c^\dagger a)$, where $c$ is the lowering operator
+of the capacitive and inductive terms. quchip's `Fluxonium` puts the external
+flux in the inductive term,
+$E_L(\varphi+2\pi\Phi_{\mathrm{ext}}/\Phi_0)^2/2$, so $c$ contains the shifted
+phase and the coupling takes the flux as a parameter. `CouplingModel` is
+quchip's public extension point for defining that interaction without
+changing the device models.
 
 ```python
 class FluxoniumReadoutCoupling(CouplingModel):
@@ -236,13 +240,15 @@ class FluxoniumReadoutCoupling(CouplingModel):
 
     g: Scalar = parameter(unit="GHz")
     oscillator_length: Scalar = parameter(positive=True)
+    phi_ext: Scalar = parameter()
 
     def interaction(self, q, r, p):
         scale = np.sqrt(2.0)
-        lowering = q.phi * (1.0 / (p.oscillator_length * scale)) + (
+        inductive_phase = q.phi + (2.0 * np.pi * p.phi_ext) * q.I
+        lowering = inductive_phase * (1.0 / (p.oscillator_length * scale)) + (
             1j * p.oscillator_length / scale
         ) * q.charge
-        raising = q.phi * (1.0 / (p.oscillator_length * scale)) - (
+        raising = inductive_phase * (1.0 / (p.oscillator_length * scale)) - (
             1j * p.oscillator_length / scale
         ) * q.charge
         return p.g * (lowering * r.adag + raising * r.a)
@@ -250,8 +256,9 @@ class FluxoniumReadoutCoupling(CouplingModel):
 ```
 
 Use the published interaction with the fitted circuit parameters, and keep
-every coupling band with `Exact()`. Counter-rotating terms contribute
-strongly to the fluxonium's dispersive shift, and under `RWA()` the $\chi_Z$ RMSE
+every coupling band with `Exact()`. quchip's `RWA()` selects bands by level
+index, so on this uneven spectrum it drops the near-resonant bands of the
+$0\leftrightarrow2$ and $1\leftrightarrow3$ transitions, and the $\chi_Z$ RMSE
 against the data increases from 0.77 MHz to 1.42 MHz.
 
 ```python
@@ -272,6 +279,7 @@ paper_edge = FluxoniumReadoutCoupling(
     paper_readout,
     g=readout_coupling,
     oscillator_length=(8.0 * paper_E_C / paper_E_L) ** 0.25,
+    phi_ext=0.5,
     label="q-readout",
 )
 
@@ -304,10 +312,11 @@ measured_chi_mhz = measured_chi_all[readout_window]
 ```
 
 At each flux, ask the same chip for the two conditional readout frequencies.
+The flux goes to the fluxonium and to the coupling together.
 
 ```python
 def readout_observables(phi_ext):
-    point = paper_chip.with_params({"q.phi_ext": phi_ext})
+    point = paper_chip.with_params({"q.phi_ext": phi_ext, "q-readout.phi_ext": phi_ext})
     fr0 = float(point.freq("readout"))
     full_pull = float(point.dispersive_shift("q", "readout"))
     return fr0, fr0 + full_pull, -500.0 * full_pull
@@ -396,7 +405,7 @@ higher-level resonances in the dispersive shift.
 
 The paper operates at the sweet spot for idle and control, then pulses to
 $\Phi_{\mathrm{ext}}/\Phi_0=0.6567$ during readout. These two points give
-a compact numerical check against the values in the text, and both sets of
+a compact numerical comparison with the values in the text, and both sets of
 dispersive coefficients below use quchip's $\chi_Z$ convention.
 
 ```python
@@ -423,10 +432,14 @@ Sweet spot, flux 0.5:
   chi_Z paper -0.92 MHz, quchip -1.142 MHz
 Flux-pulsed readout, flux 0.6567:
   f01   paper 3.47 GHz, quchip 3.4802 GHz
-  chi_Z paper 1.09 MHz, quchip 1.135 MHz
+  chi_Z paper 1.09 MHz, quchip 1.134 MHz
 ```
 
 <!-- executed-output:end -->
+
+At the sweet spot, the model's $|\chi_Z|$ is 24% above the paper's value. The
+model gives nearly equal magnitudes at the two points, while the paper reports
+an increase of 18.5% at the pulsed point.
 
 <details>
 <summary>Numerical record</summary>
@@ -460,7 +473,7 @@ print(
 Output:
 
 ```text
-RESULT paper_statics={"chi_median_absolute_error_mhz":0.1767,"chi_rmse_mhz":0.7652,"readout_frequency_rmse_mhz":1.0848,"readout_model_points":351,"readout_points":151,"spectrum_median_absolute_error_mhz":1.5924,"spectrum_model_points":351,"spectrum_p95_absolute_error_mhz":6.0768,"spectrum_points":153}
+RESULT paper_statics={"chi_median_absolute_error_mhz":0.1885,"chi_rmse_mhz":0.7681,"readout_frequency_rmse_mhz":1.0898,"readout_model_points":351,"readout_points":151,"spectrum_median_absolute_error_mhz":1.5924,"spectrum_model_points":351,"spectrum_p95_absolute_error_mhz":6.0768,"spectrum_points":153}
 ```
 
 <!-- executed-output:end -->
