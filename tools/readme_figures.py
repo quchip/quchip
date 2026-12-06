@@ -118,7 +118,7 @@ def derivatives(example: dict[str, Any]) -> None:
         ("Dispersive shift", "Dispersive shift (MHz)", f"Slope ${1e3 * slopes[0]:+.1f}$ kHz per MHz"),
         ("Qubit lifetime", r"$T_1$ ($\mu$s)", f"Slope ${1e-3 * slopes[1]:+.0f}$ ns per MHz"),
         ("Population after the pulse", r"Population of $|1\rangle$",
-         fr"Slope ${1e-3 * slopes[2] / 10.0**exponent:+.1f}\times 10^{{{exponent}}}$ per MHz"),
+         fr"Slope ${1e-3 * slopes[2] / 10.0**exponent:+.1f}\times 10^{{{exponent}}}$ per MHz $\cdot$ fixed pulse"),
     )
     figure, axes = panels(3)
     for index, (axis, (title, label, subtitle)) in enumerate(zip(axes, titles)):

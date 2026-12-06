@@ -133,7 +133,7 @@ result = sequence.simulate(initial_state={qubit: 0})
 </picture>
 
 On the dynamiqs backend, JAX differentiates the three together, here with
-respect to the coupling:
+respect to the coupling at fixed pulse amplitude and carrier:
 
 ```python
 import jax
@@ -158,7 +158,7 @@ slopes = jax.jacrev(predictions)(0.060)
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://docs.quchip.org/_static/readme/readme_derivatives-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="https://docs.quchip.org/_static/readme/readme_derivatives.png">
-  <img src="https://docs.quchip.org/_static/readme/readme_derivatives.png" alt="The dispersive shift, the qubit lifetime, and the population after the pulse against the coupling, each with the tangent line that the derivative from the code above gives" width="1084">
+  <img src="https://docs.quchip.org/_static/readme/readme_derivatives.png" alt="The dispersive shift, the qubit lifetime, and the population after the fixed pulse against the coupling, each with the tangent line that the derivative from the code above gives" width="1084">
 </picture>
 
 [Your first chip](https://docs.quchip.org/get-started/first-chip) inspects a similar model's Hamiltonian and dropped terms, changes a parameter, and fits bare parameters to dressed targets.
