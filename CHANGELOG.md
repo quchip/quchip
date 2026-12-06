@@ -1265,8 +1265,8 @@ This file records notable user-visible changes to quchip.
 - Re-execute the example notebooks and guides against the current code. The
   transmon avoided crossing in example 01 now reports the RWA splitting of
   3.99 MHz, which agrees with second-order theory to 0.3%. The fluxonium
-  readout comparison uses `Exact()`, because counter-rotating terms contribute
-  strongly to its dispersive shift.
+  readout comparison uses `Exact()`, because `RWA()` selects bands by level
+  index and drops near-resonant bands of the fluxonium's uneven spectrum.
   ([#88](https://github.com/quchip/quchip/pull/88))
 
 - `PHYSICS.md` §4.2 describes result frames and dressed label targets, §6.5
