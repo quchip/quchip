@@ -34,7 +34,7 @@ reports the dimensions and the proof or the fallback reason. Under
 most `K` excitations, an explicit approximation that the same record reports.
 QuTiP stores the operators of the compact space as CSR matrices. dynamiqs
 stores each one as a dense array of the compact dimension, and quchip raises
-`MemoryError` before it allocates an array that does not fit.
+`MemoryError` when its estimate of such an array exceeds the available memory.
 The [model reduction guide](../guides/model-reduction.md#use-an-exact-excitation-space)
 solves a 24-transmon ring in its exact space and compares a cutoff with the
 full solve.

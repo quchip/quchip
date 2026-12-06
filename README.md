@@ -101,8 +101,8 @@ transitions = energies[:, 1:] - energies[:, :1]
   <img src="https://docs.quchip.org/_static/readme/readme_spectrum.png" alt="The two lowest transitions of the chip against the bare qubit frequency, with an avoided crossing where the qubit meets the readout" width="542">
 </picture>
 
-Probe the port for the steady-state response, with the qubit in |0⟩ and in
-|1⟩:
+Probe the port for the steady-state response to a weak probe, with the qubit
+held in |0⟩ and in |1⟩:
 
 ```python
 probe = np.linspace(6.798, 6.805, 351)
@@ -194,7 +194,7 @@ The spectra, pulses, model reduction and gradients guides are also Jupyter noteb
   <img src="https://docs.quchip.org/_static/readme/quchip_model.png" alt="A chip and a reduced chip feed static spectra, pulse dynamics, and steady-state responses, and derivatives run from the predictions back to the chip's parameters" width="1084">
 </picture>
 
-From the parts of a chip, quchip builds the triple (S, L, H) of the SLH formalism: a Hamiltonian H, coupling operators L to its external channels, and a scattering matrix S between those channels. H is H₀ for the undriven chip plus a drive term for each control line. Each family of simulations uses only the filled entries under its equation, and the probe of a steady-state response enters through L. A reduction returns a smaller chip in the same parameters θ, and derivatives run from the predictions back to θ. By default, quchip applies the rotating-wave approximation and records each term that it drops.
+From the parts of a chip, quchip builds the triple (S, L, H) of the SLH formalism: a Hamiltonian H, coupling operators L to its external channels, and a direct scattering matrix S between those channels. H is H₀ for the undriven chip plus a drive term for each control line. Each family of simulations uses only the filled entries under its equation, and the probe of a steady-state response enters through L. A reduction returns a smaller chip in the same parameters θ, and derivatives run from the predictions back to θ. By default, quchip applies the rotating-wave approximation and records each term that it drops.
 
 quchip runs time evolution on QuTiP, the default backend, or on dynamiqs, the JAX backend, and the [backend guide](https://docs.quchip.org/reference/backends-and-solvers.html) compares the two. It also exchanges selected device and composite models with scqubits and runs qutip-qip circuits on a chip's calibrated gates. The [physics guide](https://docs.quchip.org/physics) documents the implemented conventions and approximations.
 

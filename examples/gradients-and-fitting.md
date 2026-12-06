@@ -258,8 +258,8 @@ One unit in the perturbation vector means $1\%$ in pulse amplitude, $1\%$ in
 the Gaussian parameter $N_\sigma$, or $1$ MHz in pulse detuning. quchip defines
 $\sigma=\mathrm{duration}/(2N_\sigma)$, so increasing $N_\sigma$ by $1\%$
 narrows the physical Gaussian width by approximately $1\%$. The derivatives
-predict changes in final population on these three scales. `jax.value_and_grad`
-returns the population and its derivatives together.
+give the first-order changes in final population on these three scales.
+`jax.value_and_grad` returns the population and its derivatives together.
 
 ```python
 parameter_paths = ("pulse.0.amplitude", "pulse.0.sigmas", "pulse.0.freq")
@@ -306,7 +306,10 @@ Change per unit of pulse.0.freq: +3.378e-03
 <!-- executed-output:end -->
 
 At this operating point, increasing amplitude or detuning raises the
-final population, and a narrower Gaussian lowers it.
+final population, and a narrower Gaussian lowers it. The slopes are local: a
+full step of $+1$ MHz in detuning changes the population by
+$+1.5\times10^{-3}$, less than half of the first-order value, because the
+population has its maximum near that detuning.
 
 <details>
 <summary>Plotting code</summary>
@@ -336,7 +339,7 @@ plt.show()
 :width: 720px
 :alt: Final excited-state population sensitivities to amplitude, pulse width and detuning.
 
-Each bar predicts the population change for the perturbation named on its axis.
+Each bar is the first-order population change for the perturbation named on its axis.
 ```
 
 <details>
@@ -432,7 +435,11 @@ Jacobian, one row for each experiment, columns ('q.freq', 'amplitude scale', 'ca
 <!-- executed-output:end -->
 
 Use the Jacobian to see which experiment constrains each parameter, and
-the loss gradient for an optimization step.
+the loss gradient for an optimization step. The first and third columns are
+equal and opposite, because each population depends on `q.freq` and on the
+carrier only through their difference. The Jacobian therefore has rank two:
+these experiments constrain the amplitude scale and the detuning, and
+separating the two frequencies needs an independent frequency reference.
 
 <details>
 <summary>Numerical checks</summary>
@@ -449,10 +456,10 @@ assert multi_jacobian.shape == (len(experiments), len(shared_names))
 
 ## Gradient assumptions and limits
 
-The traced calculation keeps the device graph, Hilbert-space dimensions, and
-RWA band selection fixed. dynamiqs supports this automatic-differentiation
-path. QuTiP remains available for ordinary solves and sweeps but does not
-give gradients. Near degenerate subspaces, be careful with eigenvector
+The traced calculation keeps the device graph and Hilbert-space dimensions
+fixed, and it uses the RWA band selection of the point where it is evaluated.
+dynamiqs supports this automatic-differentiation path. QuTiP remains
+available for ordinary solves and sweeps but does not give gradients. Near degenerate subspaces, be careful with eigenvector
 derivatives. Devices that are diagonal by construction, such as
 `DuffingTransmon`, keep the level order that the device defines under tracing. A traced
 call raises when its values put those levels out of energy order, for example

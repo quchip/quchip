@@ -195,7 +195,7 @@ more $q_1$-like dressed transition, and black the more $q_2$-like one. At the
 crossing, the branch separation is $2J\approx4.0$ MHz. Second-order
 dispersive perturbation theory gives $4.0$ MHz, and the two agree to 0.3%. The
 RWA drops the counter-rotating coupling bands, and with `Exact()` their
-Bloch–Siegert shift raises the splitting to approximately 4.4 MHz.
+contribution to the exchange raises the splitting to approximately 4.4 MHz.
 
 The lower panel shows why a bare-state label needs care at the crossing: its
 assignment weight decreases to approximately one half as the two excitations

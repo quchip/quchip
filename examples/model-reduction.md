@@ -476,8 +476,8 @@ state without building the 3²⁴-state product space. Without
 `dressed=False`, the label names a dressed eigenstate. The one-excitation
 eigenstates of the identical ring extend around it, so that state would keep
 constant populations, and quchip warns about its small assignment overlap.
-For the same reason, the default rotating frame has no dressed frequency for
-each transmon, so the ring sets `frame="lab"`.
+For the same reason, the default rotating frame finds no dressed frequency
+that belongs to one transmon, so the ring sets `frame="lab"`.
 
 ```python
 ring_size = 24

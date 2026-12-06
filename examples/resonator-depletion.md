@@ -102,7 +102,7 @@ on the readout timescale.
 ## Design the two pulses
 
 Both pulses start at 100 ns and use the same carrier and hold amplitude
-(in √photons/ns). The square pulse stops at 900 ns, and CLEAR uses two
+(in `sqrt(photons/ns)`). The square pulse stops at 900 ns, and CLEAR uses two
 loading segments, a hold, and then two depletion segments that end at
 1300 ns. A negative amplitude is a π phase reversal. These five coefficients are a
 weak-drive starting design for this circuit, so retune them if you change

@@ -296,7 +296,7 @@ increases the fluctuation level but does not change this curve.
 
 ## Read the resonances from the poles
 
-`vna.resonances()` gives the poles of the same small-signal response, without
+`vna.resonances()` gives the poles of the chip's small-signal dynamics, without
 a fit. Each pole has a lab-frame frequency, a linewidth κ, and a weight on
 each mode, and `dominant` names the mode with the largest weight. κ is the full
 width at half maximum of the pole's own Lorentzian in power. A measured dip
@@ -557,10 +557,10 @@ readout at 6.50075 GHz, |r1 - r0| = 1.61
 qubit T1 through the resonators = 15.4 us
 ```
 
-The qubit pulls r2 by ±5.4 MHz. The full pull of 10.9 MHz is approximately
-equal to the r2 linewidth, so the two reflections are almost opposite near
+The qubit pulls r2 by ±5.4 MHz. The two dips are 10.9 MHz apart, approximately
+the r2 linewidth, so the two reflections are almost opposite near
 the midpoint of the dips. A two-level qubit gives this pull of ±g²/Δ. A
-transmon with α = −0.2 GHz at the same detuning gives a full pull of only
+transmon with α = −0.2 GHz at the same detuning separates them by only
 about 1.3 MHz, because its second excited state partly cancels the shift.
 
 The qubit decays through the resonator modes, mostly into the internal loss

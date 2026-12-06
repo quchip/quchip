@@ -1955,7 +1955,7 @@ Sources: [`quchip/chip/chip.py`](https://github.com/quchip/quchip/blob/main/quch
 `chip.approximation` keeps, assigns bare product states to dressed eigenstates
 by overlap, and stores a `DressedResult` with:
 
-- eigenvalues, with eigenstates computed only when they are read
+- eigenvalues, with the backend objects of the eigenstates built only when they are read
 - bare-to-dressed state assignments and the assigned eigenvalue for each bare label
 - assignment overlaps and labels below the requested overlap threshold
 - the dressed eigenvector matrix used by dressed-basis analysis
@@ -3268,9 +3268,9 @@ solver's (default `1e-6`) and `max|f''|` estimated from second differences of
 the samples. The rate is never below 40 points/ns. For a Gaussian,
 `max|f''| / max|f| = 1/σ²`, so `h = σ sqrt(8 rtol)`. A window that would need
 more than 2,000,000 samples uses the exact envelope as a Python callable
-instead, and quchip warns. A Gaussian that spans ±3σ needs about 2.1 million
-samples at `rtol = 1e-12`, whatever its duration, and a flat 60 μs window
-needs 2.4 million at the base rate. Under JAX tracing of the times, QuTiP
+instead, and quchip warns. At `rtol = 1e-12`, the step `σ sqrt(8 rtol)` gives
+about 2.1 million samples for a Gaussian that spans ±3σ, and a flat 60 μs
+window needs 2.4 million at the base rate. Under JAX tracing of the times, QuTiP
 also uses the callable.
 
 ## 13. JAX traceability boundaries

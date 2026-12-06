@@ -218,7 +218,7 @@ detuned = sequence.schedule(
 
 `detuning` is a carrier offset in GHz, referenced to the pulse start. The
 pulse then has the same form in the frame at `freq` for every start time, so a
-detuned calibrated gate keeps its rotation axis when it moves. A carrier at
+detuned calibrated gate keeps its rotation axis in that frame when it moves. A carrier at
 `freq = f + δ` is a fixed oscillator instead. `pulse.<i>.detuning` rebinds,
 sweeps and differentiates like `freq`, also on a pulse scheduled without one.
 
