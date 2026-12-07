@@ -49,14 +49,13 @@ needs no `dress()` call first.
 
 Dressed calculations and default solves use the same `chip.approximation`,
 whose default `RWA()` drops the counter-rotating bands in both, and a chip
-built with `approximation=Exact()` keeps them. A chip with a `Fluxonium` or
-an `EigenbasisDevice` that sets no approximation uses `Exact()` for the whole
-chip, because `RWA()` selects bands by level index and the level index of
-these devices is not an excitation number. It warns with that choice as soon
-as it has a coupling, a drive line, a port network or effective terms. Dressed
-calculations always use the lab frame. Pulse solves on a chip without a frame,
-such as this one, use the rotating frame and warn with that choice. Pass
-`frame=` to `Chip()` to choose a frame. If a solve overrides the
+built with `approximation=Exact()` keeps them. `RWA()` selects bands by level
+index, which is not an excitation number on a `Fluxonium` or an
+`EigenbasisDevice`. A chip with such a device that sets no approximation warns
+as soon as it has a coupling, a drive line, a port network or effective terms.
+Dressed calculations always use the lab frame. Pulse solves on a chip without
+a frame, such as this one, use the rotating frame and warn with that choice.
+Pass `frame=` to `Chip()` to choose a frame. If a solve overrides the
 approximation, use the same choice for its carrier and state preparation.
 `chip.resolve(frame="lab", approximation=...)` gives a snapshot whose
 `dress()` returns the corresponding eigensystem.
@@ -490,10 +489,10 @@ for checks on derivatives.
 ## Filter warnings
 
 quchip warnings are `QuchipWarning`s in two groups. `AutoChoiceWarning` tells
-you which frame, approximation, carrier, cutoff or fallback quchip chose for
-you. Pass the setting explicitly to remove it. `AccuracyWarning` tells you
-that a result can be inaccurate, for example because of a truncation, an
-approximation or a weak fit. Renamed APIs keep `DeprecationWarning`.
+you which frame, carrier, cutoff or fallback quchip chose for you. Pass the
+setting explicitly to remove it. `AccuracyWarning` tells you that a result can
+be inaccurate, for example because of a truncation, an approximation or a weak
+fit. Renamed APIs keep `DeprecationWarning`.
 
 ```python
 import warnings

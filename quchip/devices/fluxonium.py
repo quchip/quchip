@@ -24,12 +24,11 @@ class Fluxonium(DeviceModel):
     :math:`4E_C n^2 + E_L(\varphi+2\pi\varphi_{ext})^2/2
     -E_J\cos\varphi` in ordinary GHz.
 
-    The energy-level index of this uneven spectrum is not an excitation
-    number, so a chip with a fluxonium that sets no approximation uses
-    ``Exact()``. ``RWA()`` keeps bands whose energy-level index weights sum to
-    zero, so it can discard near-resonant transitions of a fluxonium. Compare
-    it with ``Exact()``, or list every band to keep in
-    ``RWA(keep_bands=...)``, which replaces the default selection.
+    The chip's default ``RWA()`` keeps bands whose energy-level index weights
+    sum to zero, so it can discard near-resonant transitions of this uneven
+    spectrum. Compare with ``Exact()``, or list every band to keep in
+    ``RWA(keep_bands=...)``, which replaces the default selection. A chip with
+    a fluxonium that sets no approximation warns about this default.
 
     Parameters
     ----------
@@ -83,7 +82,7 @@ class Fluxonium(DeviceModel):
     )
     computational = True
     requires_projection_levels: ClassVar[bool] = True
-    levels_count_excitations: ClassVar[bool] = False
+    _levels_count_excitations: ClassVar[bool] = False
     structural_setting_names = (
         "num_basis",
         "phi_max",

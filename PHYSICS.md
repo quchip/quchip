@@ -354,8 +354,8 @@ dressed ground state `|G>` of a model with counter-rotating bands. A resonator
 loss `κ` then acts on `|G>` at the rate `κ ||a|G>||²` and excites the chip, so
 a stationary state is accurate only when the devices relax much faster than
 this rate. For a fluxonium with `E_C = 1`, `E_J = 4` and `E_L = 1` GHz at
-half flux, coupled with `g = 0.05` GHz to a 5 GHz resonator with
-`κ = 0.01` 1/ns, the rate is `4.4e-8` 1/ns. With no relaxation channel on the
+half flux, coupled capacitively with `g = 0.05` GHz to a 5 GHz resonator with
+`κ = 0.01` 1/ns, the rate is `4.5e-8` 1/ns. With no relaxation channel on the
 fluxonium, the stationary state then holds about half of its population in
 `|G>`.
 
@@ -1006,23 +1006,21 @@ owns the carrier, so every envelope supports it.
 
 Sources: [`quchip/approximations.py`](https://github.com/quchip/quchip/blob/main/quchip/approximations.py), [`quchip/engine/approximations.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/approximations.py)
 
-The chip owns one approximation strategy. `Exact()` keeps every term
+The chip owns one explicit approximation strategy. `Exact()` keeps every term
 of the finite-dimensional Hamiltonian as defined. `RWA()` applies the engine's
 first-order structural rotating-wave reduction to static interactions and
 scheduled drives. Devices, couplings and drives have no RWA policy of their
 own.
 
-A chip that sets no approximation chooses one when it is built. It uses
-`RWA()` when the energy-level index of each device is an excitation number,
-and `Exact()` otherwise. A device class states this as
-`levels_count_excitations`, which is true for the Fock devices and for
-`ChargeBasisTransmon`, and false for `Fluxonium` and for `EigenbasisDevice`,
-whose spectrum is arbitrary. The strategy holds for the whole chip, so one
-such device also keeps the counter-rotating bands between the other devices.
-When the chip chooses `Exact()`, it warns with an `AutoChoiceWarning` as soon
-as it has a coupling, a drive line, a port network or effective terms. Clones,
-rebound copies, partitions, reductions and saved chips keep the chosen
-strategy.
+A chip that sets no approximation uses `RWA()`. quchip takes the energy-level
+index as an excitation number for the Fock devices and for
+`ChargeBasisTransmon`, and not for `Fluxonium` or for `EigenbasisDevice`,
+whose spectrum is arbitrary. On these two devices the selection by index can
+drop bands that are not small. A chip with such a device that uses the default
+warns with an `AccuracyWarning` as soon as it has a coupling, a drive line, a
+port network or effective terms, and an explicit `approximation` removes the
+warning. Clones, rebound copies, partitions and reductions of a chip that
+warned do not warn again.
 
 `Chip.unresolved_hamiltonian()` keeps the static interaction as defined. Engine
 assembly band-decomposes each interaction and applies the strategy, and

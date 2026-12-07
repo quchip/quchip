@@ -169,9 +169,6 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     * :meth:`to_dict` / :meth:`from_dict`: for extra parameters.
     * :attr:`computational`: ``True`` if the device represents a computational
       qubit (default ``False``).
-    * :attr:`levels_count_excitations`: ``False`` if the energy-level index is
-      not an excitation number (default ``True``). A chip with such a device
-      uses ``Exact()`` when it sets no approximation.
 
     See the module docstring for the full set of rules.
     """
@@ -218,12 +215,11 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     projection_levels: int | None = None
     requires_projection_levels: ClassVar[bool] = False
 
-    #: Whether the energy-level index is an excitation number: the operators
-    #: that couple the device connect neighbouring levels, as on an oscillator
-    #: or a transmon. ``RWA()`` selects bands by this index, so a chip that
-    #: sets no approximation uses ``RWA()`` when this holds for each of its
-    #: devices, and ``Exact()`` otherwise.
-    levels_count_excitations: ClassVar[bool] = True
+    # Whether the energy-level index is an excitation number: the operators
+    # that couple the device connect neighbouring levels, as on an oscillator
+    # or a transmon. RWA() selects bands by this index, so a chip that uses
+    # RWA() by default warns when this does not hold for one of its devices.
+    _levels_count_excitations: ClassVar[bool] = True
 
     def __init__(
         self,

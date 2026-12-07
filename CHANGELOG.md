@@ -10,27 +10,18 @@ This file records notable user-visible changes to quchip.
 
 #### Changes and migration
 
-- A chip that sets no approximation now chooses it from its devices.
-  `Chip(approximation=None)`, the new default, uses `Exact()` when the
-  energy-level index of a device is not an excitation number, and `RWA()`
-  otherwise. `Fluxonium` and `EigenbasisDevice` are the shipped devices of
-  that kind: `RWA()` selects bands by level index, so in a coupling to an
-  oscillator it dropped their bands between levels that are not neighbours.
-  The choice holds for the whole chip, including the couplings between its
-  other devices and both rotating parts of a real drive. When the chip chooses
-  `Exact()`, it warns with an `AutoChoiceWarning` as soon as it has a
-  coupling, a drive line, a port network or effective terms. With these bands
-  a model can lose the conservation of the excitation number, as a
-  capacitively coupled fluxonium does. `analyze_dispersive_readout()` and the
-  conditional VNA response need a conserving model, which such a chip no
-  longer has by default, and `approximation=RWA()` selects the earlier model
-  for them. Loss channels stay local under `Exact()`, so a lowering loss also
-  excites the chip at a small rate, and a stationary state is accurate only
-  when the devices relax much faster than that rate (`PHYSICS.md`, section
-  3.3). A custom device states the same fact with
-  `levels_count_excitations = False`.
-  `RWA()`, explicit approximations, saved chips and chips without such a
-  device are unchanged.
+- A chip that sets no approximation and holds a `Fluxonium` or an
+  `EigenbasisDevice` now warns with an `AccuracyWarning` as soon as it has a
+  coupling, a drive line, a port network or effective terms. The default
+  `RWA()` selects bands by energy-level index, which is not an excitation
+  number on these devices, so it can drop bands that are not small. For a
+  fluxonium with `E_C = 1`, `E_J = 4` and `E_L = 1` GHz at half flux, coupled
+  capacitively with `g = 0.05` GHz to a 5 GHz resonator, the resonator pull
+  is 0.49 MHz under `RWA()` and 0.63 MHz under `Exact()`. No result changes:
+  `Chip(approximation=None)` is the new default and uses `RWA()`. Compare with
+  `approximation=Exact()`, which keeps every band, or pass
+  `approximation=RWA()` to keep the default without the warning. A saved chip
+  states its approximation and does not warn.
   ([#244](https://github.com/quchip/quchip/pull/244))
 - `FockSpace.matrix()`, `ChargeSpace.matrix()` and `PhaseGridSpace.matrix()` build on the host and
   return read-only NumPy arrays (JAX arrays for a traced phase-grid `extent`). Use `jnp.asarray(...)` where

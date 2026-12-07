@@ -7,7 +7,7 @@ from quchip.approximations import RWA, Exact
 import numpy as np
 import pytest
 
-from quchip import (AutoChoiceWarning, Chip, Coupling, CrossKerr, DuffingTransmon, Fluxonium, QuantumSequence,
+from quchip import (AccuracyWarning, Chip, Coupling, CrossKerr, DuffingTransmon, Fluxonium, QuantumSequence,
                     Resonator, simulate)
 from quchip.declarative import CouplingModel, Scalar, parameter
 
@@ -175,8 +175,8 @@ def test_fluxonium_dense_charge_coupling_assembles_hermitian():
     assert len(problem.engine_result.dropped_terms) > 0
 
 
-def test_default_fluxonium_chip_has_the_spectrum_of_the_full_charge_coupling():
-    """A fluxonium chip that sets no approximation keeps every band of ``g n (a + a†)``, and ``RWA()`` does not."""
+def test_exact_fluxonium_chip_has_the_spectrum_of_the_full_charge_coupling():
+    """A fluxonium chip under ``Exact()`` keeps every band of ``g n (a + a†)``, and the default ``RWA()`` warns."""
     def build(**options):
         fl = Fluxonium(E_C=1.0, E_J=4.0, E_L=1.0, phi_ext=0.5, levels=5, basis="eigen", label="fl")
         rr = Resonator(freq=5.0, levels=4, label="rr")
@@ -186,8 +186,7 @@ def test_default_fluxonium_chip_has_the_spectrum_of_the_full_charge_coupling():
 
         return Chip([fl, rr], [Coupling(fl, rr, g=0.05, interaction=charge_coupling, label="flc")], **options), fl, rr
 
-    with pytest.warns(AutoChoiceWarning, match=r"Fluxonium.*Exact\(\)"):
-        chip, fl, rr = build()
+    chip, fl, rr = build(approximation=Exact())
 
     # The reference uses the isolated fluxonium alone: its energies, and its charge operator in its energy basis.
     vectors = np.asarray(fl.eigenvectors())
@@ -206,5 +205,6 @@ def test_default_fluxonium_chip_has_the_spectrum_of_the_full_charge_coupling():
     pull = dressed(1, 1) - dressed(1, 0) - dressed(0, 1) + dressed(0, 0)
     assert float(chip.dispersive_shift(fl, rr)) == pytest.approx(pull, abs=1e-10)
     assert pull == pytest.approx(0.63141e-3, abs=1e-8)
-    rwa_chip, rwa_fl, rwa_rr = build(approximation=RWA())
-    assert float(rwa_chip.dispersive_shift(rwa_fl, rwa_rr)) == pytest.approx(0.49175e-3, abs=1e-8)
+    with pytest.warns(AccuracyWarning, match=r"uses RWA\(\).*Fluxonium.*approximation=Exact\(\)"):
+        default_chip, default_fl, default_rr = build()
+    assert float(default_chip.dispersive_shift(default_fl, default_rr)) == pytest.approx(0.49175e-3, abs=1e-8)

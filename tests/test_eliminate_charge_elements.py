@@ -21,12 +21,12 @@ _BUSES = {
 }
 
 
-def _bus_chip(partner, bus="resonator", effective_terms=(), approximation=None):
+def _bus_chip(partner, bus="resonator", effective_terms=()):
     a = DuffingTransmon(freq=5., anharmonicity=-.25, levels=3, label="a")
     b = _PARTNERS[partner]()
     mode = _BUSES[bus]()
     couplings = [Capacitive(a, mode, g=.06, label="a_bus"), Capacitive(b, mode, g=.06, label="b_bus")]
-    return Chip([a, b, mode], couplings, effective_terms=effective_terms, approximation=approximation)
+    return Chip([a, b, mode], couplings, effective_terms=effective_terms, approximation=RWA())
 
 
 def _element(chip, row, column):
@@ -83,14 +83,13 @@ def test_flux_gain_is_the_coupler_frequency_derivative_of_the_edge_strength():
     The fluxonium's charge element is imaginary, and the charge-basis coupler's is not 1.
     """
     partner, bus = "fluxonium", "charge_basis"
-    # dJ_domega_c is the derivative of the rotating-wave exchange, and a chip with a fluxonium does not choose RWA().
-    base = _bus_chip(partner, bus, approximation=RWA())
+    base = _bus_chip(partner, bus)
     vector = np.asarray(base.resolve(frame="lab").bases["bus"].energy_vectors)[:, 1]
 
     def exchange(shift):
         # Raise only the coupler's first excited level: its charge elements stay fixed.
         terms = EffectiveTerms(("bus",), (vector.size,), shift * np.outer(vector, vector.conj()), label="shift")
-        return eliminate(_bus_chip(partner, bus, (terms,), RWA()), "bus").effective_params["exchange"]
+        return eliminate(_bus_chip(partner, bus, (terms,)), "bus").effective_params["exchange"]
 
     step = 1e-4
     derivative = (float(exchange(step)["j_eff"]) - float(exchange(-step)["j_eff"])) / (2 * step)
