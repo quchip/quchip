@@ -311,6 +311,9 @@ class Chip:
         if control_equipment is not None:
             _require_unique_drive_labels(control_equipment.lines)
         self._control_equipment = control_equipment
+        if approximation is None:
+            # Before the couplings bind their devices, so that a warning raised as an error leaves them unbound.
+            self._warn_default_rwa()
         self._analysis = ChipAnalysis(self)
 
         for coupling in self._couplings:
@@ -336,17 +339,18 @@ class Chip:
 
         if frame is not None:
             self.set_frame(frame)
-        if approximation is None:
-            self._warn_default_rwa()
 
     def _warn_default_rwa(self) -> None:
         """Warn when the default ``RWA()`` filters an interaction by a level index that need not count excitations.
 
-        ``RWA()`` filters the bands of a coupling, and of a device modulation
-        that the coordinate map of effective terms spreads over two devices.
-        It keeps every band of a single-device drive and of a port.
+        ``RWA()`` filters the bands of a coupling, of a line that drives a
+        coupling, and of a device modulation that the coordinate map of
+        effective terms spreads over two devices. It keeps every band of a
+        single-device drive and does not filter the operator of a port.
         """
-        if not (self._couplings or self._effective_terms):
+        lines = () if self._control_equipment is None else self._control_equipment.lines
+        # The constructor accepts a line that drives a coupling which the chip does not list.
+        if not (self._couplings or self._effective_terms or any(isinstance(line, CouplingDrive) for line in lines)):
             return
         types = dict.fromkeys(type(device).__name__ for device in self._devices
                               if not device._levels_count_excitations)

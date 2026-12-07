@@ -6,9 +6,9 @@ import warnings
 import numpy as np
 import pytest
 
-from quchip import (AccuracyWarning, Capacitive, ChargeBasisTransmon, ChargeDrive, Chip, CosineCoefficient,
-                    DuffingTransmon, EffectiveTerms, EigenbasisDevice, Exact, Fluxonium, PortNetwork, RWA, Resonator,
-                    TimeDependentTerm, eliminate)
+from quchip import (AccuracyWarning, Capacitive, ChargeBasisTransmon, ChargeDrive, Chip, ControlEquipment,
+                    CosineCoefficient, DuffingTransmon, EffectiveTerms, EigenbasisDevice, Exact, Fluxonium,
+                    ParametricDrive, PortNetwork, RWA, Resonator, TimeDependentTerm, TunableCapacitive, eliminate)
 from quchip.chip.effective import OperatorProjection
 
 pytestmark = pytest.mark.unit
@@ -112,6 +112,33 @@ def test_effective_terms_bring_the_warning():
     assert len(texts) == 1 and "Modulated" in texts[0]
     assert {term.band_weights for term in chip.resolve().dropped_terms} == {(-1, -1), (1, 1)}
     assert build(approximation=Exact()).resolve().dropped_terms == ()
+
+
+def test_a_line_that_drives_an_unlisted_coupling_brings_the_warning():
+    """The constructor accepts a pump on a coupling that the chip does not list, and RWA() filters its bands."""
+    def build():
+        q = EigenbasisDevice([0.0, 2.0, 5.0], charge_operator=[[0, 0, 1], [0, 0, 0], [1, 0, 0]], label="q")
+        r = Resonator(freq=5.0, levels=2, label="r")
+        pump = ParametricDrive(TunableCapacitive(q, r, g_0=0.0, label="tc"), label="pump")
+        return Chip([q, r], control_equipment=ControlEquipment([pump]))
+
+    chip, texts = _default_warnings(build)
+    assert chip.couplings == () and len(texts) == 1
+
+
+def test_the_warning_as_an_error_leaves_a_coupling_unbound():
+    """The chip warns before it binds a coupling that is defined by labels, so new devices can still take it."""
+    coupling = Capacitive("f", "r", g=0.05, label="fr")
+
+    def devices():
+        return [_fluxonium(), Resonator(freq=5.0, levels=3, label="r")]
+
+    for _ in range(2):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", AccuracyWarning)
+            with pytest.raises(AccuracyWarning, match="sets no approximation"):
+                Chip(devices(), [coupling])
+    assert Chip(devices(), [coupling], approximation=RWA()).coupling("fr") is coupling
 
 
 def test_copies_of_a_chip_that_warned_do_not_warn_again():

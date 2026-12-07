@@ -351,10 +351,10 @@ retains Hamiltonian terms but does not derive global dressed dissipators, and
 local dissipation can fail in ultrastrong coupling ([Beaudoin et al.][beaudoin]).
 A lowering loss channel need not annihilate the dressed ground state `|G>`
 when counter-rotating bands dress it, at any coupling strength. A resonator
-loss `κ` then takes population out of `|G>` at the rate
-`κ (<a†a> - |<a>|²)`, with both averages in `|G>`. The stationary state
-depends on this rate and on the rates that return the population to `|G>`, so
-it is accurate only when the devices relax much faster than this rate. For a
+loss `κ` then takes population out of a chip in `|G>` at the rate
+`κ (<a†a> - |<a>|²)`, with both averages in `|G>`. The stationary population
+of `|G>` depends on how fast the populated dressed states return to it, and
+it stays close to one when they return much faster than this rate. For a
 fluxonium with `E_C = 1`, `E_J = 4` and `E_L = 1` GHz at half flux, coupled
 capacitively with `g = 0.05` GHz to a 5 GHz resonator with `κ = 0.01` 1/ns,
 the rate is `4.5e-8` 1/ns. With no relaxation channel on the fluxonium, the
@@ -1021,10 +1021,9 @@ spectrum is arbitrary, the energy-level index need not count excitations, so
 the rule can discard near-resonant exchange. A chip with one of these devices
 that sets no approximation warns with an `AccuracyWarning` when it has a
 coupling or effective terms, and an explicit `approximation` removes the
-warning. For a single-device drive, `RWA()` keeps every operator band with its
-co-rotating carrier part, and it does not filter the operator of a port, so a
-drive line or a port network alone does not bring the warning. Copies of the
-chip do not warn.
+warning. `RWA()` keeps every operator band of a single-device drive and does
+not filter the operator of a port, so a drive line on a device or a port
+network alone does not bring the warning. Copies of the chip do not warn.
 
 `Chip.unresolved_hamiltonian()` keeps the static interaction as defined. Engine
 assembly band-decomposes each interaction and applies the strategy, and
