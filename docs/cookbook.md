@@ -49,16 +49,15 @@ needs no `dress()` call first.
 
 Dressed calculations and default solves use the same `chip.approximation`,
 whose default `RWA()` drops the counter-rotating bands in both, and a chip
-built with `approximation=Exact()` keeps them. `RWA()` selects bands by level
-index, which is not an excitation number on a `Fluxonium` or an
-`EigenbasisDevice`. A chip with such a device that sets no approximation warns
-as soon as it has a coupling, a drive line, a port network or effective terms.
-Dressed calculations always use the lab frame. Pulse solves on a chip without
-a frame, such as this one, use the rotating frame and warn with that choice.
-Pass `frame=` to `Chip()` to choose a frame. If a solve overrides the
-approximation, use the same choice for its carrier and state preparation.
-`chip.resolve(frame="lab", approximation=...)` gives a snapshot whose
-`dress()` returns the corresponding eigensystem.
+built with `approximation=Exact()` keeps them. `RWA()` selects interaction
+bands by level index, which need not count excitations on a `Fluxonium` or an
+`EigenbasisDevice`. A chip with such a device and a coupling or effective
+terms warns when it sets no approximation. Dressed calculations always use the
+lab frame. Pulse solves on a chip without a frame, such as this one, use the
+rotating frame and warn with that choice. Pass `frame=` to `Chip()` to choose
+a frame. If a solve overrides the approximation, use the same choice for its
+carrier and state preparation. `chip.resolve(frame="lab", approximation=...)`
+gives a snapshot whose `dress()` returns the corresponding eigensystem.
 
 `dispersive_shift(q, r)` returns the full conditional resonator pull. Divide
 by negative two for the coefficient of `Z=|0><0|-|1><1|` times resonator

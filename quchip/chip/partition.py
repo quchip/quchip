@@ -211,8 +211,6 @@ def sub_chip(source: "Chip", devices: Sequence[Any], couplings: Iterable[Any], *
     and string-state order of ``source``. A per-device frame keeps the entries
     of ``devices``. Partitioned solves, local fits, reductions and clones each
     choose the couplings, port network, effective terms and control equipment.
-    A ``source`` that uses the default ``RWA()`` and has not yet checked
-    whether to warn about it leaves that check to the new chip.
     """
     from quchip.chip.chip import Chip as _Chip
     from quchip.chip.states import copy_state_configuration
@@ -236,9 +234,6 @@ def sub_chip(source: "Chip", devices: Sequence[Any], couplings: Iterable[Any], *
         space=source.space,
     )
     copy_state_configuration(source, chip)
-    # The copy states the approximation of its source, so it takes over a check that the source still owes.
-    chip._default_rwa_unchecked = source._default_rwa_unchecked
-    chip._warn_default_rwa()
     return chip
 
 

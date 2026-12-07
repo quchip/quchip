@@ -215,10 +215,10 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     projection_levels: int | None = None
     requires_projection_levels: ClassVar[bool] = False
 
-    # Whether the energy-level index is an excitation number: the operators
-    # that couple the device connect neighbouring levels, as on an oscillator
-    # or a transmon. RWA() selects bands by this index, so a chip that uses
-    # RWA() by default warns when this does not hold for one of its devices.
+    # Whether the energy-level index counts excitations: the operators that
+    # couple the device connect neighbouring levels, as on an oscillator or a
+    # transmon. RWA() uses this index on every device. The mark only controls
+    # the warning of a chip that uses RWA() by default.
     _levels_count_excitations: ClassVar[bool] = True
 
     def __init__(

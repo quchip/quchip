@@ -1,4 +1,4 @@
-"""A chip that uses the default ``RWA()`` warns when a device's level index is not an excitation number."""
+"""A chip on the default ``RWA()`` warns when it couples a device whose level index need not count excitations."""
 
 import pickle
 import warnings
@@ -8,7 +8,7 @@ import pytest
 
 from quchip import (AccuracyWarning, Capacitive, ChargeBasisTransmon, ChargeDrive, Chip, CosineCoefficient,
                     DuffingTransmon, EffectiveTerms, EigenbasisDevice, Exact, Fluxonium, PortNetwork, RWA, Resonator,
-                    TimeDependentTerm)
+                    TimeDependentTerm, eliminate)
 from quchip.chip.effective import OperatorProjection
 
 pytestmark = pytest.mark.unit
@@ -72,34 +72,20 @@ def test_chips_whose_levels_count_excitations_do_not_warn():
     assert texts == []
 
 
-def test_an_uncoupled_fluxonium_warns_with_its_first_drive_line():
-    """A chip with nothing to filter is silent, and the first line that RWA() filters brings the warning."""
-    f = _fluxonium()
-    chip, texts = _default_warnings(lambda: Chip([f]))
-    assert chip.approximation == RWA()
-    assert texts == []
-
-    _, texts = _default_warnings(lambda: chip.wire(ChargeDrive(f, label="xy")))
-    assert len(texts) == 1
-    _, texts = _default_warnings(lambda: chip.wire(ChargeDrive(f, label="xy2")))
-    assert texts == []
-
-
-def test_a_port_network_brings_the_warning():
-    """A port network attached at construction or later counts as something to filter."""
-    def network_for(device):
+def test_a_drive_line_or_a_port_network_alone_does_not_warn():
+    """RWA() keeps every band of a single-device drive and of a port, so only an interaction brings the warning."""
+    def build():
+        f = _fluxonium()
+        driven = Chip([f])
+        driven.wire(ChargeDrive(f, label="xy"))
+        q = EigenbasisDevice([0.0, 5.0, 9.7], charge_operator=[[0, 1, 0.3], [1, 0, 1.4], [0.3, 1.4, 0]], label="q")
         network = PortNetwork()
-        network.port("line", target=device, rate=0.01)
-        return network
+        network.port("line", target=q, rate=0.01)
+        return driven, Chip([q], port_network=network)
 
-    f = _fluxonium()
-    _, texts = _default_warnings(lambda: Chip([f], port_network=network_for(f)))
-    assert len(texts) == 1
-
-    g = _fluxonium()
-    chip = Chip([g])
-    _, texts = _default_warnings(lambda: chip.connect_network(network_for(g)))
-    assert len(texts) == 1
+    chips, texts = _default_warnings(build)
+    assert all(chip.approximation == RWA() for chip in chips)
+    assert texts == []
 
 
 def test_effective_terms_bring_the_warning():
@@ -128,33 +114,6 @@ def test_effective_terms_bring_the_warning():
     assert build(approximation=Exact()).resolve().dropped_terms == ()
 
 
-@pytest.mark.parametrize("copy", [lambda chip: chip.clone(), lambda chip: chip.with_params({"f.E_J": 4.1})])
-def test_a_copy_of_a_silent_chip_warns_with_its_own_first_drive_line(copy):
-    """A chip that has not yet checked leaves the check to its copy, and each of the two warns once."""
-    chip = Chip([_fluxonium()])
-    made, texts = _default_warnings(lambda: copy(chip))
-    assert made.approximation == RWA()
-    assert texts == []
-
-    for owner in (made, chip):
-        _, texts = _default_warnings(lambda owner=owner: owner.wire(ChargeDrive(owner["f"], label="xy")))
-        assert len(texts) == 1
-
-
-def test_a_copy_without_the_device_does_not_warn():
-    """Of the components of a partition, only the one that holds the fluxonium warns."""
-    chip = Chip([_fluxonium(), Resonator(freq=5.0, levels=3, label="r")])
-    components = {component.chip.devices[0].label: component.chip for component in chip.partition().components}
-
-    resonator_only = components["r"]
-    _, texts = _default_warnings(lambda: resonator_only.wire(ChargeDrive(resonator_only["r"], label="xr")))
-    assert texts == []
-
-    fluxonium_only = components["f"]
-    _, texts = _default_warnings(lambda: fluxonium_only.wire(ChargeDrive(fluxonium_only["f"], label="xf")))
-    assert len(texts) == 1
-
-
 def test_copies_of_a_chip_that_warned_do_not_warn_again():
     """Clones, rebound copies, partitions, saved chips and pickles keep the approximation without a second warning."""
     chip, _ = _default_warnings(_coupled_fluxonium)
@@ -167,6 +126,21 @@ def test_copies_of_a_chip_that_warned_do_not_warn_again():
     made, texts = _default_warnings(copies)
     assert len(made) == 6
     assert all(copy.approximation == RWA() for copy in made)
+    assert texts == []
+
+
+def test_a_reduction_of_a_chip_that_warned_does_not_warn_again():
+    """The chip warns when it is built, and the chip without its fluxonium bus keeps the approximation."""
+    def build():
+        a = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="a")
+        b = DuffingTransmon(freq=5.3, anharmonicity=-0.25, levels=3, label="b")
+        bus = Fluxonium(E_C=1.0, E_J=4.0, E_L=1.0, phi_ext=0.5, levels=3, num_basis=81, basis="eigen", label="bus")
+        return Chip([a, b, bus], [Capacitive(a, bus, g=0.06), Capacitive(b, bus, g=0.06)])
+
+    chip, texts = _default_warnings(build)
+    assert len(texts) == 1
+    result, texts = _default_warnings(lambda: eliminate(chip, "bus"))
+    assert result.chip.approximation == RWA()
     assert texts == []
 
 

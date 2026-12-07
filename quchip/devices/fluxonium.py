@@ -27,8 +27,8 @@ class Fluxonium(DeviceModel):
     The chip's default ``RWA()`` keeps bands whose energy-level index weights
     sum to zero, so it can discard near-resonant transitions of this uneven
     spectrum. Compare with ``Exact()``, or list every band to keep in
-    ``RWA(keep_bands=...)``, which replaces the default selection. A chip with
-    a fluxonium that sets no approximation warns about this default.
+    ``RWA(keep_bands=...)``, which replaces the default selection. A chip that
+    couples a fluxonium and sets no approximation warns about this default.
 
     Parameters
     ----------

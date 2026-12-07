@@ -207,11 +207,11 @@ class Chip:
     approximation : Approximation or None, default=None
         Strategy for dressed analysis and solver assembly. ``None`` uses
         :class:`~quchip.approximations.RWA`. To keep every band, use ``Exact()``.
-        ``RWA()`` selects bands by energy-level index, which is not an
-        excitation number on a :class:`~quchip.devices.fluxonium.Fluxonium` or
-        an :class:`~quchip.interop.eigenbasis.EigenbasisDevice`. A chip with
-        such a device that sets no approximation warns as soon as it has a
-        coupling, a drive line, a port network or effective terms.
+        ``RWA()`` selects interaction bands by energy-level index, which need
+        not count excitations on a :class:`~quchip.devices.fluxonium.Fluxonium`
+        or an :class:`~quchip.interop.eigenbasis.EigenbasisDevice`. A chip with
+        such a device and a coupling or effective terms warns when it sets no
+        approximation.
     basis : {"native", "eigen"}
         Chip-wide policy for the local solver basis. ``"native"`` keeps the
         coordinate basis that each device defines. ``"eigen"`` transforms into each
@@ -306,8 +306,6 @@ class Chip:
         self._basis = basis
         tuple(d.resolved_dimension(basis) for d in devices)
         self._frame_spec: FrameSpec | None = None
-        # True while the chip uses the default RWA() and has not yet checked whether to warn about it.
-        self._default_rwa_unchecked = approximation is None
         self._approximation = RWA() if approximation is None else require_approximation(approximation)
         self._space = require_space(space)
         if control_equipment is not None:
@@ -338,29 +336,28 @@ class Chip:
 
         if frame is not None:
             self.set_frame(frame)
-        self._warn_default_rwa()
+        if approximation is None:
+            self._warn_default_rwa()
 
     def _warn_default_rwa(self) -> None:
-        """Warn once when the default ``RWA()`` selects bands by a level index that is not an excitation number.
+        """Warn when the default ``RWA()`` filters an interaction by a level index that need not count excitations.
 
-        ``RWA()`` and ``Exact()`` give the same model for uncoupled devices,
-        so the chip checks when it holds more than those.
+        ``RWA()`` filters the bands of a coupling, and of a device modulation
+        that the coordinate map of effective terms spreads over two devices.
+        It keeps every band of a single-device drive and of a port.
         """
-        has_lines = self._control_equipment is not None and bool(self._control_equipment.lines)
-        # The coordinate map of effective terms can spread a device's own modulation over two devices.
-        beyond_devices = self._couplings or has_lines or self._port_network is not None or self._effective_terms
-        if not self._default_rwa_unchecked or not beyond_devices:
+        if not (self._couplings or self._effective_terms):
             return
-        self._default_rwa_unchecked = False
         types = dict.fromkeys(type(device).__name__ for device in self._devices
                               if not device._levels_count_excitations)
         if types:
             # The text depends only on the device types, so the default warning filter shows it once per call site.
             warnings.warn(
-                "The chip sets no approximation, so it uses RWA(). RWA() selects bands by energy-level index, which is "
-                f"not an excitation number on {', '.join(types)}, so it can drop bands that are not small. Compare "
-                "with Chip(approximation=Exact()), which keeps every band, or pass approximation=RWA() to keep this "
-                "choice.", AccuracyWarning, stacklevel=user_stacklevel())
+                "The chip sets no approximation, so it uses RWA(), which keeps the interaction bands whose "
+                f"energy-level index weights sum to zero. The level index of {', '.join(types)} need not count "
+                "excitations, so RWA() can discard near-resonant exchange. Compare with Chip(approximation=Exact()), "
+                "which keeps every band, or pass approximation=RWA() to keep this choice.",
+                AccuracyWarning, stacklevel=user_stacklevel())
 
     def __getstate__(self) -> dict[str, Any]:
         """Return the state as defined, without the gate set and the caches that the chip rebuilds on demand."""
@@ -370,7 +367,6 @@ class Chip:
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__.update(state)
-        self.__dict__.setdefault("_default_rwa_unchecked", False)  # A pickle from before this check has none.
         self._gateset = None
         self._analysis = ChipAnalysis(self)
 
@@ -956,7 +952,6 @@ class Chip:
         network.validate_for(self)
         self._port_network = network
         self._resolved_result_cache = None
-        self._warn_default_rwa()
 
     def disconnect_network(self) -> PortNetwork | None:
         """Detach and return the accessible field boundary."""
@@ -2287,7 +2282,6 @@ class Chip:
                 continue
             assert drive.target_label is not None
             drive.connect(self._device_map[drive.target_label])
-        self._warn_default_rwa()
 
     def disconnect(self) -> ControlEquipment:
         """Fully detach the control equipment (low-level API).

@@ -349,15 +349,18 @@ for example one jump `a + b` for collective decay, or from ports on one
 feedline. One shared channel does not encode a general correlation matrix. `Exact()`
 retains Hamiltonian terms but does not derive global dressed dissipators, and
 local dissipation can fail in ultrastrong coupling ([Beaudoin et al.][beaudoin]).
-At any coupling strength, a lowering loss channel does not annihilate the
-dressed ground state `|G>` of a model with counter-rotating bands. A resonator
-loss `κ` then acts on `|G>` at the rate `κ ||a|G>||²` and excites the chip, so
-a stationary state is accurate only when the devices relax much faster than
-this rate. For a fluxonium with `E_C = 1`, `E_J = 4` and `E_L = 1` GHz at
-half flux, coupled capacitively with `g = 0.05` GHz to a 5 GHz resonator with
-`κ = 0.01` 1/ns, the rate is `4.5e-8` 1/ns. With no relaxation channel on the
-fluxonium, the stationary state then holds about half of its population in
-`|G>`.
+A lowering loss channel need not annihilate the dressed ground state `|G>`
+when counter-rotating bands dress it, at any coupling strength. A resonator
+loss `κ` then takes population out of `|G>` at the rate
+`κ (<a†a> - |<a>|²)`, with both averages in `|G>`. The stationary state
+depends on this rate and on the rates that return the population to `|G>`, so
+it is accurate only when the devices relax much faster than this rate. For a
+fluxonium with `E_C = 1`, `E_J = 4` and `E_L = 1` GHz at half flux, coupled
+capacitively with `g = 0.05` GHz to a 5 GHz resonator with `κ = 0.01` 1/ns,
+the rate is `4.5e-8` 1/ns. With no relaxation channel on the fluxonium, the
+stationary state then holds about half of its population in `|G>`, and it
+holds the same share at `g = 0.025` GHz, where the rate is four times
+smaller.
 
 ### 3.3.1 Accessible ports
 
@@ -1012,15 +1015,16 @@ first-order structural rotating-wave reduction to static interactions and
 scheduled drives. Devices, couplings and drives have no RWA policy of their
 own.
 
-A chip that sets no approximation uses `RWA()`. quchip takes the energy-level
-index as an excitation number for the Fock devices and for
-`ChargeBasisTransmon`, and not for `Fluxonium` or for `EigenbasisDevice`,
-whose spectrum is arbitrary. On these two devices the selection by index can
-drop bands that are not small. A chip with such a device that uses the default
-warns with an `AccuracyWarning` as soon as it has a coupling, a drive line, a
-port network or effective terms, and an explicit `approximation` removes the
-warning. Clones, rebound copies, partitions and reductions of a chip that
-warned do not warn again.
+A chip that sets no approximation uses `RWA()`, which applies its index rule
+to every device. On a `Fluxonium`, and on an `EigenbasisDevice`, whose
+spectrum is arbitrary, the energy-level index need not count excitations, so
+the rule can discard near-resonant exchange. A chip with one of these devices
+that sets no approximation warns with an `AccuracyWarning` when it has a
+coupling or effective terms, and an explicit `approximation` removes the
+warning. For a single-device drive, `RWA()` keeps every operator band with its
+co-rotating carrier part, and it does not filter the operator of a port, so a
+drive line or a port network alone does not bring the warning. Copies of the
+chip do not warn.
 
 `Chip.unresolved_hamiltonian()` keeps the static interaction as defined. Engine
 assembly band-decomposes each interaction and applies the strategy, and
@@ -1042,7 +1046,8 @@ equal parity, such as `0 <-> 2`, are zero. For `E_J/E_C = 50`, `|<0|n|3>|` is
 3.6% of `|<0|n|1>|`. A resonator that is swept through the `0 -> 3`
 transition then has an avoided crossing of about `2 |g <0|n|3>|` under
 `Exact()` and a level crossing under `RWA()`, and the dropped-band warning
-reports the discarded band. `keep_bands` replaces the
+reports the discarded band. Use `Exact()` when a coupled mode is near such a
+transition or when `E_J/E_C` is small. `keep_bands` replaces the
 default selection. Each tuple follows the operator's support order and uses
 energy-index weights `column-row`, with positive weight for lowering. Every
 tuple must include its negated partner, so the retained Hamiltonian keeps its
