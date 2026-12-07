@@ -5,8 +5,10 @@ from __future__ import annotations
 from quchip.approximations import RWA, Exact
 
 import numpy as np
+import pytest
 
-from quchip import Chip, Coupling, CrossKerr, DuffingTransmon, Fluxonium, QuantumSequence, Resonator, simulate
+from quchip import (AutoChoiceWarning, Chip, Coupling, CrossKerr, DuffingTransmon, Fluxonium, QuantumSequence,
+                    Resonator, simulate)
 from quchip.declarative import CouplingModel, Scalar, parameter
 
 
@@ -171,3 +173,38 @@ def test_fluxonium_dense_charge_coupling_assembles_hermitian():
     kept = [t for t in problem.engine_result.dynamic_terms if t.origin == "coupling"]
     assert len(kept) == 2  # (Δ_fl, Δ_r) = (±1, ∓1): the only populated number-conserving off-diagonal bands
     assert len(problem.engine_result.dropped_terms) > 0
+
+
+def test_default_fluxonium_chip_has_the_spectrum_of_the_full_charge_coupling():
+    """A fluxonium chip that sets no approximation keeps every band of ``g n (a + a†)``, and ``RWA()`` does not."""
+    def build(**options):
+        fl = Fluxonium(E_C=1.0, E_J=4.0, E_L=1.0, phi_ext=0.5, levels=5, basis="eigen", label="fl")
+        rr = Resonator(freq=5.0, levels=4, label="rr")
+
+        def charge_coupling(a, b, bk):
+            return bk.tensor(a.charge_coupling_operator(), b.lowering_operator() + bk.dag(b.lowering_operator()))
+
+        return Chip([fl, rr], [Coupling(fl, rr, g=0.05, interaction=charge_coupling, label="flc")], **options), fl, rr
+
+    with pytest.warns(AutoChoiceWarning, match=r"Fluxonium.*Exact\(\)"):
+        chip, fl, rr = build()
+
+    # The reference uses the isolated fluxonium alone: its energies, and its charge operator in its energy basis.
+    vectors = np.asarray(fl.eigenvectors())
+    charge = vectors.conj().T @ np.asarray(fl.charge_coupling_operator()) @ vectors
+    lowering = np.diag(np.sqrt(np.arange(1.0, 4.0)), 1)
+    reference = (np.kron(np.diag(np.asarray(fl.eigenenergies())), np.eye(4))
+                 + np.kron(np.eye(5), 5.0 * np.diag(np.arange(4.0)))
+                 + 0.05 * np.kron(charge, lowering + lowering.T))
+    energies, states = np.linalg.eigh(reference)
+    spectrum = np.sort(np.asarray(chip.dressed_spectrum(), dtype=float))
+    np.testing.assert_allclose(spectrum - spectrum[0], energies - energies[0], atol=1e-10)
+
+    def dressed(level, photons):
+        return energies[np.argmax(np.abs(states[4 * level + photons]))]
+
+    pull = dressed(1, 1) - dressed(1, 0) - dressed(0, 1) + dressed(0, 0)
+    assert float(chip.dispersive_shift(fl, rr)) == pytest.approx(pull, abs=1e-10)
+    assert pull == pytest.approx(0.63141e-3, abs=1e-8)
+    rwa_chip, rwa_fl, rwa_rr = build(approximation=RWA())
+    assert float(rwa_chip.dispersive_shift(rwa_fl, rwa_rr)) == pytest.approx(0.49175e-3, abs=1e-8)

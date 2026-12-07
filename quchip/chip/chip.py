@@ -12,6 +12,7 @@ single loss function can span any of them.
 
 from __future__ import annotations
 
+import warnings
 from collections import Counter
 from math import prod
 from types import MappingProxyType
@@ -22,7 +23,7 @@ from jax.core import Tracer
 
 from quchip.backend import _backend_context
 from quchip.backend.protocol import Backend, Operator, State
-from quchip.approximations import Approximation, RWA, require_approximation
+from quchip.approximations import Approximation, Exact, RWA, require_approximation
 from quchip.cutoff import ExcitationCutoff, active_cutoff, require_space
 from quchip.chip.analysis import ChipAnalysis, KerrMatrix
 from quchip.chip.effective import EffectiveTerms
@@ -39,7 +40,9 @@ from quchip.engine.dressing import DressedResult
 from quchip.engine.frames import FramePlan, static_frame
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.labeling import LabelKeyedDict, resolve_label
+from quchip.utils.stack import user_stacklevel
 from quchip.utils.values import TracedKey, copy_value, scoped_entry, scoped_hit
+from quchip.utils.warning_categories import AutoChoiceWarning
 
 if TYPE_CHECKING:
     from quchip.chip.partition import PartitionResult
@@ -157,6 +160,16 @@ def _frame_cache_value(frame: Any, *, traced: bool = False) -> Any:
     return _concrete_cache_value(frame, traced=traced)
 
 
+def _default_approximation(devices: Sequence[BaseDevice]) -> tuple[Approximation, tuple[str, ...]]:
+    """Return the approximation of a chip that sets none, and the device types that make it ``Exact()``.
+
+    ``RWA()`` selects bands by energy-level index, so it is the default only
+    when that index is an excitation number on every device.
+    """
+    types = tuple(dict.fromkeys(type(device).__name__ for device in devices if not device.levels_count_excitations))
+    return (Exact(), types) if types else (RWA(), ())
+
+
 def _require_unique_drive_labels(lines: Any) -> None:
     """Raise when two drive lines share a label."""
     duplicates = [label for label, count in Counter(line.label for line in lines).items() if count > 1]
@@ -201,9 +214,17 @@ class Chip:
           tones, and scattering-scaled coherent-input tones.
         - scalar-like: one shared reference frequency for all devices.
         - ``dict``: per-device references keyed by label or device.
-    approximation : Approximation
-        Strategy for dressed analysis and solver assembly. The default is
-        :class:`~quchip.approximations.RWA`. To keep every band, use ``Exact()``.
+    approximation : Approximation or None, default=None
+        Strategy for dressed analysis and solver assembly. ``None`` uses
+        :class:`~quchip.approximations.RWA`, which selects bands by
+        energy-level index, when that index is an excitation number on every
+        device (:attr:`~quchip.devices.base.BaseDevice.levels_count_excitations`).
+        With a device where it is not, such as a
+        :class:`~quchip.devices.fluxonium.Fluxonium`, ``None`` uses
+        :class:`~quchip.approximations.Exact` for the whole chip, and the chip
+        warns with that choice as soon as it has a coupling, a drive line or
+        a port network. The chip chooses once, and its copies keep the choice.
+        To keep every band, use ``Exact()``.
     basis : {"native", "eigen"}
         Chip-wide policy for the local solver basis. ``"native"`` keeps the
         coordinate basis that each device defines. ``"eigen"`` transforms into each
@@ -240,7 +261,7 @@ class Chip:
         control_equipment: ControlEquipment | None = None,
         label: str | None = None,
         frame: FrameSpec | None = None,
-        approximation: Approximation = RWA(),
+        approximation: Approximation | None = None,
         basis: Literal["native", "eigen"] = "native",
         backend: str | Backend | None = None,
         port_network: PortNetwork | None = None,
@@ -298,6 +319,10 @@ class Chip:
         self._basis = basis
         tuple(d.resolved_dimension(basis) for d in devices)
         self._frame_spec: FrameSpec | None = None
+        # The device types behind an automatic Exact() that the chip has not yet warned about.
+        self._automatic_exact: tuple[str, ...] = ()
+        if approximation is None:
+            approximation, self._automatic_exact = _default_approximation(devices)
         self._approximation = require_approximation(approximation)
         self._space = require_space(space)
         if control_equipment is not None:
@@ -328,6 +353,20 @@ class Chip:
 
         if frame is not None:
             self.set_frame(frame)
+        self._warn_automatic_approximation()
+
+    def _warn_automatic_approximation(self) -> None:
+        """Warn once that the chip chose ``Exact()``, when it holds something that ``RWA()`` would filter."""
+        has_lines = self._control_equipment is not None and bool(self._control_equipment.lines)
+        if not self._automatic_exact or not (self._couplings or has_lines or self._port_network is not None):
+            return
+        types, self._automatic_exact = self._automatic_exact, ()
+        # The text depends only on the device types, so the default warning filter shows it once per call site.
+        warnings.warn(
+            "The chip sets no approximation and holds a device whose level index is not an excitation number "
+            f"({', '.join(types)}), so it uses Exact(). Set Chip(approximation=...) to choose an approximation.",
+            AutoChoiceWarning, stacklevel=user_stacklevel(),
+        )
 
     def __getstate__(self) -> dict[str, Any]:
         """Return the state as defined, without the gate set and the caches that the chip rebuilds on demand."""
@@ -337,6 +376,7 @@ class Chip:
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__.update(state)
+        self.__dict__.setdefault("_automatic_exact", ())  # A pickle from before the automatic choice has none.
         self._gateset = None
         self._analysis = ChipAnalysis(self)
 
@@ -797,7 +837,7 @@ class Chip:
 
     @property
     def approximation(self) -> Approximation:
-        """Approximation for the dressed analysis and the default solver assembly."""
+        """Approximation for the dressed analysis and the default solver assembly, set or chosen at construction."""
         return self._approximation
 
     @property
@@ -922,6 +962,7 @@ class Chip:
         network.validate_for(self)
         self._port_network = network
         self._resolved_result_cache = None
+        self._warn_automatic_approximation()
 
     def disconnect_network(self) -> PortNetwork | None:
         """Detach and return the accessible field boundary."""
@@ -2252,6 +2293,7 @@ class Chip:
                 continue
             assert drive.target_label is not None
             drive.connect(self._device_map[drive.target_label])
+        self._warn_automatic_approximation()
 
     def disconnect(self) -> ControlEquipment:
         """Fully detach the control equipment (low-level API).

@@ -7,7 +7,7 @@ import tracemalloc
 import numpy as np
 import pytest
 
-from quchip import Capacitive, Chip, Exact, Fluxonium
+from quchip import RWA, Capacitive, Chip, Exact, Fluxonium
 from quchip.utils import memory as _memory
 from quchip.declarative import CouplingModel, Scalar, parameter
 
@@ -110,12 +110,13 @@ def test_projection_checks_the_memory_of_the_cheaper_route(monkeypatch: pytest.M
     factorized = Chip([fa, fb], couplings=[Capacitive(fa, fb, g=0.5)], basis="eigen")
     assert factorized.resolve().dims == (5, 5)
     # The 65536 products of (cos φ_a + cos φ_b)^16 would hold 3.6 GB, and its dense lowering 0.3 GB.
+    # RWA() needs no excitation-number proof, whose own memory check would come before the projection.
     for coupling in (_OpaqueCapacitive(fa, fb, g=0.5), _PowerOfSum(fa, fb, g=1e-5)):
-        chip = Chip([fa, fb], couplings=[coupling], basis="eigen")
+        chip = Chip([fa, fb], couplings=[coupling], basis="eigen", approximation=RWA())
         with pytest.raises(MemoryError, match="dense projection of an operator on fa, fb at native dimension N = 1681"):
             chip.resolve()
     # At the default num_basis=400 the products would hold 339 GB, and the dense lowering 2.9 TB.
     fa, fb = _fluxonium_pair()
-    chip = Chip([fa, fb], couplings=[_PowerOfSum(fa, fb, g=1e-5)], basis="eigen")
+    chip = Chip([fa, fb], couplings=[_PowerOfSum(fa, fb, g=1e-5)], basis="eigen", approximation=RWA())
     with pytest.raises(MemoryError, match="factor-by-factor projection of an operator on fa, fb"):
         chip.resolve()

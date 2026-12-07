@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from quchip import (
-    Capacitive, ChargeBasisTransmon, Chip, DuffingTransmon, Exact, Fluxonium, Resonator, eliminate,
+    RWA, Capacitive, ChargeBasisTransmon, Chip, DuffingTransmon, Exact, Fluxonium, Resonator, eliminate,
 )
 from quchip.chip.effective import EffectiveTerms
 from tests.extension_guide import SpinHalf
@@ -26,7 +26,8 @@ def _bus_chip(partner, bus="resonator", effective_terms=()):
     b = _PARTNERS[partner]()
     mode = _BUSES[bus]()
     couplings = [Capacitive(a, mode, g=.06, label="a_bus"), Capacitive(b, mode, g=.06, label="b_bus")]
-    return Chip([a, b, mode], couplings, effective_terms=effective_terms)
+    # The exchange formulas of this file are those of RWA(), which a chip with a fluxonium does not choose by itself.
+    return Chip([a, b, mode], couplings, effective_terms=effective_terms, approximation=RWA())
 
 
 def _element(chip, row, column):
@@ -45,7 +46,7 @@ def _edge_only(result):
     """The reduced survivors joined only by the emitted mediated edge."""
     edge = result.chip.coupling(result.effective_params["exchange"]["coupling"])
     devices = [device.copy() for device in result.chip.devices]
-    return Chip(devices, [edge.copy({device.label: device for device in devices})])
+    return Chip(devices, [edge.copy({device.label: device for device in devices})], approximation=RWA())
 
 
 @pytest.mark.parametrize("partner", ["charge_basis", "fluxonium"])
@@ -129,7 +130,7 @@ def test_edge_strength_gradient_with_an_imaginary_charge_element():
         b = _PARTNERS["fluxonium"]()
         bus = Resonator(freq=6.5, levels=3, label="bus")
         couplings = [Capacitive(a, bus, g=.06, label="a_bus"), Capacitive(b, bus, g=g, label="b_bus")]
-        return Chip([a, b, bus], couplings, backend="dynamiqs")
+        return Chip([a, b, bus], couplings, backend="dynamiqs", approximation=RWA())
 
     def j_eff(g):
         return eliminate(chip(g), "bus").effective_params["exchange"]["j_eff"]

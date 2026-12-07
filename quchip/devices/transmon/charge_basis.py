@@ -26,6 +26,13 @@ class ChargeBasisTransmon(DeviceModel):
     Its Hamiltonian is :math:`4E_C(n-n_g)^2-E_J\cos\varphi` in
     ordinary GHz.
 
+    A chip takes the energy-level index of this device as an excitation
+    number, so its default approximation stays ``RWA()``. The charge elements
+    between levels that are not neighbours, such as ``0 <-> 3``, are small in
+    the transmon regime and are not zero, and ``RWA()`` drops their bands. Use
+    ``Exact()`` when a coupled mode is near such a transition or when
+    :math:`E_J/E_C` is small.
+
     Parameters
     ----------
     E_C, E_J : float

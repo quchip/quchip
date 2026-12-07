@@ -10,6 +10,22 @@ This file records notable user-visible changes to quchip.
 
 #### Changes and migration
 
+- A chip that sets no approximation now chooses it from its devices.
+  `Chip(approximation=None)`, the new default, uses `Exact()` when the
+  energy-level index of a device is not an excitation number, and `RWA()`
+  otherwise. `Fluxonium` and `EigenbasisDevice` are the shipped devices of
+  that kind: `RWA()` selects bands by level index, so it dropped their
+  coupling bands between levels that are not neighbours. The choice holds for
+  the whole chip, including the couplings between its other devices and both
+  rotating parts of a real drive. When the chip chooses `Exact()`, it warns
+  with an `AutoChoiceWarning` as soon as it has a coupling, a drive line or a
+  port network. With these bands the model of a coupled fluxonium does not
+  conserve the excitation number, so a calculation that needs a conserving
+  model, such as the conditional VNA response, needs `approximation=RWA()`,
+  which selects the earlier model. A custom device states the same fact with
+  `levels_count_excitations = False`. `RWA()`, explicit approximations, saved
+  chips and chips without such a device are unchanged.
+  ([#244](https://github.com/quchip/quchip/pull/244))
 - `FockSpace.matrix()`, `ChargeSpace.matrix()` and `PhaseGridSpace.matrix()` build on the host and
   return read-only NumPy arrays (JAX arrays for a traced phase-grid `extent`). Use `jnp.asarray(...)` where
   JAX arrays are needed. Device `charge_coupling_operator()` and `phase_coupling_operator()` still return JAX.

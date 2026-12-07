@@ -360,7 +360,10 @@ class SpinHalf(DeviceModel):
 ```
 
 `computational = True` marks the device as a qubit, and `basis` lets a chip
-solve it in its native or energy basis.
+solve it in its native or energy basis. Set `levels_count_excitations = False`
+on a device whose coupling operators connect energy levels that are not
+neighbours, as on a `Fluxonium`. A chip with such a device uses `Exact()` when
+it sets no approximation.
 
 Named ports and observables use the same vocabulary: an operator defined as
 `op["dipole"]` is available through `device.local_operator("dipole")` and

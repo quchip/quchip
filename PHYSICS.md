@@ -997,11 +997,22 @@ owns the carrier, so every envelope supports it.
 
 Sources: [`quchip/approximations.py`](https://github.com/quchip/quchip/blob/main/quchip/approximations.py), [`quchip/engine/approximations.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/approximations.py)
 
-The chip owns one explicit approximation strategy. `Exact()` keeps every term
+The chip owns one approximation strategy. `Exact()` keeps every term
 of the finite-dimensional Hamiltonian as defined. `RWA()` applies the engine's
 first-order structural rotating-wave reduction to static interactions and
 scheduled drives. Devices, couplings and drives have no RWA policy of their
 own.
+
+A chip that sets no approximation chooses one when it is built. It uses
+`RWA()` when the energy-level index of each device is an excitation number,
+and `Exact()` otherwise. A device class states this as
+`levels_count_excitations`, which is true for the Fock devices and for
+`ChargeBasisTransmon`, and false for `Fluxonium` and for `EigenbasisDevice`,
+whose spectrum is arbitrary. The strategy holds for the whole chip, so one
+such device also keeps the counter-rotating bands between the other devices.
+When the chip chooses `Exact()`, it warns with an `AutoChoiceWarning` as soon
+as it has a coupling, a drive line or a port network. Clones, rebound copies,
+partitions, reductions and saved chips keep the chosen strategy.
 
 `Chip.unresolved_hamiltonian()` keeps the static interaction as defined. Engine
 assembly band-decomposes each interaction and applies the strategy, and
@@ -1014,7 +1025,13 @@ time-dependent term. Under `RWA()`, rejected bands become advisory
 Default `RWA()` counts energy-level indices, not energy: it keeps the bands
 whose weights sum to zero. For uneven spectra such as fluxonium, this can
 discard near-resonant transitions. Use `Exact()` or an explicit
-`RWA(keep_bands=...)` selection to retain them. `keep_bands` replaces the
+`RWA(keep_bands=...)` selection to retain them. On a `ChargeBasisTransmon`
+the charge elements between levels that are not neighbours are small in the
+transmon regime and are not zero (Koch et al., Eqs. 3.4-3.5), and `RWA()`
+drops their bands. For `E_J/E_C = 50`, `|<0|n|3>|` is 3.6% of `|<0|n|1>|`. A
+resonator that is swept through the `0 -> 3` transition then has an avoided
+crossing of `2 g |<0|n|3>|` under `Exact()` and a level crossing under
+`RWA()`, which the dropped-band warning reports. `keep_bands` replaces the
 default selection. Each tuple follows the operator's support order and uses
 energy-index weights `column-row`, with positive weight for lowering. Every
 tuple must include its negated partner, so the retained Hamiltonian keeps its
