@@ -22,9 +22,13 @@ This file records notable user-visible changes to quchip.
   coupling, a drive line, a port network or effective terms. With these bands
   a model can lose the conservation of the excitation number, as a
   capacitively coupled fluxonium does. `analyze_dispersive_readout()` and the
-  conditional VNA response need a conserving model and raise on such a chip,
-  and `approximation=RWA()` selects the earlier model for them. A custom
-  device states the same fact with `levels_count_excitations = False`.
+  conditional VNA response need a conserving model, which such a chip no
+  longer has by default, and `approximation=RWA()` selects the earlier model
+  for them. Loss channels stay local under `Exact()`, so a lowering loss also
+  excites the chip at a small rate, and a stationary state is accurate only
+  when the devices relax much faster than that rate (`PHYSICS.md`, section
+  3.3). A custom device states the same fact with
+  `levels_count_excitations = False`.
   `RWA()`, explicit approximations, saved chips and chips without such a
   device are unchanged.
   ([#244](https://github.com/quchip/quchip/pull/244))

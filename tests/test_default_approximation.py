@@ -134,6 +134,22 @@ def test_a_copy_of_a_silent_chip_warns_with_its_own_first_drive_line(copy):
         assert len(texts) == 1
 
 
+def test_a_copy_without_the_device_says_that_it_keeps_its_source_choice():
+    """A component of a partition names the device that it holds, or the source that made the choice."""
+    chip = Chip([_fluxonium(), Resonator(freq=5.0, levels=3, label="r")])
+    components = {component.chip.devices[0].label: component.chip for component in chip.partition().components}
+
+    resonator_only = components["r"]
+    assert isinstance(resonator_only.approximation, Exact)
+    _, texts = _choice_warnings(lambda: resonator_only.wire(ChargeDrive(resonator_only["r"], label="xr")))
+    assert len(texts) == 1
+    assert "copied from" in texts[0] and "Fluxonium" in texts[0] and "holds a device" not in texts[0]
+
+    fluxonium_only = components["f"]
+    _, texts = _choice_warnings(lambda: fluxonium_only.wire(ChargeDrive(fluxonium_only["f"], label="xf")))
+    assert len(texts) == 1 and "holds a device" in texts[0]
+
+
 def test_copies_keep_the_choice_without_a_second_warning():
     """Clones, rebound copies, partitions, saved chips and pickles inherit the chosen approximation."""
     chip, _ = _choice_warnings(_coupled_fluxonium)

@@ -349,6 +349,15 @@ for example one jump `a + b` for collective decay, or from ports on one
 feedline. One shared channel does not encode a general correlation matrix. `Exact()`
 retains Hamiltonian terms but does not derive global dressed dissipators, and
 local dissipation can fail in ultrastrong coupling ([Beaudoin et al.][beaudoin]).
+At any coupling strength, a lowering loss channel does not annihilate the
+dressed ground state `|G>` of a model with counter-rotating bands. A resonator
+loss `κ` then acts on `|G>` at the rate `κ ||a|G>||²` and excites the chip, so
+a stationary state is accurate only when the devices relax much faster than
+this rate. For a fluxonium with `E_C = 1`, `E_J = 4` and `E_L = 1` GHz at
+half flux, coupled with `g = 0.05` GHz to a 5 GHz resonator with
+`κ = 0.01` 1/ns, the rate is `4.4e-8` 1/ns. With no relaxation channel on the
+fluxonium, the stationary state then holds about half of its population in
+`|G>`.
 
 ### 3.3.1 Accessible ports
 
@@ -1029,12 +1038,13 @@ discard near-resonant transitions. Use `Exact()` or an explicit
 `RWA(keep_bands=...)` selection to retain them. On a `ChargeBasisTransmon`
 some charge elements between levels that are not neighbours, such as
 `0 <-> 3`, are small in the transmon regime and are not zero (Koch et al.,
-Eqs. 3.4-3.5), and `RWA()` drops their bands. At zero offset charge the
-elements between levels of equal parity, such as `0 <-> 2`, are zero. For
-`E_J/E_C = 50`, `|<0|n|3>|` is 3.6% of `|<0|n|1>|`. A resonator that is swept
-through the `0 -> 3` transition then has an avoided crossing of about
-`2 g |<0|n|3>|` under `Exact()` and a level crossing under `RWA()`, and the
-dropped-band warning reports the discarded band. `keep_bands` replaces the
+Eqs. 3.4-3.5), and `RWA()` drops their bands in a coupling to a mode through
+`a + a†` or `i(a† - a)`. At zero offset charge the elements between levels of
+equal parity, such as `0 <-> 2`, are zero. For `E_J/E_C = 50`, `|<0|n|3>|` is
+3.6% of `|<0|n|1>|`. A resonator that is swept through the `0 -> 3`
+transition then has an avoided crossing of about `2 |g <0|n|3>|` under
+`Exact()` and a level crossing under `RWA()`, and the dropped-band warning
+reports the discarded band. `keep_bands` replaces the
 default selection. Each tuple follows the operator's support order and uses
 energy-index weights `column-row`, with positive weight for lowering. Every
 tuple must include its negated partner, so the retained Hamiltonian keeps its

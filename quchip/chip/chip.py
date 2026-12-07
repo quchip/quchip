@@ -364,12 +364,18 @@ class Chip:
         if not self._automatic_exact or not beyond_devices:
             return
         types, self._automatic_exact = self._automatic_exact, ()
-        # The text depends only on the device types, so the default warning filter shows it once per call site.
-        warnings.warn(
-            "The chip sets no approximation and holds a device whose level index is not an excitation number "
-            f"({', '.join(types)}), so it uses Exact(). Set Chip(approximation=...) to choose an approximation.",
-            AutoChoiceWarning, stacklevel=user_stacklevel(),
-        )
+        present = {type(device).__name__ for device in self._devices}
+        held = [name for name in types if name in present]
+        # Each text depends only on the device types, so the default warning filter shows it once per call site.
+        if held:
+            text = ("The chip sets no approximation and holds a device whose level index is not an excitation number "
+                    f"({', '.join(held)}), so it uses Exact(). Set Chip(approximation=...) to choose an approximation.")
+        else:
+            # A copy without such a device, such as one component of a partition, keeps the choice of its source.
+            text = ("The chip keeps the Exact() of the chip that it was copied from, which set no approximation and "
+                    f"held a device whose level index is not an excitation number ({', '.join(types)}). "
+                    "Set Chip(approximation=...) on that chip to choose an approximation.")
+        warnings.warn(text, AutoChoiceWarning, stacklevel=user_stacklevel())
 
     def __getstate__(self) -> dict[str, Any]:
         """Return the state as defined, without the gate set and the caches that the chip rebuilds on demand."""
