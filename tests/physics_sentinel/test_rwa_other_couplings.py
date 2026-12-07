@@ -198,7 +198,7 @@ def test_default_fluxonium_chip_has_the_spectrum_of_the_full_charge_coupling():
                  + 0.05 * np.kron(charge, lowering + lowering.T))
     energies, states = np.linalg.eigh(reference)
     spectrum = np.sort(np.asarray(chip.dressed_spectrum(), dtype=float))
-    np.testing.assert_allclose(spectrum - spectrum[0], energies - energies[0], atol=1e-10)
+    np.testing.assert_allclose(spectrum - spectrum[0], energies - energies[0], rtol=0, atol=1e-10)
 
     def dressed(level, photons):
         return energies[np.argmax(np.abs(states[4 * level + photons]))]

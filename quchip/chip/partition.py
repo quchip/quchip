@@ -208,9 +208,11 @@ def sub_chip(source: "Chip", devices: Sequence[Any], couplings: Iterable[Any], *
     """Build a chip on ``devices`` with the calculation settings of ``source``.
 
     The new chip keeps the approximation, basis, backend choice, space policy
-    and string-state order of ``source``. A per-device frame keeps the entries
-    of ``devices``. Partitioned solves, local fits, reductions and clones each
-    choose the couplings, port network, effective terms and control equipment.
+    and string-state order of ``source``, and the notice of an automatic
+    ``Exact()`` that ``source`` has not yet given. A per-device frame keeps
+    the entries of ``devices``. Partitioned solves, local fits, reductions and
+    clones each choose the couplings, port network, effective terms and
+    control equipment.
     """
     from quchip.chip.chip import Chip as _Chip
     from quchip.chip.states import copy_state_configuration
@@ -234,6 +236,9 @@ def sub_chip(source: "Chip", devices: Sequence[Any], couplings: Iterable[Any], *
         space=source.space,
     )
     copy_state_configuration(source, chip)
+    # A source that has not yet warned about its automatic Exact() hands the notice to its copy.
+    chip._automatic_exact = source._automatic_exact
+    chip._warn_automatic_approximation()
     return chip
 
 

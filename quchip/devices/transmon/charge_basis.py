@@ -27,7 +27,7 @@ class ChargeBasisTransmon(DeviceModel):
     ordinary GHz.
 
     A chip takes the energy-level index of this device as an excitation
-    number, so its default approximation stays ``RWA()``. The charge elements
+    number, so its default approximation stays ``RWA()``. Some charge elements
     between levels that are not neighbours, such as ``0 <-> 3``, are small in
     the transmon regime and are not zero, and ``RWA()`` drops their bands. Use
     ``Exact()`` when a coupled mode is near such a transition or when

@@ -222,8 +222,9 @@ class Chip:
         With a device where it is not, such as a
         :class:`~quchip.devices.fluxonium.Fluxonium`, ``None`` uses
         :class:`~quchip.approximations.Exact` for the whole chip, and the chip
-        warns with that choice as soon as it has a coupling, a drive line or
-        a port network. The chip chooses once, and its copies keep the choice.
+        warns with that choice as soon as it has a coupling, a drive line, a
+        port network or effective terms. The chip chooses once, and its copies
+        keep the choice.
         To keep every band, use ``Exact()``.
     basis : {"native", "eigen"}
         Chip-wide policy for the local solver basis. ``"native"`` keeps the
@@ -356,9 +357,11 @@ class Chip:
         self._warn_automatic_approximation()
 
     def _warn_automatic_approximation(self) -> None:
-        """Warn once that the chip chose ``Exact()``, when it holds something that ``RWA()`` would filter."""
+        """Warn once that the chip chose ``Exact()``, when it holds more than uncoupled devices."""
         has_lines = self._control_equipment is not None and bool(self._control_equipment.lines)
-        if not self._automatic_exact or not (self._couplings or has_lines or self._port_network is not None):
+        # The coordinate map of effective terms can spread a device's own modulation over two devices.
+        beyond_devices = self._couplings or has_lines or self._port_network is not None or self._effective_terms
+        if not self._automatic_exact or not beyond_devices:
             return
         types, self._automatic_exact = self._automatic_exact, ()
         # The text depends only on the device types, so the default warning filter shows it once per call site.

@@ -1011,8 +1011,9 @@ and `Exact()` otherwise. A device class states this as
 whose spectrum is arbitrary. The strategy holds for the whole chip, so one
 such device also keeps the counter-rotating bands between the other devices.
 When the chip chooses `Exact()`, it warns with an `AutoChoiceWarning` as soon
-as it has a coupling, a drive line or a port network. Clones, rebound copies,
-partitions, reductions and saved chips keep the chosen strategy.
+as it has a coupling, a drive line, a port network or effective terms. Clones,
+rebound copies, partitions, reductions and saved chips keep the chosen
+strategy.
 
 `Chip.unresolved_hamiltonian()` keeps the static interaction as defined. Engine
 assembly band-decomposes each interaction and applies the strategy, and
@@ -1026,12 +1027,14 @@ Default `RWA()` counts energy-level indices, not energy: it keeps the bands
 whose weights sum to zero. For uneven spectra such as fluxonium, this can
 discard near-resonant transitions. Use `Exact()` or an explicit
 `RWA(keep_bands=...)` selection to retain them. On a `ChargeBasisTransmon`
-the charge elements between levels that are not neighbours are small in the
-transmon regime and are not zero (Koch et al., Eqs. 3.4-3.5), and `RWA()`
-drops their bands. For `E_J/E_C = 50`, `|<0|n|3>|` is 3.6% of `|<0|n|1>|`. A
-resonator that is swept through the `0 -> 3` transition then has an avoided
-crossing of `2 g |<0|n|3>|` under `Exact()` and a level crossing under
-`RWA()`, which the dropped-band warning reports. `keep_bands` replaces the
+some charge elements between levels that are not neighbours, such as
+`0 <-> 3`, are small in the transmon regime and are not zero (Koch et al.,
+Eqs. 3.4-3.5), and `RWA()` drops their bands. At zero offset charge the
+elements between levels of equal parity, such as `0 <-> 2`, are zero. For
+`E_J/E_C = 50`, `|<0|n|3>|` is 3.6% of `|<0|n|1>|`. A resonator that is swept
+through the `0 -> 3` transition then has an avoided crossing of about
+`2 g |<0|n|3>|` under `Exact()` and a level crossing under `RWA()`, and the
+dropped-band warning reports the discarded band. `keep_bands` replaces the
 default selection. Each tuple follows the operator's support order and uses
 energy-index weights `column-row`, with positive weight for lowering. Every
 tuple must include its negated partner, so the retained Hamiltonian keeps its

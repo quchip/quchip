@@ -14,17 +14,19 @@ This file records notable user-visible changes to quchip.
   `Chip(approximation=None)`, the new default, uses `Exact()` when the
   energy-level index of a device is not an excitation number, and `RWA()`
   otherwise. `Fluxonium` and `EigenbasisDevice` are the shipped devices of
-  that kind: `RWA()` selects bands by level index, so it dropped their
-  coupling bands between levels that are not neighbours. The choice holds for
-  the whole chip, including the couplings between its other devices and both
-  rotating parts of a real drive. When the chip chooses `Exact()`, it warns
-  with an `AutoChoiceWarning` as soon as it has a coupling, a drive line or a
-  port network. With these bands the model of a coupled fluxonium does not
-  conserve the excitation number, so a calculation that needs a conserving
-  model, such as the conditional VNA response, needs `approximation=RWA()`,
-  which selects the earlier model. A custom device states the same fact with
-  `levels_count_excitations = False`. `RWA()`, explicit approximations, saved
-  chips and chips without such a device are unchanged.
+  that kind: `RWA()` selects bands by level index, so in a coupling to an
+  oscillator it dropped their bands between levels that are not neighbours.
+  The choice holds for the whole chip, including the couplings between its
+  other devices and both rotating parts of a real drive. When the chip chooses
+  `Exact()`, it warns with an `AutoChoiceWarning` as soon as it has a
+  coupling, a drive line, a port network or effective terms. With these bands
+  a model can lose the conservation of the excitation number, as a
+  capacitively coupled fluxonium does. `analyze_dispersive_readout()` and the
+  conditional VNA response need a conserving model and raise on such a chip,
+  and `approximation=RWA()` selects the earlier model for them. A custom
+  device states the same fact with `levels_count_excitations = False`.
+  `RWA()`, explicit approximations, saved chips and chips without such a
+  device are unchanged.
   ([#244](https://github.com/quchip/quchip/pull/244))
 - `FockSpace.matrix()`, `ChargeSpace.matrix()` and `PhaseGridSpace.matrix()` build on the host and
   return read-only NumPy arrays (JAX arrays for a traced phase-grid `extent`). Use `jnp.asarray(...)` where

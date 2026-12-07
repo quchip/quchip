@@ -46,7 +46,8 @@ def _edge_only(result):
     """The reduced survivors joined only by the emitted mediated edge."""
     edge = result.chip.coupling(result.effective_params["exchange"]["coupling"])
     devices = [device.copy() for device in result.chip.devices]
-    return Chip(devices, [edge.copy({device.label: device for device in devices})], approximation=RWA())
+    return Chip(devices, [edge.copy({device.label: device for device in devices})],
+                approximation=result.chip.approximation)
 
 
 @pytest.mark.parametrize("partner", ["charge_basis", "fluxonium"])

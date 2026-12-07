@@ -3,10 +3,13 @@
 import pickle
 import warnings
 
+import numpy as np
 import pytest
 
-from quchip import (AutoChoiceWarning, Capacitive, ChargeBasisTransmon, ChargeDrive, Chip, DuffingTransmon,
-                    EigenbasisDevice, Exact, Fluxonium, PortNetwork, RWA, Resonator)
+from quchip import (AutoChoiceWarning, Capacitive, ChargeBasisTransmon, ChargeDrive, Chip, CosineCoefficient,
+                    DuffingTransmon, EffectiveTerms, EigenbasisDevice, Exact, Fluxonium, PortNetwork, RWA, Resonator,
+                    TimeDependentTerm)
+from quchip.chip.effective import OperatorProjection
 
 pytestmark = pytest.mark.unit
 
@@ -92,6 +95,43 @@ def test_a_port_network_brings_the_warning():
     chip = Chip([g])
     _, texts = _choice_warnings(lambda: chip.connect_network(network_for(g)))
     assert len(texts) == 1
+
+
+def test_effective_terms_bring_the_warning():
+    """The coordinate map of effective terms spreads a device's own modulation over two devices, which RWA() filters."""
+    class Modulated(UnevenTransmon):
+        def time_terms(self, op, p):
+            return (TimeDependentTerm(operator=op.n, coefficient=CosineCoefficient(0.2, 0.1)),)
+
+    def build(**chip_options):
+        q = Modulated(freq=5.0, anharmonicity=-0.2, levels=2, label="q")
+        r = Resonator(freq=6.0, levels=2, label="r")
+        mix = np.eye(4)
+        mix[0, 0] = mix[3, 0] = mix[3, 3] = np.sqrt(0.5)
+        mix[0, 3] = -np.sqrt(0.5)  # Rotates the bare products 00 and 11 into each other.
+        projection = OperatorProjection(("q", "r"), (2, 2), ("q", "r"), (2, 2), mix)
+        terms = EffectiveTerms(("q", "r"), (2, 2), np.zeros((4, 4)), projection=projection, label="map")
+        return Chip([q, r], effective_terms=[terms], **chip_options)
+
+    chip, texts = _choice_warnings(build)
+    assert isinstance(chip.approximation, Exact)
+    assert len(texts) == 1 and "Modulated" in texts[0]
+    assert chip.resolve().dropped_terms == ()
+    dropped = build(approximation=RWA()).resolve().dropped_terms
+    assert {term.band_weights for term in dropped} == {(-1, -1), (1, 1)}
+
+
+@pytest.mark.parametrize("copy", [lambda chip: chip.clone(), lambda chip: chip.with_params({"f.E_J": 4.1})])
+def test_a_copy_of_a_silent_chip_warns_with_its_own_first_drive_line(copy):
+    """A chip that has not warned hands the notice to its copy, and each of the two warns once."""
+    chip = Chip([_fluxonium()])
+    made, texts = _choice_warnings(lambda: copy(chip))
+    assert isinstance(made.approximation, Exact)
+    assert texts == []
+
+    for owner in (made, chip):
+        _, texts = _choice_warnings(lambda owner=owner: owner.wire(ChargeDrive(owner["f"], label="xy")))
+        assert len(texts) == 1
 
 
 def test_copies_keep_the_choice_without_a_second_warning():
