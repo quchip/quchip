@@ -354,14 +354,13 @@ when counter-rotating bands dress it, at any coupling strength. A resonator
 loss `κ` then takes population out of a chip in `|G>` at the rate
 `κ (<a†a> - |<a>|²)`, with both averages in `|G>`, and every other loss
 channel adds its own rate. The stationary population of `|G>` depends on the
-sum of these rates and on how fast the populated dressed states return to
-`|G>`, and it stays close to one when they return much faster than that sum.
-For a fluxonium with `E_C = 1`, `E_J = 4` and `E_L = 1` GHz at half flux,
-coupled capacitively with `g = 0.05` GHz to a 5 GHz resonator with
-`κ = 0.01` 1/ns, the rate is `4.5e-8` 1/ns. With no relaxation channel on the
-fluxonium, the stationary state then holds about half of its population in
-`|G>`, and it holds the same share at `g = 0.025` GHz, where the rate is four
-times smaller.
+sum of these rates and on how the populated states return to `|G>`, so a
+small sum alone does not keep the chip in `|G>`. For a fluxonium with
+`E_C = 1`, `E_J = 4` and `E_L = 1` GHz at half flux, coupled capacitively
+with `g = 0.05` GHz to a 5 GHz resonator with `κ = 0.01` 1/ns, the rate is
+`4.5e-8` 1/ns. With no relaxation channel on the fluxonium, the stationary
+state then holds about half of its population in `|G>`, and it holds the same
+share at `g = 0.025` GHz, where the rate is four times smaller.
 
 ### 3.3.1 Accessible ports
 
