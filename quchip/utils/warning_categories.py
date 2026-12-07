@@ -10,7 +10,7 @@ class QuchipWarning(UserWarning):
 
 
 class AutoChoiceWarning(QuchipWarning):
-    """A notice that quchip chose a setting for you, such as a frame, a carrier or a cutoff.
+    """A notice that quchip chose a setting for you, such as a frame, an approximation, a carrier or a cutoff.
 
     The choice is safe to keep. Pass the setting explicitly to make the
     notice go away.
