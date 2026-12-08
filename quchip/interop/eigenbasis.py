@@ -88,7 +88,7 @@ class EigenbasisDevice(BaseDevice):
 
     _type_prefix = "eigenbasis"
     tunable_param_names = ()
-    _levels_count_excitations = False
+    _warn_on_default_rwa = True
     def __init__(
         self,
         energies: Any,

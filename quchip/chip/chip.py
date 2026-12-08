@@ -341,19 +341,12 @@ class Chip:
             self.set_frame(frame)
 
     def _warn_default_rwa(self) -> None:
-        """Warn when the default ``RWA()`` filters an interaction by a level index that need not count excitations.
-
-        ``RWA()`` filters the bands of a coupling, of a line that drives a
-        coupling, and of a device modulation that the coordinate map of
-        effective terms spreads over two devices. It keeps every band of a
-        single-device drive and does not filter the operator of a port.
-        """
+        """Warn when the default ``RWA()`` meets a device whose level index need not count excitations."""
         lines = () if self._control_equipment is None else self._control_equipment.lines
-        # The constructor accepts a line that drives a coupling which the chip does not list.
+        # RWA() filters only interactions by level index. A line can drive a coupling that the chip does not list.
         if not (self._couplings or self._effective_terms or any(isinstance(line, CouplingDrive) for line in lines)):
             return
-        types = dict.fromkeys(type(device).__name__ for device in self._devices
-                              if not device._levels_count_excitations)
+        types = dict.fromkeys(type(device).__name__ for device in self._devices if device._warn_on_default_rwa)
         if types:
             # The text depends only on the device types, so the default warning filter shows it once per call site.
             warnings.warn(

@@ -82,7 +82,7 @@ class Fluxonium(DeviceModel):
     )
     computational = True
     requires_projection_levels: ClassVar[bool] = True
-    _levels_count_excitations: ClassVar[bool] = False
+    _warn_on_default_rwa: ClassVar[bool] = True
     structural_setting_names = (
         "num_basis",
         "phi_max",

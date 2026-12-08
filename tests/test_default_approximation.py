@@ -93,7 +93,7 @@ def test_effective_terms_bring_the_warning():
     class Modulated(DuffingTransmon):
         """A two-level device with its own modulation, marked like a fluxonium."""
 
-        _levels_count_excitations = False
+        _warn_on_default_rwa = True
 
         def time_terms(self, op, p):
             return (TimeDependentTerm(operator=op.n, coefficient=CosineCoefficient(0.2, 0.1)),)
