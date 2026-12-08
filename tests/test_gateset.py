@@ -34,7 +34,7 @@ from quchip import (
 )
 from quchip.control.signal import SignalTransform
 from quchip.declarative.parameters import parameter, setting
-from quchip.gateset import CircuitRun, GateSet, Knob, NativeGate, Seed, cross_resonance, drag_sx
+from quchip.gateset import CircuitRun, Knob, NativeGate, PulseGateSet, Seed, cross_resonance, drag_sx
 from quchip.gateset.cache import covariance, split_pieces
 from quchip.gateset.calibration import _Residual, average_fidelity, error_generator
 from quchip.gateset.ideals import FALLBACK_RULES, IDEALS, PAULIS, RULES, embed, ideal_unitary
@@ -91,7 +91,7 @@ def one_qubit_set():
     seq = QuantumSequence(chip)
     pulse = seq.schedule("xy", envelope=Square(duration=2.0, amplitude=0.1 / abs(element)), freq=chip.freq("q"),
                          phase=-float(np.angle(element)))
-    gateset = GateSet(chip, ["q"])
+    gateset = PulseGateSet(chip, ["q"])
     gateset.add(NativeGate("SX", ("q",), seq, knobs={"amplitude": Knob(pulse, "amplitude")}, free_z=("q",)))
 
     def build(gateset):
@@ -207,7 +207,7 @@ def test_error_generator_puts_the_error_after_the_ideal_gate():
 @pytest.mark.unit
 def test_zero_idle_adds_nothing():
     """IDLE(0), which qutip-qip allows, adds no delay; a negative IDLE still raises."""
-    gateset = GateSet(two_transmons(), ["q0", "q1"])
+    gateset = PulseGateSet(two_transmons(), ["q0", "q1"])
     assert gateset.schedule([("IDLE", "q0", 0.0), ("RZ", "q0", 0.3)]).total_duration == 0.0
     with pytest.raises(ValueError, match="must be > 0"):
         gateset.schedule([("IDLE", "q0", -1.0)])
@@ -251,7 +251,7 @@ def test_knobs_resolve_handles_paths_and_ties():
 def test_gate_set_validates_natives_and_instructions():
     """Templates stay on the chip, in the window, and in gate-qubit frames; unknown gates raise."""
     chip = two_transmons()
-    gateset = GateSet(chip, ["q0", "q1"])
+    gateset = PulseGateSet(chip, ["q0", "q1"])
     gateset.add(drag_sx(chip, "q0"))
     assert set(drag_sx(chip, "q1", detuning=True).knobs) == {"amplitude", "beta", "detuning"}
     with pytest.raises(ValueError, match="already has"):
@@ -269,7 +269,7 @@ def test_gate_set_validates_natives_and_instructions():
     with pytest.raises(ValueError, match="free_z"):
         NativeGate("SX", ("q1",), late, free_z=("q0",))
     with pytest.raises(ValueError, match=r"cr_duration names pairs that are not in pairs: \[\('q1', 'q0'\)\]"):
-        GateSet.standard(chip, ["q0", "q1"], pairs=[("q0", "q1")], cr_duration={("q1", "q0"): 400.0})
+        PulseGateSet.standard(chip, ["q0", "q1"], pairs=[("q0", "q1")], cr_duration={("q1", "q0"): 400.0})
     with pytest.raises(KeyError, match="No native or rule"):
         gateset._expand([("ZX90", ("q0", "q1"))])
     # Without a ZX90 in either direction, the CX fallback does not loop back to itself.
@@ -514,14 +514,14 @@ def test_standard_adds_rotary_seeds_when_the_target_has_a_spectator():
     """On a chain, q0 -> q1 gets rotary seeds and q1 -> q2 does not; a bus is a coupling path."""
     chip = three_transmons()
     qubits = ["q0", "q1", "q2"]
-    gateset = GateSet.standard(chip, qubits, pairs=[("q0", "q1"), ("q1", "q2")], cr_duration=400.0)
+    gateset = PulseGateSet.standard(chip, qubits, pairs=[("q0", "q1"), ("q1", "q2")], cr_duration=400.0)
     assert gateset.native("ZX90", ("q0", "q1")).seeds and not gateset.native("ZX90", ("q1", "q2")).seeds
-    forced = GateSet.standard(chip, qubits, pairs=[("q1", "q2")], cr_duration=400.0, rotary=True)
+    forced = PulseGateSet.standard(chip, qubits, pairs=[("q1", "q2")], cr_duration=400.0, rotary=True)
     assert forced.native("ZX90", ("q1", "q2")).seeds
     for options in ({"spectators": "none"}, {"echo": False}):
-        assert not GateSet.standard(chip, qubits, pairs=[("q0", "q1")], cr_duration=400.0,
+        assert not PulseGateSet.standard(chip, qubits, pairs=[("q0", "q1")], cr_duration=400.0,
                                     **options).native("ZX90", ("q0", "q1")).seeds
-    on_bus = GateSet.standard(three_transmons(bus=True), qubits, pairs=[("q0", "q1")], cr_duration=400.0)
+    on_bus = PulseGateSet.standard(three_transmons(bus=True), qubits, pairs=[("q0", "q1")], cr_duration=400.0)
     assert on_bus.native("ZX90", ("q0", "q1")).seeds
     with pytest.raises(ValueError, match="echo"):
         cross_resonance(chip, "q0", "q1", duration=400.0, echo=False, rotary=True)
@@ -538,7 +538,7 @@ def test_rotary_cr_builds_without_seeds_when_its_cancellation_tone_exceeds_the_b
     chip.wire(ChargeDrive(control, label="xc"), ChargeDrive(target, label="xt"),
               signal_chain=[Crosstalk("xc", "xt", beta=1.0)])
     with pytest.warns(AccuracyWarning, match="without rotary seeds"):
-        gateset = GateSet.standard(chip, ["c", "t"], pairs=[("c", "t")], cr_duration=400.0, rotary=True)
+        gateset = PulseGateSet.standard(chip, ["c", "t"], pairs=[("c", "t")], cr_duration=400.0, rotary=True)
     native = gateset.native("ZX90", ("c", "t"))
     assert not native.seeds
     # As calibrate() does: build the echoed template, whose start must lie inside its knob bounds.
@@ -584,13 +584,13 @@ def test_coupled_spectators_include_qubits_that_line_crosstalk_reaches():
     for chain, expected in (([], ("q1",)), ([Crosstalk("xy0", "xy2", beta=0.03)], ("q1", "q2"))):
         chip = Chip(devices, couplings=[Capacitive(devices[0], devices[1], g=0.003, label="J")])
         chip.wire(*(ChargeDrive(d, label=f"xy{i}") for i, d in enumerate(devices)), signal_chain=chain)
-        gateset = GateSet(chip, ["q0", "q1", "q2"])
+        gateset = PulseGateSet(chip, ["q0", "q1", "q2"])
         assert gateset.spectators_of(gateset.add(drag_sx(chip, "q0"))) == expected
 
 
 def calibrated_sx(df=0.2, duration=30.0, spectators="coupled", **noise):
     chip = two_transmons(df, **noise)
-    gateset = GateSet(chip, ["q0", "q1"], spectators=spectators)
+    gateset = PulseGateSet(chip, ["q0", "q1"], spectators=spectators)
     gateset.add(drag_sx(chip, "q0", duration=duration, sigmas=4.0))
     gateset.add(drag_sx(chip, "q1", duration=duration, sigmas=4.0))
     with warnings.catch_warnings():
@@ -656,7 +656,7 @@ def test_cached_circuit_matches_the_direct_schedule_solve():
 def test_cached_cross_resonance_matches_direct_solves_at_later_starts():
     """A CR tone drives q0 at q1's frequency; the cache turns it with that carrier, not with q0's frame."""
     chip = two_transmons(df=0.1)
-    gateset = GateSet(chip, ["q0", "q1"])
+    gateset = PulseGateSet(chip, ["q0", "q1"])
     gateset.add(cross_resonance(chip, "q0", "q1", duration=120.0, echo=False))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -703,7 +703,7 @@ def test_rotary_target_tone_turns_a_two_level_target_by_its_dressed_element():
 def test_rotary_cross_resonance_starts_at_a_rotary_seed_and_caches_like_a_direct_solve():
     """The screen picks a rotary start, and its strong target tone composes like a direct solve at other starts."""
     chip = two_transmons(df=0.1, g=0.006)
-    gateset = GateSet.standard(chip, ["q0", "q1"], pairs=[("q0", "q1")], cr_duration=200.0, rotary=True)
+    gateset = PulseGateSet.standard(chip, ["q0", "q1"], pairs=[("q0", "q1")], cr_duration=200.0, rotary=True)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         calibration = gateset.calibrate(("ZX90", ("q0", "q1")), max_nfev=0)[("ZX90", ("q0", "q1"))]
@@ -742,43 +742,43 @@ def test_run_maps_the_final_state_into_the_computational_frame():
 
 @pytest.mark.unit
 def test_a_chip_runs_circuits_with_its_gate_set_and_its_copies_have_none():
-    """chip.run() uses the gate set from set_gateset(), chip.gateset is read-only, and copies of the chip have none."""
+    """chip.run() uses the gate set from set_pulse_gateset(), pulse_gateset is read-only, and chip copies have none."""
     chip = two_transmons()
-    gateset = GateSet(chip, ["q0", "q1"])
+    gateset = PulseGateSet(chip, ["q0", "q1"])
     gateset.add(drag_sx(chip, "q0"))
     circuit, plus = [("RZ", "q0", 0.4), ("RZ", "q1", -1.1)], np.full(4, 0.5)
     with pytest.raises(ValueError, match="no gate set"):
         chip.run(circuit)
-    chip.set_gateset(gateset)
-    assert chip.gateset is gateset
+    chip.set_pulse_gateset(gateset)
+    assert chip.pulse_gateset is gateset
     assert np.abs(chip.run(circuit, plus).state - gateset.run(circuit, plus).state).max() == 0.0
     with pytest.raises(AttributeError):
-        chip.gateset = GateSet(chip, ["q1", "q0"])
+        chip.pulse_gateset = PulseGateSet(chip, ["q1", "q0"])
     with pytest.raises(ValueError, match="another chip"):
-        chip.set_gateset(GateSet(two_transmons(), ["q0"]))
-    with pytest.raises(TypeError, match="GateSet or None"):
-        chip.set_gateset("gateset")
+        chip.set_pulse_gateset(PulseGateSet(two_transmons(), ["q0"]))
+    with pytest.raises(TypeError, match="PulseGateSet or None"):
+        chip.set_pulse_gateset("gateset")
     copies = (chip.clone(), chip.with_params({"q0.freq": 5.01}), chip.with_space(None), Chip.from_dict(chip.to_dict()),
               copy.deepcopy(chip), pickle.loads(pickle.dumps(chip)))
-    assert all(other.gateset is None for other in copies) and chip.gateset is gateset
-    chip.set_gateset(None)
-    assert chip.gateset is None
+    assert all(other.pulse_gateset is None for other in copies) and chip.pulse_gateset is gateset
+    chip.set_pulse_gateset(None)
+    assert chip.pulse_gateset is None
 
 
 @pytest.mark.e2e
 def test_chip_calibrate_keeps_the_standard_gate_set_and_calibrates_it_again():
-    """chip.calibrate() keeps GateSet.standard(), calibrates the kept set again, and rebuilds when given qubits."""
+    """chip.calibrate() keeps PulseGateSet.standard(), calibrates the kept set again, and rebuilds when given qubits."""
     chip = two_transmons()
     with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\('q1', 'q0'\)\], cr_duration=390\.0\."):
         gateset = chip.calibrate(("SX", "q0"), max_nfev=0, progress=False)
-    assert chip.gateset is gateset and gateset.calibration("SX", "q0").status != "stale"
+    assert chip.pulse_gateset is gateset and gateset.calibration("SX", "q0").status != "stale"
     chip.device_map["q0"].anharmonicity = -0.331
     with pytest.warns(UserWarning, match="stale: SX on q0"):
         assert gateset.calibration("SX", "q0").status == "stale"
     assert chip.calibrate(("SX", "q0"), max_nfev=0, progress=False) is gateset
     assert gateset.calibration("SX", "q0").status != "stale"
     single = chip.calibrate(("SX", "q0"), qubits=["q0"], max_nfev=0, progress=False)
-    assert chip.gateset is single and single.qubits == ("q0",)
+    assert chip.pulse_gateset is single and single.qubits == ("q0",)
 
 
 def test_auto_cutoff_keeps_the_gate_and_warns():
@@ -791,7 +791,7 @@ def test_auto_cutoff_keeps_the_gate_and_warns():
                                              Capacitive(q0, r0, g=0.08, label="g0"),
                                              Capacitive(q1, r1, g=0.08, label="g1")])
     chip.wire(ChargeDrive(q0, label="xy0"), ChargeDrive(q1, label="xy1"))
-    gateset = GateSet(chip, ["q0", "q1"], spectators="none")
+    gateset = PulseGateSet(chip, ["q0", "q1"], spectators="none")
     gateset.add(drag_sx(chip, "q0", duration=30.0))
     with pytest.warns(UserWarning, match=r"ExcitationCutoff\(max_total=3\)"):
         gateset.calibrate()
@@ -799,7 +799,7 @@ def test_auto_cutoff_keeps_the_gate_and_warns():
     calibration = gateset.calibration("SX", "q0")
     assert calibration.infidelity < 1e-6
     assert getattr(calibration, "cutoff_difference") < 1e-6
-    reference, _ = GateSet(chip, ["q0", "q1"], space=None)._block(calibration.sequence, ("q0",), 30.0)
+    reference, _ = PulseGateSet(chip, ["q0", "q1"], space=None)._block(calibration.sequence, ("q0",), 30.0)
     cut, _ = gateset._block(calibration.sequence, ("q0",), 30.0)
     assert np.abs(np.asarray(reference.matrix) - np.asarray(cut.matrix)).max() < 1e-6
 
@@ -807,7 +807,7 @@ def test_auto_cutoff_keeps_the_gate_and_warns():
 def test_exact_chip_places_gates_by_direct_solves():
     """Without RWA, the cache flags its pieces and solves each placement, which keeps circuits exact."""
     chip = two_transmons(approximation=Exact())
-    gateset = GateSet(chip, ["q0", "q1"], frame="lab", options={"atol": 1e-10, "rtol": 1e-8, "nsteps": 10**7})
+    gateset = PulseGateSet(chip, ["q0", "q1"], frame="lab", options={"atol": 1e-10, "rtol": 1e-8, "nsteps": 10**7})
     seq = QuantumSequence(chip)
     m = chip.drive_matrix_elements("q0")["xy0"]
     pulse = seq.schedule("xy0", envelope=GaussianDRAG(duration=20.0, sigmas=4.0, amplitude=0.04, beta=0.24),
@@ -838,7 +838,7 @@ def test_cached_circuits_follow_delivered_fields():
     q1 = DuffingTransmon(freq=5.2, anharmonicity=-0.33, levels=3, label="q1")
     chip = Chip([q0, q1], couplings=[Capacitive(q0, q1, g=0.003, label="J")])
     chip.wire(ChargeDrive(q0, label="xy0"), ChargeDrive(q1, label="xy1"), signal_chain=[Delay("xy0", delta_t=5.0)])
-    gateset = GateSet(chip, ["q0", "q1"])
+    gateset = PulseGateSet(chip, ["q0", "q1"])
     gateset.add(drag_sx(chip, "q0", duration=20.0))
     gateset.add(drag_sx(chip, "q1", duration=20.0))
     with warnings.catch_warnings():
@@ -870,7 +870,7 @@ def test_calibration_leaves_a_zero_amplitude_start():
     seq = QuantumSequence(chip)
     pulse = seq.schedule("xy", envelope=Square(duration=2.0, amplitude=0.0), freq=chip.freq("q"),
                          phase=-float(np.angle(element)))
-    gateset = GateSet(chip, ["q"])
+    gateset = PulseGateSet(chip, ["q"])
     gateset.add(NativeGate("SX", ("q",), seq, knobs={"amplitude": Knob(pulse, "amplitude", scale=0.1)}, ideal="SX",
                          free_z=("q",)))
     with warnings.catch_warnings():
@@ -882,7 +882,7 @@ def test_calibration_leaves_a_zero_amplitude_start():
     # Bounds closer than the step on both sides shorten it, so the difference stays a valid pulse.
     narrow = QuantumSequence(chip)
     short = narrow.schedule("xy", envelope=Square(duration=1.5e-6, amplitude=0.1), freq=chip.freq("q"))
-    tight = GateSet(chip, ["q"])
+    tight = PulseGateSet(chip, ["q"])
     tight.add(NativeGate("SX", ("q",), narrow, knobs={"duration": Knob(short, "duration", bounds=(1e-6, 2e-6),
                                                                        scale=0.1)}, ideal="SX", free_z=("q",)))
     with warnings.catch_warnings():
@@ -916,7 +916,7 @@ def test_calibration_status_flags():
                          phase=-float(np.angle(element)))
     seq.schedule("xy", envelope=Square(duration=2.0, amplitude=0.01 / abs(element)), freq=chip.freq("q") + 0.01,
                  phase=-float(np.angle(element)))
-    gateset = GateSet(chip, ["q"])
+    gateset = PulseGateSet(chip, ["q"])
     gateset.add(NativeGate("SX", ("q",), seq, knobs={"amplitude": Knob(pulse, "amplitude")}, free_z=("q",)))
     with pytest.warns(UserWarning, match="poor_fit"):
         calibration = gateset.calibrate()[("SX", ("q",))]
@@ -927,7 +927,7 @@ def test_calibration_status_flags():
     chip = Chip(qubits, couplings=[Capacitive(qubits[0], qubits[1], g=0.003, label="J01"),
                                    Capacitive(qubits[1], qubits[2], g=0.003, label="J12")])
     chip.wire(*(ChargeDrive(q, label=f"xy{i}") for i, q in enumerate(qubits)))
-    gateset = GateSet(chip, ["q0", "q1", "q2"], spectators="none")
+    gateset = PulseGateSet(chip, ["q0", "q1", "q2"], spectators="none")
     gateset.add(drag_sx(chip, "q1"))
     with pytest.warns(UserWarning, match="poor_fit"):
         calibration = gateset.calibrate()[("SX", ("q1",))]
@@ -988,7 +988,7 @@ def test_an_edited_chip_declares_the_built_in_natives_again():
         qubit = DuffingTransmon(freq=freq, anharmonicity=-0.33, levels=3, label="q")
         chip = Chip([qubit])
         chip.wire(ChargeDrive(qubit, label="xy"))
-        gateset = GateSet(chip, ["q"])
+        gateset = PulseGateSet(chip, ["q"])
         gateset.add(drag_sx(chip, "q"))
         return qubit, gateset
 
@@ -1033,7 +1033,7 @@ def test_automatic_cutoff_recalibrates_until_the_gate_converges():
     seq = QuantumSequence(chip)
     pulse = seq.schedule("xy", envelope=Square(duration=2.0, amplitude=0.0), freq=chip.freq("q"),
                          phase=-float(np.angle(element)))
-    gateset = GateSet(chip, ["q"])
+    gateset = PulseGateSet(chip, ["q"])
     gateset.add(NativeGate("SX", ("q",), seq, knobs={"amplitude": Knob(pulse, "amplitude", scale=0.1)}, ideal="SX",
                          free_z=("q",), seeds=(Seed({"amplitude": 0.1}, "test"),)))
     with pytest.warns(UserWarning, match="recalibrating"):
@@ -1056,14 +1056,14 @@ def test_cutoff_checks_include_excited_spectators(spectators):
     seq = QuantumSequence(chip)
     pulse = seq.schedule("xy", envelope=Square(duration=2.0, amplitude=0.0), freq=chip.freq("q"),
                          phase=-float(np.angle(element)))
-    gateset = GateSet(chip, ["q", "s"], spectators=spectators)
+    gateset = PulseGateSet(chip, ["q", "s"], spectators=spectators)
     gateset.add(NativeGate("SX", ("q",), seq, knobs={"amplitude": Knob(pulse, "amplitude", scale=0.1)}, ideal="SX",
                          free_z=("q",), seeds=(Seed({"amplitude": 0.1}, "test"),)))
     with pytest.warns(UserWarning, match="recalibrating"):
         calibration = gateset.calibrate(max_nfev=40)[("SX", ("q",))]
     assert gateset.cutoff is None or gateset.cutoff >= 4
     cut, _ = gateset._block(calibration.sequence, ("q", "s"), 2.0)
-    full, _ = GateSet(chip, ["q", "s"], space=None)._block(calibration.sequence, ("q", "s"), 2.0)
+    full, _ = PulseGateSet(chip, ["q", "s"], space=None)._block(calibration.sequence, ("q", "s"), 2.0)
     assert np.abs(np.asarray(cut.matrix) - np.asarray(full.matrix)).max() < 1e-6
 
 
@@ -1073,7 +1073,7 @@ def test_gates_at_once_solve_with_one_more_excitation_each():
     q1 = DuffingTransmon(freq=5.3, anharmonicity=-0.2, levels=3, label="q1")
     chip = Chip([q0, q1, Resonator(freq=7.0, levels=8, label="r")])
     chip.wire(ChargeDrive(q0, label="xy0"), ChargeDrive(q1, label="xy1"))
-    gateset = GateSet(chip, ["q0", "q1"])
+    gateset = PulseGateSet(chip, ["q0", "q1"])
     gateset.add(drag_sx(chip, "q0", duration=4.0))
     gateset.add(drag_sx(chip, "q1", duration=4.0))
     with pytest.warns(UserWarning, match=r"ExcitationCutoff\(max_total=3\)"):
@@ -1099,7 +1099,7 @@ def test_circuits_with_gates_at_once_solve_in_one_piece_above_the_cutoff():
     q1 = DuffingTransmon(freq=5.2, anharmonicity=0.0, levels=3, label="q1")
     chip = Chip([q0, q1, Resonator(freq=7.0, levels=9, label="r")], frame="rotating")
     chip.wire(ChargeDrive(q0, label="xy0"), ChargeDrive(q1, label="xy1"))
-    gateset = GateSet(chip, ["q0", "q1"])
+    gateset = PulseGateSet(chip, ["q0", "q1"])
     for qubit, line in (("q0", "xy0"), ("q1", "xy1")):
         element = complex(chip.drive_matrix_elements(qubit)[line])
         for name, duration, amplitude, ideal in (("A", 2.0, 0.125, expm(-0.25j * np.pi * PAULIS["X"])),
@@ -1129,7 +1129,7 @@ def test_unitary_and_run_count_gates_at_once_by_their_delivered_fields():
     q1 = DuffingTransmon(freq=5.2, anharmonicity=0.0, levels=3, label="q1")
     chip = Chip([q0, q1, Resonator(freq=7.0, levels=9, label="r")], frame="rotating")
     chip.wire(ChargeDrive(q0, label="xy0"), ChargeDrive(q1, label="xy1"), signal_chain=[Delay("xy0", delta_t=3.0)])
-    gateset = GateSet(chip, ["q0", "q1"])
+    gateset = PulseGateSet(chip, ["q0", "q1"])
     for qubit, line in (("q0", "xy0"), ("q1", "xy1")):
         element = complex(chip.drive_matrix_elements(qubit)[line])
         seq = QuantumSequence(chip)
@@ -1151,7 +1151,7 @@ def test_unitary_and_run_count_gates_at_once_by_their_delivered_fields():
 def test_echoed_cross_resonance_calibrates_a_cx():
     """The echoed ZX90 gives a CX with 1 - F < 1e-3; its error changes with start time, and the SX error does not."""
     chip = two_transmons(df=0.1)
-    gateset = GateSet.standard(chip, ["q0", "q1"], pairs=[("q0", "q1")], sx_duration=40.0, cr_duration=400.0)
+    gateset = PulseGateSet.standard(chip, ["q0", "q1"], pairs=[("q0", "q1")], sx_duration=40.0, cr_duration=400.0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         gateset.calibrate()
@@ -1175,8 +1175,8 @@ def test_default_tolerances_follow_the_backend():
     dq = pytest.importorskip("dynamiqs")
     chip = two_transmons()
     sequence = drag_sx(chip, "q0").sequence
-    on_qutip = GateSet(chip, ["q0", "q1"])
-    on_dynamiqs = GateSet(chip, ["q0", "q1"], backend="dynamiqs")
+    on_qutip = PulseGateSet(chip, ["q0", "q1"])
+    on_dynamiqs = PulseGateSet(chip, ["q0", "q1"], backend="dynamiqs")
     method = on_dynamiqs.options["method"]
     assert isinstance(method, dq.method.Dopri8) and (method.atol, method.rtol) == (1e-12, 1e-10)
     assert on_dynamiqs.options is on_dynamiqs.options
@@ -1298,7 +1298,7 @@ def test_rotary_seeds_cut_the_zz_error_on_the_chain_as_the_ix_zx_zz_model_predic
     """On the chain, the ZX90's target-spectator error at the template and at the 2.59-turn seeds is within 5% of
     the IX/ZX/ZZ model with the 40 ns echoes as windows of ZZ alone, and the seeds cut it to about 11%."""
     chip = three_transmons()
-    gateset = GateSet.standard(chip, ["q0", "q1", "q2"], pairs=[("q0", "q1")], cr_duration=400.0, rotary=False)
+    gateset = PulseGateSet.standard(chip, ["q0", "q1", "q2"], pairs=[("q0", "q1")], cr_duration=400.0, rotary=False)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         gateset.calibrate(("ZX90", ("q0", "q1")), max_nfev=0)
@@ -1342,7 +1342,7 @@ def test_standard_takes_the_computational_devices_with_one_charge_line():
                 couplings=[Capacitive(q0, coupler, g=0.05), Capacitive(coupler, q1, g=0.05)])
     chip.wire(ChargeDrive(q0), ChargeDrive(q1), ChargeDrive(readout))
     with pytest.warns(AutoChoiceWarning, match=r"qubits=\['q0', 'q1'\].*skipped c \(0 charge lines\)"):
-        gateset = GateSet.standard(chip)
+        gateset = PulseGateSet.standard(chip)
     assert gateset.qubits == ("q0", "q1")
 
 
@@ -1368,11 +1368,11 @@ def test_cross_resonance_chooses_the_shortest_duration_that_keeps_the_control_dr
     # A two-level control has its 0-1 transition only.
     with pytest.warns(AutoChoiceWarning, match="0-1 transition"):
         cross_resonance(cr_pair(-0.1, two_level=True), "c", "t")
-    # GateSet.standard() prints one notice with values to pass.
+    # PulseGateSet.standard() prints one notice with values to pass.
     with pytest.warns(AutoChoiceWarning, match=r"chose qubits=\['c', 't'\], cr_duration=420.0\. Pass them"):
-        GateSet.standard(cr_pair(-0.1), pairs=[("c", "t")])
+        PulseGateSet.standard(cr_pair(-0.1), pairs=[("c", "t")])
     with pytest.warns(AutoChoiceWarning, match=r"cr_duration=\{\('c', 't'\): 420.0, \('t', 'c'\): \d+\.0\}"):
-        GateSet.standard(cr_pair(-0.1), ["c", "t"], pairs=[("c", "t"), ("t", "c")])
+        PulseGateSet.standard(cr_pair(-0.1), ["c", "t"], pairs=[("c", "t"), ("t", "c")])
 
 
 @pytest.mark.unit
@@ -1380,27 +1380,28 @@ def test_standard_takes_each_coupled_pair_with_the_control_that_gives_the_shorte
     """Without pairs, standard() takes each coupled pair once, with the control whose automatic CR is shorter."""
     # A chain gives two pairs and a bus three. Each control here sits 100 MHz above its target: 290 ns, not 420 ns.
     with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\('q1', 'q0'\), \('q2', 'q1'\)\], cr_duration=290\.0\."):
-        chain = GateSet.standard(three_transmons())
+        chain = PulseGateSet.standard(three_transmons())
     with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\('q1', 'q0'\), \('q0', 'q2'\), \('q2', 'q1'\)\]"):
-        GateSet.standard(three_transmons(bus=True))
+        PulseGateSet.standard(three_transmons(bus=True))
     # 150 MHz apart, the CR from the upper qubit takes 640 ns, set by its two-photon 0-2 transition, and the CR from
     # the lower qubit 400 ns. 196 MHz apart, both take 410 ns, and the upper qubit controls.
     for delta, (control, target) in ((0.15, ("t", "c")), (0.196, ("c", "t"))):
         with pytest.warns(AutoChoiceWarning, match=rf"pairs=\[\('{control}', '{target}'\)\]"):
-            GateSet.standard(cr_pair(delta))
+            PulseGateSet.standard(cr_pair(delta))
     # The arguments in the notice build the same gate set without a notice.
     with warnings.catch_warnings():
         warnings.simplefilter("error", AutoChoiceWarning)
-        given = GateSet.standard(chain.chip, ["q0", "q1", "q2"], pairs=[("q1", "q0"), ("q2", "q1")], cr_duration=290.0)
+        given = PulseGateSet.standard(chain.chip, ["q0", "q1", "q2"], pairs=[("q1", "q0"), ("q2", "q1")],
+                                      cr_duration=290.0)
     assert list(given.natives) == list(chain.natives)
     # A pair without an automatic CR in either direction stays out, and the notice gives both reasons.
     with pytest.warns(AutoChoiceWarning, match=r"pairs=\[\]\. .* It left out c and t\. No automatic CR duration for "
                                                r"c->t: .* No automatic CR duration for t->c: .* No pair gets a ZX90\."):
-        refused = GateSet.standard(cr_pair(0.001, g=0.001))
+        refused = PulseGateSet.standard(cr_pair(0.001, g=0.001))
     with pytest.raises(KeyError, match="pairs="):
         refused.schedule([("CX", ("c", "t"))])
     for none in ((), []):
-        assert all(name != "ZX90" for name, _ in GateSet.standard(cr_pair(0.1), ["c", "t"], pairs=none).natives)
+        assert all(name != "ZX90" for name, _ in PulseGateSet.standard(cr_pair(0.1), ["c", "t"], pairs=none).natives)
 
 
 class FixedCapacitive(Capacitive):
@@ -1428,13 +1429,13 @@ def test_standard_needs_a_cr_within_5000_ns_on_the_chip_and_without_the_other_qu
     # of q1 it takes milliseconds, so either stray keeps the pairs, durations, spectators and seeds of the clean chain.
     chosen = r"pairs=\[\('q1', 'q0'\), \('q2', 'q1'\)\], cr_duration=\{\('q1', 'q0'\): 280\.0, \('q2', 'q1'\): 250\.0\}"
     with pytest.warns(AutoChoiceWarning, match=chosen):
-        clean = GateSet.standard(coupler_chain())
+        clean = PulseGateSet.standard(coupler_chain())
     for stray in (("q0", "c12", 1e-6), ("c01", "c12", 1e-6)):
         with pytest.warns(AutoChoiceWarning, match=chosen + r".* It left out q0 and q2, since without the couplings of "
                                                    r"the other gate-set qubits .* q2->q0, takes \d\.\d+e\+0[68] ns"):
-            automatic = GateSet.standard(coupler_chain(stray))
+            automatic = PulseGateSet.standard(coupler_chain(stray))
         with pytest.warns(AutoChoiceWarning):
-            explicit = GateSet.standard(coupler_chain(stray), pairs=[("q1", "q0"), ("q2", "q1")])
+            explicit = PulseGateSet.standard(coupler_chain(stray), pairs=[("q1", "q0"), ("q2", "q1")])
         for pair in (("q1", "q0"), ("q2", "q1")):
             native = automatic.natives[("ZX90", pair)]
             assert automatic.spectators_of(native) == clean.spectators_of(clean.natives[("ZX90", pair)])
@@ -1442,13 +1443,13 @@ def test_standard_needs_a_cr_within_5000_ns_on_the_chip_and_without_the_other_qu
     # The copy leaves out the coupling objects of q1, so q1 carries no CR there even when a coupling's parameters do
     # not set its strength.
     with pytest.warns(AutoChoiceWarning, match=chosen + r".* It left out q0 and q2, since without the couplings"):
-        GateSet.standard(coupler_chain(("q0", "c12", 1e-6), middle=FixedCapacitive))
+        PulseGateSet.standard(coupler_chain(("q0", "c12", 1e-6), middle=FixedCapacitive))
     # A 1 MHz stray gives q2->q0 a 2970 ns CR on the chip but one of 9230 ns without q1, so only pairs= adds it.
     strong = coupler_chain(("q0", "c12", 1e-3))
     with pytest.warns(AutoChoiceWarning, match=r"It left out q0 and q2, since without .* q2->q0, takes 9230 ns"):
-        GateSet.standard(strong)
+        PulseGateSet.standard(strong)
     with pytest.warns(AutoChoiceWarning, match=r"cr_duration=2970\.0"):
-        assert ("ZX90", ("q2", "q0")) in GateSet.standard(strong, pairs=[("q2", "q0")]).natives
+        assert ("ZX90", ("q2", "q0")) in PulseGateSet.standard(strong, pairs=[("q2", "q0")]).natives
     # Two qubits that only their readout resonators join get a CR of about 154 us, so the pair stays out.
     q0, q1 = (DuffingTransmon(freq=f, anharmonicity=-0.33, levels=3, label=f"q{i}") for i, f in enumerate((5.0, 5.1)))
     r0, r1 = Resonator(freq=7.0, levels=3, label="r0"), Resonator(freq=7.2, levels=3, label="r1")
@@ -1457,7 +1458,7 @@ def test_standard_needs_a_cr_within_5000_ns_on_the_chip_and_without_the_other_qu
     chip.wire(ChargeDrive(q0), ChargeDrive(q1))
     with pytest.warns(AutoChoiceWarning, match=r"It left out q0 and q1, since the shorter automatic CR, q1->q0, takes "
                                                r"\d+ ns, more than 5000 ns\. Pass pairs= to add it\. No pair gets"):
-        GateSet.standard(chip)
+        PulseGateSet.standard(chip)
     # The limit keeps a CR of 5000 ns and leaves out one of 5010 ns, whatever a faster pair elsewhere on the chip gives.
     for g, match in ((8.978e-5, r"pairs=\[\('c', 't'\), \('a', 'b'\)\], cr_duration=\{\('c', 't'\): 5000\.0"),
                      (8.96e-5, r"pairs=\[\('a', 'b'\)\].* c->t, takes 5010 ns, more than 5000 ns")):
@@ -1466,7 +1467,7 @@ def test_standard_needs_a_cr_within_5000_ns_on_the_chip_and_without_the_other_qu
         chip = Chip([c, t, a, b], couplings=[Capacitive(c, t, g=g), Capacitive(a, b, g=0.003)])
         chip.wire(*(ChargeDrive(device) for device in (c, t, a, b)))
         with pytest.warns(AutoChoiceWarning, match=match):
-            GateSet.standard(chip)
+            PulseGateSet.standard(chip)
 
 
 @pytest.mark.unit
@@ -1573,7 +1574,7 @@ def test_circuit_angles_trace_through_unitary_and_run_under_jit_and_grad():
     import jax.numpy as jnp
 
     chip = dynamiqs_pair()
-    gateset = GateSet(chip, ["q0", "q1"], backend="dynamiqs")
+    gateset = PulseGateSet(chip, ["q0", "q1"], backend="dynamiqs")
     gateset.add(drag_sx(chip, "q0", duration=20.0))
     gateset.add(drag_sx(chip, "q1", duration=20.0))
     with warnings.catch_warnings():
@@ -1661,7 +1662,7 @@ def test_with_params_binds_knobs_and_pulse_values_and_keeps_the_timing():
     delayed = Chip([qubit])
     delayed.wire(ChargeDrive(qubit, label="xd"), signal_chain=[Delay("xd", 0.0)])
     with pytest.raises(ValueError, match="delays pulses in the signal chain"):
-        GateSet(delayed, ["d"]).with_params({"control.0.delta_t": 20.0})
+        PulseGateSet(delayed, ["d"]).with_params({"control.0.delta_t": 20.0})
     # A binding of the carrier to its calibrated value solves SX at each placement and gives the same circuit.
     carrier = gateset.with_params({"SX[q].pulse.0.freq": parameters["SX[q].pulse.0.freq"]})
     assert gateset.entry("SX", "q").covariant and not carrier.entry("SX", "q").covariant
@@ -1706,7 +1707,7 @@ def test_with_params_refuses_chip_values_that_move_a_calibrated_time_window():
     q1 = DuffingTransmon(freq=5.2, anharmonicity=-0.33, levels=3, label="q1")
     chip = Chip([q0, q1], couplings=[Capacitive(q0, q1, g=0.0, label="J")])
     chip.wire(ChargeDrive(q0, label="xy0"), ChargeDrive(q1, label="xy1"), signal_chain=[Lag("xy0", 0.0)])
-    gateset = GateSet(chip, ["q0", "q1"])
+    gateset = PulseGateSet(chip, ["q0", "q1"])
     gateset.add(drag_sx(chip, "q0", duration=20.0))
     gateset.add(drag_sx(chip, "q1", duration=20.0))
     with warnings.catch_warnings():
@@ -1736,7 +1737,7 @@ def test_with_params_keeps_the_calibrated_clocks_and_follows_the_dressed_states(
     qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q")
     single = Chip([qubit], backend="dynamiqs")
     single.wire(ChargeDrive(qubit, label="xy"))
-    idle = GateSet(single, ["q"], backend="dynamiqs")
+    idle = PulseGateSet(single, ["q"], backend="dynamiqs")
 
     def error(delta):
         return 1 - idle.with_params({"q.freq": 5.0 + delta}).unitary([("IDLE", "q", 40.0)]).fidelity(np.eye(2))
@@ -1751,7 +1752,7 @@ def test_with_params_keeps_the_calibrated_clocks_and_follows_the_dressed_states(
     # With g doubled, an idle is diagonal on the new dressed states, and each state k turns by
     # exp(-2πi (E'_k - E'_00 - e_k) t) against the calibrated clocks e_k = Σ f_q n_q.
     chip = dynamiqs_pair()
-    gateset = GateSet(chip, ["q0", "q1"], backend="dynamiqs")
+    gateset = PulseGateSet(chip, ["q0", "q1"], backend="dynamiqs")
     changed = chip.with_params({"J.g": 0.006})
     block = np.asarray(gateset.with_params({"J.g": 0.006}).unitary([("IDLE", "q0", 50.0)]).computational)
     labels = [(0, 0), (0, 1), (1, 0), (1, 1)]
@@ -1776,7 +1777,7 @@ def test_with_params_gradients_match_central_differences():
     jax = pytest.importorskip("jax")
     pytest.importorskip("dynamiqs")
     chip = dynamiqs_pair()
-    gateset = GateSet(chip, ["q0", "q1"], backend="dynamiqs")
+    gateset = PulseGateSet(chip, ["q0", "q1"], backend="dynamiqs")
     gateset.add(drag_sx(chip, "q0", duration=20.0))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -1848,7 +1849,7 @@ def test_an_automatic_cr_duration_stays_after_an_in_place_chip_change():
     # call and leaves every native as it was. A duration given by hand stays without a notice.
     chip = cr_pair(0.1)
     with pytest.warns(AutoChoiceWarning, match=r"cr_duration=290\.0"):
-        gateset = GateSet.standard(chip, pairs=[("c", "t")])
+        gateset = PulseGateSet.standard(chip, pairs=[("c", "t")])
     control = chip.device_map["c"]
     # The tone is 3 MHz from the control's two-photon 0-2 transition, where the automatic choice refuses.
     control.freq = 5.1665
@@ -1864,7 +1865,7 @@ def test_an_automatic_cr_duration_stays_after_an_in_place_chip_change():
     control.freq = 5.1
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        fresh = GateSet.standard(chip, pairs=[("c", "t")])
+        fresh = PulseGateSet.standard(chip, pairs=[("c", "t")])
         errors = [each.calibrate(("SX", "c"), max_nfev=0, progress=False)[("SX", ("c",))].infidelity
                   for each in (gateset, fresh)]
     assert errors[0] == pytest.approx(errors[1], rel=1e-9) and errors[1] < 1e-3
@@ -1873,7 +1874,7 @@ def test_an_automatic_cr_duration_stays_after_an_in_place_chip_change():
         gateset._sync_chip()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        given = GateSet.standard(chip, pairs=[("c", "t")], cr_duration=290.0)
+        given = PulseGateSet.standard(chip, pairs=[("c", "t")], cr_duration=290.0)
     control.freq = 5.1
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -1884,7 +1885,7 @@ def test_an_automatic_cr_duration_stays_after_an_in_place_chip_change():
 @pytest.mark.unit
 def test_circuit_run_fidelity_takes_column_kets_qubit_subsets_and_mixed_states():
     """A (d, 1) ket reads as a ket, a run on some qubits keeps the others in |0>, and equal mixed states score 1."""
-    gateset = GateSet(two_transmons(), ["q0", "q1"])
+    gateset = PulseGateSet(two_transmons(), ["q0", "q1"])
     run = gateset.run([("RZ", "q1", 0.3), ("RZ", "q0", 0.2)], np.array([[0.0], [1.0]]), qubits=["q0"])
     assert run.fidelity() == pytest.approx(1.0, abs=1e-12)
     # Read on q0 alone, H on q1 leaves half the population with q1 in |1>; the ideal output keeps its normalized
@@ -1915,7 +1916,7 @@ def test_the_ideal_output_keeps_small_populations_that_postselection_leaves():
                for k, label in enumerate("abt")]
     chip = Chip(devices)
     chip.wire(*[ChargeDrive(device) for device in devices])
-    gateset = GateSet(chip, ["a", "b", "t"])
+    gateset = PulseGateSet(chip, ["a", "b", "t"])
     for first in (2e-12, 9.96e-13):
         rho = np.diag([first, 8e-15, 1 - first - 8e-15, 0.0]).astype(complex)
         ideal = gateset._ideal_output([("CX", ("a", "t"))], ("a", "b"), rho)
@@ -1928,9 +1929,9 @@ def test_a_chip_edit_before_the_first_solve_declares_the_natives_again():
     qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
     chip = Chip([qubit])
     chip.wire(ChargeDrive(qubit))
-    edited = GateSet.standard(chip, ["q"])
+    edited = PulseGateSet.standard(chip, ["q"])
     qubit.freq = 5.1
-    fresh = GateSet.standard(chip, ["q"])
+    fresh = PulseGateSet.standard(chip, ["q"])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         errors = [gateset.calibrate(("SX", "q"), max_nfev=0, progress=False)[("SX", ("q",))].infidelity
@@ -1961,7 +1962,7 @@ def test_the_automatic_cr_edge_keeps_a_control_above_its_target_from_leaking():
     calibrations = []
     for edge, options in ((None, {}), (_cr_edge(abs(float(chip.freq("c")) - float(chip.freq("t"))), 2.5),
                                        {"max_nfev": 0})):
-        gateset = GateSet(chip, ["c", "t"])
+        gateset = PulseGateSet(chip, ["c", "t"])
         gateset.add(drag_sx(chip, "c", angle=np.pi, name="X"))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
