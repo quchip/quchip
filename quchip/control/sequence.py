@@ -2,15 +2,15 @@
 
 :class:`QuantumSequence` is the user-facing scheduling API. It tracks
 per-endpoint timing cursors, per-device virtual-Z phase frames, and
-cross-device barriers, then materializes the schedule into classical
-:class:`~quchip.engine.ir.DriveOp` and field
-:class:`~quchip.engine.ir.CoherentOp` records for the engine.
+cross-device barriers, then builds classical :class:`~quchip.engine.ir.DriveOp`
+and field :class:`~quchip.engine.ir.CoherentOp` records from the schedule for
+the engine.
 
 Conventions
 -----------
 - Times are in ns. Frequencies are in GHz (ordinary, not angular).
-- Each carrier pulse follows the virtual-Z frame of one device. By default,
-  this is the device that its line drives. Virtual-Z shifts accumulate into
+- Each carrier pulse follows the virtual-Z frame of one device, by default
+  the device that its line drives. Virtual-Z shifts accumulate into
   later carrier pulses in that frame on any line, but not into baseband flux
   pulses. This matches the lab-frame semantics of software-Z (McKay et al.,
   PRA 96, 022330 (2017)).
@@ -139,7 +139,7 @@ def _require_positive_duration(duration: Any) -> None:
     """Reject a non-positive *concrete* delay duration; traced values pass through.
 
     Shared by :meth:`QuantumSequence.delay` (validates the scheduled value)
-    and the replay path (validates per-variant batch overrides) — the two
+    and the replay path (validates per-variant batch overrides). The two
     sites check different values, so both must gate.
     """
     duration_val = maybe_concrete_scalar(duration)
@@ -148,7 +148,7 @@ def _require_positive_duration(duration: Any) -> None:
 
 
 def _is_automatic(freq: Any) -> bool:
-    """Return whether ``freq`` asks for the carrier that the line's drive class declares."""
+    """Return whether ``freq`` asks for the carrier that the line's drive class defines."""
     return isinstance(freq, str) and freq == "auto"
 
 
@@ -163,7 +163,7 @@ def _cursor_max(values: Collection[Any]) -> Any:
 
     Python's ``max()`` branches on the result of ``>``/``<``, which raises
     under a JAX trace once any operand is a tracer. Folds with
-    ``jnp.maximum`` instead whenever any value is a JAX array; *values*
+    ``jnp.maximum`` instead whenever any value is a JAX array. *values*
     must be non-empty.
     """
     xp = _select_array_module(any(_is_traced(v) for v in values))
@@ -177,8 +177,8 @@ class QuantumSequence:
     phase frames. Append pulses with :meth:`schedule` (or the conveniences
     :meth:`charge`, :meth:`phase`, :meth:`flux`). Synchronize channels with
     :meth:`barrier` and :meth:`delay`. :meth:`build_problem` and
-    :meth:`build_batch` materialize the schedule lazily into engine
-    control-operation records.
+    :meth:`build_batch` build engine control-operation records from the
+    schedule lazily.
 
     Where a device/drive is expected, you can use the object or its string
     label.
@@ -301,9 +301,9 @@ class QuantumSequence:
         """Return the control-equipment line named *label* (schedule()'s final string fallback).
 
         Resolves a drive's own label directly to that line, independent of
-        its device or coupling target — the only name that survives when a
-        line's original target has been eliminated (a retarget rule
-        preserves the line's label; see
+        its device or coupling target. The label is the only name that
+        survives when a line's original target has been eliminated (a retarget
+        rule preserves the line's label, see
         :func:`~quchip.chip.transformations.eliminate`).
         """
         equipment = self._chip.control_equipment
@@ -478,7 +478,7 @@ class QuantumSequence:
             * :class:`BaseDrive`: scheduled directly on that drive.
             * :class:`BaseDevice`: uses the device's first connected drive. If
               a device has multiple drives, pass the drive object explicitly.
-            * :class:`~quchip.chip.coupling_base.BaseCoupling` — uses the
+            * :class:`~quchip.chip.coupling_base.BaseCoupling`: uses the
               unique :class:`~quchip.control.drive.CouplingDrive` that targets
               that coupling. If a coupling has multiple control lines, pass the
               drive object explicitly.
@@ -506,22 +506,22 @@ class QuantumSequence:
             ``chip.freq(device)`` has no reliable dressed assignment, as for
             identical coupled devices, the pulse needs an explicit ``freq``,
             and scheduling it raises. Drives without a
-            declared or inherited ``carrier_harmonic``, such as flux and
+            defined or inherited ``carrier_harmonic``, such as flux and
             coupling drives, and coherent inputs stay at baseband. ``None``
             gives a baseband pulse on every line: the envelope without
-            carrier modulation, through the drive's authored I/Q mapping.
+            carrier modulation, through the I/Q mapping that the drive defines.
             ``0.0`` is a carrier at zero frequency. It follows :meth:`vz`
             and ``phase``: on a charge line its carrier phase ``p`` scales a
             real envelope by ``cos p``, and ``RWA()`` keeps its complete real
             field, as ``Exact()`` does. A carrier near zero but not zero keeps
-            one partner under ``RWA()``; use ``Exact()`` there. The
+            one partner under ``RWA()``. Use ``Exact()`` there. The
             automatic carrier is evaluated when the pulse is scheduled: it
             follows traced parameters only when the scheduling runs inside
             the differentiated function, and rebinding the sequence leaves it
             unchanged. An explicit ``freq`` that does not depend on the
             parameters fixes the carrier.
         start_time : float, optional
-            Pulse start time in ns. Defaults to the current cursor; earlier
+            Pulse start time in ns. Defaults to the current cursor, and earlier
             times are rejected.
         phase : float
             Per-pulse phase offset, composed with any accumulated
@@ -684,9 +684,9 @@ class QuantumSequence:
         envelope : Envelope
             Pump-amplitude envelope in GHz versus time in ns.
         freq : float or None, default=None
-            Carrier frequency in GHz; ``None`` applies the envelope at baseband.
+            Carrier frequency in GHz. ``None`` applies the envelope at baseband.
         start_time : float or None, default=None
-            Absolute start time in ns; ``None`` uses the channel cursor.
+            Absolute start time in ns. ``None`` uses the channel cursor.
         phase : float, default=0.0
             Carrier phase in radians.
         """
@@ -811,7 +811,7 @@ class QuantumSequence:
 
     @property
     def scheduled_ops(self) -> tuple[ControlOp, ...]:
-        """Materialize scheduled classical-drive and coherent-field operations."""
+        """Build the scheduled classical-drive and coherent-field operations."""
         return tuple(self._materialize_drive_ops())
 
     @property
@@ -826,7 +826,7 @@ class QuantumSequence:
         """Preserve an explicit grid, or sample an interval starting at zero.
 
         A duration may extend the schedule. Explicit grids may select any
-        partial interval; their first time is the initial-state time.
+        partial interval, and their first time is the initial-state time.
         """
         if tlist is not None:
             if duration is not None:
@@ -859,15 +859,15 @@ class QuantumSequence:
 
         This is the single implementation of the delay-shift, barrier-alignment,
         floor, default-start, and virtual-Z phase semantics. Both the cursor
-        accessors (:meth:`_replay_cursors`) and materialization
+        accessors (:meth:`_replay_cursors`) and operation building
         (:meth:`_materialize_drive_ops`) run through it, so there is no way for a
-        cursor read and a materialized schedule to disagree.
+        cursor read and a built schedule to disagree.
 
         Replaying the whole entry list on each call is O(n) per invocation
-        (O(n^2) across a full build); this is an intentional trade for a single
+        (O(n^2) across a full build). This is an intentional trade for a single
         source of truth, and sequences carry only modest pulse counts.
 
-        ``overrides`` maps ``(entry_index, field) -> value``; only ``duration``
+        ``overrides`` maps ``(entry_index, field) -> value``. Only ``duration``
         (on a delay entry or pulse envelope) and the pulse fields
         ``start_time``/``freq``/``phase``/``detuning`` affect the replay.
         ``collect_ops`` gates operation building and the virtual-Z phase of
@@ -1023,7 +1023,7 @@ class QuantumSequence:
             the schedule but cannot cut it short, and cannot be combined with
             ``tlist``. Without either argument, the scheduled duration is used.
         solver : str, optional
-            Backend solver name; defaults to the backend's own default solver.
+            Backend solver name. Defaults to the backend's own default solver.
         options : dict, optional
             Backend numerical options. Use ``states`` to select state retention.
         states : {"all", "final", "none"} or None, default None
@@ -1040,12 +1040,12 @@ class QuantumSequence:
             pair of local operators). They are decomposed into per-band terms
             before reaching the solver.
         initial_state : Any, optional
-            Initial state; see :meth:`simulate` for accepted forms, coordinate
+            Initial state. See :meth:`simulate` for accepted forms, coordinate
             conventions, and the meaning of ``None``.
         approximation : Approximation, optional
             Engine approximation override. ``None`` uses the chip default.
         frame : FrameSpec, optional
-            Integration-frame override; defaults to the chip's declared frame.
+            Integration-frame override. Defaults to the chip's frame.
             On a chip without a frame, the solve uses ``"rotating"`` and warns.
             When an operator does not fit the rotating frame, the solve uses
             the frame that ``"auto"`` plans, or the lab frame when that frame
@@ -1054,7 +1054,7 @@ class QuantumSequence:
             ``"auto"`` derives constraints from delivered scheduled signals and
             weights them over ``tlist[-1] - tlist[0]``.
         dissipation : bool, default=True
-            Include authored collapse channels when true. Channels that the
+            Include the chip's collapse channels when true. Channels that the
             solve leaves out do not need to fit its frame.
 
         Returns
@@ -1236,7 +1236,7 @@ class QuantumSequence:
         tlist : array-like or None, default=None
             Solver time grid in ns.
         solver : str or None, default=None
-            Backend solver name; ``None`` uses its default.
+            Backend solver name. ``None`` uses its default.
         options : dict or None, default=None
             Backend numerical options.
         run_args : dict or None, default None
@@ -1246,16 +1246,16 @@ class QuantumSequence:
         e_ops : dict or None, default=None
             Local expectation-operator specifications.
         initial_state : Any or None, default=None
-            State reused at every batch point; see :meth:`simulate` for accepted
+            State reused at every batch point. See :meth:`simulate` for accepted
             forms and coordinate conventions. An ``initial_state`` axis supplies
             one state per point.
         approximation : Approximation or None, default=None
             Engine approximation override.
         states : {"all", "final", "none"} or None, default=None
             None saves all deterministic states and preserves native stochastic defaults.
-            Explicit values select state retention; native storage conflicts raise.
+            Explicit values select state retention, and native storage conflicts raise.
         dissipation : bool, default=True
-            Include authored collapse channels when true.
+            Include the chip's collapse channels when true.
         duration : float or None, default=None
             Automatically sampled interval from zero, in ns.
         """
@@ -1497,8 +1497,8 @@ class QuantumSequence:
             lab-frame vector returned by ``chip.state()``. ``chip.bare_state(...)`` gives a bare
             product, and a mapping with a local ket raises. QuTiP ``Qobj`` and dynamiqs
             ``QArray`` kets or density matrices use resolved solver coordinates. Arrays,
-            symbolic expressions, and callables are authored-space kets projected onto kept
-            levels. A ``CompactState`` reuses captured excitation coordinates and requires the
+            symbolic expressions, and callables are kets in the devices' own spaces, projected
+            onto kept levels. A ``CompactState`` reuses captured excitation coordinates and requires the
             same local energy bases.
         backend : object or {"qutip", "dynamiqs"}, optional
             Per-call backend override.
@@ -1511,7 +1511,7 @@ class QuantumSequence:
             None saves all deterministic states and preserves native stochastic defaults.
             State storage policy for the returned result.
         dissipation : bool, default=True
-            Include declared collapse channels when ``True``.
+            Include the chip's collapse channels when ``True``.
         duration : float, optional
             Positive simulation end time in ns when ``tlist`` is omitted.
         frame : FrameSpec or None, default=None
@@ -1552,7 +1552,7 @@ class QuantumSequence:
 
         Partitioning returns a
         :class:`~quchip.results.partitioned.PartitionedSimulationResult` and
-        requires ``initial_state`` to be ``None`` or a mapping; string
+        requires ``initial_state`` to be ``None`` or a mapping. String
         shorthand and concrete states take the joint path.
         """
         from quchip.engine import simulate as _engine_simulate
@@ -1595,7 +1595,7 @@ class QuantumSequence:
             Cartesian sweep axes. A :class:`ZippedBatchAxis` pairs member axes
             pointwise and contributes one batch dimension.
         tlist, solver, options, run_args, e_ops, initial_state, backend
-            As for :meth:`simulate`; one initial state is reused for every
+            As for :meth:`simulate`. One initial state is reused for every
             batch point unless it is a supported mapping.
         progress : bool, default=True
             Show backend batch progress when supported.
@@ -1605,7 +1605,7 @@ class QuantumSequence:
             None saves all deterministic states and preserves native stochastic defaults.
             State storage policy for each batch result.
         dissipation : bool, default=True
-            Include declared collapse channels.
+            Include the chip's collapse channels.
         duration : float, optional
             Positive end time in ns when ``tlist`` is omitted.
         max_workers : int or None, default=None
@@ -1809,7 +1809,7 @@ class QuantumSequence:
         dissipation : bool, default=False
             ``False`` leaves out the chip's collapse channels, so the matrix is
             the propagator of the Hamiltonian alone. ``True`` raises, because
-            the matrix cannot include them; :meth:`subspace_channel` does. The result's
+            the matrix cannot include them. :meth:`subspace_channel` includes them. The result's
             :attr:`~quchip.results.propagator.SubspacePropagator.omitted_channels`
             names the channels that the solve left out.
         progress : bool, default=False
@@ -1970,8 +1970,8 @@ class QuantumSequence:
                      order: Any | None = None) -> "ActivePatchResult":
         """Reduce the chip to this schedule's active patch (spectators eliminated).
 
-        Convenience for :func:`quchip.chip.transformations.active_patch`;
-        see it for the activity rule, elimination order, and validity
+        Convenience for :func:`quchip.chip.transformations.active_patch`.
+        See it for the activity rule, elimination order, and validity
         reporting.
 
         Parameters
@@ -1994,7 +1994,7 @@ class QuantumSequence:
 
     @staticmethod
     def _scoped_backend(backend: Any | None):
-        """Context scoping a per-call backend override; no-op for ``None``."""
+        """Context scoping a per-call backend override, a no-op for ``None``."""
         from contextlib import nullcontext
 
         if backend is None:
@@ -2021,7 +2021,7 @@ class QuantumSequence:
         return (*self._removed_devices, *(device.label for device in self._chip.devices))
 
     def _copy_with_chip(self, chip: Chip) -> "QuantumSequence":
-        """Copy authored schedule entries onto an already independent chip.
+        """Copy the defined schedule entries onto an already independent chip.
 
         Lines and devices that ``chip`` lacks keep their timing and frames in
         the replay of the copy.
@@ -2145,7 +2145,7 @@ class QuantumSequence:
         """Plain-text timeline of the scheduled pulses.
 
         One row per pulse shows the resolved time window, drive → device,
-        envelope with its declared parameters, and carrier frequency, followed
+        envelope with its parameters, and carrier frequency, followed
         by a count of delays, barriers, and virtual-Z entries. A pulse whose
         frame differs from its device also names that frame. Returns a
         string: ``print(seq.describe())``.

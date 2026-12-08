@@ -30,7 +30,7 @@ def _synthesize_coefficient_init(
     cls: type,
     fields: dict[str, Parameter],
 ) -> Any:
-    """Build a constructor from a coefficient's declared fields."""
+    """Build a constructor from a coefficient's defined fields."""
     signature = build_declared_signature(fields)
 
     def initialize(self: Any, **arguments: Any) -> None:
@@ -80,7 +80,7 @@ class TimeCoefficient(Registrable, ABC, registry_root=True, metaclass=Declarativ
         """
 
     def _signal_program(self) -> Any:
-        """Lower this coefficient to the engine's private signal program."""
+        """Convert this coefficient to the engine's private signal program."""
         from quchip.engine.ir import CoefficientRef
 
         return CoefficientRef(self)
@@ -109,7 +109,7 @@ class CosineCoefficient(TimeCoefficient):
     amplitude : float
         Signed coefficient amplitude in GHz.
     frequency : float
-        Ordinary modulation frequency in GHz; positive.
+        Ordinary modulation frequency in GHz, positive.
     phase : float, default 0.0
         Phase offset in radians.
     """
@@ -152,7 +152,7 @@ def bind_time_coefficient(
 
 @dataclass(frozen=True)
 class TimeDependentTerm:
-    """An authored local operator and its time coefficient.
+    """A local operator that the component defines, and its time coefficient.
 
     Parameters
     ----------

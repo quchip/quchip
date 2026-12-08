@@ -130,7 +130,7 @@ def test_tunable_param_names_accepts_a_plain_class_attribute():
 @pytest.mark.parametrize(
     "names,error,message",
     [
-        (("not_a_field",), ValueError, "not a declared parameter"),
+        (("not_a_field",), ValueError, r"not a parameter\(\) field"),
         (("freq", "freq"), ValueError, "duplicate"),
         ("freq", TypeError, "must be a tuple"),
         ((1,), TypeError, "must be strings"),

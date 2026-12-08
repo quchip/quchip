@@ -8,7 +8,7 @@ model ``P H P`` is block diagonal in classes: sets of totals in ``[0, K]`` that
 the static terms' changes of ``N`` connect. :class:`SectorModel` builds each
 block from each term's local operator on its own support. Two product states
 couple only when they agree outside that support, so no operator on the full
-product space is formed. Dressed queries diagonalize only the blocks that
+product space is formed. Dressed calculations diagonalize only the blocks that
 their labels occupy. The weak-probe VNA route reads its vacuum and
 one-excitation blocks the same way.
 """
@@ -361,7 +361,7 @@ class SectorModel:
         Parameters
         ----------
         operator : PhysicsExpr or backend operator
-            Operator in the authored coordinates of ``support``.
+            Operator in the coordinates of ``support`` as the devices define them.
         support : tuple[int, ...]
             Device indices in the operator's tensor order. An empty support
             denotes an operator on the whole chip.

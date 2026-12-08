@@ -1,7 +1,7 @@
 """Excitation-number structure of resolved chips.
 
 ``N`` is the total isolated energy-level index of a product state. This module
-finds the changes of ``N`` that authored operators carry, proves whether the
+finds the changes of ``N`` that the defined operators carry, proves whether the
 retained static model of a chip conserves ``N``, and indexes product states by
 ``N``. :class:`ExcitationStructure` holds these facts for one resolved system
 and one approximation, and the engine's routes read them from it.
@@ -97,7 +97,7 @@ def excitation_classes(changes: frozenset[int] | None, maximum: int) -> tuple[tu
 
 
 def sector_eigh(h: Any, sectors: np.ndarray) -> tuple[Any, Any]:
-    """Diagonalize each total-excitation block; return ascending eigenpairs.
+    """Diagonalize each total-excitation block, and return ascending eigenpairs.
 
     Eigenvectors have exact zeros outside their own sector, so round-off can
     neither mix sectors nor make the result depend on near-degeneracies
@@ -121,7 +121,7 @@ def sector_eigh(h: Any, sectors: np.ndarray) -> tuple[Any, Any]:
 
 
 def scatter(matrix: Any, index: Any, values: Any, add: bool = False) -> Any:
-    """Return ``matrix`` with ``values`` set, or added, at ``index``; a NumPy array is written in place."""
+    """Return ``matrix`` with ``values`` set, or added, at ``index``. A NumPy array is written in place."""
     if not isinstance(matrix, np.ndarray):
         return matrix.at[index].add(values) if add else matrix.at[index].set(values)
     if add:
@@ -139,10 +139,10 @@ def concrete_excitation_changes(
     """Return the total level changes carried by a concrete operator.
 
     ``matrix`` acts on a product basis whose energy-ordered states are the
-    columns of ``energy_vectors``; ``None`` means the product basis is already
+    columns of ``energy_vectors``. ``None`` means the product basis is already
     energy ordered. ``dims`` counts the energy levels per subsystem. Exact
     nonzero comparison can add round-off weights but never omits a band.
-    Traced payloads return ``None``: their bands are not statically known.
+    Traced operators return ``None``: their bands are not statically known.
     """
     if contains_tracer((matrix, energy_vectors)):
         return None
@@ -161,23 +161,23 @@ def authored_excitation_changes(
     backend: Any,
     bases: Mapping[str, Any] | None,
 ) -> frozenset[int] | None:
-    """Return the total energy-level changes an authored operator carries.
+    """Return the total energy-level changes that an operator carries, as defined.
 
-    Declarations and factored algebra supply structural support. Scalar
-    coefficients do not change it, including at zero. Constant leaves are
-    checked in the captured energy bases at compile time. Unknown matrix
-    support or traced energy vectors return ``None``. No small-entry
-    threshold supplies a conservation proof. A product on a truncated energy
-    basis is checked as one complete matrix.
+    Level changes that matrix contributions define, and factored algebra,
+    supply structural support. Scalar coefficients do not change it, including
+    at zero. Constant leaves are checked in the captured energy bases at
+    compile time. Unknown matrix support or traced energy vectors return
+    ``None``. No small-entry threshold supplies a conservation proof. A
+    product on a truncated energy basis is checked as one complete matrix.
 
     Parameters
     ----------
     operator : PhysicsExpr or backend operator
-        Operator on ``labels`` in their authored coordinates.
+        Operator on ``labels`` in the coordinates that their devices define.
     labels : tuple[str, ...]
         Ordered device labels supporting ``operator``.
     backend : Backend
-        Backend used to materialize ``operator``.
+        Backend used to build ``operator``.
     bases : mapping or None
         Captured basis records keyed by device label.
     """
@@ -241,11 +241,11 @@ def largest_changing_entry(
     Parameters
     ----------
     operator : PhysicsExpr or backend operator
-        Operator on ``labels`` in their authored coordinates.
+        Operator on ``labels`` in the coordinates that their devices define.
     labels : tuple[str, ...]
         Ordered device labels supporting ``operator``.
     backend : Backend
-        Backend used to materialize ``operator``.
+        Backend used to build ``operator``.
     bases : mapping or None
         Captured basis records keyed by device label.
     """
@@ -282,7 +282,7 @@ def _energy_matrix(node: Any, support: tuple[str, ...], backend: Any, bases: Map
     dimension = prod(record.native_dim for record in records)
     require_memory(dense_bytes(dimension, dimension, copies=_ENERGY_MATRIX_COPIES),
                    task="Excitation-number proof on local support",
-                   remedy="Use factored operators or declare their excitation_changes.")
+                   remedy="Use factored operators or set their excitation_changes.")
     with jax.ensure_compile_time_eval(), backend.eager_operators():
         matrix = backend.to_array(materialize_expr(node, backend, bindings=bindings, local_bases=bases))
     if contains_tracer(matrix):
@@ -376,7 +376,7 @@ class ExcitationStructure:
     operator structure: a nonzero entry that changes ``N`` breaks conservation
     however small it is, and unknown structure is not a proof. A conserving
     static model is block diagonal with one block for each ``N``, and dressed
-    queries diagonalize only the blocks of their labels. Under an active
+    calculations diagonalize only the blocks of their labels. Under an active
     :class:`~quchip.cutoff.ExcitationCutoff`, each block is one class of
     totals that the static changes connect.
 
@@ -468,7 +468,7 @@ class ExcitationStructure:
 
     @cached_property
     def _term_changes(self) -> tuple[tuple[int | None, str, str, frozenset[int] | None], ...]:
-        """Index, label, kind and changes of every term; only couplings and retained terms have an index."""
+        """Index, label, kind and changes of every term, where only couplings and retained terms have an index."""
         found: list[tuple[int | None, str, str, frozenset[int] | None]] = [
             (index, term.label, "retained" if term.retained else "coupling", changes)
             for index, (term, changes) in enumerate(zip(self._interactions, self.interaction_changes()))
@@ -542,7 +542,7 @@ class ExcitationStructure:
         return tuple(sector_size(self.dims, total) for total in range(max_total + 1))
 
     def largest_block(self, max_total: int) -> int:
-        """Return the size of the largest block that dressed queries diagonalize for labels up to ``max_total``.
+        """Return the size of the largest block that dressed calculations diagonalize for labels up to ``max_total``.
 
         A conserving chip diagonalizes one sector for each total, a chip with
         an active excitation cutoff one class, and any other chip its complete
@@ -551,7 +551,7 @@ class ExcitationStructure:
         Parameters
         ----------
         max_total : int
-            Largest total excitation number of the queried labels.
+            Largest total excitation number of the requested labels.
         """
         if self.cutoff is not None:
             return max(sum(sector_size(self.dims, total) for total in group)
@@ -630,7 +630,7 @@ def round_off_advisory(structure: ExcitationStructure) -> str | None:
     return (
         f"The total excitation number N changes only through entries of at most {largest:.1e} GHz in {names}, "
         f"far below the largest local level span of {span:.3g} GHz. quchip decides conservation from exact "
-        f"operator structure, so dressed queries diagonalize the complete {prod(structure.dims)}-state static "
+        f"operator structure, so dressed calculations diagonalize the complete {prod(structure.dims)}-state static "
         "model instead of N sectors. Remove these entries if they are round-off, or the terms if they are "
         "switched off."
     )
@@ -683,7 +683,7 @@ def drive_excitation_changes(chip: Any, drive: Any, target: Any, bases: Mapping[
     chip : Chip
         Chip that owns the drive.
     drive : BaseDrive
-        Drive whose authored terms are read.
+        Drive whose own terms are read.
     target : object
         Device or coupling that receives the drive.
     bases : mapping

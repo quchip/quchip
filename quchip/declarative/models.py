@@ -1,11 +1,11 @@
 """Declarative base classes for device and coupling physics models.
 
-:class:`DeviceModel` and :class:`CouplingModel` let a subclass declare its
+:class:`DeviceModel` and :class:`CouplingModel` let a subclass define its
 physics parameters as annotated class attributes with
 :func:`~quchip.declarative.parameters.parameter`. The subclass implements only
 the Hamiltonian expression. Both classes synthesize their own ``__init__``, JAX
 pytree registration (for :class:`DeviceModel`), and post-construction sign
-validation from the declared fields.
+validation from the defined fields.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ from quchip.utils.state_versioning import _wrap_init_for_finish
 
 
 def _serialize_declared_params(obj: Any, data: dict[str, Any]) -> dict[str, Any]:
-    """Write each serializable declared parameter of *obj* into *data*, in place."""
+    """Write each serializable defined parameter of *obj* into *data*, in place."""
     for name, spec in type(obj).__quchip_param_fields__.items():
         value = getattr(obj, name)
         if spec.serialize and value is not UNBOUND:
@@ -57,12 +57,12 @@ def _serialize_declared_params(obj: Any, data: dict[str, Any]) -> dict[str, Any]
 
 
 def _symbolic_parameters(obj: Any) -> ParameterNamespace:
-    """Return symbolic leaves for an object's declared parameters."""
+    """Return symbolic leaves for an object's defined parameters."""
     return ParameterNamespace(obj.label, type(obj).__quchip_param_fields__)
 
 
 def _parameter_bindings(obj: Any) -> dict[str, Any]:
-    """Return the object's available declared-parameter values."""
+    """Return the object's available defined-parameter values."""
     return {
         f"{obj.label}.{name}": value
         for name in type(obj).__quchip_param_fields__
@@ -77,7 +77,7 @@ def _normalize_time_term(
     labels: tuple[str, ...],
     dims: tuple[int, ...],
 ) -> TimeDependentTerm:
-    """Validate and bind one public time term on its authored support."""
+    """Validate and bind one public time term on its defined support."""
     if not isinstance(term, TimeDependentTerm):
         raise TypeError(
             f"{type(owner).__name__}.time_terms() must return TimeDependentTerm values; "
@@ -105,11 +105,11 @@ _MISSING = object()
 def _validate_explicit_tunable_param_names(
     cls: type[DeviceModel], names: Any, param_fields: dict[str, Parameter]
 ) -> None:
-    """Validate an explicit ``tunable_param_names`` declaration at class-definition time.
+    """Validate an explicit ``tunable_param_names`` definition at class-definition time.
 
-    Must be a tuple of unique strings, each resolving to a declared
+    Must be a tuple of unique strings, each resolving to a defined
     :func:`~quchip.declarative.parameters.parameter` field or a genuine class
-    attribute/property of *cls* — checked via :func:`inspect.getattr_static`
+    attribute/property of *cls*, checked via :func:`inspect.getattr_static`
     so a property is never invoked. Derived defaults (see
     :func:`_resolve_tunable_param_names`) are valid by construction and never
     reach this function.
@@ -127,7 +127,7 @@ def _validate_explicit_tunable_param_names(
         seen.add(name)
         if name not in param_fields and inspect.getattr_static(cls, name, _MISSING) is _MISSING:
             raise ValueError(
-                f"{cls.__name__}.tunable_param_names names {name!r}, which is not a declared parameter() "
+                f"{cls.__name__}.tunable_param_names names {name!r}, which is not a parameter() "
                 f"field or class attribute of {cls.__name__}. Available parameter() fields: "
                 f"{sorted(param_fields)}."
             )
@@ -144,10 +144,10 @@ def _tunable_param_names_explicit_in_lineage(cls: type[DeviceModel]) -> bool:
 
 
 def _resolve_tunable_param_names(cls: type[DeviceModel], param_fields: dict[str, Parameter]) -> None:
-    """Keep explicit tunable-field curation, or derive it in declaration order.
+    """Keep explicit tunable-field curation, or derive it in definition order.
 
     An explicit tuple, including an empty one, remains authoritative when inherited.
-    Validate declarations on the class before installing the resolved tuple.
+    Validate the definitions on the class before installing the resolved tuple.
     """
     if "tunable_param_names" in cls.__dict__:
         _validate_explicit_tunable_param_names(cls, cls.__dict__["tunable_param_names"], param_fields)
@@ -159,10 +159,10 @@ def _resolve_tunable_param_names(cls: type[DeviceModel], param_fields: dict[str,
 
 
 def _synthesize_device_init(cls: Any) -> Any:
-    """Build the device constructor from its declared fields.
+    """Build the device constructor from its defined fields.
 
-    Parameters accept positional or keyword arguments; settings, levels, label,
-    and noise fields are keyword-only. ``DeviceModel.__init__`` validates values.
+    Parameters accept positional or keyword arguments, and settings, levels,
+    label, and noise fields are keyword-only. ``DeviceModel.__init__`` validates values.
     """
     fields = cls.__quchip_param_fields__
     param_fields = {
@@ -192,12 +192,12 @@ def _synthesize_device_init(cls: Any) -> Any:
 
     return _synthesize_init(
         cls, signature, DeviceModel.__init__,
-        doc=f"Initialize {cls.__name__} from its declared parameters.",
+        doc=f"Initialize {cls.__name__} from its parameters.",
     )
 
 
 def _synthesize_coupling_init(cls: Any) -> Any:
-    """Build a constructor from coupling endpoints and declared fields."""
+    """Build a constructor from coupling endpoints and defined fields."""
     parameters = [
         inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD),
         inspect.Parameter("device_a", inspect.Parameter.POSITIONAL_OR_KEYWORD),
@@ -234,16 +234,16 @@ def _synthesize_coupling_init(cls: Any) -> Any:
 
     return _synthesize_init(
         cls, signature, CouplingModel.__init__,
-        doc=f"Initialize {cls.__name__} from its endpoints and declared fields.",
+        doc=f"Initialize {cls.__name__} from its endpoints and fields.",
     )
 
 
 class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
     """Declarative base for physics device models.
 
-    Subclasses declare their parameters as annotated class attributes with
+    Subclasses define their parameters as annotated class attributes with
     :func:`parameter` (for example ``freq: Scalar = parameter(positive=True)``)
-    and implement :meth:`local_hamiltonian`. The declared parameters become
+    and implement :meth:`local_hamiltonian`. These parameters become
     positional-or-keyword ``__init__`` arguments and JAX pytree leaves, so the
     full instance is traceable, differentiable, and sweepable end-to-end.
 
@@ -270,7 +270,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
     label : str or None, keyword-only, default None
         Stable device label. ``None`` selects an automatic label.
     **params : Any
-        Declared model parameters and optional noise fields.
+        Defined model parameters and optional noise fields.
     """
 
     levels: int = constructor_field(default=2, kw_only=True)
@@ -381,7 +381,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
         label: str | None = None,
         **params: Any,
     ) -> None:
-        """Initialize the device from declared parameters and noise kwargs."""
+        """Initialize the device from defined parameters and noise kwargs."""
         settings = resolve_declared_settings(type(self), params)
         values = resolve_declared_params(
             type(self), params, fields=type(self).__quchip_param_fields__
@@ -402,11 +402,11 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
         # init wrapper once the outermost __init__ returns.
 
     def _validate_param_write(self, name: str, value: Any) -> None:
-        """Extend the base noise-field checks with declared sign constraints.
+        """Extend the base noise-field checks with the defined sign constraints.
 
         The same :func:`validate_sign` the constructor's resolver runs, so
         e.g. ``r.internal_quality_factor = -5_000.0`` fails after the fact exactly as
-        it would at construction (concrete scalars only; tracers pass).
+        it would at construction (concrete scalars only, and tracers pass).
         """
         super()._validate_param_write(name, value)
         spec = type(self).__quchip_param_fields__.get(name)
@@ -414,7 +414,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
             validate_sign(name, spec, value)
 
     def __repr__(self) -> str:
-        """Return a constructor-like summary: label, declared params, levels."""
+        """Return a constructor-like summary: label, defined params, levels."""
         parts = [f"label={self.label!r}"]
         parts += [f"{name}={getattr(self, name)}" for name in type(self).__quchip_param_fields__]
         parts.append(f"levels={self.levels}")
@@ -430,7 +430,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
             ``adag``, ``n``, ``I`` and the Pauli handles as composable
             :class:`~quchip.declarative.expr.PhysicsExpr` nodes.
         p : ParameterNamespace
-            Symbolic leaves for this model's declared parameters.
+            Symbolic leaves for this model's defined parameters.
 
         Returns
         -------
@@ -447,7 +447,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
         op : LocalOps
             Local operator namespace.
         p : ParameterNamespace
-            Symbolic declared parameters.
+            Symbolic defined parameters.
         """
         _ = (op, p)
         return ()
@@ -460,7 +460,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
         op : LocalOps
             Local operator namespace.
         p : ParameterNamespace
-            Symbolic declared parameters.
+            Symbolic defined parameters.
 
         The base channels implement T1, T2, and thermal occupation. Subclasses
         may append channels with ``super().dissipation(op, p)``.
@@ -468,7 +468,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
         return super().dissipation(op, p)
 
     def _time_terms(self) -> tuple[TimeDependentTerm, ...]:
-        """Normalize authored time terms for chip assembly."""
+        """Normalize the defined time terms for chip assembly."""
         from quchip.declarative.ops import LocalOps
 
         space = self.local_space()
@@ -491,7 +491,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
         )
 
     def unresolved_hamiltonian(self) -> Any:
-        """Return the authored symbolic local Hamiltonian."""
+        """Return the symbolic local Hamiltonian as the device defines it."""
         from quchip.declarative.ops import LocalOps
 
         space = self.local_space()
@@ -510,7 +510,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
         return expression.with_bindings(_parameter_bindings(self))
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize common device state and declared parameter values."""
+        """Serialize common device state and defined parameter values."""
         return _serialize_declared_params(self, super().to_dict())
 
     @classmethod
@@ -541,7 +541,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
         )._restore_reference_freq(d)
 
     def physics_notes(self) -> list[str]:
-        """Return base device notes plus the declared approximation, if any."""
+        """Return base device notes plus the defined approximation, if any."""
         notes = super().physics_notes()
         if self.approximation:
             notes.append(self.approximation)
@@ -551,16 +551,16 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
 class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
     """Declarative two-body coupling base.
 
-    Subclasses declare physics parameters with :func:`parameter` and implement
+    Subclasses define physics parameters with :func:`parameter` and implement
     :meth:`interaction`, which returns a
     :class:`~quchip.declarative.expr.PhysicsExpr` over the two endpoint
-    operators. After the authored interaction is assembled, the engine applies
+    operators. After the interaction that the subclass defines is assembled, the engine applies
     the chip's approximation strategy structurally. Optional overrides:
 
     - :meth:`time_terms`: time-dependent Hamiltonian terms. Each term pairs a
       local operator with a public time coefficient.
 
-    :attr:`coupling_strength` defaults to the *first declared parameter field*
+    :attr:`coupling_strength` defaults to the *first defined parameter field*
     (the common case of one ``g``-like scalar). Subclasses with a different
     convention override the property.
 
@@ -589,7 +589,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
     label : str or None, keyword-only, default None
         Stable coupling label.
     **params : Any
-        Declared coupling parameters and settings.
+        Defined coupling parameters and settings.
     """
 
     device_a: BaseDevice | str = constructor_field()
@@ -625,12 +625,12 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
         # Tracking auto-enables via the StateVersioned init wrapper post-construction.
 
     def __setattr__(self, name: str, value: Any) -> None:
-        """Apply the same declared-sign validation to post-construction writes as to construction.
+        """Apply the same validation of defined signs to post-construction writes as to construction.
 
         Mirrors :meth:`~quchip.devices.base.BaseDevice.__setattr__`. After
         construction, each non-private write runs
         :func:`~quchip.declarative.parameters.validate_sign` against the
-        declared field spec before the value is set. Only concrete scalars are
+        defined field spec before the value is set. Only concrete scalars are
         checked, and tracers pass.
         """
         # Per-write validation starts after construction, when
@@ -656,7 +656,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
         return first if first is not None else "g"
 
     def __repr__(self) -> str:
-        """Return a constructor-like summary: endpoints, declared params, label.
+        """Return a constructor-like summary: endpoints, defined params, label.
 
         Default for extension authors that mirrors
         :meth:`DeviceModel.__repr__`. Built-ins with richer summaries override
@@ -680,7 +680,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
             ``*`` (tensor product).
 
         p : ParameterNamespace
-            Symbolic declared coupling parameters.
+            Symbolic defined coupling parameters.
 
         Returns
         -------
@@ -699,7 +699,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
             Operator namespaces for the two coupled endpoints.
 
         p : ParameterNamespace
-            Symbolic declared coupling parameters.
+            Symbolic defined coupling parameters.
 
         Returns
         -------
@@ -718,7 +718,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
         a, b : EndpointOps
             Ordered endpoint operator namespaces.
         p : ParameterNamespace
-            Symbolic declared coupling parameters.
+            Symbolic defined coupling parameters.
 
         Notes
         -----
@@ -731,20 +731,20 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
         return None
 
     def dissipation(self, a: Any, b: Any, p: Any) -> tuple[CollapseChannel, ...]:
-        """Return authored two-endpoint Lindblad channels.
+        """Return the two-endpoint Lindblad channels that the coupling defines.
 
         Parameters
         ----------
         a, b : EndpointOps
             Ordered endpoint operator namespaces.
         p : ParameterNamespace
-            Symbolic declared coupling parameters.
+            Symbolic defined coupling parameters.
         """
         _ = (a, b, p)
         return ()
 
     def _bind_parametric_interaction(self) -> Any | None:
-        """Validate and bind the coupling's authored parametric interaction."""
+        """Validate and bind the parametric interaction that the coupling defines."""
         a_ops, b_ops = self._endpoint_ops()
         p = _symbolic_parameters(self)
         authored = self.parametric_interaction(a_ops, b_ops, p)
@@ -807,7 +807,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
         ``(device_a_label, device_b_label)`` (``Chip.hamiltonian``,
         ``embed_two_body``, ``assembly``'s canonical-operator
         metadata) without reading ``expr.labels`` back out of the compiled
-        backend operator. An expression authored as ``b.op * a.op``
+        backend operator. An expression defined as ``b.op * a.op``
         therefore compiles to a Hilbert-space-reversed operator that
         mis-embeds without any shape-mismatch error whenever the two
         endpoints share a dimension.
@@ -821,7 +821,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
             )
 
     def interaction_hamiltonian(self) -> Any:
-        """Return the authored symbolic interaction Hamiltonian."""
+        """Return the symbolic interaction Hamiltonian as the coupling defines it."""
 
         a_ops, b_ops = self._endpoint_ops()
         parameters = _symbolic_parameters(self)
@@ -841,7 +841,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
     def _collapse_channels_with_paths(
         self,
     ) -> tuple[tuple[CollapseChannel, tuple[str, ...]], ...]:
-        """Normalize authored coupling dissipation and infer dependencies."""
+        """Normalize the dissipation that the coupling defines and infer dependencies."""
         a_ops, b_ops = self._endpoint_ops()
         parameters = _symbolic_parameters(self)
         authored = self.dissipation(a_ops, b_ops, parameters)
@@ -875,7 +875,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
         device_a, device_b : device or str
             Endpoints that the containing chip supplies.
 
-        Default implementation: forward declared parameters straight into
+        Default implementation: forward defined parameters straight into
         ``__init__``. Subclasses with bespoke serialization (e.g. envelope
         modulations) override this.
         """
@@ -895,11 +895,11 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize common coupling state and declared parameter values."""
+        """Serialize common coupling state and defined parameter values."""
         return _serialize_declared_params(self, super().to_dict())
 
     def _time_terms(self) -> tuple[TimeDependentTerm, ...]:
-        """Normalize authored time-dependent interactions for chip assembly."""
+        """Normalize the coupling's defined time-dependent interactions for chip assembly."""
         a_ops, b_ops = self._endpoint_ops()
         parameters = _symbolic_parameters(self)
         authored = self.time_terms(a_ops, b_ops, parameters)

@@ -93,7 +93,7 @@ class SubspaceChannel:
 
         This is ``Tr[P_C Λ(P_L/d_L)]`` for the d_L labels with a level above
         1. Wood and Gambetta, PRA 97, 032306 (2018), average over the whole
-        complement of the computational labels instead; states outside the
+        complement of the computational labels instead. States outside the
         labels, or outside the solve's levels, do not enter here.
 
         Raises
@@ -182,8 +182,8 @@ class SubspaceChannel:
     def error(self, target: Any) -> SubspaceChannel:
         """Return the error map after the ideal gate, ``E = Λ ∘ U⁻¹``, so that ``Λ = E ∘ U``.
 
-        For a target on the computational labels, the map acts on them; for a
-        target on every label, it acts on every label. Twirl the error map,
+        For a target on the computational labels, the map acts on them, and for
+        a target on every label, it acts on every label. Twirl the error map,
         not the gate channel, to get the Pauli channel of cycle error
         reconstruction.
 

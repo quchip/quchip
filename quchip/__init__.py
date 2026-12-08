@@ -365,9 +365,9 @@ __all__ = [
 def enable_compilation_cache(path: str | None = None, *, min_compile_time_secs: float = 0.01) -> str:
     """Enable JAX's on-disk persistent compilation cache (opt-in).
 
-    JAX compiles each traced kernel to XLA on its first call in a process.
-    Traced kernels include the ``label_eigensystem`` scan, ``eigh`` / ``diag``
-    / broadcast kernels, and dynamiqs solver steps. JAX memoizes these
+    JAX compiles each traced kernel, such as the ``label_eigensystem`` scan,
+    the ``eigh`` / ``diag`` / broadcast kernels and the dynamiqs solver steps,
+    to XLA on its first call in a process. JAX memoizes these
     compilations in memory, but each *new* process compiles them again. This
     helper points JAX at a per-user on-disk cache, so a later process with a
     matching ``(shape, policy, jaxlib)`` fingerprint loads the compiled

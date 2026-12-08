@@ -7,7 +7,7 @@ Supported :data:`FrameSpec` values:
   drive frequency. An off-transition reference leaves idle Ramsey detuning.
 * ``"auto"``: :func:`plan_frame` satisfies cascade constraints, then selects
   tones and exchange bands by integrated strength. Free frequencies use device
-  references in declaration order. Other coupling bands cannot override these
+  references in definition order. Other coupling bands cannot override these
   choices. Unsatisfied constraints remain time dependent and become residuals.
 * A scalar: one common frequency for all devices.
 * A device-or-label mapping: per-device frequencies, with missing entries zero.
@@ -15,7 +15,7 @@ Supported :data:`FrameSpec` values:
 Assembly subtracts ``Σᵢ ω_frame,ᵢ nᵢ`` from the Hamiltonian and decides which
 coupling bands become static. Stored states stay in the integration frame.
 Transverse observables are demodulated by ``ω_ref - ω_frame`` into the readout
-reference frame; this phase vanishes when the two frames coincide.
+reference frame, and this phase vanishes when the two frames coincide.
 
 See Gambetta et al., *PRA* 74, 042318 (2006), and Krantz et al., *Appl. Phys.
 Rev.* 6, 021318 (2019), for rotating-frame descriptions of driven qubits.
@@ -62,8 +62,8 @@ def static_frame(chip: "Chip", frame: Any = None) -> Any:
     """Return the frame of a static calculation: ``frame``, else the chip's frame, else ``"lab"``.
 
     A chip without a frame keeps its static calculations in the lab frame.
-    Time-domain solves choose their own frame for such a chip; see
-    :func:`quchip.engine.problem.prepare_solve_problem_context`.
+    Time-domain solves choose their own frame for such a chip (see
+    :func:`quchip.engine.problem.prepare_solve_problem_context`).
     """
     if frame is not None:
         return frame
@@ -74,7 +74,7 @@ def same_frequency(first: Any, second: Any) -> bool:
     """Return whether two frequencies are provably identical without concretizing tracers.
 
     Identical objects compare equal. Distinct objects compare equal only when
-    both values are concrete and exactly equal; no tolerance is applied.
+    both values are concrete and exactly equal, with no tolerance.
     """
     if first is second:
         return True
@@ -288,7 +288,7 @@ class _System:
         return bool(coefficients) or rhs.is_zero
 
     def add(self, row: _Row) -> bool:
-        """Add ``row``; return whether it raised the rank."""
+        """Add ``row``, and return whether it raised the rank."""
         coefficients, rhs = self.reduce(row)
         if not coefficients:
             return False
@@ -328,7 +328,7 @@ def _compile_time(function: Any) -> Any:
 
     The wrapped function receives the chip first and also enters its backend's
     eager-operator context. Constant operator amplitudes stay concrete under
-    ``jit``; values that depend on traced inputs stay traced.
+    ``jit``, and values that depend on traced inputs stay traced.
     """
 
     @functools.wraps(function)
@@ -393,8 +393,8 @@ def plan_frame(
     ``tones`` imposes ``Σ_d k_d ω_d = freq``. Cascade-generated network
     couplings add equality constraints between their device frequencies. The
     non-strict planner keeps the consistent subset of tones and exchange bands
-    with the largest total integrated strength. Declaration order breaks ties.
-    Free variables are pinned to device references in declaration order.
+    with the largest total integrated strength. Definition order breaks ties.
+    Free variables are pinned to device references in definition order.
     Coupling bands whose integer weights sum to a nonzero value cannot override these choices.
     Rejected constraints become residual oscillations.
 
@@ -417,7 +417,7 @@ def plan_frame(
         ``|h_band|² solve_duration``. If omitted or traced, static-coupling
         weights remain unknown.
     reference_frequencies : mapping, optional
-        Per-device reference frequencies for pins; defaults to the devices'.
+        Per-device reference frequencies for pins, defaulting to the devices'.
     local_resolution : optional
         Resolved local bases from assembly, reused when already calculated.
 
@@ -542,10 +542,10 @@ def _normalized(coefficients: Any) -> dict[str, Fraction]:
 
 
 def _aggregate(rows: list[_Row]) -> list[_Row]:
-    """Merge identical constraints and order them by weight, then declaration.
+    """Merge identical constraints and order them by weight, then definition.
 
     If any contribution has an unknown weight, the merged weight remains
-    unknown, and equal or unknown weights fall back to declaration order.
+    unknown, and equal or unknown weights fall back to definition order.
     """
     merged: dict[tuple[Any, ...], _Row] = {}
     for row in rows:
@@ -634,14 +634,14 @@ def frame_tones(
 
     Drive signals are read after control equipment applies gain, attenuation,
     delay, and crosstalk. Each nonzero carrier band constrains every retained
-    operator band of its destination drive; a zero-frequency band adds no
+    operator band of its destination drive, and a zero-frequency band adds no
     constraint. A crosstalk destination therefore receives its own tone, and
     gain changes the tone's weight. Coherent inputs use their complete
     scheduled signal, including its pulse window, start time, phase, and
     carrier, while network scattering scales the port amplitude. Both paths
     use the same carrier decomposition. Each signal's energy is integrated over
-    its own support intersected with ``solve_window``; when omitted, that outer
-    window is ``[0, last pulse end]``. Traced values leave the corresponding
+    its own support intersected with ``solve_window``. When ``solve_window`` is
+    omitted, that outer window is ``[0, last pulse end]``. Traced values leave the corresponding
     weight unknown.
     """
     from quchip.control.signal import AnalyticSignal
@@ -696,7 +696,7 @@ def _fed_port_records(chip: "Chip", exposure: str, resolution: Any) -> list[Any]
 
     For a coherent field ``β`` entering ``exposure``, each reached channel has
     ``c = S β`` and drives ``i(c* L − c L†)``. Each returned amplitude is
-    ``|S| |L_band| / 2π``; integrating ``|β|²`` gives the same weight as the
+    ``|S| |L_band| / 2π``, and integrating ``|β|²`` gives the same weight as the
     instantaneous ordinary-GHz amplitude ``|c| |L_band| / 2π``.
     """
     from quchip.engine.assembly import port_band_records
@@ -718,7 +718,7 @@ def _fed_port_records(chip: "Chip", exposure: str, resolution: Any) -> list[Any]
 def _tones_from_records(
     records: Sequence[Any], freq: Any, energy: float | None, source: str, *, signed: bool = False,
 ) -> list[FrameTone]:
-    """One tone per charged band record, fundamental bands declared before multiphoton ones.
+    """One tone per charged band record, with fundamental bands listed before multiphoton ones.
 
     Drive records list each band with its Hermitian partner, so a tone row only
     fixes ``|k·ω| = |freq|``. A port's coupling operator ``L`` has no partner in
@@ -745,8 +745,8 @@ def _tones_from_records(
 def _window(operations: Sequence["ControlOp"], solve_window: Any) -> tuple[float, float] | None:
     """Return the concrete outer window used to integrate frame weights.
 
-    Use ``(tlist[0], tlist[-1])`` when callers supply ``solve_window``;
-    otherwise use ``(0, last pulse end)``. Return ``None`` when a required
+    Use ``(tlist[0], tlist[-1])`` when callers supply ``solve_window``, and
+    ``(0, last pulse end)`` otherwise. Return ``None`` when a required
     bound is traced or no operation supplies an end time.
     """
     if solve_window is not None:
@@ -841,8 +841,8 @@ def resolve_for_operations(
     """Resolve ``chip`` with an operation-aware ``"auto"`` frame when requested.
 
     ``approximation`` selects the retained bands. ``solve_window`` supplies the
-    solve's ``(start, stop)`` bounds for signal-energy weights; when omitted,
-    the bounds are ``(0, last pulse end)``. ``_check_collapse_frames=False``
+    solve's ``(start, stop)`` bounds for signal-energy weights. When it is
+    omitted, the bounds are ``(0, last pulse end)``. ``_check_collapse_frames=False``
     serves a solve without dissipation, which leaves the collapse channels out.
     """
     strategy = chip.approximation if approximation is None else require_approximation(approximation)
@@ -904,7 +904,7 @@ def resolve_frame(
     :class:`FramePlan` that also contains their tone constraints.
 
     Missing references resolve from this chip's dressed transitions. Explicit
-    references bypass that calculation; reading a device setting does no work.
+    references bypass that calculation. Reading a device setting does no work.
     ``None`` resolves the static frame of :func:`static_frame`.
     """
     frame_spec = static_frame(chip, frame_spec)
@@ -979,7 +979,7 @@ class FrameMap:
     and a density matrix or an observable X is ``U(t)† X U(t)``. ``U(t)`` is
     diagonal in energy coordinates. In a solver basis that differs from them,
     each device applies its energy-to-solver map. A Hamiltonian also gains
-    ``−2π Σᵢ fᵢ nᵢ``; assembly adds that term.
+    ``−2π Σᵢ fᵢ nᵢ``, which assembly adds.
 
     Attributes
     ----------

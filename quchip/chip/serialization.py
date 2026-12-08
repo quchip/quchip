@@ -1,7 +1,7 @@
 """Chip serialization, deserialization, and structural cloning.
 
 These helpers turn a :class:`~quchip.chip.chip.Chip` into a JSON-safe dict and
-back (through the device / coupling registries). They also make isolated
+back (through the device / coupling registries), and they also make isolated
 structural clones suitable for sweep evaluation.
 
 Cloning is structural, not numerical: devices are copied fresh, and couplings
@@ -39,7 +39,7 @@ def serialize_chip(chip: "Chip") -> dict[str, Any]:
 
     Captures devices, couplings, frame, approximation strategy, space policy,
     and, if present, the control equipment wiring. The chip label, if any, is included
-    verbatim. Backend identity is *not* serialized, so deserialization uses the
+    verbatim. Backend identity is not serialized, so deserialization uses the
     process default backend unless changed afterwards.
     """
     data: dict[str, Any] = {

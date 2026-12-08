@@ -17,7 +17,7 @@ from quchip.utils.jax_utils import contains_tracer
 
 @dataclass(frozen=True)
 class TruncationBoundary:
-    """Authored basis indices near a cutoff and the corresponding convergence check.
+    """Indices near a cutoff in the device's own basis, and the corresponding convergence check.
 
     Parameters
     ----------
@@ -46,7 +46,7 @@ class LocalSpace(ABC):
     @property
     @abstractmethod
     def dimension(self) -> int:
-        """Return the authored local-space dimension."""
+        """Return the dimension of the local space that the device defines."""
 
     @abstractmethod
     def matrix(self, name: str) -> Any:
@@ -60,10 +60,10 @@ class LocalSpace(ABC):
 
     def truncation_boundary(self) -> TruncationBoundary | None:
         """Describe a cutoff, or return None for an intrinsically finite space."""
-        raise NotImplementedError(f"{type(self).__name__} does not declare a truncation boundary")
+        raise NotImplementedError(f"{type(self).__name__} does not define a truncation boundary")
 
     def operator(self, name: str, backend: Any) -> Any:
-        """Lower one named local operator through ``backend``.
+        """Convert one named local operator to a backend operator through ``backend``.
 
         Parameters
         ----------
@@ -194,8 +194,9 @@ class ChargeSpace(LocalSpace):
 class PhaseGridSpace(LocalSpace):
     """Uniform endpoint-excluded phase grid with nonperiodic finite differences.
 
-    The centered-difference stencil does not wrap across the grid boundary.
-    Values beyond each endpoint are zero.
+    The centered-difference stencil does not wrap across the grid boundary, and
+    values beyond each endpoint are zero.
+
     Parameters
     ----------
     points : int

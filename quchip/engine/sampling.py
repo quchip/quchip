@@ -23,7 +23,7 @@ _MAX_AUTOMATIC_POINTS = 1_000_000
 
 @dataclass(frozen=True)
 class AutomaticTimeGrid:
-    """Internal interval intent, replaced by an array before a request escapes."""
+    """Internal interval setting, replaced by an array before a request escapes."""
 
     stop: float
 

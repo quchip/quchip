@@ -3,16 +3,15 @@
 Two device labels share a component when *any* structural object couples them.
 Such an object is a coupling edge, classical drive crosstalk between their
 lines, or the captured maps of one effective contribution, which can mix the
-devices they act on. All
-decisions use only labels and object presence, never parameter values, which
-can be JAX tracers.
+devices they act on. All decisions use only labels and object presence, never
+parameter values, which can be JAX tracers.
 
 When observables are split across components, the user's own indices pass through unchanged, and
 any injected factor is appended after them. A scalar local value colliding with one or more
 factors is re-indexed to 0, with each factor appended after it in encounter order.
 
 The independence graph only recognizes line-mixing as ``Crosstalk`` entries. It
-does not see a user-authored :class:`~quchip.control.signal.SignalTransform`
+does not see a user-defined :class:`~quchip.control.signal.SignalTransform`
 that mixes drive lines in another way. Such mixing must be expressed as
 ``Crosstalk`` so the affected devices land in one component.
 """

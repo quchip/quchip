@@ -1,14 +1,14 @@
 """Reduction-method registry for device elimination (extension seam).
 
 :func:`~quchip.chip.transformations.dispatch.eliminate`'s device path is
-method-agnostic except at a few decision points. They are how to extract the
-surviving pair parameters and how to carry the eliminated mode's jump operator
-into the reduced frame. They also include whether a residual ZZ and a pathway
-attribution are available, and what higher-order physics the reduction drops.
+method-agnostic except at a few decision points: how to extract the surviving
+pair parameters, how to carry the eliminated mode's jump operator into the
+reduced frame, whether a residual ZZ and a pathway attribution are available,
+and what higher-order physics the reduction drops.
 This module puts those decision points into a :class:`ReductionMethod`
 strategy, and each strategy registers under its name.
 
-Dispatch keys on the *static* ``method`` string, never on a traced value. The
+Dispatch keys on the static ``method`` string, never on a traced value. The
 two shipped strategies, :class:`SchriefferWolffMethod` and
 :class:`ExactReduction`, are selected once by name and then operate on the
 :class:`DeviceReductionContext` that the caller computed.
@@ -68,7 +68,7 @@ class DeviceReductionContext:
     Attributes
     ----------
     mode_label
-        Its label.
+        Label of the eliminated device.
     survivor_labels
         The touching survivors in bare-label order. The retained Hamiltonian
         and the pair diagnostics use the same order, so every ``("J", a, b)``
@@ -124,7 +124,7 @@ class DeviceReductionContext:
 class ReductionMethod:
     """Compute a retained Hamiltonian, embedding and reduction diagnostics.
 
-    A concrete strategy declares its :attr:`name` (the ``method`` string that
+    A concrete strategy defines its :attr:`name` (the ``method`` string that
     :func:`eliminate` dispatches on) and implements the hooks below. Each hook
     receives the :class:`DeviceReductionContext` the caller assembled and uses
     its fixed product energy coordinates.

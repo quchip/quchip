@@ -209,14 +209,14 @@ def build_problem(
         forms and approximation-specific cases.
     approximation : Approximation or None, optional
         Approximation strategy, such as :class:`~quchip.RWA`, used during
-        assembly. ``None`` uses the chip declaration.
+        assembly. ``None`` uses the approximation that the chip defines.
     states : {"all", "final", "none"} or None, default=None
         State history retention policy. ``"all"`` stores every state,
         ``"final"`` stores only the final state, and ``"none"`` stores no
         state history.
     dissipation : bool, default=True
         Include resolved Lindblad collapse channels. Set ``False`` for a
-        unitary solve that keeps the authored Hamiltonian.
+        unitary solve that keeps the Hamiltonian as defined.
 
     Returns
     -------
@@ -340,14 +340,15 @@ def simulate(
         ``tlist[0]``. ``chip.bare_state(...)`` gives a bare product. QuTiP
         ``Qobj`` and dynamiqs ``QArray`` kets or density matrices use resolved
         solver coordinates. Their first dimension must match the kept dimension.
-        NumPy and JAX arrays, symbolic state expressions, and callables are
-        authored-space kets with the full authored dimension. quchip projects them
-        onto the kept local levels and gives a warning if the projection discards
-        norm. Authored density-matrix arrays are rejected. Authored and solver
-        coordinates coincide on devices with ``basis="native"``.
+        NumPy and JAX arrays, symbolic state expressions, and callables are kets
+        in the space that the devices define, with its full dimension. quchip
+        projects them onto the kept local levels and gives a warning if the
+        projection discards norm. Density-matrix arrays in that space are
+        rejected. The devices' own coordinates and the solver coordinates
+        coincide on devices with ``basis="native"``.
     approximation : Approximation or None, optional
-        Approximation strategy captured during assembly. ``None`` uses the chip
-        declaration.
+        Approximation strategy captured during assembly. ``None`` uses the
+        approximation that the chip defines.
     states : {"all", "final", "none"} or None, default=None
         Keep all states, only the final state, or no states.
     dissipation : bool, default=True

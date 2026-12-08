@@ -85,7 +85,7 @@ def _as_physics_expr(
     dims: tuple[int, ...],
     name: str,
 ) -> PhysicsExpr:
-    """Return an authored expression or wrap a native matrix contribution."""
+    """Return an expression as defined, or wrap a native matrix contribution."""
     if isinstance(authored, PhysicsExpr):
         return authored
     return PhysicsExpr.from_matrix(backend.to_array(authored), labels=labels, dims=dims, name=name)
@@ -107,7 +107,7 @@ def _concrete_cache_value(value: Any, *, traced: bool = False) -> Any:
 
 
 def _identity_if_opaque(fingerprint: Callable[[], Any], owner: Any) -> Any:
-    """Content key from *fingerprint*, or *owner*'s identity when its payload is traced or opaque."""
+    """Content key from *fingerprint*, or *owner*'s identity when its data is traced or opaque."""
     try:
         return fingerprint()
     except ValueError:
@@ -205,8 +205,8 @@ class Chip:
         Strategy for dressed analysis and solver assembly. The default is
         :class:`~quchip.approximations.RWA`. To keep every band, use ``Exact()``.
     basis : {"native", "eigen"}
-        Chip-wide policy for the local solver basis. ``"native"`` keeps each
-        device's authored coordinate basis. ``"eigen"`` transforms into each
+        Chip-wide policy for the local solver basis. ``"native"`` keeps the
+        coordinate basis that each device defines. ``"eigen"`` transforms into each
         device's retained local energy subspace. A device-level ``basis``
         overrides this policy.
     backend : str or Backend, optional
@@ -330,7 +330,7 @@ class Chip:
             self.set_frame(frame)
 
     def __getstate__(self) -> dict[str, Any]:
-        """Return the authored state without the gate set and the caches that the chip rebuilds on demand."""
+        """Return the state as defined, without the gate set and the caches that the chip rebuilds on demand."""
         state = self.__dict__.copy()
         state.update(_analysis=None, _unresolved_hamiltonian_cache=None, _resolved_result_cache=None, _gateset=None)
         return state
@@ -345,10 +345,10 @@ class Chip:
     # ------------------------------------------------------------------
 
     def unresolved_hamiltonian(self) -> PhysicsExpr:
-        """Return the authored lab-frame static Hamiltonian.
+        """Return the lab-frame static Hamiltonian as the chip defines it.
 
         This method embeds every device Hamiltonian into the full tensor space
-        and adds each embedded coupling interaction. It does **not** apply the
+        and adds each embedded coupling interaction. It does not apply the
         rotating-frame transform or any drive envelopes.
 
         The result is exact, because only the engine applies the RWA and the
@@ -360,7 +360,7 @@ class Chip:
         Returns
         -------
         PhysicsExpr
-            Symbolic Hamiltonian on ``⨂_d H_d``. For a dense numerical view
+            Symbolic Hamiltonian on ``⨂_d H_d``. For a dense numerical matrix
             with the current bindings, call ``.matrix()``.
         """
         # The 2π boundary crossing and the subtraction are both in
@@ -426,12 +426,12 @@ class Chip:
         frame: FrameSpec | None = None,
         approximation: Approximation | None = None,
     ) -> EngineResult:
-        """Return a frozen engine contract without mutating chip intent.
+        """Return a frozen engine result without changing the chip's settings.
 
         ``frame=None`` uses :attr:`frame`, or the lab frame when the chip has
         no frame. An explicit frame resolves only this snapshot.
-        ``approximation=None`` uses the chip default. Neither override mutates
-        chip intent.
+        ``approximation=None`` uses the chip default. Neither override changes
+        the chip's settings.
 
         Parameters
         ----------
@@ -601,7 +601,7 @@ class Chip:
         rate physics, including any intrinsic 2π (for example, κ = 2π·f/Q for a
         resonator).
 
-        Every returned operator is authored locally, and the engine transforms
+        Every returned operator is defined locally, and the engine transforms
         it into the same fixed local solver bases as the Hamiltonian. This is
         the standard local-Lindblad approximation (Breuer & Petruccione, *The
         Theory of Open Quantum Systems*, Oxford, 2002, Ch. 3). It is not a
@@ -776,7 +776,7 @@ class Chip:
         The per-call override is the ``backend=`` argument of
         :meth:`~quchip.control.sequence.QuantumSequence.simulate` /
         ``simulate_batch``. The override has priority over a backend that the
-        chip constructor set. So one chip can run, e.g., QuTiP sweeps and
+        chip constructor set, so one chip can run, e.g., QuTiP sweeps and
         dynamiqs gradient solves without changing global state.
         """
         # `quchip.backend._backend_context` sets the scope of the per-call
@@ -842,7 +842,7 @@ class Chip:
 
     @property
     def devices(self) -> tuple[BaseDevice, ...]:
-        """Ordered tuple of devices; index matches tensor-product position."""
+        """Ordered tuple of devices, whose index matches the tensor-product position."""
         return self._devices
 
     @property
@@ -857,7 +857,7 @@ class Chip:
 
     @property
     def authored_dims(self) -> tuple[int, ...]:
-        """Per-device dimensions of the exact authored local spaces."""
+        """Per-device dimensions of the exact local spaces that the devices define."""
         return tuple(device.local_space().dimension for device in self._devices)
 
     @property
@@ -883,7 +883,7 @@ class Chip:
 
     @property
     def ports(self) -> tuple[Port, ...]:
-        """Accessible Markovian input-output channels, in declaration order."""
+        """Accessible Markovian input-output channels, in the order they were defined."""
         return () if self._port_network is None else self._port_network.ports
 
     @property
@@ -892,7 +892,7 @@ class Chip:
         return self._port_network
 
     def port(self, port: str | Port) -> Port:
-        """Return one declared port by object or label.
+        """Return one defined port by object or label.
 
         Parameters
         ----------
@@ -937,7 +937,7 @@ class Chip:
         """Replace this chip's entire noise description in one call.
 
         Omitted device noise fields reset to ``None``. The complete target
-        state is validated before any write. Declare custom noise rates with ``parameter(noise=True)`` and
+        state is validated before any write. Define custom noise rates with ``parameter(noise=True)`` and
         implement them in :meth:`~quchip.devices.base.BaseDevice.dissipation`,
         so they stay sweepable, differentiable, and serializable. It prints the
         applied changes, and a repeated identical call is a silent no-op.
@@ -994,7 +994,7 @@ class Chip:
 
     @property
     def crosstalks(self) -> list[Crosstalk]:
-        """Convenience view of the :class:`Crosstalk` entries from the signal chain."""
+        """List of the :class:`Crosstalk` entries from the signal chain."""
         if self._control_equipment is None:
             return []
         return self._control_equipment.crosstalks
@@ -1158,7 +1158,7 @@ class Chip:
     ) -> DressedResult:
         """Diagonalize the static lab-frame Hamiltonian under the chip's approximation.
 
-        The Hamiltonian keeps the declared truncation of each device and the
+        The Hamiltonian keeps the truncation that each device defines and the
         Hamiltonian terms of the port network. Under ``RWA()`` it has no
         counter-rotating terms.
 
@@ -1242,7 +1242,7 @@ class Chip:
     ) -> Operator:
         """Return an embedded device operator transformed to the dressed eigenbasis.
 
-        See :meth:`ChipAnalysis.operator_in_dressed_basis` for the owner contract.
+        See :meth:`ChipAnalysis.operator_in_dressed_basis` for the conventions.
 
         Parameters
         ----------
@@ -1268,7 +1268,7 @@ class Chip:
         coefficients of the effective driven Hamiltonian. See E. Magesan and J.
         M. Gambetta, Phys. Rev. A 101, 052308 (2020), DOI
         10.1103/PhysRevA.101.052308, and
-        :meth:`ChipAnalysis.drive_matrix_elements` for the owner contract.
+        :meth:`ChipAnalysis.drive_matrix_elements` for the conventions.
 
         Parameters
         ----------
@@ -1291,15 +1291,15 @@ class Chip:
 
         The amplitude solves ``θ = 2π |m| |A a|`` for the dressed matrix element
         m of the line and the envelope area ``A a`` at amplitude A. See
-        :meth:`ChipAnalysis.rotation_amplitude` for its limits; the value is a
-        starting point for a calibration.
+        :meth:`ChipAnalysis.rotation_amplitude` for the signal chain and the
+        limits. The value is a starting point for a calibration.
 
         Parameters
         ----------
         transition : str, BaseDevice, or pair of mappings
             Transition shorthand or explicit lower/upper bare labels.
         line : str or BaseDrive
-            Wired device-target line without signal-chain transforms.
+            Wired device-target line that plays the pulse.
         envelope : Envelope
             Pulse shape with an ``amplitude`` field.
         angle : scalar, default=pi
@@ -1352,7 +1352,7 @@ class Chip:
 
         The record shows whether the static model conserves the total
         excitation number, which terms break it, and the block size that
-        dressed queries diagonalize. See :meth:`ChipAnalysis.excitation_structure`.
+        dressed calculations diagonalize. See :meth:`ChipAnalysis.excitation_structure`.
         """
         return self._analysis.excitation_structure()
 
@@ -1449,9 +1449,9 @@ class Chip:
         when : mapping, optional
             Spectator device levels.
 
-        Overloaded: no ``target`` returns the full ``{label: freq}`` dict;
-        a single ``target`` (label or device) returns one scalar 0→1
-        frequency. Under ``jax.jit`` the scalar is a traced 0-d array; the
+        Overloaded: no ``target`` returns the full ``{label: freq}`` dict,
+        and a single ``target`` (label or device) returns one scalar 0→1
+        frequency. Under ``jax.jit`` the scalar is a traced 0-d array, and the
         overload is type-only and preserves traceability.
         """
         return self._analysis.freq(target, when=when)
@@ -1466,10 +1466,10 @@ class Chip:
         Returns a dict with the key ``"chip"`` for the chip-level entry. Each
         component has the key ``"<kind>:<label>"``, where ``kind`` is one of
         ``"device"``, ``"coupling"``, ``"drive"``, ``"port"``, ``"network"``,
-        ``"effective"``. Each key maps to that component's
-        declared approximations: Hilbert truncation, model regime, RWA status,
+        ``"effective"``. Each key maps to the approximations that the
+        component states: Hilbert truncation, model regime, RWA status,
         noise-channel selection, and any other non-obvious assumption it
-        explicitly declares.
+        explicitly states.
 
         Keys are kind-qualified, not bare labels, because the label namespaces
         are *not* globally disjoint. A device, drive, and port can share a
@@ -1488,7 +1488,7 @@ class Chip:
         """
         notes: dict[str, list[str]] = {
             "chip": [
-                "Collapse operators are authored per component, transformed into the fixed "
+                "Collapse operators are defined per component, transformed into the fixed "
                 "local solver bases, and combined with the interacting Hamiltonian — the "
                 "local-Lindblad approximation, not a global dressed-basis master equation."
             ]
@@ -1525,7 +1525,7 @@ class Chip:
         Parameters
         ----------
         d : dict[str, Any]
-            Serialized chip payload.
+            Serialized chip dictionary.
         """
         from quchip.chip.serialization import deserialize_chip
 
@@ -1831,7 +1831,7 @@ class Chip:
         *devices: str | BaseDevice,
         levels: Mapping[str, int] | None = None,
     ) -> None:
-        """Declare the device order used to parse string-state shorthands.
+        """Define the device order used to parse string-state shorthands.
 
         After this call, :meth:`bare_state`, :meth:`state`, and
         :meth:`superposition` accept single-string specifications. Each
@@ -1968,8 +1968,8 @@ class Chip:
         """Return a product state, or a superposition of product states, from energy levels or local kets.
 
         Specify each device as an energy-level index (``int``) or as a ket vector in that
-        device's authored local space. Unspecified devices use the ground state (level
-        0). Unlike :meth:`state`, this method does **not** diagonalize the coupled
+        device's own local space. Unspecified devices use the ground state (level
+        0). Unlike :meth:`state`, this method does not diagonalize the coupled
         system.
 
         One mapping or string, keywords, or both give one product state. Several
@@ -2281,7 +2281,7 @@ class Chip:
         Raises ``TypeError`` when *problem* does not duck-type as a
         :class:`SolveProblem`, or ``ValueError`` when it was built for a
         different chip. When *index* is given the message is phrased for the
-        ``problems[index]`` list position (used by :meth:`solve_many`);
+        ``problems[index]`` list position (used by :meth:`solve_many`), and
         otherwise it is phrased for a single problem (used by :meth:`solve`).
         """
         if not hasattr(problem, "engine_result") or not hasattr(problem, "chip"):
@@ -2435,9 +2435,9 @@ class Chip:
     def describe(self) -> str:
         """Return a plain-text report of everything on the chip, in sections.
 
-        The report shows devices with their declared parameters (units
+        The report shows devices with their defined parameters (units
         included), noise settings, couplings, and control wiring: the
-        "what did I just build?" view. Returns a string, so use
+        "what did I just build?" summary. Returns a string, so use
         ``print(chip.describe())``. Traced parameters show as ``<traced>`` and
         are never concretized.
         """

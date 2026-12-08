@@ -1,4 +1,4 @@
-"""Select declared physical channels for continuous diffusive monitoring."""
+"""Select physical channels that the chip defines for continuous diffusive monitoring."""
 
 from dataclasses import replace
 from typing import Any, Mapping
@@ -9,7 +9,7 @@ from quchip.utils.jax_utils import maybe_concrete_scalar
 
 
 def with_monitoring(problem: Any, efficiencies: Mapping[Any, Any], *, phases: Mapping[Any, Any] | None = None) -> Any:
-    r"""Return a diffusive request monitoring selected declared channels.
+    r"""Return a diffusive request that monitors selected channels that the chip defines.
 
     Parameters
     ----------
@@ -20,7 +20,7 @@ def with_monitoring(problem: Any, efficiencies: Mapping[Any, Any], *, phases: Ma
         channels remain unobserved. Inspect ``problem.engine_result.slh.channels``.
     phases : mapping or None, default None
         Channel key or SLHChannel to homodyne phase in radians, relative to the
-        captured integration frame. Omitted phases are zero. Channel coupling
+        captured integration frame. Omitted phases are zero, and channel coupling
         phases are kept. This does not model downstream receiver processing.
 
     Returns
@@ -48,7 +48,7 @@ def with_monitoring(problem: Any, efficiencies: Mapping[Any, Any], *, phases: Ma
     if problem.solver not in ("ssesolve", "smesolve", "dssesolve", "dsmesolve"):
         raise ValueError("Monitoring requires an explicitly selected native diffusive solver.")
     if not problem.dissipation:
-        raise ValueError("Monitoring requires declared dissipation.")
+        raise ValueError("Monitoring requires dissipation.")
     slh = problem.engine_result.slh
     selected = {_index(slh, key): (eta, 0.0) for key, eta in efficiencies.items()}
     for key, phase in (phases or {}).items():
@@ -67,7 +67,7 @@ def _carried_without_poles(chip: Any) -> dict[tuple[str, str], tuple[str, ...]]:
     """Return the hidden channels that act on a removed mode whose pole or section was kept.
 
     The keys are the channel's source and name, and the values are the labels
-    of the responses. Effective terms declare the channels that reductions
+    of the responses. Effective terms list the channels that reductions
     carry. The record stays with the channel when the port network no longer
     holds the response, because the channel still lacks the removed mode.
     """
@@ -79,7 +79,7 @@ def _carried_without_poles(chip: Any) -> dict[tuple[str, str], tuple[str, ...]]:
 
 
 def monitored_operators(problem: Any) -> tuple[list[Any], list[Any], list[Any]]:
-    """Lower physical couplings once, keeping selected channel order and phases."""
+    """Convert physical couplings to backend operators once, keeping selected channel order and phases."""
     backend = problem.backend
     xp = backend.array_module
     pure = problem.solver in ("ssesolve", "dssesolve")

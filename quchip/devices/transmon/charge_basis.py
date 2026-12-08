@@ -1,4 +1,4 @@
-"""Transmon authored in a finite integer-charge basis."""
+"""Transmon defined in a finite integer-charge basis."""
 
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ from quchip.utils.warning_categories import AccuracyWarning
 
 
 class ChargeBasisTransmon(DeviceModel):
-    r"""Transmon with its Hamiltonian authored in the integer-charge basis.
+    r"""Transmon with its Hamiltonian defined in the integer-charge basis.
 
-    The native Hamiltonian is :math:`4E_C(n-n_g)^2-E_J\cos\varphi` in
+    Its Hamiltonian is :math:`4E_C(n-n_g)^2-E_J\cos\varphi` in
     ordinary GHz.
 
     Parameters
@@ -48,7 +48,7 @@ class ChargeBasisTransmon(DeviceModel):
         relaxation requires ``coupling_channel="charge"``.
     coupling_channel : {None, "charge"}, default None
         Physical operator for matrix-element relaxation. Only ``"charge"``
-        is supported and selects the authored charge operator :math:`n`.
+        is supported and selects the device's own charge operator :math:`n`.
     collapse_rate_threshold : float, default 1e-8
         Non-negative dimensionless cutoff on squared matrix-element ratios
         relative to the selected ``0 -> 1`` transition.
@@ -131,7 +131,7 @@ class ChargeBasisTransmon(DeviceModel):
         )
 
     def local_space(self) -> ChargeSpace:
-        """Return the authored integer-charge space."""
+        """Return the integer-charge space that the device defines."""
         return ChargeSpace(self.num_basis)
 
     def local_hamiltonian(self, op: LocalOps, p: Any) -> PhysicsExpr:
@@ -172,11 +172,11 @@ class ChargeBasisTransmon(DeviceModel):
         return self._basis_record().energy_vectors
 
     def charge_coupling_operator(self) -> Any:
-        """Return the authored charge operator."""
+        """Return the charge operator that the device defines."""
         return jnp.asarray(self.local_space().matrix("n"))
 
     def phase_coupling_operator(self) -> Any:
-        """Return sin(phi) in the authored charge basis."""
+        """Return sin(phi) in the charge basis that the device defines."""
         return jnp.asarray(self.local_space().matrix("sin_phi"))
 
     def tunable_param_bounds(self, name: str, value: float) -> tuple[float, float]:
@@ -208,7 +208,7 @@ class ChargeBasisTransmon(DeviceModel):
     def _truncation_note(self) -> str:
         policy = self.basis or "inherits chip (native when standalone)"
         return (
-            f"Authored integer-charge basis: {self.num_basis} states; "
+            f"Integer-charge basis: {self.num_basis} states; "
             f"solver basis: {policy}; retained levels: {self.projection_levels}"
         )
 

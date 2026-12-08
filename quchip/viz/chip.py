@@ -92,7 +92,7 @@ def _collect_topology(
     Every coupling is its own junction node splitting the device-device
     edge in two (``device -- junction -- device``), so an edge-pump
     control (:class:`~quchip.control.drive.ParametricDrive`) has a node
-    to attach to — it modulates the coupling element itself, not either
+    to attach to: it modulates the coupling element itself, not either
     endpoint device. Node ids are namespaced by kind
     (``"device:q0"``, ``"coupling:tc"``, ``"drive:pump"``) so a device,
     coupling, and drive that happen to share a user-chosen label can
@@ -239,12 +239,13 @@ def plot_graph(
       for chips with many auxiliary drives or cross-resonance lines.
 
     *exclude* has priority over *full*. If you pass ``full=False`` and no
-    *exclude*, the plot hides drives and crosstalk (chip-only view). Each
-    coupling renders as its own junction node that splits the device-device
-    edge, so an edge-pump control has a node to attach to. Excluding couplings
-    also removes all edge-pump controls that would otherwise dangle.
+    *exclude*, the plot hides drives and crosstalk and shows only the chip.
+    Each coupling renders as its own junction node that splits the
+    device-device edge, so an edge-pump control has a node to attach to.
+    Excluding couplings also removes all edge-pump controls that would
+    otherwise dangle.
 
-    ``values="bare"`` keeps the declaration view: device frequencies and
+    ``values="bare"`` shows the values as defined: device frequencies and
     coupling strengths come directly from component parameters, without
     diagonalization. ``values="dressed"`` labels devices with dressed
     :math:`f_{01}` and coupling junctions with the full-pull cross-Kerr
@@ -263,7 +264,7 @@ def plot_graph(
         The items of ``{"coupling", "drive", "crosstalk"}`` to hide fully.
     values : {"bare", "dressed", "both"}
         Physical values that show on device and coupling nodes. The default is
-        the declared bare values.
+        the bare values as defined.
     layout : str
         ``"force_atlas"`` or ``"hierarchical"``.
     height, width : str

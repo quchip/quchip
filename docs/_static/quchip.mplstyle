@@ -3,6 +3,8 @@
 # accent C92F33, blue 246FA8, muted 50565A, soft 6D7277, grid E7EAEE.
 # Set text.usetex True after loading when LaTeX with the stix2 package is
 # installed; the preamble below then typesets every label in STIX Two.
+# Without LaTeX, the labels use the STIX Two Text font. On a machine without
+# this font they use DejaVu Serif, which ships with Matplotlib.
 figure.figsize: 7.2, 4.45
 figure.dpi: 120
 figure.facecolor: white
@@ -28,7 +30,7 @@ axes.formatter.useoffset: False
 grid.color: E7EAEE
 grid.linewidth: 0.7
 font.family: serif
-font.serif: STIX Two Text
+font.serif: STIX Two Text, DejaVu Serif
 font.size: 10.5
 mathtext.fontset: stix
 text.usetex: False

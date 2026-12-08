@@ -111,8 +111,8 @@ def bare_hamiltonian(
     """Full bare Hamiltonian as a dense array in GHz, with labels and dims.
 
     This path is for analysis only. It applies the chip's approximation
-    strategy, does not change the authored Hamiltonian, and intentionally
-    materializes a dense matrix. Set ``include_network=False`` to omit terms
+    strategy, does not change the Hamiltonian as the chip defines it, and
+    intentionally builds a dense matrix. Set ``include_network=False`` to omit terms
     that the network generates from its ports.
     """
     from quchip.engine.assembly import _analysis_matrix_ghz
@@ -185,7 +185,7 @@ def sylvester_generator(h: Any, p_mask: Any, *, error: Any = None) -> tuple[Any,
     element between it contributes zero with a finite gradient. It does not
     propagate a ``NaN`` backward through the unselected branch. A coupled
     degeneracy raises ``error(row, column, coupling, energy)``, by default a
-    ``ValueError``; :func:`degeneracy_error` names the levels.
+    ``ValueError``, and :func:`degeneracy_error` names the levels.
 
     Traced execution checks through a host callback that also survives callers
     requesting only a gradient, and marks invalid outputs NaN.
@@ -295,7 +295,7 @@ def _exact_eigensystem(h: Any, dims: tuple[int, ...], sectors: np.ndarray | None
     """Diagonalize and label one semantic-basis Hamiltonian.
 
     ``sectors`` gives each product state's total excitation number when the
-    Hamiltonian is known to conserve it; each sector is then diagonalized
+    Hamiltonian is known to conserve it, and each sector is then diagonalized
     separately.
     """
     eigenvalues, eigenvectors = _eigh(h) if sectors is None else sector_eigh(h, sectors)
@@ -325,11 +325,11 @@ def _inverse_sqrt_hermitian(matrix: Any, iterations: int = 64, *, error: Any = N
     """Return a differentiable inverse square root of a positive-definite Hermitian matrix, and its residual.
 
     The coupled Newton-Schulz iteration evaluates the matrix function through
-    products and sums. It therefore avoids eigenvector derivatives, which are
+    products and sums, and therefore avoids eigenvector derivatives, which are
     undefined when the matrix has repeated eigenvalues even though its inverse
     square root remains smooth. Eager and traced calls verify the defining
-    residual; the fixed iteration count keeps the traced path compatible with reverse-
-    mode differentiation and resolves condition numbers through ``1e8`` in
+    residual. The fixed iteration count keeps the traced path compatible with
+    reverse-mode differentiation and resolves condition numbers through ``1e8`` in
     double precision. A residual ``‖X M X − I‖`` above ``1e-9``, or a
     non-finite one, raises ``error(residual)``, by default a ``ValueError``.
     """

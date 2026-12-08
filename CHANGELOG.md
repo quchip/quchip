@@ -11,11 +11,11 @@ This file records notable user-visible changes to quchip.
 #### Changes and migration
 
 - `FockSpace.matrix()`, `ChargeSpace.matrix()` and `PhaseGridSpace.matrix()` build on the host and
-  return read-only NumPy arrays (JAX arrays for a traced phase-grid `extent`); use `jnp.asarray(...)` where
+  return read-only NumPy arrays (JAX arrays for a traced phase-grid `extent`). Use `jnp.asarray(...)` where
   JAX arrays are needed. Device `charge_coupling_operator()` and `phase_coupling_operator()` still return JAX.
 - quchip 0.5 removes the names that 0.4 deprecated. Use `thermal_occupation`
   for `thermal_population` (in constructors, `with_params()`, `set_noise()`,
-  declared parameters, symbolic noise and saved device dictionaries),
+  defined parameters, symbolic noise and saved device dictionaries),
   `jump_rate()` for `collapse_flux()`, `port()` for `side()`,
   `external_port()` and `external_ports` for `exposure()` and `exposures`,
   and `NetworkPort` and `ComponentPort` for `FieldExposure` and `FieldSide`.
@@ -23,7 +23,7 @@ This file records notable user-visible changes to quchip.
 - quchip 0.5 removes `Bath` with `Chip(baths=...)`, `chip.baths`,
   `chip.add_bath()`, `set_noise(baths=...)` and the `bath.<label>.<name>`
   parameter paths. Device, drive, coupling and port channels now own all loss
-  physics. Set each device's `thermal_occupation` for thermal channels; the
+  physics. Set each device's `thermal_occupation` for thermal channels. The
   removed thermal model used `n̄ = 1/expm1(h f/(k_B T))`, which is
   `1/expm1(f/(0.020837 T))` for f in GHz and T in mK. Put the devices' ports
   on one feedline for correlated decay into a shared line. For other loss
@@ -46,7 +46,7 @@ This file records notable user-visible changes to quchip.
   `FrequencyModulatedMode`, `LossyKerrCavity`, `ModulatedCapacitive`,
   `CollectiveDecayCoupling`, `ChargePhaseDrive`, `LossyChargeDrive`,
   `CableLoss` and `SpinHalf` are now code in the extensions guide, which the
-  tests run; copy the classes you use into your code. A saved chip that holds
+  tests run. Copy the classes you use into your code. A saved chip that holds
   one of them loads after you define the class and change each `type` entry
   from `quchip.extensions.<module>.<Class>` to the new module path.
   `CableLoss` takes keyword arguments, as other transforms do.
@@ -62,7 +62,7 @@ This file records notable user-visible changes to quchip.
   reaches the port given as `output`, through its reference sections at the
   drive frequency. That output path must be passive: an amplifier or a
   thermal load on it raises. The chip's static model needs a weak-probe
-  route, as under `RWA()`. The `n_crit` interpolation is gone; the
+  route, as under `RWA()`. The `n_crit` interpolation is gone. The
   result reports `nonlinearity`, how much the pulls change over the photon
   numbers of the pointer states, and the derived `resonator_frequencies`,
   `chi`, `kappa` and `kappa_detected` in place of `chi_eff` and `validity`.
@@ -70,10 +70,15 @@ This file records notable user-visible changes to quchip.
   point at the caller's line. The default-frame and automatic-carrier
   warnings have fixed text, so Python shows each once per line of code
   instead of once per chip in a loop. A dressed label that keeps less than
-  90% of its bare product state warns once per chip, not at every query, and
+  90% of its bare product state warns once per chip, not at every calculation, and
   `chip.freq()` and frame references still raise for an ambiguous label
   (overlap below one half or a vanishing margin). Partitioned results no
-  longer warn when they build the joint state; the memory guard stays.
+  longer warn when they build the joint state. The memory guard stays.
+- Printed text and error messages use the words of the docs: "defined" in
+  place of "declared" and "authored", and "calculation" in place of "query".
+  In fit reports, `FitParameterReport.seed_source` reads `"defined value"` in
+  place of `"component declaration"`, and `sign_choice` reads
+  `"defined sign"` in place of `"declared sign"`. Public names are unchanged.
 - The dynamiqs `steadystate()` counts the Liouvillian nullity only up to
   `diagnostic_max_dimension` (default 16), as the QuTiP backend does. Above
   it, the singular value decomposition, which cost about ten times the solve,
@@ -193,7 +198,7 @@ This file records notable user-visible changes to quchip.
   ([#135](https://github.com/quchip/quchip/issues/135),
   [#141](https://github.com/quchip/quchip/pull/141))
 - Devices whose Hamiltonian is diagonal by construction, such as `Resonator`,
-  `DuffingTransmon` or `KerrCavity`, keep their levels in authored order when
+  `DuffingTransmon` or `KerrCavity`, keep their levels in the device's own order when
   `jax.jit` or `jax.grad` traces their parameters. Previously, a traced
   eigensolve sorted the levels by energy, as plain evaluation does. A call now
   raises an error when traced values put the levels out of energy order, or put
@@ -220,7 +225,7 @@ This file records notable user-visible changes to quchip.
   or list every band to keep in `RWA(keep_bands=...)`, which replaces the
   default selection. Each resolved snapshot reports these warnings and the
   "vanishes entirely" warning for its own approximation. Chip analysis
-  reports them once, at the first query that uses its cached model. Implicit
+  reports them once, at the first calculation that uses its cached model. Implicit
   reference-frequency lookups do not report them.
   ([#133](https://github.com/quchip/quchip/issues/133),
   [#137](https://github.com/quchip/quchip/pull/137))
@@ -261,8 +266,8 @@ This file records notable user-visible changes to quchip.
   ([#76](https://github.com/quchip/quchip/issues/76),
   [#85](https://github.com/quchip/quchip/pull/85),
   [#115](https://github.com/quchip/quchip/pull/115))
-- Capacitive couplings use each device's declared charge operator, as charge
-  drives do. For ordinary Fock devices, this changes `a + a†` to `i(a − a†)`.
+- Capacitive couplings use the charge operator that each device defines, as
+  charge drives do. For ordinary Fock devices, this changes `a + a†` to `i(a − a†)`.
   Exchange terms keep their sign, and counter-rotating terms change sign.
   Driven `Exact()` results and mixed-basis exchange phases can change.
   `EigenbasisDevice` now requires `charge_operator` for capacitive coupling.
@@ -471,8 +476,8 @@ This file records notable user-visible changes to quchip.
   ([#184](https://github.com/quchip/quchip/issues/184),
   [#183](https://github.com/quchip/quchip/pull/183))
 - `quchip.gateset` calibrates native gates and composes circuits from them.
-  `GateSet.standard()` declares DRAG SX and X gates and echoed cross-resonance
-  ZX90 gates; `NativeGate` and `Knob` declare your own. Each fit targets the
+  `GateSet.standard()` defines DRAG SX and X gates and echoed cross-resonance
+  ZX90 gates, and `NativeGate` and `Knob` define your own. Each fit targets the
   ideal gate on a block that includes coupled spectator qubits, with free
   virtual Z phases, and reports the infidelity, leakage, the generator of the
   error after the ideal gate, knob bounds, and fit identifiability.
@@ -492,7 +497,7 @@ This file records notable user-visible changes to quchip.
   stale, and the built-in natives take their carriers and seeds from the
   changed chip. Calibrating again starts from the previous knobs and keeps them
   when the fit converges within the target and at most doubles the previous
-  error; otherwise, and after a seed-only calibration, every start competes.
+  error. Otherwise, and after a seed-only calibration, every start competes.
   Reports also give the eigenvalue infidelity and the gate's channel as a
   `SubspaceChannel`. When a CR target couples to another gate-set qubit, the
   echoed ZX90 also tries rotary starts, in which the target tone turns the
@@ -547,17 +552,16 @@ This file records notable user-visible changes to quchip.
   sum to at most `K`. Set it with `Chip(..., space=...)` or `chip.with_space(...)`.
   It is separate from `RWA()` and `Exact()`, and quchip never sets it. The
   truncated model keeps `P H(t) P`, with every element between retained
-  sectors, and the projected jumps `P L P`. Labeled dressed queries,
+  sectors, and the projected jumps `P L P`. Labeled dressed calculations,
   `Chip.state()`, `Chip.compact_state()`, `fit_a_dress(evaluator="full")` and
   deterministic pulse solves on QuTiP and dynamiqs use it, also under JAX
   tracing. Under `Exact()`, the frequencies of a ring of 24 three-level devices
   then need blocks of 301 and 2600 states at `K = 3`. Labels and supplied states
   above the cutoff raise. `quchip.check_truncation(result)` reports the sampled
   population in the sectors that connect above the cutoff, as a heuristic.
-  `Chip.dress()`, VNA sweeps, output spectra and correlations, steady-state,
-  stochastic, elimination, local-fit and partition workflows raise for an
-  active cutoff. Compare results at increasing `K`, because convergence need
-  not be monotone.
+  `Chip.dress()`, `VNA.sweep()`, `VNA.resonances()`, stochastic, elimination,
+  local-fit and partition workflows raise for an active cutoff. Compare results
+  at increasing `K`, because convergence need not be monotone.
   ([#180](https://github.com/quchip/quchip/pull/180))
 - `VNA.finite_power()` and `VNA.measure()` solve a chip that conserves the
   total excitation on the product labels with `N <= K`, without the product
@@ -612,7 +616,7 @@ This file records notable user-visible changes to quchip.
   [#138](https://github.com/quchip/quchip/pull/138))
 - `VNA.sweep(..., when={q: 1})` computes weak-probe scattering from a frozen
   dressed reference with zero or one excitation. The response includes all
-  declared loss channels and coherence recycling. Diagnostics report reference
+  defined loss channels and coherence recycling. Diagnostics report reference
   escape and stationarity rates. This is an approximate CW response when the
   reference decays, and does not simulate a finite acquisition. QuTiP and
   dynamiqs both compute it, with JAX derivatives on fixed structure. On
@@ -620,10 +624,11 @@ This file records notable user-visible changes to quchip.
   frequency, and a traced sweep compiles one loop over its frequencies.
   Iterative blocks stop at convergence and check the residual of every
   response and derivative solve.
-  ([#124](https://github.com/quchip/quchip/pull/124),
+  ([#147](https://github.com/quchip/quchip/issues/147),
+  [#124](https://github.com/quchip/quchip/pull/124),
   [#154](https://github.com/quchip/quchip/pull/154),
   [#176](https://github.com/quchip/quchip/pull/176))
-- Labeled dressed queries, `drive_matrix_elements()`, weak-probe VNA and
+- Labeled dressed calculations, `drive_matrix_elements()`, weak-probe VNA and
   `fit_a_dress()` diagonalize only the excitation sectors they need when the
   chip conserves total excitation number. The engine proves conservation from
   the retained operators, so conserving `Exact()` models qualify as well as
@@ -729,9 +734,9 @@ This file records notable user-visible changes to quchip.
 - `chip.excitation_structure()` reports whether the static model conserves the
   total excitation `N`, the change of `N` of each coupling, retained term,
   port, drive and collapse channel, the largest entry of each term that breaks
-  conservation, and the largest block that dressed queries diagonalize.
+  conservation, and the largest block that dressed calculations diagonalize.
   `describe()` shows the verdict and the block size. When only entries below
-  `1e-12` of the largest local level span break conservation, dressed queries
+  `1e-12` of the largest local level span break conservation, dressed calculations
   warn and name the terms. ([#195](https://github.com/quchip/quchip/issues/195),
   [#201](https://github.com/quchip/quchip/issues/201),
   [#205](https://github.com/quchip/quchip/pull/205))
@@ -753,7 +758,7 @@ This file records notable user-visible changes to quchip.
   gain `g` divides the seed by `|g|` and delayed or crosstalk paths to one
   device add as phasors. Previously, any transform on the line raised. A
   transform must set the new class attribute
-  `SignalTransform.linear_time_invariant` to take part; `Gain`, `Delay`,
+  `SignalTransform.linear_time_invariant` to take part. `Gain`, `Delay`,
   `Crosstalk`, `CrosstalkMatrix` and the extension guide's `CableLoss` set it,
   and a transform without it still raises.
   `ControlEquipment.tone_transfer(line, frequency)` returns the transfer to
@@ -768,11 +773,11 @@ This file records notable user-visible changes to quchip.
   Both partners of a zero-frequency band are resonant, but `RWA()` kept one,
   so the drive had half its amplitude at phase 0 and did not go to zero at
   phase `π/2`. On a 50 MHz mode, a 20 ns Gaussian pulse of amplitude 0.02
-  gave `P1 = 0.085` with `freq=0.0` and `0.276` with `freq=None`; both now
+  gave `P1 = 0.085` with `freq=0.0` and `0.276` with `freq=None`. Both now
   give `0.276`. A zero carrier still follows `phase=` and `vz()`: on a
   charge line its carrier phase `p` scales a real envelope by `cos p`. A
   carrier near zero
-  but not zero keeps one partner under `RWA()`; use `Exact()` there.
+  but not zero keeps one partner under `RWA()`. Use `Exact()` there.
   ([#224](https://github.com/quchip/quchip/pull/224))
 - Every calculation evaluates a generic `Coupling` with the chip's backend.
   Previously, `resolve()`, `eliminate()`, `chip.state()` and `chip.freq()` used
@@ -789,7 +794,7 @@ This file records notable user-visible changes to quchip.
   [#167](https://github.com/quchip/quchip/pull/167))
 - The conservation check of the total energy-level index reads each
   cascaded port in the chip's retained coordinates, as assembly does.
-  Previously, it read the authored port. A retained map that mixes the
+  Previously, it read the port as defined. A retained map that mixes the
   port's levels could then put the chip on the excitation-sector route,
   which drops the parts of the generated Hamiltonian that change the total
   level.
@@ -836,7 +841,7 @@ This file records notable user-visible changes to quchip.
   [#155](https://github.com/quchip/quchip/pull/155))
 - On a chip reduced by `eliminate()` or `active_patch()`,
   `drive_matrix_elements()` passes each drive operator through the retained
-  coordinate maps, as pulses do. Previously, it used the authored operator and
+  coordinate maps, as pulses do. Previously, it used the operator as defined and
   missed the dressing by removed devices, e.g. 0.125% at g/Δ = 0.05.
   ([#146](https://github.com/quchip/quchip/issues/146),
   [#150](https://github.com/quchip/quchip/pull/150))
@@ -875,7 +880,7 @@ This file records notable user-visible changes to quchip.
   exactly reduced chip could fail the rotating-frame check under `jax.jit`,
   even when no traced value entered the reduction.
   `EffectiveTerms(..., excitation_changes=...)` and
-  `PhysicsExpr.from_matrix(..., excitation_changes=...)` declare the structure
+  `PhysicsExpr.from_matrix(..., excitation_changes=...)` state the structure
   that keeps this check independent of traced values.
   ([#78](https://github.com/quchip/quchip/issues/78),
   [#79](https://github.com/quchip/quchip/issues/79),
@@ -898,7 +903,7 @@ This file records notable user-visible changes to quchip.
   accounting for complex or non-unit charge matrix elements. Previously,
   taking the real exchange element could produce a zero or mis-scaled edge.
   Retained terms still carry the full reduced Hamiltonian. `g_over_delta`
-  now uses resolved exchange rather than authored strength. Parallel device
+  now uses resolved exchange rather than the strength as defined. Parallel device
   couplings report their combined exchange.
   ([#111](https://github.com/quchip/quchip/pull/111))
 - QuTiP preserves envelope steps listed in `sampling_times()` after pulse
@@ -930,7 +935,7 @@ This file records notable user-visible changes to quchip.
   through a port and the Hamiltonian of a cascade stay in the solve.
   ([#214](https://github.com/quchip/quchip/pull/214))
 
-- Dressed label queries, such as `dispersive_shift()`, `freq(..., when=...)`,
+- Dressed label calculations, such as `dispersive_shift()`, `freq(..., when=...)`,
   `static_zz()` and `kerr_matrix()`, warn when the couplings mix a label with
   states beyond the levels of a truncated device. The check counts coupling
   steps for dispersive, nondegenerate couplings. It warns at second and fourth
@@ -947,7 +952,7 @@ This file records notable user-visible changes to quchip.
   `effective_params[...]["purcell_rate"]` and `["kappa"]` count the removed
   mode's own loss channels. Previously, both read 0.0, because the channel acted
   on several devices in the retained coordinates. On every route, they now
-  count only the channels that the mode declares, as `PHYSICS.md` states.
+  count only the channels that the mode defines, as `PHYSICS.md` states.
   Previously, `local=False` also counted a retained channel that acted on the
   mode alone. The retained channels did not change.
   ([#211](https://github.com/quchip/quchip/pull/211))
@@ -957,14 +962,14 @@ This file records notable user-visible changes to quchip.
   demand.
   ([#211](https://github.com/quchip/quchip/pull/211))
 - Error messages name the cause and the fix in five cases. `fit_a_dress()` says
-  when it read a coupling's declared strength as a dressed `cross_kerr` target.
+  when it read a coupling's defined strength as a dressed `cross_kerr` target.
   A solve that meets an unwired line names `chip.wire(...)`. `matrix()` without
   `t` names the time-dependent terms and their rotation frequencies. A carried
   collapse channel or a feedline exposure that a frame cannot compose names
   its devices and the frames that work, such as `frame="auto"`.
   ([#211](https://github.com/quchip/quchip/pull/211))
 - `Chip.describe()` prints `T1`, `T2` and `thermal_occupation` once for each
-  device. Previously, a device that declares them printed them twice.
+  device. Previously, a device that defines them printed them twice.
   ([#211](https://github.com/quchip/quchip/pull/211))
 - `vz(device, θ)` turns a later `TwoPhotonDrive` pump on `device` by 2θ, and
   in general a pulse on a line whose drive sets `carrier_harmonic = k` by kθ
@@ -1060,7 +1065,7 @@ This file records notable user-visible changes to quchip.
 - `fit_a_dress()` on a JAX-backed chip compiles its residuals once per chip
   structure, so repeated fits, also with other parameter values, skip the
   compile: 0.2 s instead of 1.5 s for two transmons and a resonator.
-- On dynamiqs, rebinding a pulse value declared as `np.float64` with a Python
+- On dynamiqs, rebinding a pulse value defined as `np.float64` with a Python
   float, or the reverse, reuses the compiled solve instead of compiling it again.
 - Driven lossy QuTiP solves find each drive's Hermitian partner even where
   `dag()` leaves a `-0.0`, so they take the faster packed master equation.
@@ -1203,6 +1208,43 @@ This file records notable user-visible changes to quchip.
 
 #### Documentation and examples
 
+- The documentation separates guides from studies. A guide teaches one
+  workflow on a small chip. A study answers one physical question and
+  compares the answer with published data or a known limit. The spectra,
+  pulses, model reduction and gradients guides and the fluxonium, CLEAR and
+  measurement studies are Jupyter notebooks in `examples/`, named after their
+  pages, and each page links its notebook for download. A downloaded notebook
+  also runs outside the repository. The fluxonium spectrum, readout and fit
+  form one study, and the gradients guide fits two parameters with the JAX
+  Jacobian. The first-chip guide moves to Get started, and the backends page,
+  the cookbook and the release notes move to Reference. The SQA 2026 page
+  links each calculation of the talk to its page. Old page addresses
+  redirect to the new ones. ([#164](https://github.com/quchip/quchip/pull/164))
+- The model reduction guide removes a readout from a two-way hanger feedline,
+  moved from the Purcell study. It describes the time-domain limits, the
+  return-path validity entry, one-port reference sections,
+  `eliminate(..., local=True)`, `eliminate_spectators()` and the exchange
+  pathways of an elimination step. An idle ring of 24 three-level transmons
+  evolves from a bare excitation in 24 of its 3²⁴ states and matches an
+  independent hopping propagator. On the driven chain,
+  `ExcitationCutoff(max_total=2)` matches the full solve to the solver
+  tolerance.
+  ([#164](https://github.com/quchip/quchip/pull/164))
+- The pulses guide sets its π amplitudes with `chip.rotation_amplitude()`
+  and reads both pulses as gates with `subspace_propagator()`. The CLEAR
+  study checks its carrier against the conditional weak-probe reflection,
+  `VNA.sweep(..., when=...)`. The readout guide reads the resonances from the
+  poles of the response with `VNA.resonances()`, and the measurement guide
+  reads each run with `run_expect()`. The cookbook adds pulse `detuning=` and
+  `frame=`, and its conditional readout snippet uses a defined chip. The
+  backends guide describes exact excitation spaces, the excitation cutoff and
+  how each backend stores compact operators. The gradients guide states the
+  level-order check for traced devices. The first-chip guide describes the
+  fit history fields. The README gives χ_Z with ground-positive Z and prints
+  the values of its example chip. The README and the documentation front page
+  open with an overview figure that uses the models of three guides and the
+  fluxonium study.
+  ([#164](https://github.com/quchip/quchip/pull/164))
 - `PHYSICS.md` §10.4 identifies the Löwdin map of
   `eliminate(..., method="exact")` with the canonical Schrieffer–Wolff
   rotation to all orders, provided the kept/dressed overlap block is
@@ -1223,8 +1265,8 @@ This file records notable user-visible changes to quchip.
 - Re-execute the example notebooks and guides against the current code. The
   transmon avoided crossing in example 01 now reports the RWA splitting of
   3.99 MHz, which agrees with second-order theory to 0.3%. The fluxonium
-  readout comparison uses `Exact()`, because counter-rotating terms contribute
-  strongly to its dispersive shift.
+  readout comparison uses `Exact()`, because `RWA()` selects bands by level
+  index and drops near-resonant bands of the fluxonium's uneven spectrum.
   ([#88](https://github.com/quchip/quchip/pull/88))
 
 - `PHYSICS.md` §4.2 describes result frames and dressed label targets, §6.5
@@ -1257,6 +1299,12 @@ This file records notable user-visible changes to quchip.
 
 #### Development
 
+- The `validation` suite executes the guide notebooks and the guides without
+  a notebook again, and compares their printed output with the committed
+  text. An opt-in `release` suite does the same for the study notebooks. Run
+  it before a release with `python -m pytest -m release`.
+  `tools/execute_markdown.py` refreshes the output of a guide without a
+  notebook. ([#164](https://github.com/quchip/quchip/pull/164))
 - `CONTRIBUTING.md` documents the release-note format, and the pull request
   template uses checkboxes for AI assistance.
   ([#75](https://github.com/quchip/quchip/pull/75),
@@ -1421,7 +1469,7 @@ Changes since [v0.3.1](https://github.com/quchip/quchip/compare/v0.3.1...v0.3.2)
 - Amplifiers require explicit `added_noise`. Temperature, noise-figure, and
   `noise_frequency` constructor arguments have been removed; convert these
   inputs to noise quanta before declaring components. See the
-  [network-noise migration guidance](docs/cookbook.md#declare-network-noise).
+  [network-noise migration guidance](docs/cookbook.md#define-network-noise).
 
 ### API documentation
 

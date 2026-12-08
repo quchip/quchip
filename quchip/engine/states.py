@@ -1,9 +1,9 @@
 """State preparation in the solver basis.
 
-Product states from energy labels or authored local kets, authored states of
-the full chip, the dressed initial state of a label, and reusable states in
-captured excitation coordinates. The chip's state queries and the solve
-problems call these functions.
+Product states from energy labels or user-defined local kets, user-defined
+states of the full chip, the dressed initial state of a label, and reusable
+states in captured excitation coordinates. The chip's state methods and the
+solve problems call these functions.
 """
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ def bare_local_kets(
                 raise ValueError(f"State for '{label}' must be a ket vector, got a non-ket state")
             if shape is not None and shape[0] != basis.native_dim:
                 raise ValueError(
-                    f"Authored state dimension for '{label}' is {val.shape[0]}, "
+                    f"State dimension for '{label}' in the device's own basis is {val.shape[0]}, "
                     f"expected {basis.native_dim}."
                 )
 
@@ -172,7 +172,7 @@ def label_state(chip: "Chip", spec: Any, result: Any, start: Any) -> State:
     spec : mapping, str, or None
         Level label. None is the all-ground label.
     result : EngineResult
-        Solve contract with the frame, approximation, bases, and excitation space.
+        Engine result of the solve, with the frame, approximation, bases, and excitation space.
     start : scalar
         Start time of the solve, in ns.
 
@@ -215,7 +215,7 @@ def materialize_state_spec(
     state_spec: Any,
     bases: Mapping[str, Any],
 ) -> State:
-    """Materialize one authored state specification in the engine's solver basis.
+    """Build one user-defined state specification in the engine's solver basis.
 
     Labels and an omitted state are dressed states, which :func:`label_state` prepares from the solve's engine result.
     """
@@ -259,8 +259,8 @@ def materialize_state_spec(
         return state
     if shape[0] != authored_dim or len(shape) not in (1, 2) or (len(shape) == 2 and shape[1] != 1):
         raise ValueError(
-            "Initial-state dimension must match the authored or resolved chip space; "
-            f"got {shape}, authored {authored_dim}, resolved {resolved_dim}."
+            "Initial-state dimension must match the chip space as defined or as resolved; "
+            f"got {shape}, defined {authored_dim}, resolved {resolved_dim}."
         )
 
     authored = backend.to_array(state).reshape(authored_dim, 1)

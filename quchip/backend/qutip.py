@@ -1,7 +1,7 @@
-"""QuTiP backend implementation of the :mod:`quchip.backend.protocol` contract.
+"""QuTiP implementation of the :mod:`quchip.backend.protocol` backend interface.
 
 QuTiP stores operators as ``qutip.Qobj`` (sparse CSR by default, dense on
-request). This backend lowers engine IR into ``Qobj`` / ``QobjEvo`` form and
+request). This backend converts engine IR into ``Qobj`` / ``QobjEvo`` form and
 dispatches the ``sesolve``/``mesolve`` drivers directly.
 
 The reusable ``loky`` process pool parallelizes batched sweeps and
@@ -9,8 +9,8 @@ heterogeneous problem lists.
 
 References
 ----------
-* Johansson, Nation, Nori — *QuTiP 2*, Comput. Phys. Commun. 183, 1760 (2012)
-* Breuer & Petruccione — *The Theory of Open Quantum Systems* (OUP, 2002)
+* Johansson, Nation, Nori, *QuTiP 2*, Comput. Phys. Commun. 183, 1760 (2012)
+* Breuer & Petruccione, *The Theory of Open Quantum Systems* (OUP, 2002)
 """
 # QuTiP solvers release the GIL only partially, so processes are faster than
 # threads. The workers do the final `QobjEvo` assembly, so the main process
@@ -69,8 +69,8 @@ from quchip.utils.warning_categories import AutoChoiceWarning, QuchipWarning
 class _QuTiPBatchShared:
     """Shared per-batch state travelling through :attr:`DeferredBatch.shared`.
 
-    Opaque to the engine; consumed by :meth:`QuTiPBackend.solve_batch` to
-    build one ``QobjEvo`` per element inside a loky worker.
+    It is opaque to the engine, and :meth:`QuTiPBackend.solve_batch` consumes it
+    to build one ``QobjEvo`` per element inside a loky worker.
     """
 
     static_rhs: tuple[Qobj | None, ...]
@@ -232,7 +232,7 @@ def _sample_coeff_array(signal: Any, sample_tlist: Any) -> np.ndarray:
     """Sample a signal program over *sample_tlist* as a 1-D complex array.
 
     A time-independent envelope (e.g. a carrier band's ``Constant``) yields
-    a scalar; broadcast it to the grid length so it matches *sample_tlist*.
+    a scalar. Broadcast it to the grid length so it matches *sample_tlist*.
     """
     arr = np.asarray(evaluate_signal_program(signal, sample_tlist, xp=np), dtype=complex).ravel()
     return np.broadcast_to(arr, (len(sample_tlist),)).copy()
@@ -416,7 +416,7 @@ def _warn_callable_windows() -> None:
 
 def _carrier_coefficient(freq: Any) -> Any:
     """Keep exp(i·freq·t) analytic, with angular freq in rad/ns.
-    QuTiP evaluates the closure only at concrete times; this is not a JAX-traced path."""
+    QuTiP evaluates the closure only at concrete times. This is not a JAX-traced path."""
     rate = 1j * complex(freq)
 
     def _carrier(t: float, *args: Any, **kwargs: Any) -> complex:
@@ -540,7 +540,7 @@ def _lindblad_generator(hamiltonian: Any, collapse_ops: Sequence[Any], tlist: An
     lifts to the single part ``-i(spre(A) - spost(A))`` and the static
     Hamiltonian shares one constant part with every dissipator, halving the
     time-dependent sparse products per step. A quchip Hamiltonian is
-    Hermitian because every drive band carries its Hermitian partner; the
+    Hermitian because every drive band carries its Hermitian partner, and the
     pairing is checked on the operators and their coefficients.
 
     Returns the time-dependent generator and the constant part, or ``None``
@@ -590,7 +590,7 @@ def _product_threads() -> int:
     """Threads for a packed master-equation product.
 
     ``QUCHIP_NUM_THREADS`` sets the count. Otherwise a child process, such as
-    a sweep worker, uses one thread because its siblings share the machine;
+    a sweep worker, uses one thread because its siblings share the machine.
     ``OMP_NUM_THREADS`` applies next, and the default is up to four of the
     CPUs available to the process.
     """
@@ -613,7 +613,7 @@ def _row_blocks(matrix: sparse.csr_matrix, count: int) -> list[tuple[int, int, s
 
 
 def _share(pool: ThreadPoolExecutor, task: Callable[[Any], Any], items: Sequence[Any]) -> list[Any]:
-    """Run ``task`` over ``items``, the first on this thread and the rest on ``pool``; return the results."""
+    """Run ``task`` over ``items``, the first on this thread and the rest on ``pool``, and return the results."""
     pending = [pool.submit(task, item) for item in items[1:]]
     first = task(items[0])
     return [first, *(future.result() for future in pending)]
@@ -671,8 +671,8 @@ class _PackedLindbladian(qutip.QobjEvo):
     The rows (i ≤ j) of ``L·vec(ρ)`` read the lower triangle of ``ρ`` as the
     conjugate of the upper one, so each part acts as ``A·x + B·conj(x)`` on the
     packed state ``x``, and one stacked sparse product applies every part. A
-    large product splits into row blocks on threads (see ``_product_threads``);
-    each row sums in the same order, so the result does not depend on the split.
+    large product splits into row blocks on threads (see ``_product_threads``).
+    Each row sums in the same order, so the result does not depend on the split.
     """
 
     def __init__(self, constant: Qobj, dynamic: Sequence[list], packing: _HermitianPacking) -> None:
@@ -756,7 +756,7 @@ class _HermitianMESolver(MESolver):
 
 
 def _packs_hermitian_state(state: Any, options: dict[str, Any]) -> bool:
-    """Whether a lifted master equation from ``state`` may integrate a packed Hermitian state."""
+    """Whether a lifted master equation from ``state`` can integrate a packed Hermitian state."""
     method = options.get("method", MESolver.solver_options["method"])
     if not isinstance(method, str) or method not in _PACKED_STATE_METHODS:
         return False
@@ -839,7 +839,7 @@ _WORKER_BYTES = 190 * 10**6
 def _warmup_noop(_idx: Any = None) -> None:
     """Force loky fork/import out of timed regions (top-level no-op).
 
-    Must be a module-level function (loky pickles tasks by reference; lambdas
+    Must be a module-level function (loky pickles tasks by reference, and lambdas
     and closures are not picklable).
     """
     return None
@@ -883,7 +883,7 @@ class QuTiPBackend(Backend):
 
     @staticmethod
     def _validate_input(value: Any) -> None:
-        """Reject traced values when lowering to QuTiP's concrete representation."""
+        """Reject traced values when converting to QuTiP's concrete representation."""
         if contains_tracer(value):
             raise ValueError("JAX tracing requires backend='dynamiqs'. This calculation uses 'qutip'.")
 
@@ -1137,7 +1137,7 @@ class QuTiPBackend(Backend):
             `QuTiP solver options <https://qutip.readthedocs.io/en/stable/apidoc/solver.html>`_.
             Select the saved-state storage via the simulation's ``states`` argument.
         metadata : dict
-            Lowering hints, including ordinary-GHz spectral/carrier bounds.
+            Hints for building the native operators, including ordinary-GHz spectral/carrier bounds.
         tlist : array_like
             Save-time grid in ns, used to estimate integration budgets.
 
@@ -1243,7 +1243,7 @@ class QuTiPBackend(Backend):
             operators = self._collapse_operators(problem.engine_result)
             if not operators:
                 raise ValueError(
-                    "mcsolve requires a declared jump channel; use a deterministic solver for closed evolution."
+                    "mcsolve requires a defined jump channel; use a deterministic solver for closed evolution."
                 )
             kwargs["c_ops"] = operators
         else:
@@ -1353,7 +1353,7 @@ class QuTiPBackend(Backend):
     def _initial_value_solver(
         self, solver: str, H: Any, tlist: Any, c_ops: list[Operator] | None, options: dict[str, Any] | None,
     ) -> Callable[[State, list[Operator] | None], SolverResult]:
-        """Build a generator once; the returned function solves it from an initial state with ``e_ops``."""
+        """Build a generator once, and return a function that solves it from an initial state with ``e_ops``."""
         rhs = self._coerce_solver_rhs(H)
         options = self._runner_options(options)
         if solver == "mesolve" and not options.get("matrix_form") and not _superoperator_fits(rhs, c_ops or []):
@@ -1387,7 +1387,7 @@ class QuTiPBackend(Backend):
         return solve
 
     def _stationary_liouvillian(self, engine_result: Any) -> Qobj:
-        """Lower one static engine description to QuTiP's native stationary system."""
+        """Convert one static engine description to QuTiP's native stationary system."""
         if engine_result.dynamic_terms:
             raise ValueError("Stationary analysis requires a static resolved Hamiltonian.")
         hamiltonian = self.prepare_hamiltonian(engine_result).rhs
@@ -1591,12 +1591,12 @@ class QuTiPBackend(Backend):
 
     @staticmethod
     def _runner_options(options: dict[str, Any] | None) -> dict[str, Any]:
-        """Trust the already-merged options; only fill defaults when ``None``.
+        """Trust the already-merged options, and fill defaults only when ``None``.
 
         The single option-merge boundary (:meth:`resolve_solver_options`,
         reached via :meth:`_merge_options`) has already applied
-        ``_DEFAULT_SOLVE_OPTIONS``, so a supplied dict is forwarded as a defensive copy —
-        re-merging here would duplicate that work. A bare ``None`` (a direct
+        ``_DEFAULT_SOLVE_OPTIONS``, so a supplied dict is forwarded as a defensive copy.
+        Re-merging here would duplicate that work. A bare ``None`` (a direct
         solver call without the merge boundary) still gets the store-state
         defaults.
         """
@@ -1689,7 +1689,7 @@ class QuTiPBackend(Backend):
     # ------------------------------------------------------------------
 
     def _prepare_problem_hamiltonian(self, problem: Any) -> PreparedHamiltonian:
-        """Lower one problem, sampling windowed envelopes at the rate its ``rtol`` needs."""
+        """Convert one problem to native operators, sampling windowed envelopes at the rate its ``rtol`` needs."""
         return self.prepare_hamiltonian(problem.engine_result, problem.tlist, rtol=problem.options.get("rtol"))
 
     def prepare_hamiltonian(
@@ -1712,7 +1712,7 @@ class QuTiPBackend(Backend):
         description : EngineResult
             Captured engine Hamiltonian and channels in solver units.
         tlist : array_like
-            Requested save times in ns, used by native time-dependent lowering.
+            Requested save times in ns, used to build the native time-dependent operators.
         rtol : float or None, optional
             Solver relative tolerance that sets the sample rate of windowed
             envelopes. ``None`` takes QuTiP's default, ``1e-6``.
@@ -1898,17 +1898,17 @@ class QuTiPBackend(Backend):
 
     @staticmethod
     def _resolve_envelope_sample_tlist(tlist: Any) -> Any:
-        """Return the base sample grid for interpolating carrier-free slow envelopes; ``None`` otherwise.
+        """Return the base sample grid for interpolating carrier-free slow envelopes, or ``None`` otherwise.
 
         Carriers are kept analytic (see :func:`_assemble_qobjevo`), so no
-        dense per-carrier oversampling is needed — only the slow envelope
+        dense per-carrier oversampling is needed: only the slow envelope
         is interpolated. This grid's *density* governs fidelity for a
-        **non-windowed** envelope only: a too-coarse output tlist is
+        non-windowed envelope only: a too-coarse output tlist is
         replaced by a uniform grid of ``_MIN_ENVELOPE_SAMPLES`` points
         over the same span, and a user grid at least that dense is used
-        as-is. For a **windowed** envelope this method's output feeds only
+        as-is. For a windowed envelope this method's output feeds only
         :func:`_augmented_sample_grid`'s canonical skeleton, which reads
-        just this grid's *endpoints* — window fidelity there comes
+        just this grid's *endpoints*. Window fidelity there comes
         entirely from the window's own local subgrid, independent of
         whatever density this method happened to return, so the output
         tlist never determines a windowed pulse's interpolation fidelity.
@@ -1993,7 +1993,7 @@ class QuTiPBackend(Backend):
         """Return the process-wide reusable loky executor with ``workers`` processes.
 
         ``reuse=True`` hands back the same live pool across sweeps, resized when
-        the count changes; the long idle timeout avoids loky's ~10 s-default
+        the count changes. The long idle timeout avoids loky's ~10 s-default
         respawn, which otherwise stalls the following sweep by ~3 s.
         """
         from loky import get_reusable_executor
@@ -2026,11 +2026,11 @@ class QuTiPBackend(Backend):
         """Run *task* over *items*, picking the cheapest dispatch path.
 
         Small batches (``< _PARALLEL_MIN_BATCH``) and ``max_workers=1`` run
-        sequentially in-process — the loky pool's fork/import/IPC overhead
+        sequentially in-process: the loky pool's fork/import/IPC overhead
         dominates a handful of fast QuTiP solves. Larger batches dispatch
         through the process-wide reusable loky executor, sized by
         :meth:`_worker_count`. A pool that loses a worker process falls back
-        to sequential execution; failures raised by an individual solve retain
+        to sequential execution. Failures raised by an individual solve retain
         their point index and propagate without retrying the numerical work.
         Each result records its worker count in ``stats["workers"]``.
         """
@@ -2089,7 +2089,7 @@ class QuTiPBackend(Backend):
     def _canonical_to_qobj(canonical: Any) -> Qobj:
         """Reconstruct a ``Qobj`` from a ``CanonicalOperator`` (dense or sparse).
 
-        A dense payload that is mostly exact zeros, such as a band of a captured
+        A dense matrix that is mostly exact zeros, such as a band of a captured
         reduced-model matrix, is stored as CSR so the superoperators QuTiP builds
         from it stay sparse.
         """
@@ -2164,10 +2164,10 @@ class QuTiPBackend(Backend):
 
     @staticmethod
     def _extract_nsteps(solver_runner: Any) -> int | None:
-        """Return the ODEPACK/LSODA step count via QuTiP/scipy internals; ``None`` if unavailable.
+        """Return the ODEPACK/LSODA step count via QuTiP/scipy internals, or ``None`` if unavailable.
 
-        Reaches into undocumented QuTiP/scipy plumbing — may break on
-        upgrades. Purely diagnostic; no physics depends on it.
+        Reaches into undocumented QuTiP/scipy internals and can break on
+        upgrades. It is purely diagnostic, and no physics depends on it.
         """
         integrator = getattr(solver_runner, "_integrator", None)
         ode_solver = getattr(integrator, "_ode_solver", None)

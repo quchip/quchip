@@ -1,15 +1,15 @@
-"""Backend protocol and backend-agnostic solver-result containers.
+"""Backend protocol, with the solver-result containers imported from :mod:`quchip.backend.containers`.
 
 quchip keeps the *physics description* separate from the *solver conversion*.
 The engine (``quchip.engine``) emits structured IR (``EngineResult``,
 ``SolveProblem`` and ``SolveBatch``). This IR carries ordinary-GHz frequencies
-and backend-free operator payloads (``CanonicalOperator``), which each backend
+and backend-free operator matrices (``CanonicalOperator``), which each backend
 translates into the native form best suited to its solver. This module sets
-only the *contract* (see :class:`Backend`), not the storage.
+only the rules that every backend follows (see :class:`Backend`), not the storage.
 
 Unit convention
 ---------------
-All frequencies that cross the backend boundary are **ordinary** (not angular)
+All frequencies that cross the backend boundary are ordinary (not angular)
 GHz, with time in ns. The single ``2π`` conversion occurs at the engine
 boundary (``assembly.py``), and backends never rescale.
 
@@ -21,13 +21,13 @@ them to their native type: ``qutip.Qobj`` for :class:`QuTiPBackend`,
 
 References
 ----------
-* Johansson, Nation, Nori — *QuTiP 2*, Comput. Phys. Commun. 183, 1760 (2012)
-* Guilmin et al. — *dynamiqs: an open-source Python library for GPU-accelerated
+* Johansson, Nation, Nori, *QuTiP 2*, Comput. Phys. Commun. 183, 1760 (2012)
+* Guilmin et al., *dynamiqs: an open-source Python library for GPU-accelerated
   and differentiable simulation of quantum systems* (2024)
-* Bradbury et al. — *JAX: composable transformations of Python+NumPy programs*
+* Bradbury et al., *JAX: composable transformations of Python+NumPy programs*
   (2018)
-* Lindblad — Commun. Math. Phys. 48, 119 (1976)
-* Breuer & Petruccione — *The Theory of Open Quantum Systems* (OUP, 2002)
+* Lindblad, Commun. Math. Phys. 48, 119 (1976)
+* Breuer & Petruccione, *The Theory of Open Quantum Systems* (OUP, 2002)
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def _is_unit(coefficient: Any) -> bool:
 
 
 class Backend(ABC):
-    r"""Abstract contract implemented by every quchip operator backend.
+    r"""Abstract base class that every quchip operator backend implements.
 
     A backend wraps a quantum-dynamics library (QuTiP, dynamiqs, ...) and
     exposes three orthogonal surfaces:
@@ -83,7 +83,7 @@ class Backend(ABC):
       quchip never adds ``scale``/``add`` wrappers.
     * **State algebra**: ``basis``/``coherent``, ``overlap``, ``ptrace``,
       ``expect``, and ket ↔ density-matrix conversion.
-    * **IR lowering & solve dispatch**: ``prepare_hamiltonian`` /
+    * **IR conversion & solve dispatch**: ``prepare_hamiltonian`` /
       ``prepare_batch`` convert engine IR into native RHS form, and ``sesolve``
       / ``mesolve`` run the solver. ``solve_problem`` /
       ``parallel_solve_problems`` / ``solve_batch`` drive the full pipeline
@@ -362,12 +362,12 @@ class Backend(ABC):
 
     @abstractmethod
     def from_canonical_operator(self, canonical: "CanonicalOperator") -> Operator:
-        r"""Reconstruct a native operator from the canonical IR payload.
+        r"""Reconstruct a native operator from the canonical IR operator.
 
         Parameters
         ----------
         canonical : CanonicalOperator
-            Backend-neutral matrix payload with its tensor dimensions and basis metadata.
+            Backend-neutral matrix with its tensor dimensions and basis metadata.
         """
         ...
 
@@ -640,8 +640,8 @@ class Backend(ABC):
     def overlap_over_time(self, target: State, stacked_states: Any) -> Any:
         r"""Return ⟨target|ψ(t)⟩ for every save point, as one ``(T,)`` array.
 
-        For a ket stack, the result is the **phase-sensitive complex
-        amplitude** ⟨target|ψ(t)⟩ (never ``|·|²``), so phase-dependent
+        For a ket stack, the result is the phase-sensitive complex
+        amplitude ⟨target|ψ(t)⟩ (never ``|·|²``), so phase-dependent
         gradients flow through it. A density-matrix stack has no single phase,
         so the method returns the target-state population ⟨target|ρ(t)|target⟩.
         The calculation stays in :attr:`array_module` for JAX traceability.
@@ -750,7 +750,7 @@ class Backend(ABC):
 
         Handles the subsystem SWAP when ``index_a > index_b`` and the
         identity-padding for non-adjacent devices. Backends with sparse layouts
-        do not materialize the dense full matrix.
+        do not build the dense full matrix.
 
         Parameters
         ----------
@@ -1030,7 +1030,7 @@ class Backend(ABC):
         options : dict
             User integration settings, copied before missing defaults are filled.
         metadata : dict
-            Lowering hints, including ordinary-GHz spectral and carrier bounds when available.
+            Hints for building the native operators, including ordinary-GHz spectral and carrier bounds when available.
         tlist : array_like
             Save-time grid in ns, used to estimate integration budgets.
 
@@ -1053,7 +1053,7 @@ class Backend(ABC):
         """Select a backend-native fast path when the assembled problem is eligible.
 
         The protocol default preserves the resolved options. Concrete backends
-        may use the engine result's static structure and fixed Hilbert-space
+        can use the engine result's static structure and fixed Hilbert-space
         dimensions to select a native constant-generator method. Physics values
         must not be concretized here.
         """
@@ -1065,7 +1065,7 @@ class Backend(ABC):
 
         The solve boundary calls this method so that a per-call ``backend=``
         override (see :meth:`QuantumSequence.simulate`) accepts initial states
-        built under another backend. For example, a QuTiP ``Qobj`` from
+        built under another backend, for example a QuTiP ``Qobj`` from
         ``chip.state(...)`` given to a dynamiqs gradient solve. Default: pass
         through unchanged. ``dims`` are the chip's subsystem levels, for
         backends whose state type carries tensor structure.
@@ -1081,11 +1081,11 @@ class Backend(ABC):
         return state
 
     def _prepare_problem_hamiltonian(self, problem: "SolveProblem") -> "PreparedHamiltonian":
-        """Lower one problem's Hamiltonian; a backend whose lowering reads solver options overrides this."""
+        """Build one problem's native Hamiltonian. A backend whose build reads solver options overrides this."""
         return self.prepare_hamiltonian(problem.engine_result, problem.tlist)
 
     def solve_problem(self, problem: "SolveProblem") -> SolverResult:
-        r"""Lower and solve a :class:`SolveProblem` (the single-element entry point).
+        r"""Build the native operators of a :class:`SolveProblem` and solve it (the single-element entry point).
 
         Delegates to :meth:`SolveProblem.solver_name`. It uses ``sesolve`` only
         for a ket with no collapse operators and ``mesolve`` otherwise, unless
@@ -1099,7 +1099,7 @@ class Backend(ABC):
         Returns
         -------
         SolverResult
-            Native solver payload for the requested calculation.
+            Native solver result for the requested calculation.
         """
         if problem.stochastic:
             raise NotImplementedError(f"{type(self).__name__} does not implement native solver {problem.solver!r}.")
@@ -1143,7 +1143,7 @@ class Backend(ABC):
     def trajectory_view(
         self, native: Any, problem: "SolveProblem", *, index: int | None, states: bool, deterministic: bool,
     ) -> tuple[Any, Any, Any]:
-        """Read one view of a native stochastic result of this backend.
+        """Read a kept trajectory, the ensemble average or the no-click run of a native stochastic result.
 
         Parameters
         ----------
@@ -1224,8 +1224,8 @@ class Backend(ABC):
         raise NotImplementedError(f"{type(self).__name__} does not implement native solver {problem.solver!r}.")
 
     def _stationary_liouvillian(self, engine_result: "EngineResult") -> Any:
-        """Lower a static engine description to the backend's native generator."""
-        raise NotImplementedError(f"{type(self).__name__} must implement stationary lowering")
+        """Convert a static engine description to the backend's native generator."""
+        raise NotImplementedError(f"{type(self).__name__} must build the stationary Liouvillian")
 
     def prepare_stationary(
         self, engine_result: "EngineResult", *, prepared: PreparedStationary | None = None,
@@ -1419,7 +1419,7 @@ class Backend(ABC):
         r"""Propagate an operator under a static Liouvillian and evaluate observables.
 
         ``initial`` does not have to be a normalized density matrix. This
-        supports quantum-regression queries, and the backend keeps ownership of
+        supports quantum-regression calculations, and the backend keeps ownership of
         the propagation algorithm and the numerical Liouvillian.
 
         Parameters
@@ -1427,7 +1427,7 @@ class Backend(ABC):
         engine_result : EngineResult
             Captured static operating point.
         initial : CanonicalOperator
-            Initial operator. Regression queries need neither normalization nor positivity.
+            Initial operator. Regression calculations need neither normalization nor positivity.
         observables : tuple of (str, CanonicalOperator)
             Named operators evaluated after propagation.
         times : array_like
@@ -1471,14 +1471,14 @@ class Backend(ABC):
         return None
 
     def prepare_batch(self, batch: "SolveBatch") -> "PreparedBatch":
-        r"""Lower each explicit batch problem into a prepared batch.
+        r"""Convert each explicit batch problem into a prepared batch.
 
-        The return type declares the batching strategy:
+        The return type sets the batching strategy:
         :class:`~quchip.backend.containers.EagerBatch` (one RHS per element),
         :class:`~quchip.backend.containers.VmappedBatch` (one prebuilt native
         RHS), or :class:`~quchip.backend.containers.DeferredBatch`
-        (backend-private payload for an overridden :meth:`solve_batch`).
-        Default: lowers each element independently with
+        (backend-private data for an overridden :meth:`solve_batch`).
+        Default: converts each element independently with
         :meth:`prepare_hamiltonian` into an :class:`EagerBatch`.
 
         Parameters
@@ -1509,7 +1509,7 @@ class Backend(ABC):
     def solve_batch(
         self, batch: "SolveBatch", *, progress: bool = True, max_workers: int | None = None,
     ) -> list[SolverResult]:
-        r"""Lower and solve a :class:`SolveBatch`.
+        r"""Build the native operators of a :class:`SolveBatch` and solve it.
 
         Default: prepares the batch, then dispatches each element's RHS through
         :meth:`batched_sesolve` / :meth:`batched_mesolve`. Native backends
@@ -1611,9 +1611,9 @@ class Backend(ABC):
     def _scalar_dynamic_terms(description: "EngineResult") -> Iterator[tuple[Any, Any]]:
         """Yield ``(operator, signal)`` for each ``ScalarModulation`` dynamic term.
 
-        Centralizes the time-dependence filter both backends apply when
-        lowering dynamic terms. ``DynamicTerm.time_dependence`` is typed as
-        ``ScalarModulation``; the ``isinstance`` guard prevents a non-scalar
+        Centralizes the time-dependence filter both backends apply when they
+        convert dynamic terms to native operators. ``DynamicTerm.time_dependence`` is typed as
+        ``ScalarModulation``. The ``isinstance`` guard prevents a non-scalar
         modulation from contributing a malformed RHS.
         """
         from quchip.engine.ir import ScalarModulation
@@ -1675,10 +1675,10 @@ class Backend(ABC):
         collapse operators are present, unless ``problem.solver`` forces a
         choice), and merges options
         through the single boundary. Returns
-        ``(tlist_arr, c_ops, solver_name, opts, e_ops_arg)``; each backend
+        ``(tlist_arr, c_ops, solver_name, opts, e_ops_arg)``. Each backend
         contributes only its RHS-sourcing + native-solve dispatch tail.
 
-        ``prepared`` supplies advisory metadata; physics and user options come
+        ``prepared`` supplies advisory metadata. Physics and user options come
         from the frozen problem.
         """
         engine_result = problem.engine_result
@@ -1695,7 +1695,7 @@ class Backend(ABC):
         return tlist_arr, c_ops, solver_name, opts, e_ops_arg
 
     def _collapse_operators(self, engine_result: "EngineResult") -> list[Operator]:
-        """Materialize canonical collapse terms for this backend."""
+        """Build this backend's collapse operators from the canonical collapse terms."""
         return [
             self.array_module.sqrt(term.rate) * self.from_canonical_operator(term.operator)
             for term in engine_result.collapse_terms
@@ -1716,7 +1716,7 @@ class Backend(ABC):
 
         Selects the state key (``rho0`` for ``mesolve``, ``psi0`` for
         ``sesolve``) and attaches ``c_ops`` only on the open-system path. No
-        backend native type is introduced here — *rhs* / *state* / *options*
+        backend native type is introduced here: *rhs* / *state* / *options*
         are passed through unchanged.
         """
         kwargs: dict[str, Any] = {

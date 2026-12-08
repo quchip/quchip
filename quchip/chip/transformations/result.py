@@ -141,7 +141,8 @@ class EliminationResult:
         first downward transition, summed over the removed device's channels.
         ``kappa`` is its isolated 1-to-0 rate. These diagnostics do not replace
         the retained jumps. ``chi`` is the full conditional mode-frequency
-        difference, twice the sigma-Z half-pull convention. It is zero for a
+        difference ``E11 - E10 - E01 + E00``, which is ``-2 chi_Z`` for
+        ``Z = |0><0| - |1><1|``. It is zero for a
         bus that touches multiple survivors. Otherwise, it is evaluated from
         the captured source spectrum on demand and cached only when concrete.
 
@@ -150,7 +151,7 @@ class EliminationResult:
         For more survivors it is keyed by survivor pairs. ``coupling`` names
         the emitted mediated edge. ``j_eff`` and ``dJ_domega_c`` are in the
         units of that edge. Its real strength carries the representable part
-        of the mediated exchange; the retained correction keeps the remainder.
+        of the mediated exchange, and the retained correction keeps the remainder.
         The flux-retargeting derivative remains second-order even with exact
         reduction. ``zz`` is available for the exact route and ``pathways``
         for SW. ``pathways`` lists ``(occupation, amount)`` pairs: each
@@ -168,9 +169,10 @@ class EliminationResult:
         Per-coupling ``g_over_delta``, ``is_valid`` and ``min_block_gap``.
         ``g_over_delta`` divides the resolved exchange element between the
         coupled devices by their bare detuning. The validity flag uses
-        ``g_over_delta < 0.1`` and remains a native boolean under JAX
-        tracing. It is a perturbative diagnostic. The exact effective-terms
-        route has no such diagnostic and leaves this mapping empty. A
+        ``g_over_delta < 0.1``. It is a boolean perturbative diagnostic
+        without a gradient, and it becomes a JAX tracer when ``jit`` traces
+        the ratio. The exact effective-terms route has no such diagnostic and
+        leaves this mapping empty. A
         one-pass section on a shared feedline adds ``kappa_over_delta`` and
         ``is_valid`` under its label. ``kappa_over_delta`` estimates the
         dispersive field-error scale at incoming kept-port frequencies beyond
@@ -199,8 +201,8 @@ class EliminationResult:
         or ``None`` when a transformation supplies no map.
 
     Diagnostic mappings accept device/coupling objects or labels. Exchange
-    pair keys accept either order. Scalar summaries describe the reduction;
-    the retained matrices determine the model's calculations."""
+    pair keys accept either order. Scalar summaries describe the reduction,
+    and the retained matrices determine the model's calculations."""
 
     chip: "Chip"
     effective_params: dict[str, Any]

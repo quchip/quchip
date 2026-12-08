@@ -1,9 +1,9 @@
-"""Declared-parameter metadata, synthesized ``__init__`` signatures, and validation.
+"""Metadata of defined parameters, synthesized ``__init__`` signatures, and validation.
 
 Concrete :class:`~quchip.declarative.models.DeviceModel`,
 :class:`~quchip.declarative.models.CouplingModel`, and
 :class:`~quchip.control.envelopes.Envelope` subclasses use :func:`parameter` to
-declare fields. This module resolves those declarations into synthesized
+define fields. This module resolves those definitions into synthesized
 constructors and enforces their sign constraints at construction and on later
 writes.
 """
@@ -22,7 +22,7 @@ Scalar: TypeAlias = Any
 
 
 class _Unbound:
-    """Marker for a declared parameter that has no current numerical value."""
+    """Marker for a defined parameter that has no current numerical value."""
 
     def __repr__(self) -> str:
         return "unbound"
@@ -37,7 +37,7 @@ _DEFAULT_OMITTED = object()
 
 @dataclass(frozen=True)
 class Parameter:
-    """Metadata for a declared parameter's validation and serialization.
+    """Metadata for a defined parameter's validation and serialization.
 
     Sign constraints apply to concrete scalars. Traced values pass unchecked.
 
@@ -116,10 +116,10 @@ def parameter(
     noise: bool = False,
     kw_only: bool = False,
 ) -> Any:
-    """Declare a traceable numerical parameter on a model class.
+    """Define a traceable numerical parameter on a model class.
 
     ``unit`` is display metadata for human-readable surfaces such as
-    :meth:`Chip.describe`. The package-wide units contract (GHz, ns, mK) still
+    :meth:`Chip.describe`. The package-wide units convention (GHz, ns, mK) still
     governs the value itself. ``None`` means dimensionless or unknown. Returns
     a :class:`Parameter` field descriptor that :func:`parameter_fields`
     collects at class-definition time.
@@ -127,9 +127,8 @@ def parameter(
     Parameters
     ----------
     default : Any, optional
-        Declared default value. If omitted, the constructor argument is
-        required. Use ``default=UNBOUND`` to defer its value until numerical
-        materialization.
+        Default value. If omitted, the constructor argument is required. Use
+        ``default=UNBOUND`` to defer its value until numerical computation.
     positive : bool, optional
         Reject concrete values ``<= 0``. Traced values pass unchecked.
     nonnegative : bool, optional
@@ -139,13 +138,13 @@ def parameter(
     unit : str or None, optional
         Display-only unit label (for example ``"GHz"``).
     symbol : str or None, optional
-        Mathematical symbol for displaying authored physics. If omitted, the
+        Mathematical symbol for displaying the physics as defined. If omitted, the
         display uses the field name.
     noise : bool, optional
         If set, :meth:`Chip.set_noise` can configure this field while its
         current value is unset.
     kw_only : bool, optional
-        Place the declared field after the ``*`` in synthesized constructors.
+        Place the field after the ``*`` in synthesized constructors.
 
     Examples
     --------
@@ -172,7 +171,7 @@ def parameter(
 
 
 def setting(*, default: Any = UNBOUND, serialize: bool = True, kw_only: bool = True) -> Any:
-    """Declare serialized structural configuration on a model class.
+    """Define serialized structural configuration on a model class.
 
     Parameters
     ----------
@@ -213,7 +212,7 @@ class DeclarativeMeta(ABCMeta):
     kw_only_default=True,
 )
 class KeywordOnlyDeclarativeMeta(DeclarativeMeta):
-    """Expose keyword-only synthesized constructors for control declarations."""
+    """Expose keyword-only synthesized constructors for control definitions."""
 
 
 def serializable_value(value: Any) -> Any:
@@ -225,7 +224,7 @@ def serializable_value(value: Any) -> Any:
 
 
 def validate_sign(name: str, spec: Parameter, value: Any) -> None:
-    """Enforce declared sign constraints on concrete scalars.
+    """Enforce defined sign constraints on concrete scalars.
 
     Tracers and ``None`` (unset) pass unchecked.
     """
@@ -242,10 +241,10 @@ def build_declared_signature(
     param_fields: dict[str, Parameter],
     trailing: tuple[inspect.Parameter, ...] = (),
 ) -> inspect.Signature:
-    """Build a synthesized ``__init__`` signature from declared param fields.
+    """Build a synthesized ``__init__`` signature from defined param fields.
 
-    Declared parameters become optional positional-or-keyword arguments in
-    declaration order. *trailing* appends structural keyword-only parameters
+    Defined parameters become optional positional-or-keyword arguments in
+    definition order. *trailing* appends structural keyword-only parameters
     such as ``levels`` and ``label``.
     """
     params = [inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD)]
@@ -270,7 +269,7 @@ def _synthesize_init(
     *,
     doc: str | None = None,
 ) -> Any:
-    """Bind a declared signature before delegating to its owning initializer."""
+    """Bind a defined signature before delegating to its owning initializer."""
     def __init__(self: Any, *args: Any, **kwargs: Any) -> None:
         bound = signature.bind(self, *args, **kwargs)
         bound.apply_defaults()
@@ -289,12 +288,12 @@ def resolve_declared_params(
     *,
     fields: dict[str, Parameter] | None = None,
 ) -> dict[str, Any]:
-    """Resolve declared parameters into a {name: value} dict.
+    """Resolve defined parameters into a {name: value} dict.
 
-    Walks ``parameter_fields(cls)``. For each declared field, it pops the
+    Walks ``parameter_fields(cls)``. For each defined field, it pops the
     matching kwarg from *params* (or uses its default), runs the concrete-only
     positivity check, and collects the result. Returns a dict of validated
-    parameter values, one entry for each declared field. Raises ``TypeError``
+    parameter values, one entry for each defined field. Raises ``TypeError``
     if a required field is missing or if *params* still contains unrecognized
     keys after the loop.
     """
@@ -313,7 +312,7 @@ def resolve_declared_params(
 
 
 def resolve_declared_settings(cls: type, values: dict[str, Any]) -> dict[str, Any]:
-    """Pop declared structural settings from *values* and apply defaults."""
+    """Pop defined structural settings from *values* and apply defaults."""
     return {
         name: _resolve_declared_value(name, spec, values)
         for name, spec in setting_fields(cls).items()
@@ -361,7 +360,7 @@ def setting_fields(cls: type) -> dict[str, Setting]:
 
 
 def authored_component_values(component: Any) -> dict[str, Any]:
-    """Declared numerical and structural values used for copying and cache keys."""
+    """Defined numerical and structural values used for copying and cache keys."""
     names = dict.fromkeys((
         *component.parameter_values(),
         *parameter_fields(type(component)),
@@ -372,7 +371,7 @@ def authored_component_values(component: Any) -> dict[str, Any]:
 
 
 def copy_authored_fields(source: Any, target: Any) -> None:
-    """Give a derived component independent writable authored values."""
+    """Give a derived component independent writable defined values."""
     from quchip.utils.values import copy_value
 
     for name, value in copy_value(authored_component_values(source)).items():
@@ -380,7 +379,7 @@ def copy_authored_fields(source: Any, target: Any) -> None:
 
 
 def component_fingerprint(component: Any, *, traced: bool = False) -> Any:
-    """Track authored buffer edits and ordinary versioned assignments.
+    """Track edits to defined buffers and ordinary versioned assignments.
 
     ``traced=True`` keys traced values by identity. See :func:`~quchip.utils.values.scoped_entry`.
     """
@@ -395,7 +394,7 @@ def component_fingerprint(component: Any, *, traced: bool = False) -> Any:
 
 
 def validate_declared_fields(cls: type) -> None:
-    """Validate cross-cutting constraints on a class's declared fields."""
+    """Validate cross-cutting constraints on a class's defined fields."""
     for name, spec in parameter_fields(cls).items():
         if spec.noise and not spec.serialize:
             raise TypeError(f"Noise parameter {name!r} must be serializable.")

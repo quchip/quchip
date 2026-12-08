@@ -14,11 +14,11 @@ builds on `JAX <https://github.com/google/jax>`_) to supply:
 
 References
 ----------
-* Guilmin et al. — *dynamiqs: an open-source Python library for GPU-accelerated
+* Guilmin et al., *dynamiqs: an open-source Python library for GPU-accelerated
   and differentiable simulation of quantum systems* (2024)
-* Bradbury et al. — *JAX: composable transformations of Python+NumPy programs*
+* Bradbury et al., *JAX: composable transformations of Python+NumPy programs*
   (2018)
-* Lindblad — Commun. Math. Phys. 48, 119 (1976)
+* Lindblad, Commun. Math. Phys. 48, 119 (1976)
 """
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ def _dia_structure(dims: tuple[int, ...], offsets: tuple[int, ...]) -> Any:
     Trace a template abstractly, which compiles none of dynamiqs' checks, in a
     fresh thread outside the caller's compile-time evaluation, under which the
     error callback in a nested check's inactive branch would execute.
-    Cache only its structure; dynamiqs selects the concrete class.
+    Cache only its structure. Dynamiqs selects the concrete class.
     """
     def template(rows: list[Any]) -> QArray:
         return dq.sparsedia_from_dict(dict(zip(offsets, rows)), dims=dims) if rows else dq.zeros(*dims, layout=dq.dia)
@@ -125,11 +125,11 @@ def _dia_structure(dims: tuple[int, ...], offsets: tuple[int, ...]) -> Any:
 
 
 def _dia_qarray(dims: tuple[int, ...], offsets: tuple[int, ...], diags: Any) -> QArray:
-    """Build an operator in sparse-DIA layout; *diags* may be traced, *offsets* are static.
+    """Build an operator in sparse-DIA layout. Its *diags* can be traced, and its *offsets* are static.
 
     Concrete diagonals are checked on the host and wrapped directly. Dynamiqs
     checks each diagonal with a device computation that compiles once per
-    shape, which dominates building a chip's operators outside JIT; inside a
+    shape, which dominates building a chip's operators outside JIT. Inside a
     trace the same check stages a host callback per diagonal. Traced
     diagonals are instead zeroed outside the matrix bounds.
     """
@@ -172,7 +172,7 @@ def _dia_parts(op: Any) -> tuple[tuple[int, ...], Any] | None:
 
 
 def _sum_rows(rows: np.ndarray, values: Any, count: int) -> Any:
-    """Add ``values`` into ``count`` complex rows at host indices ``rows``; distinct rows need no scatter."""
+    """Add ``values`` into ``count`` complex rows at host indices ``rows``, where distinct rows need no scatter."""
     values = jnp.asarray(values, dtype=jnp.complex128)
     if np.unique(rows).size < rows.size:
         return jnp.zeros((count, values.shape[-1]), dtype=jnp.complex128).at[rows].add(values)
@@ -184,7 +184,7 @@ def _sum_rows(rows: np.ndarray, values: Any, count: int) -> Any:
 
 def _kron_dia_traced(left: tuple[tuple[int, ...], Any],
                      right: tuple[tuple[int, ...], Any]) -> tuple[tuple[int, ...], Any]:
-    """:func:`_kron_dia` for diagonals that may be traced."""
+    """:func:`_kron_dia` for diagonals that can be traced."""
     (left_offsets, left_diags), (right_offsets, right_diags) = left, right
     offsets = (np.asarray(left_offsets)[:, None] * right_diags.shape[-1] + np.asarray(right_offsets)).ravel()
     unique, inverse = np.unique(offsets, return_inverse=True)
@@ -194,7 +194,7 @@ def _kron_dia_traced(left: tuple[tuple[int, ...], Any],
 
 def _matmul_dia_traced(left: tuple[tuple[int, ...], Any],
                        right: tuple[tuple[int, ...], Any]) -> tuple[tuple[int, ...], Any]:
-    """Product of two sparse-DIA operators whose diagonals may be traced, on dynamiqs' output offsets.
+    """Product of two sparse-DIA operators whose diagonals can be traced, on dynamiqs' output offsets.
 
     Entry ``k`` of output diagonal ``p + q`` gathers ``left[p][k - q]·right[q][k]``
     for every pair of input offsets in one vectorized step.
@@ -817,7 +817,7 @@ class DynamiqsBackend(Backend):
             set its step limit there instead of also passing ``max_steps`` here. Monte
             Carlo methods and unrecognized keys are rejected.
         metadata : dict
-            Lowering hints, which include ordinary-GHz spectral/carrier bounds.
+            Hints for building the native operators, which include ordinary-GHz spectral/carrier bounds.
         tlist : array_like
             Save-time grid in ns used to estimate integration budgets.
 
@@ -971,7 +971,7 @@ class DynamiqsBackend(Backend):
         return self._wrap_result(result, solver="mesolve", options=options)
 
     def _stationary_liouvillian(self, engine_result: Any) -> Any:
-        """Lower one static engine description to Dynamiqs' JAX Liouvillian."""
+        """Convert one static engine description to Dynamiqs' JAX Liouvillian."""
         if engine_result.dynamic_terms:
             raise ValueError("Stationary analysis requires a static resolved Hamiltonian.")
         hamiltonian = self.prepare_hamiltonian(engine_result).rhs
@@ -1253,7 +1253,7 @@ class DynamiqsBackend(Backend):
     def _complete_events(self, native: Any, problem: Any, values: Any, index: int | None = None) -> Any:
         """Return ``values``, which raise when a native Event run filled its click buffer before the end.
 
-        ``index`` selects one run; None checks every run.
+        ``index`` selects one run, and None checks every run.
         """
         if problem.solver != "jssesolve" or not isinstance(native.method, dq.method.Event):
             return values
@@ -1344,7 +1344,7 @@ class DynamiqsBackend(Backend):
         n_c_ops: int,
     ) -> Any:
         """Cache single or vmapped solves by static solver configuration and term counts.
-        JAX keys numerical arguments by pytree structure and shape; no physics values enter this key.
+        JAX keys numerical arguments by pytree structure and shape. No physics values enter this key.
         Arrays that the method or gradient holds, e.g. the PRNG key of ``LowRank``, are arguments
         of the compiled solve."""
         arrays, (method_static, gradient_static) = eqx.partition((method_obj, gradient), eqx.is_array)
@@ -1456,7 +1456,7 @@ class DynamiqsBackend(Backend):
         engine_result : EngineResult
             Captured engine Hamiltonian and channels in solver units.
         tlist : array_like
-            Requested save times in ns, used by native time-dependent lowering.
+            Requested save times in ns, used to build the native time-dependent operators.
 
         Returns
         -------
@@ -1523,7 +1523,7 @@ class DynamiqsBackend(Backend):
         return terms[0] if len(terms) == 1 else SummedTimeQArray(terms)
 
     def prepare_batch(self, batch: Any) -> DeferredBatch:
-        r"""Lower compatible problems into stable leaves for one vmapped solve.
+        r"""Convert compatible problems into stable leaves for one vmapped solve.
 
         For each dynamic slot, the per-element :class:`ScalarModulation`
         signals are stacked leaf-by-leaf along a leading batch axis
@@ -1872,7 +1872,7 @@ class DynamiqsBackend(Backend):
             ) from exc
 
     def _stack_batch_collapse_operators(self, batch: Any) -> list[Operator]:
-        """Lower and align each collapse slot across batch points."""
+        """Convert each collapse slot to native operators and align it across batch points."""
         results = tuple(problem.engine_result for problem in batch.problems)
         counts = {len(result.collapse_terms) for result in results}
         if len(counts) != 1:
@@ -2003,10 +2003,10 @@ class DynamiqsBackend(Backend):
 
     @staticmethod
     def _extract_nsteps(infos: Any) -> int | None:
-        """Return the maximum step count from a dynamiqs solver ``infos`` object; ``None`` if absent.
+        """Return the maximum step count from a dynamiqs solver ``infos`` object, or ``None`` if absent.
 
         Returns ``None`` when ``nsteps`` is a JAX tracer (i.e., inside a JIT-traced
-        loss function) — extracting a concrete integer from a traced value would break
+        loss function): extracting a concrete integer from a traced value would break
         JAX traceability.
         """
         raw = getattr(infos, "nsteps", None)

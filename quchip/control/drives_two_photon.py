@@ -1,4 +1,4 @@
-"""TwoPhotonDrive -- parametric two-photon drive for Kerr-cat qubits.
+"""TwoPhotonDrive: parametric two-photon drive for Kerr-cat qubits.
 
 Physical Hamiltonian (lab frame)::
 
@@ -65,6 +65,7 @@ class TwoPhotonDrive(DeviceDrive):
         Device to connect this drive to.  ``None`` means unconnected.
     label : str | None
         Optional explicit label; otherwise auto-generated.
+
     References
     ----------
     .. [1] Grimm et al., Nature 584, 205 (2020). arXiv:1907.12131.
@@ -104,7 +105,7 @@ class TwoPhotonDrive(DeviceDrive):
         return signal.i * operator
 
     def physics_notes(self) -> list[str]:
-        """Return the base drive notes plus the two-photon coupling declaration."""
+        """Return the base drive notes plus the two-photon coupling note."""
         notes = super().physics_notes()
         notes.append(
             "Two-photon parametric drive: coupling operator a^2 + a_dag^2; "

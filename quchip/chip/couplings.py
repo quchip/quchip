@@ -52,15 +52,15 @@ class Capacitive(CouplingModel):
     """Capacitive (charge-charge) coupling between two devices.
 
     The interaction is ``H_int = g · Q_a Q_b``, where ``Q`` is each endpoint's
-    charge operator. A device declares ``Q`` with
+    charge operator. A device defines ``Q`` with
     ``charge_coupling_operator()``, the operator that
     :class:`~quchip.control.drive.ChargeDrive` also uses. Between Fock devices,
     ``Q = i(a† − a)``:
 
     - Full form:   ``H_int = g · i(a† − a) · i(b† − b) = g · (a†b + a b†) − g · (a b + a†b†)``
-    - Band-RWA form: ``H_int = g · (a†b + a b†)`` (derived, not authored)
+    - Band-RWA form: ``H_int = g · (a†b + a b†)`` (derived, not defined by the coupling)
 
-    The coupling authors only the full form. :class:`~quchip.RWA` keeps its
+    The coupling defines only the full form. :class:`~quchip.RWA` keeps its
     ``Δa + Δb == 0`` bands, which are exactly ``g · (a†b + a b†)``, and drops
     the counter-rotating terms ``a b`` and ``a† b†``. This is valid when
     ``ω_a + ω_b ≫ g``, which makes those terms fast-rotating and negligible. It
@@ -85,7 +85,7 @@ class Capacitive(CouplingModel):
         :class:`~quchip.devices.transmon.flux_tunable.FluxTunableTransmon`,
         and ``|<0|n|1>|`` on a charge-basis or phase-grid device.
     label : str, optional
-        Human-readable label; defaults to ``"cap_{n}"``.
+        Human-readable label, which defaults to ``"cap_{n}"``.
 
     References
     ----------
@@ -131,7 +131,7 @@ class Capacitive(CouplingModel):
         return _full(p.g, a, b)
 
     def physics_notes(self) -> list[str]:
-        """Return the declared capacitive interaction."""
+        """Return the capacitive interaction as the coupling defines it."""
         notes = super().physics_notes()
         notes.append("Interaction form: g · Q_a Q_b with each device's charge operator Q")
         return notes
@@ -175,7 +175,7 @@ class TunableCapacitive(CouplingModel):
 
     where :math:`\hat Q` is each endpoint's charge operator, as in
     :class:`Capacitive` (:math:`i(\hat a^\dagger - \hat a)` for a Fock model).
-    The engine applies any requested RWA after local-basis materialization.
+    The engine applies any requested RWA after it builds the local-basis operators.
     :math:`g_0` is the static coupling strength in GHz and can be a JAX tracer
     that flows through :func:`jax.grad` without concretization.
 
@@ -193,7 +193,7 @@ class TunableCapacitive(CouplingModel):
     g_0 : float
         Static (mean) coupling strength in GHz. Can be a JAX tracer.
     label : str, optional
-        Human-readable label; defaults to ``"tunable_cap_{n}"``.
+        Human-readable label, which defaults to ``"tunable_cap_{n}"``.
 
     Notes
     -----
@@ -208,11 +208,11 @@ class TunableCapacitive(CouplingModel):
     ----------
     McKay, Filipp, Mezzacapo, Magesan, Chow & Gambetta,
     *Universal Gate for Fixed-Frequency Qubits via a Tunable Bus*,
-    Phys. Rev. Applied **6**, 064007 (2016) — parametric two-qubit
+    Phys. Rev. Applied **6**, 064007 (2016): parametric two-qubit
     gates via coupler flux modulation.
 
     Krantz et al., *A quantum engineer's guide to superconducting
-    qubits*, Appl. Phys. Rev. **6**, 021318 (2019), §V.D — tunable
+    qubits*, Appl. Phys. Rev. **6**, 021318 (2019), §V.D: tunable
     couplers.
 
     Examples
@@ -253,7 +253,7 @@ class TunableCapacitive(CouplingModel):
         a, b : EndpointOps
             Resolved endpoint operators.
         p : ParameterNamespace
-            Bound parameters; unused because the pump supplies the coefficient.
+            Bound parameters, unused because the pump supplies the coefficient.
         """
         _ = p
         return a.charge * b.charge
@@ -286,7 +286,7 @@ class CrossKerr(CouplingModel):
     modelling. The term is diagonal in both endpoints, so its RWA and full
     forms coincide and it is frame-trivial.
 
-    Declared approximation: this is a *uniform-pull* model with one χ per edge
+    The model makes a *uniform-pull* approximation, with one χ per edge
     and the same shift per endpoint excitation. It does not represent per-level
     χ differences, dispersive breakdown at the critical photon number, or
     Purcell decay. If Purcell decay matters, fold it into the endpoint ``T1``
@@ -329,13 +329,13 @@ class CrossKerr(CouplingModel):
         a, b : EndpointOps
             Resolved endpoint operators.
         p : ParameterNamespace
-            Bound parameters; unused because the pump supplies the coefficient.
+            Bound parameters, unused because the pump supplies the coefficient.
         """
         _ = p
         return a.level * b.level
 
     def physics_notes(self) -> list[str]:
-        """Return the declared dispersive-approximation provenance."""
+        """Return the provenance of the dispersive approximation."""
         notes = super().physics_notes()
         notes.append(
             "Effective dispersive model: uniform pull χ per excitation pair; per-level χ "
@@ -359,13 +359,13 @@ class Coupling(_BaseCoupling):
 
     Two mutually exclusive modes:
 
-    **Product form** — ``H_int = g · op_a(device_a) ⊗ op_b(device_b)``::
+    **Product form**: ``H_int = g · op_a(device_a) ⊗ op_b(device_b)``::
 
         Coupling(q, r, g=0.02,
             op_a=lambda d: d.number_operator(),
             op_b=lambda d: d.number_operator())
 
-    **Callable form** — ``H_int = g · interaction(device_a, device_b, backend)``::
+    **Callable form**: ``H_int = g · interaction(device_a, device_b, backend)``::
 
         Coupling(q, r, g=0.02,
             interaction=lambda a, b, bk: (
@@ -374,7 +374,7 @@ class Coupling(_BaseCoupling):
             ))
 
     The selected chip approximation is applied to the complete user-supplied
-    operator after authored physics is assembled.
+    operator after the physics that the user defines is assembled.
 
     Parameters
     ----------
@@ -387,7 +387,7 @@ class Coupling(_BaseCoupling):
     interaction : callable or None, default=None
         Callable receiving both devices and the active backend.
     label : str or None, default=None
-        Coupling label; generated when omitted.
+        Coupling label, generated when omitted.
     """
 
     _type_prefix: ClassVar[str] = "coupling"
@@ -471,9 +471,9 @@ class Coupling(_BaseCoupling):
         Parameters
         ----------
         d : dict[str, Any]
-            Serialized fields; unsupported for callable interactions.
+            Serialized fields, unsupported for callable interactions.
         device_a, device_b : BaseDevice
-            Endpoint devices; unused because deserialization is unsupported.
+            Endpoint devices, unused because deserialization is unsupported.
         """
         raise NotImplementedError(
             "Generic Coupling carries user-defined callables and cannot be deserialized. "

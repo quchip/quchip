@@ -79,7 +79,7 @@ def drag_sx(
     name : str, default "SX"
         Gate name.
     angle : float, default π/2
-        Rotation angle; π/2 gives SX and π gives X.
+        Rotation angle: π/2 gives SX and π gives X.
     detuning : bool, default False
         Add the pulse detuning as a knob, bounded to ±5 MHz. A detuning can
         lower the error, for example by centering the carrier between the
@@ -454,7 +454,7 @@ def cross_resonance(
         default sets the edge Gaussian's width to ``σ = 6 / (2π d)`` and the
         edge to ``2 sigmas σ``, with d the smallest of ``|Δ|``,
         ``|Δ + α_c|`` and ``|2Δ + α_c|``. The Gaussian part of the spectrum
-        is then negligible at d; the joints between the edges and the plateau
+        is then negligible at d. The joints between the edges and the plateau
         leave a tail that falls as d⁻³, about 7e-4 of the zero-frequency value
         for a 200 ns tone at d = 100 MHz. The two-photon transition sees the
         squared envelope, which keeps about 1e-3 at ``|2Δ + α_c|`` = 70 MHz for
@@ -482,7 +482,7 @@ def cross_resonance(
         the target's line, builds as with ``rotary=False``, without rotary
         seeds or the cancellation-amplitude bound, with an
         ``AccuracyWarning``. The weak-drive rule of an automatic ``duration``
-        holds for the seed without rotary turns; the rotary starts can drive
+        holds for the seed without rotary turns. The rotary starts can drive
         the control harder, and the fit screens them. Needs ``echo`` and
         ``cancel``.
     name : str, default "ZX90"

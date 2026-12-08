@@ -18,7 +18,7 @@ from quchip.devices.spaces import ChargeSpace, FockSpace, LocalSpace, PhaseGridS
 class LocalOps:
     """Declarative operator namespace for one local Hilbert space endpoint.
 
-    Quchip passes this namespace as ``op`` to
+    quchip passes this namespace as ``op`` to
     :meth:`DeviceModel.local_hamiltonian` and as the two endpoints ``a``, ``b``
     to :meth:`CouplingModel.interaction`. Each property returns a
     :class:`~quchip.declarative.expr.PhysicsExpr` that composes with ``+``,
@@ -38,10 +38,10 @@ class LocalOps:
     label : str
         Endpoint label.
     space : LocalSpace
-        Authored local Hilbert space.
+        Local Hilbert space as the device defines it.
     device : device or None, default None
         Owning device. It is required for derived energy-level operators and
-        supplies a declared charge operator to :attr:`charge`.
+        supplies the charge operator that it defines to :attr:`charge`.
     """
 
     label: str
@@ -72,7 +72,7 @@ class LocalOps:
 
     @property
     def level(self) -> PhysicsExpr:
-        """Energy-level index operator in the authored local basis."""
+        """Energy-level index operator in the device's own local basis."""
         if self.device is None:
             raise ValueError("The energy-level operator requires a resolved device endpoint.")
         from quchip.utils.values import copy_value
@@ -84,22 +84,22 @@ class LocalOps:
 
     @property
     def n2(self) -> PhysicsExpr:
-        """Squared charge operator in a compatible authored local space."""
+        """Squared charge operator in a compatible local space as defined."""
         return self._op("n2")
 
     @property
     def phi(self) -> PhysicsExpr:
-        """Phase operator in a compatible authored local space."""
+        """Phase operator in a compatible local space as defined."""
         return self._op("phi")
 
     @property
     def cos_phi(self) -> PhysicsExpr:
-        """Cosine of phase in a compatible authored local space."""
+        """Cosine of phase in a compatible local space as defined."""
         return self._op("cos_phi")
 
     @property
     def sin_phi(self) -> PhysicsExpr:
-        """Sine of phase in a compatible authored local space."""
+        """Sine of phase in a compatible local space as defined."""
         return self._op("sin_phi")
 
     @property
@@ -116,7 +116,7 @@ class LocalOps:
     def charge(self) -> PhysicsExpr:
         """Charge operator that couplings use for this endpoint.
 
-        A device that declares ``charge_coupling_operator()`` supplies the
+        A device that defines ``charge_coupling_operator()`` supplies the
         operator, so its couplings and its ``ChargeDrive`` act through the
         same charge. Without such a device, the local space sets the operator:
         ``a + a†`` on a ``FockSpace``, ``n`` on a ``ChargeSpace`` or

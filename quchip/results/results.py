@@ -229,15 +229,15 @@ class SimulationResult:
         """Select saved observable values at scalar or array times.
 
         Values have time on their last axis, and the result has their leading
-        axes followed by the query shape. ``nearest`` selects the earlier
+        axes followed by the shape of ``t``. ``nearest`` selects the earlier
         sample on a tie. ``interpolate`` is linear, including for complex
-        values. Out-of-interval queries raise an error. No solve or state
-        interpolation occurs.
+        values. Times outside the saved interval raise an error. No solve or
+        state interpolation occurs.
 
         Parameters
         ----------
         t : scalar or array_like
-            Query times in ns.
+            Requested times in ns.
         values : array_like
             Saved values with time on the final axis.
         method : {"exact", "nearest", "interpolate"}, default="exact"
@@ -345,9 +345,9 @@ class SimulationResult:
     def collapse_integral(self, key: Any) -> Any:
         """Return the cumulative expected jump count for one channel.
 
-        The cumulative trapezoid integral of :meth:`jump_rate` on the result
-        grid. Its last entry is the expected number of jumps over the whole
-        solve.
+        It is the cumulative trapezoid integral of :meth:`jump_rate` on the
+        result grid, and its last entry is the expected number of jumps over
+        the whole solve.
 
         Parameters
         ----------
@@ -385,9 +385,9 @@ class SimulationResult:
     def _stacked_states(self) -> Any:
         """Return the trajectory as one ``(T, …)`` native stacked array (cached).
 
-        This is the batched form the over-time extractors consume — built
+        This is the batched form that the over-time extractors consume, built
         once per result. On dynamiqs it is the solver's own stacked
-        ``QArray`` (no copy); on QuTiP it is a single ``np.stack`` of the
+        ``QArray`` (no copy), and on QuTiP it is a single ``np.stack`` of the
         stored ``Qobj``s. Keeping it as one array (rather than ``T`` separate
         objects) is what collapses the per-point extractor loop.
         """
@@ -660,7 +660,7 @@ class SimulationResult:
         Parameters
         ----------
         t : scalar
-            Query time in ns.
+            Requested time in ns.
         method : {"exact", "nearest"}, default="exact"
             Time-selection rule.
         """
@@ -691,7 +691,7 @@ class SimulationResult:
         Parameters
         ----------
         t : float
-            Query time in ns.
+            Requested time in ns.
         method : {"exact", "nearest"}, default="exact"
             Time-selection rule.
         frame : {"integration", "lab"}, default="integration"

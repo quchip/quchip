@@ -47,7 +47,7 @@ def test_conserving_chain_reports_its_sector_blocks():
 
 
 def test_round_off_entry_is_named_and_warns_without_changing_the_verdict():
-    """A 1e-16 GHz entry between levels 0 and 1 breaks conservation, and dressed queries say why."""
+    """A 1e-16 GHz entry between levels 0 and 1 breaks conservation, and dressed calculations say why."""
     structure = chain(7, entry=1e-16).excitation_structure()
 
     assert not structure.conserves
