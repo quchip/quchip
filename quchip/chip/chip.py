@@ -12,6 +12,7 @@ single loss function can span any of them.
 
 from __future__ import annotations
 
+import warnings
 from collections import Counter
 from math import prod
 from types import MappingProxyType
@@ -39,7 +40,9 @@ from quchip.engine.dressing import DressedResult
 from quchip.engine.frames import FramePlan, static_frame
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.labeling import LabelKeyedDict, resolve_label
+from quchip.utils.stack import user_stacklevel
 from quchip.utils.values import TracedKey, copy_value, scoped_entry, scoped_hit
+from quchip.utils.warning_categories import AccuracyWarning
 
 if TYPE_CHECKING:
     from quchip.chip.partition import PartitionResult
@@ -201,9 +204,14 @@ class Chip:
           tones, and scattering-scaled coherent-input tones.
         - scalar-like: one shared reference frequency for all devices.
         - ``dict``: per-device references keyed by label or device.
-    approximation : Approximation
-        Strategy for dressed analysis and solver assembly. The default is
+    approximation : Approximation or None, default=None
+        Strategy for dressed analysis and solver assembly. ``None`` uses
         :class:`~quchip.approximations.RWA`. To keep every band, use ``Exact()``.
+        ``RWA()`` selects interaction bands by energy-level index, which need
+        not count excitations on a :class:`~quchip.devices.fluxonium.Fluxonium`
+        or an :class:`~quchip.interop.eigenbasis.EigenbasisDevice`. A chip with
+        such a device and a coupling or effective terms warns when it sets no
+        approximation.
     basis : {"native", "eigen"}
         Chip-wide policy for the local solver basis. ``"native"`` keeps the
         coordinate basis that each device defines. ``"eigen"`` transforms into each
@@ -240,7 +248,7 @@ class Chip:
         control_equipment: ControlEquipment | None = None,
         label: str | None = None,
         frame: FrameSpec | None = None,
-        approximation: Approximation = RWA(),
+        approximation: Approximation | None = None,
         basis: Literal["native", "eigen"] = "native",
         backend: str | Backend | None = None,
         port_network: PortNetwork | None = None,
@@ -298,11 +306,14 @@ class Chip:
         self._basis = basis
         tuple(d.resolved_dimension(basis) for d in devices)
         self._frame_spec: FrameSpec | None = None
-        self._approximation = require_approximation(approximation)
+        self._approximation = RWA() if approximation is None else require_approximation(approximation)
         self._space = require_space(space)
         if control_equipment is not None:
             _require_unique_drive_labels(control_equipment.lines)
         self._control_equipment = control_equipment
+        if approximation is None:
+            # Before the couplings bind their devices, so that a warning raised as an error leaves them unbound.
+            self._warn_default_rwa()
         self._analysis = ChipAnalysis(self)
 
         for coupling in self._couplings:
@@ -328,6 +339,22 @@ class Chip:
 
         if frame is not None:
             self.set_frame(frame)
+
+    def _warn_default_rwa(self) -> None:
+        """Warn when the default ``RWA()`` meets a device whose level index need not count excitations."""
+        lines = () if self._control_equipment is None else self._control_equipment.lines
+        # RWA() filters only interactions by level index. A line can drive a coupling that the chip does not list.
+        if not (self._couplings or self._effective_terms or any(isinstance(line, CouplingDrive) for line in lines)):
+            return
+        types = dict.fromkeys(type(device).__name__ for device in self._devices if device._warn_on_default_rwa)
+        if types:
+            # The text depends only on the device types, so the default warning filter shows it once per call site.
+            warnings.warn(
+                "The chip sets no approximation, so it uses RWA(), which keeps the interaction bands whose "
+                f"energy-level index weights sum to zero. The level index of {', '.join(types)} need not count "
+                "excitations, so RWA() can discard near-resonant exchange. Compare with Chip(approximation=Exact()), "
+                "which keeps every band, or pass approximation=RWA() to keep this choice.",
+                AccuracyWarning, stacklevel=user_stacklevel())
 
     def __getstate__(self) -> dict[str, Any]:
         """Return the state as defined, without the gate set and the caches that the chip rebuilds on demand."""

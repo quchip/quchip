@@ -49,8 +49,11 @@ needs no `dress()` call first.
 
 Dressed calculations and default solves use the same `chip.approximation`,
 whose default `RWA()` drops the counter-rotating bands in both, and a chip
-built with `approximation=Exact()` keeps them. Dressed calculations always use
-the lab frame. Pulse solves on a chip without a frame, such as this one, use the
+built with `approximation=Exact()` keeps them. `RWA()` selects interaction
+bands by level index, which need not count excitations on a `Fluxonium` or an
+`EigenbasisDevice`. A chip with such a device and a coupling or effective
+terms warns when it sets no approximation. Dressed calculations always use the
+lab frame. Pulse solves on a chip without a frame, such as this one, use the
 rotating frame and warn with that choice. Pass `frame=` to `Chip()` to choose
 a frame. If a solve overrides the approximation, use the same choice for its
 carrier and state preparation. `chip.resolve(frame="lab", approximation=...)`

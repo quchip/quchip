@@ -10,6 +10,20 @@ This file records notable user-visible changes to quchip.
 
 #### Changes and migration
 
+- A chip that sets no approximation and holds a `Fluxonium` or an
+  `EigenbasisDevice` now warns with an `AccuracyWarning` when it has a
+  coupling or effective terms. The default `RWA()` keeps the interaction
+  bands whose energy-level index weights sum to zero, and the level index of
+  these devices need not count excitations, so `RWA()` can discard
+  near-resonant exchange. For a fluxonium with `E_C = 1`, `E_J = 4` and
+  `E_L = 1` GHz at half flux, coupled capacitively with `g = 0.05` GHz to a
+  5 GHz resonator, the resonator pull is 0.49 MHz under `RWA()` and 0.63 MHz
+  under `Exact()`. No result changes: `Chip(approximation=None)` is the new
+  default and uses `RWA()`. Compare with `approximation=Exact()`, which keeps
+  every band, or pass `approximation=RWA()` to keep the default without the
+  warning. Copies of the chip do not warn, and neither does a chip that is
+  loaded with `Chip.from_dict()` or from a pickle.
+  ([#244](https://github.com/quchip/quchip/pull/244))
 - `FockSpace.matrix()`, `ChargeSpace.matrix()` and `PhaseGridSpace.matrix()` build on the host and
   return read-only NumPy arrays (JAX arrays for a traced phase-grid `extent`). Use `jnp.asarray(...)` where
   JAX arrays are needed. Device `charge_coupling_operator()` and `phase_coupling_operator()` still return JAX.

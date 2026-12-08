@@ -215,6 +215,10 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     projection_levels: int | None = None
     requires_projection_levels: ClassVar[bool] = False
 
+    # A chip warns when it uses RWA() by default and holds a device that sets this.
+    # Set it when the level index need not count excitations, as on a fluxonium.
+    _warn_on_default_rwa: ClassVar[bool] = False
+
     def __init__(
         self,
         levels: int,

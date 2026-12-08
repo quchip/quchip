@@ -36,7 +36,7 @@ def test_fluxonium_warning_and_diagnostic_match_independent_entries(frame):
     """The discarded near-resonant fluxonium exchange warns without changing the mask."""
     f = Fluxonium(E_C=0.95, E_J=4.2, E_L=0.85, phi_ext=0.45, levels=4, basis="eigen", label="f")
     r = Resonator(freq=6.4, levels=3, label="r")
-    chip = Chip([f, r], [Capacitive(f, r, g=0.03, label="fr")])
+    chip = Chip([f, r], [Capacitive(f, r, g=0.03, label="fr")], approximation=RWA())
     if frame == "lab":
         with pytest.warns(UserWarning, match=r"RWA\(\).*\(3, -1\)"):
             shift = chip.dispersive_shift("f", "r")
@@ -100,7 +100,7 @@ def test_largest_shift_can_have_a_smaller_matrix_element():
 
     q = EigenbasisDevice([0, 5, 5.01], charge_operator=[[0, 3, 0], [3, 0, 1], [0, 1, 0]], label="q")
     r = Resonator(freq=0.1, levels=2, label="r")
-    term = _drop(Chip([q, r], [Capacitive(q, r, g=0.01)]).resolve(), (1, 1))
+    term = _drop(Chip([q, r], [Capacitive(q, r, g=0.01)], approximation=RWA()).resolve(), (1, 1))
     # The inputs are exact, so the bounds cover round-off of one product and one energy sum.
     assert term.amplitude == pytest.approx(0.01, abs=1e-14)
     assert term.frequency == pytest.approx(0.11, abs=1e-14)
@@ -161,7 +161,7 @@ def test_override_resolution_leaves_the_fluxonium_advisory_to_dispersive_shift()
     """A reference lookup under an override fills the analysis cache, and the first public query warns once."""
     f = Fluxonium(E_C=0.95, E_J=4.2, E_L=0.85, phi_ext=0.45, levels=4, basis="eigen", label="f")
     r = Resonator(freq=6.4, levels=3, label="r")
-    chip = Chip([f, r], [Capacitive(f, r, g=0.03, label="fr")])
+    chip = Chip([f, r], [Capacitive(f, r, g=0.03, label="fr")], approximation=RWA())
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         chip.resolve(approximation=Exact())
@@ -182,7 +182,7 @@ def test_cold_conserving_resolution_warns_once():
 
     a = EigenbasisDevice([0, 1, 5], charge_operator=[[0, 0, 1], [0, 0, 0.5], [1, 0.5, 0]], label="a")
     b = Resonator(freq=5, levels=2, label="b")
-    chip = Chip([a, b], [Capacitive(a, b, g=0.01, label="ab")])
+    chip = Chip([a, b], [Capacitive(a, b, g=0.01, label="ab")], approximation=RWA())
     with pytest.warns(UserWarning, match="nonzero resonant entry") as caught:
         result = chip.resolve(frame="lab")
     assert len(caught) == 1
@@ -201,7 +201,7 @@ def test_sparse_compact_diagnostics_preserve_resonance_and_mask(levels, strength
     energies = np.concatenate(([0, 1, 5], np.arange(6, levels + 3)))
     a = EigenbasisDevice(energies, charge_operator=charge, label="a")
     b = Resonator(freq=5, levels=3, label="b")
-    chip = Chip([a, b], [Capacitive(a, b, g=strength, label="ab")])
+    chip = Chip([a, b], [Capacitive(a, b, g=strength, label="ab")], approximation=RWA())
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         terms = list(_resolved_energy_interactions(chip, _resolve_system(chip, chip.backend), chip.approximation))

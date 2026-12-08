@@ -44,6 +44,13 @@ class EigenbasisDevice(BaseDevice):
 
     You cannot differentiate through this snapshot with respect to the source circuit parameters.
 
+    A snapshot can hold any spectrum, so its energy-level index need not
+    count excitations. A chip that couples this device and sets no
+    approximation warns that its default ``RWA()`` selects interaction bands
+    by that index. Pass ``approximation=RWA()`` for a source whose operators
+    connect neighbouring levels, such as an oscillator, and compare with
+    ``Exact()`` otherwise.
+
     Parameters
     ----------
     energies : array_like, shape (n,)
@@ -81,6 +88,7 @@ class EigenbasisDevice(BaseDevice):
 
     _type_prefix = "eigenbasis"
     tunable_param_names = ()
+    _warn_on_default_rwa = True
     def __init__(
         self,
         energies: Any,
