@@ -71,14 +71,10 @@ def _resolve_single_axes(
     return cast(Figure, ax.figure), ax
 
 
-def _resolve_dual_axes(
-    ax: Iterable[Axes] | None,
-    *,
-    figsize: tuple[float, float] = (10.0, 4.0),
-) -> tuple[Figure, tuple[Axes, Axes]]:
+def _resolve_dual_axes(ax: Iterable[Axes] | None) -> tuple[Figure, tuple[Axes, Axes]]:
     """Return ``(fig, (ax1, ax2))``, creating a 1x2 figure when *ax* is ``None``."""
     if ax is None:
-        fig, axes = plt.subplots(1, 2, figsize=figsize)
+        fig, axes = plt.subplots(1, 2, figsize=(10.0, 4.0))
         return fig, (axes[0], axes[1])
 
     try:

@@ -684,10 +684,6 @@ class ChipAnalysis:
         model = self._sector_model()
         return self._chip.total_dim if model is None else model.structure.largest_block(total)
 
-    def _ground_ket(self, approximation: "Approximation") -> Any | None:
-        """Return the all-ground-labeled lab-frame eigenstate for ``approximation``, as :meth:`_label_ket` does."""
-        return self._label_ket((0,) * len(self._chip.devices), approximation)
-
     def _label_ket(self, label: tuple[int, ...], approximation: "Approximation") -> Any | None:
         """Return the lab-frame eigenstate assigned to ``label`` for ``approximation``.
 

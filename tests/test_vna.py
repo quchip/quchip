@@ -93,7 +93,7 @@ def test_coherent_port_input_uses_standard_slh_hamiltonian_sign() -> None:
     _, input_port, _, chip = _linear_resonator(kappa_in=0.04)
     engine = resolve_stationary_engine(chip, ((input_port.label, 6.0),))
     beta = 0.02 + 0.01j
-    coupling = port_operators(engine, chip.backend)[input_port.label].to_dense()
+    coupling = port_operators(engine)[input_port.label].to_dense()
 
     driven = add_port_inputs(engine, chip.backend, ((input_port.label, 6.0, beta),))
 
@@ -126,7 +126,7 @@ def test_output_field_uses_standard_slh_plus_sign() -> None:
 
     _, input_port, _, chip = _linear_resonator(kappa_in=0.04)
     engine = resolve_stationary_engine(chip, ((input_port.label, 6.0),))
-    coupling = port_operators(engine, chip.backend)[input_port.label]
+    coupling = port_operators(engine)[input_port.label]
     beta = 0.02 + 0.01j
 
     output = _output_field_matrix(coupling, beta, np)

@@ -195,7 +195,7 @@ def label_state(chip: "Chip", spec: Any, result: Any, start: Any) -> State:
     # takes its assigned eigenvector, because a residual test cannot prove an eigenstate near a degeneracy.
     if any(levels) or space is not None or result.slh.has_network_hamiltonian or _may_raise_ground(
             chip, result.approximation, result.bases):
-        vector = targets.dressed(levels, result.bases, space)
+        vector = targets.dressed(levels, space)
     if vector is None:
         vector = targets.bare(levels, result.bases, space)
     else:
@@ -590,7 +590,7 @@ class LabelTargets:
         labels = tuple(device.label for device in self.chip.devices)
         return backend.to_array(bare_state_from_bases(self.chip, dict(zip(labels, levels)), bases)).reshape(-1)
 
-    def dressed(self, levels, bases, space=None):
+    def dressed(self, levels, space=None):
         """Return the lab-frame dressed eigenstate assigned to a label, as :meth:`bare` places it.
 
         The static model is the one that the solve's approximation keeps.
@@ -601,8 +601,6 @@ class LabelTargets:
         ----------
         levels : tuple of int
             Product label of local energy levels.
-        bases : mapping
-            Resolved basis record of each device.
         space : PulseSpace or None, optional
             Excitation space of the solve.
         """

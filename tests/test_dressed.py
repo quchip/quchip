@@ -146,7 +146,7 @@ def test_traced_default_ground_state_keeps_the_phase_of_a_fallback_anchor() -> N
         b = DuffingTransmon(freq=0.3, anharmonicity=0.0, levels=2, label="b")
         chip = Chip([a, b], effective_terms=[EffectiveTerms(("a", "b"), (2, 2), H - bare, label="mix")],
                     approximation=Exact(), backend="dynamiqs")
-        return jnp.ravel(jnp.asarray(chip.analysis._ground_ket(Exact())))
+        return jnp.ravel(jnp.asarray(chip.analysis._label_ket((0, 0), Exact())))
 
     eager = ground(0.3)
     assert abs(eager[0]) < 1e-12
