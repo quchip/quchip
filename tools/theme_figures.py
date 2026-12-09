@@ -1,15 +1,13 @@
 """Derive the published variants of each light SVG under docs/images.
 
-Every figure is drawn once with the light quchip tokens as ``<name>.svg``.
-This script writes ``<name>-dark.svg`` by swapping tokens, ``<name>.pdf``
-from the light SVG (glyphs are already outlines, so the PDF stays small), and
-``<name>-dark.png`` beside any light ``<name>.png`` (the README pair). The
-README links to copies in ``docs/_static/readme``, and the script refreshes
-them. The README shows each light PNG on its own white card, which reads on
-light and dark pages; the dark copies serve the READMEs of earlier releases.
-The script also writes the README's wordmark, the light wordmark on a white
-card. Colors outside the token map are reported so figures stay on the
-palette.
+Draw each figure once with the light quchip colors. This script and the
+docs build use ``theme_svg()`` to write ``<name>-dark.svg`` and report colors
+outside the palette. The script renders a PDF for each figure that a page
+links as a PDF.
+
+The script also generates dark PNGs and refreshes the README images in
+``docs/_static/readme``. The current README shows the light figures and
+wordmark on white cards. Earlier releases still link to the dark PNGs.
 
 ``rsvg-convert`` output differs between runs, so the script renders a PDF or
 dark PNG only when its light SVG differs from ``HEAD``, is untracked, or has
@@ -52,6 +50,7 @@ TOKENS = {
     "#fafbfc": "#14161a",  # paper
 }
 HEX_RE = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
+PDF_LINK_RE = re.compile(r"images/([\w-]+)\.pdf\b")
 
 
 def _expand(color: str) -> str:
@@ -62,6 +61,7 @@ def _expand(color: str) -> str:
 
 
 def theme_svg(source: Path) -> tuple[Path, set[str]]:
+    """Update the dark SVG if its content changed and report colors outside the palette."""
     text = source.read_text(encoding="utf-8")
     unknown: set[str] = set()
 
@@ -74,7 +74,8 @@ def theme_svg(source: Path) -> tuple[Path, set[str]]:
 
     themed = HEX_RE.sub(swap, text)
     target = source.with_name(f"{source.stem}-dark.svg")
-    target.write_text(themed, encoding="utf-8")
+    if not target.exists() or target.read_text(encoding="utf-8") != themed:
+        target.write_text(themed, encoding="utf-8")
     return target, unknown
 
 
@@ -88,6 +89,17 @@ def _matches_head(path: Path) -> bool:
     except FileNotFoundError:
         return False
     return diff.returncode == 0
+
+
+def linked_pdfs() -> set[str]:
+    """Return the stems whose PDF a page of the docs or the examples links."""
+    pages = [*(ROOT / "docs").rglob("*.md"), *(ROOT / "examples").glob("*.md")]
+    return {
+        stem
+        for page in pages
+        if "_build" not in page.parts
+        for stem in PDF_LINK_RE.findall(page.read_text(encoding="utf-8"))
+    }
 
 
 def render_pdf(svg: Path) -> Path | None:
@@ -146,6 +158,7 @@ def main() -> int:
         if args.stems
         else sorted(path for path in IMAGES.glob("*.svg") if not path.stem.endswith("-dark"))
     )
+    pdf_stems = linked_pdfs()
     status = 0
     wordmark = publish_wordmark_card()
     if wordmark:
@@ -158,11 +171,12 @@ def main() -> int:
         target, unknown = theme_svg(source)
         line = f"{source.name} -> {target.name}"
         unchanged = not args.force and _matches_head(source)
-        if unchanged and source.with_suffix(".pdf").exists():
-            line += " (SVG matches HEAD: PDF kept)"
-        else:
-            pdf = render_pdf(source)
-            line += f" + {pdf.name}" if pdf else " (rsvg-convert missing: no PDF)"
+        if source.stem in pdf_stems:
+            if unchanged and source.with_suffix(".pdf").exists():
+                line += " (SVG matches HEAD: PDF kept)"
+            else:
+                pdf = render_pdf(source)
+                line += f" + {pdf.name}" if pdf else " (rsvg-convert missing: no PDF)"
         light_png = source.with_suffix(".png")
         if light_png.exists():
             if unchanged and target.with_suffix(".png").exists():
