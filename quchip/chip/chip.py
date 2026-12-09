@@ -190,13 +190,27 @@ def selected_algebra(chip: "Chip") -> "OperatorAlgebra | None":
     chip : Chip
         Chip of the call.
     """
+    return selected_algebra_for(chip._backend)
+
+
+def selected_algebra_for(chip_backend: "OperatorAlgebra | None") -> "OperatorAlgebra | None":
+    """Return what :func:`selected_algebra` returns for a chip built with ``backend=chip_backend``.
+
+    A resolved model keeps the backend argument of its chip, so it selects
+    the same algebra after the chip is gone.
+
+    Parameters
+    ----------
+    chip_backend : OperatorAlgebra or None
+        Backend that the chip was built with, or None for a chip with no backend.
+    """
     from quchip.backend import selected_default_backend
 
     override = scoped_algebra()
     if override is not None:
         return override
-    if chip._backend is not None:
-        return chip._backend
+    if chip_backend is not None:
+        return chip_backend
     return selected_default_backend()
 
 
