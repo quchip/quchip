@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from quchip.backend import get_default_backend
-from quchip.engine.approximations import apply_operator_band_filter
+from quchip import RWA, Chip, Coupling, DuffingTransmon
 
 import pytest
 
@@ -75,35 +74,39 @@ class TestExcitationBandMask:
         np.testing.assert_allclose(masked, nn, atol=1e-12)
 
 
+def _rwa_hamiltonian(interaction: np.ndarray | None, d: int = 3) -> np.ndarray:
+    """Return the Hamiltonian under RWA() of two d-level transmons, with a coupling of matrix ``interaction``."""
+    qa = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=d, label="qa")
+    qb = DuffingTransmon(freq=6.0, anharmonicity=-0.22, levels=d, label="qb")
+    def operator(_a, _b, backend):
+        return backend.from_array(interaction, dims=[[d, d], [d, d]])
+
+    couplings = [] if interaction is None else [Coupling(qa, qb, g=1.0, interaction=operator)]
+    return np.asarray(Chip([qa, qb], couplings, frame="lab", approximation=RWA()).hamiltonian().matrix(t=0.0))
+
+
 class TestApplyRwaMask:
 
     def test_band_sum_matches_mask_multiply_oracle(self):
-        """The band-sum implementation equals the dense mask multiply on a many-band operator."""
-        backend = get_default_backend()
+        """The coupling that a chip keeps under RWA() equals the dense mask multiply on a many-band operator."""
         d = 3
         a = _lowering(d)
         n = np.diag(np.arange(float(d)))
         mixed = np.kron(a + a.T, a + a.T) + np.kron(n, n) + np.kron(a @ a + (a @ a).T, a + a.T)
-        h = backend.from_array(mixed, dims=[[d, d], [d, d]])
-        masked = apply_operator_band_filter(
-            h, dims=(d, d), labels=("qa", "qb"), keeps_band=_number_conserving, backend=backend
-        )
+        masked = _rwa_hamiltonian(mixed) - _rwa_hamiltonian(None)
         oracle = mixed * operator_band_mask(d, d, _number_conserving)
-        np.testing.assert_allclose(np.asarray(backend.to_array(masked)), oracle, atol=1e-12)
+        np.testing.assert_allclose(masked, oracle, atol=1e-12)
 
-    def test_fully_rejected_operator_returns_none(self):
-        """A longitudinal n̂ ⊗ (b + b†) has no number-conserving band: the mask reports None."""
-        backend = get_default_backend()
+    def test_fully_rejected_operator_adds_nothing(self):
+        """A longitudinal n̂ ⊗ (b + b†) has no number-conserving band: the chip warns and keeps no part of it."""
+        from quchip import AccuracyWarning
+
         d = 3
         a = _lowering(d)
         longitudinal = np.kron(np.diag(np.arange(float(d))), a + a.T)
-        h = backend.from_array(longitudinal, dims=[[d, d], [d, d]])
-        assert (
-            apply_operator_band_filter(
-                h, dims=(d, d), labels=("qa", "qb"), keeps_band=_number_conserving, backend=backend
-            )
-            is None
-        )
+        with pytest.warns(AccuracyWarning, match="vanishes entirely under RWA"):
+            masked = _rwa_hamiltonian(longitudinal)
+        np.testing.assert_allclose(masked, _rwa_hamiltonian(None), atol=1e-12)
 
 
 class TestTraceability:

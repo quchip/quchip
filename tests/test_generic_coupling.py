@@ -8,8 +8,6 @@ import pytest
 
 from quchip import RWA, Capacitive, Chip, Coupling, DuffingTransmon, Exact, Resonator, eliminate
 from quchip.backend import get_default_backend
-from quchip.engine.approximations import apply_operator_band_filter
-from quchip.declarative.expr import materialize_expr
 
 
 pytestmark = pytest.mark.unit
@@ -59,7 +57,7 @@ class TestCouplingHamiltonian:
         np.testing.assert_allclose(H_arr, expected, atol=1e-12)
 
     def test_callable_form_jc(self, q0, res):
-        """Callable-form full form masked to RWA matches the masked Capacitive form."""
+        """A chip under RWA() keeps the same Hamiltonian from the callable full form as from Capacitive."""
 
         def jc(dev_a, dev_b, bk):
             a = dev_a.lowering_operator()
@@ -69,28 +67,12 @@ class TestCouplingHamiltonian:
         c = Coupling(q0, res, g=0.02, interaction=jc)
         cap = Capacitive(q0, res, g=0.02)
 
-        backend = get_default_backend()
-        def keeps_band(first, second):
-            return RWA().keeps_operator_band((first, second))
-        H = apply_operator_band_filter(
-            c.interaction_hamiltonian(),
-            dims=(q0.levels, res.levels),
-            labels=(q0.label, res.label),
-            keeps_band=keeps_band,
-            backend=backend,
+        H, H_cap = (
+            np.asarray(Chip([q0, res], [coupling], frame="lab", approximation=RWA()).hamiltonian().matrix(t=0.0))
+            for coupling in (c, cap)
         )
-        H_cap = apply_operator_band_filter(
-            materialize_expr(cap.interaction_hamiltonian(), backend),
-            dims=(q0.levels, res.levels),
-            labels=(q0.label, res.label),
-            keeps_band=keeps_band,
-            backend=backend,
-        )
-        np.testing.assert_allclose(
-            np.array(backend.to_array(H)),
-            np.array(backend.to_array(H_cap)),
-            atol=1e-12,
-        )
+        assert abs(H[5, 1] - 0.02) < 1e-12  # ⟨1,0|H|0,1⟩ = g: the exchange band stays.
+        np.testing.assert_allclose(H, H_cap, atol=1e-12)
 
 # ---------------------------------------------------------------------------
 # Chip integration

@@ -20,8 +20,8 @@ from quchip.utils.labeling import reset_label_counters
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.declarative.expr import materialize_expr
 from quchip.devices.resonator import Resonator
+from quchip.chip.chip import Chip
 from quchip.chip.couplings import Capacitive
-from quchip.engine.approximations import apply_operator_band_filter
 from quchip.utils.labeling import auto_label, resolve_label
 
 
@@ -38,25 +38,14 @@ class TestCapacitive:
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3)
         r = Resonator(freq=6.0, levels=5)
         c = Capacitive(q, r, g=g)
-        H_int = apply_operator_band_filter(
-            materialize_expr(c.interaction_hamiltonian(), backend),
-            dims=(q.levels, r.levels),
-            labels=(q.label, r.label),
-            keeps_band=lambda first, second: RWA().keeps_operator_band((first, second)),
-            backend=backend,
-        )
+        chip = Chip([q, r], [c], frame="lab", approximation=RWA(), backend=backend)
+        H = np.asarray(chip.hamiltonian().matrix(t=0.0))
 
-        bra_10 = backend.tensor_states(backend.basis(3, 1), backend.basis(5, 0))
-        ket_01 = backend.tensor_states(backend.basis(3, 0), backend.basis(5, 1))
-        bra_00 = backend.tensor_states(backend.basis(3, 0), backend.basis(5, 0))
-        ket_11 = backend.tensor_states(backend.basis(3, 1), backend.basis(5, 1))
-
-        # bra†·H·ket collapses to a scalar in QuTiP.
-        element = complex(backend.dag(bra_10) * H_int * ket_01)
-        np.testing.assert_allclose(element.real, g, atol=1e-10)
-        assert abs(element.imag) < 1e-10
-        # The RWA mask removes the counter-rotating a b / a†b† band.
-        assert abs(complex(backend.dag(bra_00) * H_int * ket_11)) < 1e-12
+        # The product index of |n_q, n_r⟩ is 5 n_q + n_r, so |1,0⟩ is 5, |0,1⟩ is 1 and |1,1⟩ is 6.
+        np.testing.assert_allclose(H[5, 1].real, g, atol=1e-10)
+        assert abs(H[5, 1].imag) < 1e-10
+        # RWA() removes the counter-rotating a b / a†b† band.
+        assert abs(H[0, 6]) < 1e-12
 
     def test_interaction_full(self, backend: Backend) -> None:
         """Full form: ⟨0,0|H_int|1,1⟩ = -g (counter-rotating ab term present)."""
