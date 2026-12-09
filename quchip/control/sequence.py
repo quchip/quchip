@@ -1130,16 +1130,25 @@ class QuantumSequence:
             calculations do.
         approximation : Approximation or None, default=None
             Engine approximation, or ``None`` to use the chip default.
+
+        Notes
+        -----
+        The result holds arrays and no solver object, and the call builds it
+        on the array kernel, as :meth:`Chip.resolve <quchip.Chip.resolve>`
+        does, so it needs no solver library.
         """
+        from quchip.algebra.context import kernel_scope
+
         drive_ops = self._materialize_drive_ops()
-        base_result = resolve_for_operations(self._chip, drive_ops, frame=frame, approximation=approximation)
-        return build_engine_result(
-            self._chip,
-            drive_ops,
-            resolved_frame=base_result.resolved_frame,
-            approximation=base_result.approximation,
-            _base_result=base_result,
-        )
+        with kernel_scope():
+            base_result = resolve_for_operations(self._chip, drive_ops, frame=frame, approximation=approximation)
+            return build_engine_result(
+                self._chip,
+                drive_ops,
+                resolved_frame=base_result.resolved_frame,
+                approximation=base_result.approximation,
+                _base_result=base_result,
+            )
 
     def hamiltonian(self) -> PhysicsExpr:
         """Return this sequence's canonical time-dependent Hamiltonian."""

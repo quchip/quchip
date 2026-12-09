@@ -1,4 +1,4 @@
-"""The algebra that a calculation uses: a scoped override, or the default solver backend."""
+"""The algebra that a calculation uses: a scoped override, the default solver backend, or the array kernel."""
 # The override is a `ContextVar`, so a scope is safe across threads and async
 # tasks, and every call that reads it is reentrant.
 
@@ -37,16 +37,39 @@ def scoped_algebra() -> OperatorAlgebra | None:
     return _override.get()
 
 
+@contextmanager
+def kernel_scope() -> Iterator[None]:
+    """Make the array kernel the active algebra inside the ``with`` block, unless a scope is already open.
+
+    A call whose result holds no solver object opens this scope, so it needs
+    no solver library. Inside the scope of a solve, the call keeps the
+    algebra of that solve.
+    """
+    if _override.get() is not None:
+        yield
+        return
+    from quchip.algebra.array import array_kernel
+
+    with algebra_context(array_kernel()):
+        yield
+
+
 def active_algebra() -> OperatorAlgebra:
     """Return the algebra that a calculation uses now.
 
     This is the algebra of the nearest :func:`algebra_context`. Outside every
-    scope it is the default solver backend of
-    :func:`quchip.backend.get_default_backend`.
+    scope it is the default solver backend: the one that
+    :func:`quchip.backend.set_default_backend` selected, or QuTiP. On an
+    install without QuTiP it is the array kernel.
     """
     override = _override.get()
     if override is not None:
         return override
-    from quchip.backend import get_default_backend
+    from quchip.backend import default_backend_if_installed
 
-    return get_default_backend()
+    backend = default_backend_if_installed()
+    if backend is not None:
+        return backend
+    from quchip.algebra.array import array_kernel
+
+    return array_kernel()
