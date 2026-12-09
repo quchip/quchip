@@ -89,6 +89,22 @@ def test_statics_do_not_read_the_loss_rates_of_a_device() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("approximation", [None, Exact()], ids=["sectors", "full"])
+def test_statics_do_not_read_the_rate_of_an_unconnected_port(approximation: Exact | None) -> None:
+    """A port that no connection uses can leave its rate unbound, and the dressed frequency does not move."""
+
+    def frequency(rate: object) -> float:
+        q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q", T2=UNBOUND)
+        r = Resonator(freq=7.0, levels=3, label="r")
+        network = PortNetwork(label="readout")
+        network.expose("r", at=network.port("r", target=r, rate=rate))
+        options = {} if approximation is None else {"approximation": approximation}
+        return float(Chip([q, r], [Capacitive(q, r, g=0.05, label="g")], port_network=network, **options).freq("q"))
+
+    assert frequency(UNBOUND) == frequency(0.006)
+
+
+@pytest.mark.unit
 def test_gradient_of_a_frequency_with_respect_to_a_loss_rate_is_zero() -> None:
     """jax.grad of a dressed frequency with respect to T1 is zero and raises nothing."""
     chip = _lossy_pair(T1=30e3)

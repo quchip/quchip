@@ -293,8 +293,9 @@ def _with_mode_responses(problem: LinearResponseProblem, model: Any, order: Any)
     count, added = len(problem.mode_labels), len(modes)
     size = count + added
     raw = {}
+    couplings = sectors.port_couplings()
     for port in network.ports:
-        matrix, support = sectors.port_couplings()[port.label]
+        matrix, support = couplings[port.label]
         kept = xp.asarray(sectors.block(matrix, support, 0, 1))[0, order]
         amplitude = xp.sqrt(xp.asarray(_scalar_value(port.rate_value(chip), backend))) * xp.exp(
             1j * xp.asarray(_scalar_value(port.phase, backend)))

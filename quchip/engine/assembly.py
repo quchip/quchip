@@ -2315,7 +2315,7 @@ def compile_hamiltonian_template(
     # The coupling fold above cancels the lab-frame interaction out of H₀
     # exactly, leaving its diagonal offsets stored as explicit zeros; prune
     # them (tracer-guarded) so backends never integrate dead structure.
-    static_terms = (
+    static_terms: tuple[StaticTerm, ...] = (
         StaticTerm(
             operator=prune_zero_diagonals(
                 backend.to_canonical_operator(h0).with_metadata(

@@ -1992,6 +1992,25 @@ by overlap, and stores a `DressedResult` with:
 - assignment overlaps and labels below the requested overlap threshold
 - the dressed eigenvector matrix used by dressed-basis analysis
 
+Every static calculation builds this Hamiltonian and diagonalizes it with
+`quchip.algebra.ArrayAlgebra` on NumPy, SciPy and JAX, whatever the backend of
+the chip, so it needs no solver library. A matrix of numbers goes to LAPACK's
+Hermitian solver through `scipy.linalg.eigh`, which reads the lower triangle,
+and each eigenvector is scaled to unit BLAS norm. A traced matrix goes to
+`jax.numpy.linalg.eigh`. The chip keeps one eigensystem as numbers: the
+eigenvalues, the eigenvector matrix and the labels. The backend of a call sets
+only the types of what the call returns: NumPy numbers and `Qobj` kets for
+QuTiP, JAX arrays and dynamiqs kets for dynamiqs. A chip with no backend
+returns NumPy numbers and loads QuTiP only when a call returns a ket or an
+operator. Each `DressedResult` keeps the kets of the backend that built it.
+
+The static Hamiltonian holds the terms of the devices and the couplings, and
+the Hamiltonian that a connection between ports generates (`3.3.2): a cascade
+of two ports or a feedback loop of one port. A static calculation reads the
+rates of the ports in those connections and no other loss rate. `T1`, `T2`,
+the loss of a coupling and the rate of an unconnected port generate no
+Hamiltonian term, so they can stay unbound.
+
 `Chip.dress()` is always intrinsic static lab-frame analysis and is not part of
 the runtime frame transform. A resolved `EngineResult` also provides `dress()`,
 which diagonalizes that snapshot's selected frame and approximation. If the
@@ -2011,9 +2030,27 @@ dressed-basis operators, drive matrix elements, sector eigenvectors and label
 initial states use this convention. The convention is piecewise. Backend
 agreement and derivatives need resolved eigenvalue gaps, a locally constant
 assignment, and a stable anchor: an assigned amplitude that stays above the
-floor, or a fallback amplitude that stays the unique near-largest one. A phase
-cannot fix a rotation, so an exactly degenerate eigenspace keeps the basis of
-the eigensolver.
+floor, or a fallback amplitude that stays the unique near-largest one.
+
+A phase cannot fix a rotation. Inside an exactly degenerate eigenspace, the
+full-space statics keep the basis that LAPACK's Hermitian solver returns, with
+the phases above, for a chip on every backend. quchip defines no canonical
+basis there, so the vectors can depend on the LAPACK build, while the energies
+and the projector onto the eigenspace do not. The sector statics below select
+a basis inside each excitation block, which can differ from the full-space
+basis. A traced call uses the JAX solver and can return another basis than
+the same call with numbers.
+
+The assignment can also tie between distinct eigenvalues. Two identical
+three-level transmons (5.0 GHz, anharmonicity -0.25 GHz) with `g = 0.01` GHz
+under `Exact()` have a symmetric and an antisymmetric state that overlap
+equally with the bare states `(1, 2)` and `(2, 1)`, and rounding in the
+eigenvectors decides which label each one receives. `energy({a: 1, b: 2})` is
+14.730020534 GHz, and the other tied level is at 14.770020492 GHz. Since one
+eigensolver serves every backend, a chip on QuTiP and a chip on dynamiqs
+return the same level. Labeled results agree between backends, between the
+full-space and the sector route, and between numbers and traced values only
+when the assignment and the phase anchor are stable.
 
 `Chip.freq()` evaluates dressed `0 -> 1` frequencies through a traceable
 labeled eigensystem, and `DressedResult` does not store them. Frequencies,
@@ -2041,8 +2078,11 @@ connect the initial and final sectors with the local operator's rectangular
 block.
 
 The sector assignment keeps each label in its own sector. It agrees with the
-full-space assignment when the assigned overlaps are nonzero and the
-eigenvalue gaps are resolved. At an exact degeneracy between sectors, the
+full-space assignment when the assigned overlaps are nonzero, the eigenvalue
+gaps are resolved and the assignment has no tie. At a tie the two routes can
+give one label to different eigenstates: for the identical transmons above
+under `RWA()`, `Chip.energy({a: 0, b: 2})` is 9.748410111 GHz, and
+`Chip.dress()` assigns that label to the level at 9.750000000 GHz. At an exact degeneracy between sectors, the
 sector state is an eigenstate of both `H` and `N`. Memory checks precede local
 projection, sector enumeration and the full-space fallback. Traced blocks use
 differentiable eigensolves, and derivatives require separated eigenvalues and a
@@ -3316,7 +3356,7 @@ of excitation-conserving models do.
 
 These operations require concrete Python values:
 
-- `Chip.dress()` returns a concrete dict-based result and is not traceable. The bare→dressed assignment itself is discrete and piecewise. Traced callers use `Chip.energy()`, `Chip.freq(target, when=...)`, `Chip.dispersive_shift()` or `Chip.kerr_matrix()`, which route through `label_eigensystem` in the pure-JAX kernel of `quchip/engine/dressing.py`. The labeled energy lookup stays differentiable away from label discontinuities. `track_path` is a separate continuation utility that follows labels through a stacked eigensystem along a parameter sweep.
+- `Chip.dress()` returns a concrete dict-based result and is not traceable. The bare→dressed assignment itself is discrete and piecewise. Traced callers use `Chip.energy()`, `Chip.freq(target, when=...)`, `Chip.dispersive_shift()` or `Chip.kerr_matrix()`, which route through `label_eigensystem` in the pure-JAX kernel of `quchip/engine/dressing.py`. The labeled energy lookup stays differentiable away from label discontinuities. These calculations accept traced values for a chip on every backend and for a chip with no backend, because the array kernel of `9 builds and diagonalizes the static matrix, with `jax.numpy.linalg.eigh` for traced values. A traced loss rate that the static Hamiltonian does not read has a zero derivative. `track_path` is a separate continuation utility that follows labels through a stacked eigensystem along a parameter sweep.
 - Human-facing serialization and diagnostics coerce to Python scalars.
 
 Local eigenvector derivatives use first-order Hermitian perturbation theory.

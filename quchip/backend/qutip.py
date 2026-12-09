@@ -1010,10 +1010,8 @@ class QuTiPBackend(Backend):
 
     def eigensystem_data(self, op: Operator) -> EigensystemData:
         if isinstance(op, Qobj):
-            # Keep ``Qobj.eigenstates()`` verbatim: it preserves the exact
-            # degenerate-subspace basis that ``operator_in_dressed_basis``
-            # relies on (np.linalg.eigh reorders degenerate eigenvectors).
-            # The kets are produced regardless, so prime the cache directly.
+            # ``Qobj.eigenstates()`` returns the kets, so they prime the cache. The statics
+            # do not call this method: the array kernel diagonalizes for every backend.
             evals, states = op.eigenstates()
             states = list(states)
             evecs = np.column_stack(
