@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
+from quchip.utils.deprecation import warn_unused
+
 _IMPORT_REGISTRY: dict[str, type["ModelMapping"]] = {}
 _EXPORT_REGISTRY: dict[tuple[str, type], type["ModelMapping"]] = {}
 
@@ -242,6 +244,10 @@ def export_object(device: Any, library: str, **opts: Any) -> Any:
 def registered_mappings() -> dict[str, type[ModelMapping]]:
     """Return a copy of the import registry, keyed by source key.
 
+    Deprecated: quchip uses this function nowhere, and quchip 0.7.0 removes it
+    without a replacement.
+
     Changing the returned dict does not affect the registration state.
     """
+    warn_unused("quchip.interop.base.registered_mappings()", removal="0.7.0")
     return dict(_IMPORT_REGISTRY)

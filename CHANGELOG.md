@@ -14,6 +14,12 @@ This file records notable user-visible changes to quchip.
   and `PartitionedSimulationResult` are removed, as their deprecation in 0.5
   announced. Call `quchip.check_truncation(result)`, which returns the same
   report. (#PR)
+- Four names that nothing in quchip uses are deprecated. Each warns with a
+  `DeprecationWarning`, and quchip 0.7.0 removes them. Call
+  `Backend.eigensystem_data()` for `Backend.eigenstates()`, and
+  `Backend.ptrace()` on each saved state for `Backend.ptrace_over_time()`.
+  `quchip.backend.compute_two_body_permutation()` and
+  `quchip.interop.base.registered_mappings()` have no replacement. (#PR)
 
 #### New features
 
