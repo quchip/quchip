@@ -216,8 +216,8 @@ time, with the eigensolver of §9, and returns kets of the chip's backend.
 
 A coupling or a device whose operators come from Python code, such as the
 callback of `Coupling(interaction=...)`, receives the kernel and its
-`ArrayOperator` objects in these calls and in the statics, and the solver
-backend with its native operators during a solve. `algebra.tensor`,
+`ArrayOperator` objects in these calls, in the statics and in the reductions
+of §10, and the solver backend with its native operators during a solve. `algebra.tensor`,
 `algebra.dag`, `+`, a scalar factor and `@` give the same operator on each.
 `a * b` of two operators is the matrix product on QuTiP and the elementwise
 product on dynamiqs, so an `ArrayOperator` raises `TypeError` for it.
@@ -3377,8 +3377,8 @@ backend-native operator types, or device-specific noise models beyond asking
 each device for its collapse operators. Devices, couplings and drives supply
 the domain-specific physics, and the engine handles their shared frame and RWA
 bookkeeping. It builds every operator through the active operator algebra:
-the array kernel for the statics (§9) and for the chip's own `resolve()`
-(§2.3), and the solver backend for a solve.
+the array kernel for the statics (§9), for the reductions (§10) and for the
+chip's own `resolve()` (§2.3), and the solver backend for a solve.
 
 Backends keep every carrier analytic. dynamiqs evaluates each envelope
 exactly. QuTiP interpolates each windowed envelope linearly on samples, with
