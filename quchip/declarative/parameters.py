@@ -371,20 +371,14 @@ def setting_fields(cls: type) -> dict[str, Setting]:
     return _declared_fields(cls, Setting)
 
 
-def authored_component_values(component: Any, *, noise: bool = True) -> dict[str, Any]:
-    """Defined numerical and structural values used for copying and cache keys.
-
-    ``noise=False`` leaves out the parameters that are defined with ``parameter(noise=True)``.
-    """
-    fields = parameter_fields(type(component))
+def authored_component_values(component: Any) -> dict[str, Any]:
+    """Defined numerical and structural values used for copying and cache keys."""
     names = dict.fromkeys((
         *component.parameter_values(),
-        *fields,
+        *parameter_fields(type(component)),
         *setting_fields(type(component)),
         *getattr(type(component), "structural_setting_names", ()),
     ))
-    if not noise:
-        names = {name: None for name in names if name not in fields or not fields[name].noise}
     return {name: getattr(component, name) for name in names}
 
 
@@ -394,16 +388,20 @@ def copy_authored_fields(source: Any, target: Any) -> None:
         object.__setattr__(target, name, value)
 
 
-def component_fingerprint(component: Any, *, traced: bool = False, noise: bool = True) -> Any:
+def component_fingerprint(component: Any, *, traced: bool = False) -> Any:
     """Track edits to defined buffers and ordinary versioned assignments.
 
     ``traced=True`` keys traced values by identity. See :func:`~quchip.utils.values.scoped_entry`.
-    ``noise=False`` reads no noise parameter, for the key of a calculation that does not depend on them.
+    An unbound value is keyed by a marker, so a calculation that does not read it can still be cached.
     """
     from quchip.utils.values import value_fingerprint
 
     try:
-        values = value_fingerprint(authored_component_values(component, noise=noise), traced=traced)
+        values = value_fingerprint(
+            {name: _Unbound if value is UNBOUND else value
+             for name, value in authored_component_values(component).items()},
+            traced=traced,
+        )
     except (ValueError, RecursionError):
         # A fresh key prevents reuse when the payload cannot be inspected.
         values = object()
