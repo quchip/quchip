@@ -101,7 +101,7 @@ def normalize_dims_from_list(
 
     Examples
     --------
-    >>> from quchip.backend._dims import normalize_dims_from_list
+    >>> from quchip.algebra.dims import normalize_dims_from_list
     >>> normalize_dims_from_list([[2, 3], [2, 3]])
     (2, 3)
     >>> normalize_dims_from_list(None, fallback=4)

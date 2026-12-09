@@ -90,9 +90,7 @@ private-name function quchip.chip.chip -> quchip.backend._coerce_backend
 private-name function quchip.chip.transformations.eliminate_device -> quchip.chip.partition._build_component_chip
 private-name function quchip.control.sequence -> quchip.backend._backend_context
 private-name function quchip.control.sequence -> quchip.backend._coerce_backend
-private-name function quchip.declarative.expr -> quchip.backend._dims
 private-name function quchip.engine -> quchip.engine.problem._problem_from_context
-private-name function quchip.engine.bands -> quchip.backend._dims
 private-name function quchip.engine.frames -> quchip.engine.problem._name_list
 private-name function quchip.engine.states -> quchip.results._time
 private-name function quchip.engine.truncation -> quchip.results._batch
@@ -100,10 +98,6 @@ private-name function quchip.gateset.gateset -> quchip.backend._coerce_backend
 private-name module quchip.analysis.dispersive_readout -> quchip.analysis.vna._PortTransfers
 private-name module quchip.analysis.dispersive_readout -> quchip.analysis.vna._resolve_exposure
 private-name module quchip.analysis.measurement -> quchip.backend._sector_stationary
-private-name module quchip.backend -> quchip.backend._dims
-private-name module quchip.backend.dynamiqs -> quchip.backend._dims
-private-name module quchip.backend.protocol -> quchip.backend._dims
-private-name module quchip.backend.qutip -> quchip.backend._dims
 private-name module quchip.chip.analysis -> quchip.backend._backend_context
 private-name module quchip.chip.chip -> quchip.backend._backend_context
 private-name module quchip.chip.observables -> quchip.backend._backend_context

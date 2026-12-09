@@ -122,8 +122,6 @@ PACKAGE_OF_MODULE = {
     "quchip.cutoff": "cutoff",
     "quchip.observables": "observables",
     "quchip.noise": "noise",
-    # The dims helpers are part of the operator algebra.
-    "quchip.backend._dims": "algebra",
     **_rows(
         "quchip.chip",
         "chip",
