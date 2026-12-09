@@ -1,8 +1,12 @@
 """Subclass registration and serialization dispatch.
 
 The definition ``class BaseThing(Registrable, registry_root=True)`` makes a
-registry for that family. Concrete subclasses register under their qualified
-names. The registry excludes registry roots and abstract classes.
+registry for that family. The registry excludes registry roots and abstract
+classes. A concrete subclass registers under its type key, which
+``to_dict`` writes and ``from_dict`` reads. The class keyword ``type_key``
+fixes that key, so that a class can move to another module and still load its
+saved files. Without it, the key is ``module.qualname``. The class keyword
+``type_aliases`` adds former keys that also load the class.
 
 ``to_dict`` supplies the ``type`` tag. A registry root's ``from_dict`` finds
 the concrete class and passes it the serialized data and all extra arguments.
@@ -45,29 +49,52 @@ class Registrable:
     #: The class that declared the registry (``registry_root=True``). Used by
     #: :meth:`from_dict` to tell the dispatching root from a concrete leaf.
     _registry_root: ClassVar[type["Registrable"]]
+    #: Key from the class keyword ``type_key``. Each class sets its own, so a
+    #: subclass never inherits the key of its parent.
+    _fixed_type_key: ClassVar[str | None] = None
+    #: Former keys from the class keyword ``type_aliases``.
+    _type_aliases: ClassVar[tuple[str, ...]] = ()
 
-    def __init_subclass__(cls, *, registry_root: bool = False, **kwargs: Any) -> None:
+    def __init_subclass__(
+        cls,
+        *,
+        registry_root: bool = False,
+        type_key: str | None = None,
+        type_aliases: tuple[str, ...] = (),
+        **kwargs: Any,
+    ) -> None:
         """Register *cls*, or start a new registry when *registry_root* is set.
 
         ``registry_root=True`` installs a new :attr:`_registry` on *cls* and
-        excludes *cls* from that registry. Otherwise, concrete subclasses
-        register under their fully qualified name (:meth:`_type_key`). Abstract
-        subclasses are skipped.
+        excludes *cls* from that registry. Otherwise, a concrete subclass
+        registers under its key (:meth:`_type_key`) and under each of
+        *type_aliases*. Abstract subclasses are skipped.
         """
         super().__init_subclass__(**kwargs)
         if registry_root:
+            if type_key is not None or type_aliases:
+                raise TypeError(f"Registry root {cls.__qualname__} cannot set type_key or type_aliases.")
             cls._registry = {}
             cls._registry_root = cls
             return
+        if type_key is not None and (not isinstance(type_key, str) or not type_key):
+            raise TypeError(f"type_key of {cls.__qualname__} must be a non-empty string, got {type_key!r}.")
+        if isinstance(type_aliases, str) or not all(isinstance(key, str) and key for key in type_aliases):
+            raise TypeError(
+                f"type_aliases of {cls.__qualname__} must be a tuple of non-empty strings, got {type_aliases!r}."
+            )
+        cls._fixed_type_key = type_key
+        cls._type_aliases = tuple(type_aliases)
         # Abstract subclasses can't be instantiated → never serialized → skip.
         if _is_abstract(cls):
             return
-        cls._registry[cls._type_key()] = cls
+        for key in (cls._type_key(), *cls._type_aliases):
+            cls._registry[key] = cls
 
     @classmethod
     def _type_key(cls) -> str:
-        """Return the fully-qualified registry key for *cls* (its serialization ``type``)."""
-        return f"{cls.__module__}.{cls.__qualname__}"
+        """Return the registry key of *cls*, which is its serialization ``type``."""
+        return cls._fixed_type_key or f"{cls.__module__}.{cls.__qualname__}"
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the type tag, and subclasses add their own fields."""
@@ -85,7 +112,7 @@ class Registrable:
         Parameters
         ----------
         data : dict
-            Serialized definition that contains the fully qualified type key.
+            Serialized definition that contains the type key.
         *args : object
             Additional positional arguments for reconstruction, for example coupling endpoints.
         **kwargs : object
