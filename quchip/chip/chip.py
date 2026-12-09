@@ -214,6 +214,41 @@ def selected_algebra_for(chip_backend: "OperatorAlgebra | None") -> "OperatorAlg
     return selected_default_backend()
 
 
+def result_algebra(chip: "Chip") -> "OperatorAlgebra | None":
+    """Return the algebra of the solver objects that the result of a kernel call on *chip* builds later.
+
+    It is what :func:`selected_algebra` returns outside the scope of that
+    call. None stands for the default backend, which :func:`default_solver`
+    loads when the result builds its first operator or ket.
+
+    Parameters
+    ----------
+    chip : Chip
+        Chip of the call.
+    """
+    from quchip.algebra.context import caller_scoped_algebra
+    from quchip.backend import selected_default_backend
+
+    override = caller_scoped_algebra()
+    if override is not None:
+        return override
+    return selected_default_backend() if chip._backend is None else chip._backend
+
+
+def default_solver_name() -> str:
+    """Return the class name of what :func:`default_solver` returns, without loading a solver library."""
+    import importlib.util
+    import sys
+
+    from quchip.backend import selected_default_backend
+
+    selected = selected_default_backend()
+    if selected is not None:
+        return type(selected).__name__
+    installed = sys.modules.get("qutip") is not None or importlib.util.find_spec("qutip") is not None
+    return "QuTiPBackend" if installed else "ArrayAlgebra"
+
+
 def default_solver() -> "OperatorAlgebra":
     """Return the algebra of a call for which :func:`selected_algebra` returns None.
 
@@ -1724,6 +1759,7 @@ class Chip:
         equipment = self._control_equipment
         lines = () if equipment is None else equipment.lines
         signal_chain = () if equipment is None else equipment.signal_chain
+        selected = selected_algebra(self)
         return MappingProxyType(
             {
                 "devices": tuple(
@@ -1768,7 +1804,7 @@ class Chip:
                 "frame": self._frame_spec,
                 "approximation": type(self._approximation).__name__,
                 "space": self._space,
-                "backend": type(self.backend).__name__,
+                "backend": default_solver_name() if selected is None else type(selected).__name__,
             }
         )
 
@@ -1832,7 +1868,8 @@ class Chip:
         from quchip.engine.routes import require_workflow
 
         require_workflow(self, "partition()")
-        return partition_chip(self)
+        with kernel_scope():
+            return partition_chip(self)
 
     def status(self) -> None:
         """Print a short diagnostic dashboard for the chip."""

@@ -44,6 +44,7 @@ import numpy as np
 from scipy.special import erfc as _scipy_erfc
 from scipy.stats import poisson
 
+from quchip.algebra.context import kernel_scope
 from quchip.analysis.vna import _PortTransfers, _resolve_exposure
 from quchip.devices.base import BaseDevice
 from quchip.engine.linear_response import response_poles, try_build_weak_probe_problem
@@ -278,8 +279,10 @@ def analyze_dispersive_readout(
     frequencies = [chip.transition_frequency(resonator_device, 0, 1, when={qubit_device: j}) for j in range(levels)]
     xp: Any = concrete_array_module(frequencies)
     frequencies = xp.stack([xp.asarray(value) for value in frequencies])
-    kappa, kappa_detected = _resonator_linewidths(chip, resonator_device.label, frequencies[0],
-                                                  frequencies[0] - delta_r, output)
+    # The linewidths are numbers, so the weak-probe model builds on the array kernel.
+    with kernel_scope():
+        kappa, kappa_detected = _resonator_linewidths(chip, resonator_device.label, frequencies[0],
+                                                      frequencies[0] - delta_r, output)
 
     given = (frequencies, kappa, kappa_detected, tau, n_photons, eps, delta_r, efficiency)
     xp = concrete_array_module(*(value for value in given if value is not None))
@@ -394,7 +397,7 @@ def _nonlinearity(chip: "Chip", qubit: str, resonator: str, photons: Any, kappa:
     shared = max(ranges[0][1], ranges[1][1])
     tops = [shared, shared, *(high for _, high in ranges[2:])]
     index, _ = chip.resolve_device_index(resonator)
-    dimension = chip._resolve().dims[index]
+    dimension = chip.resolve().dims[index]
     # The upper state |j, n+1> mixes down to |0, n+j+1>, which the resonator must hold.
     needed = max(top + level + 2 for level, top in enumerate(tops))
     if dimension < needed:
