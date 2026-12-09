@@ -507,10 +507,10 @@ class ExcitationStructure:
         """Changes of ``N`` of each collapse channel, ports included."""
         chip, labels = self._chip, tuple(device.label for device in self._chip.devices)
         found = []
-        for operator, _rate, support, source, name, *_ in chip._collapse_contributions_with_owners(self._bases):
-            support_labels = tuple(labels[index] for index in support) or labels
-            changes = authored_excitation_changes(operator, support_labels, chip.backend, self._bases)
-            found.append(ExcitationTerm(f"{source}.{name}", "channel", changes))
+        for contribution in chip.collapse_records(self._bases):
+            support_labels = tuple(labels[index] for index in contribution.support) or labels
+            changes = authored_excitation_changes(contribution.operator, support_labels, chip.backend, self._bases)
+            found.append(ExcitationTerm(f"{contribution.source_label}.{contribution.channel_name}", "channel", changes))
         return tuple(found)
 
     @cached_property

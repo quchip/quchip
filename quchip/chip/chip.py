@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import warnings
 from collections import Counter
+from dataclasses import replace
 from math import prod
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, overload
@@ -34,6 +35,7 @@ from quchip.chip.states import _DEFAULT_LEVEL_SYMBOLS
 from quchip.control.drive import BaseDrive, CouplingDrive
 from quchip.control.equipment import ControlEquipment
 from quchip.control.signal import Crosstalk, SignalTransform
+from quchip.declarative.dissipation import CollapseContribution
 from quchip.declarative.expr import PhysicsExpr
 from quchip.devices.base import BaseDevice
 from quchip.engine.dressing import DressedResult
@@ -642,25 +644,33 @@ class Chip:
             Captured basis records, or ``None`` to resolve them.
         """
         return [
-            (operator, rate, support, source, channel, parameter_paths)
-            for operator, rate, support, source, channel, parameter_paths, _owner in (
-                self._collapse_contributions_with_owners(bases)
-            )
+            (c.operator, c.rate, c.support, c.source_label, c.channel_name, c.parameter_paths)
+            for c in self.collapse_records(bases)
         ]
 
-    def _collapse_contributions_with_owners(
+    def collapse_records(
         self,
         bases: Mapping[str, Any] | None = None,
         owners: Sequence[Any] | None = None,
-    ) -> list[tuple[Operator, Any, tuple[int, ...], str, str, tuple[str, ...], Any]]:
-        """Return collapse contributions with exact component ownership for assembly.
+    ) -> list[CollapseContribution]:
+        """Return every collapse channel on the chip as a record that names its owner.
 
-        ``owners`` limits the result to the channels of those components.
+        Each :class:`~quchip.declarative.dissipation.CollapseContribution`
+        holds the operator, the rate in 1/ns, the support, the owner's label,
+        the channel name, the parameter paths and the component that defines
+        the channel. :meth:`collapse_contributions` returns the same channels
+        as tuples without the owner.
+
+        Parameters
+        ----------
+        bases : mapping or None, default=None
+            Captured basis records, or ``None`` to resolve them.
+        owners : sequence or None, default=None
+            Components whose channels the result holds, or ``None`` for every
+            component.
         """
         backend = self.backend
-        out: list[
-            tuple[Operator, Any, tuple[int, ...], str, str, tuple[str, ...], Any]
-        ] = []
+        out: list[CollapseContribution] = []
         wanted = None if owners is None else {id(owner) for owner in owners}
 
         def skip(owner: Any) -> bool:
@@ -671,7 +681,7 @@ class Chip:
                 if skip(dev):
                     continue
                 out.extend(
-                    (
+                    CollapseContribution(
                         channel.operator,
                         channel.rate,
                         (i,),
@@ -692,7 +702,7 @@ class Chip:
                     device = self._devices[idx]
                     for channel, parameter_paths in line._collapse_channels_with_paths(device):
                         out.append(
-                            (
+                            CollapseContribution(
                                 channel.operator,
                                 channel.rate,
                                 (idx,),
@@ -709,7 +719,7 @@ class Chip:
                 idx_b = self._label_to_index[coupling.device_b_label]
                 for channel, parameter_paths in coupling._collapse_channels_with_paths():
                     out.append(
-                        (
+                        CollapseContribution(
                             channel.operator,
                             channel.rate,
                             (idx_a, idx_b),
@@ -724,15 +734,15 @@ class Chip:
                     continue
                 support = tuple(self._label_to_index[label] for label in terms.labels)
                 for channel in terms.channels:
-                    out.append((terms.channel_expression(channel), channel.rate, support,
-                                terms.label, channel.name, (), terms))
+                    out.append(CollapseContribution(terms.channel_expression(channel), channel.rate, support,
+                                                    terms.label, channel.name, (), terms))
             for port in self.ports:
                 if skip(port):
                     continue
                 support = tuple(self._label_to_index[label] for label in port.resolve_targets(self))
                 for channel, parameter_paths in port._collapse_channels_with_paths(self):
                     out.append(
-                        (
+                        CollapseContribution(
                             channel.operator,
                             channel.rate,
                             support,
@@ -747,16 +757,21 @@ class Chip:
 
             projected = []
             labels = tuple(device.label for device in self.devices)
-            for operator, rate, support, source, channel_name, paths, owner in out:
+            for contribution in out:
+                owner = contribution.owner
                 if not isinstance(owner, EffectiveTerms):
+                    support = contribution.support
                     operator_labels = tuple(labels[index] for index in support) if support else labels
                     owner_key = f"port:{owner.label}" if isinstance(owner, Port) else None
-                    retained = retained_operator(self, operator, operator_labels, backend, owner_key,
+                    retained = retained_operator(self, contribution.operator, operator_labels, backend, owner_key,
                                                  bases=bases, local_bases=bases)
                     if retained is not None:
-                        operator = retained
-                        support = tuple(self._label_to_index[label] for label in retained.labels)
-                projected.append((operator, rate, support, source, channel_name, paths, owner))
+                        contribution = replace(
+                            contribution,
+                            operator=retained,
+                            support=tuple(self._label_to_index[label] for label in retained.labels),
+                        )
+                projected.append(contribution)
             return projected
         return out
 

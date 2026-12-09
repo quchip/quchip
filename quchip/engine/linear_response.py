@@ -384,7 +384,9 @@ def _sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorR
     hidden_keys: list[str] = []
     occurrences: dict[str, int] = {}
     conserving_indices = []
-    for operator, rate, support, source, name, _paths, owner in sectors.contributions:
+    for contribution in sectors.contributions:
+        operator, rate, support = contribution.operator, contribution.rate, contribution.support
+        source, name, owner = contribution.source_label, contribution.channel_name, contribution.owner
         operator_labels = tuple(labels[index] for index in support) if support else labels
         changes = authored_excitation_changes(operator, operator_labels, backend, sectors.bases)
         if maybe_concrete_scalar(_scalar_value(rate, backend)) != 0.0:
@@ -500,11 +502,11 @@ def _build_linear_response_problem(
         hamiltonian = hamiltonian + (product - xp.conj(xp.swapaxes(product, -1, -2))) / (2j)
 
     hidden_couplings: list[Any] = []
-    for operator, rate, _support, _source, _channel, _paths, owner in chip._collapse_contributions_with_owners():
-        if isinstance(owner, Port):
+    for contribution in chip.collapse_records():
+        if isinstance(contribution.owner, Port):
             continue
-        vector = _linear_operator_vector(operator, mode_index, backend)
-        resolved_rate = _scalar_value(rate, backend)
+        vector = _linear_operator_vector(contribution.operator, mode_index, backend)
+        resolved_rate = _scalar_value(contribution.rate, backend)
         hidden_couplings.append(xp.sqrt(xp.asarray(resolved_rate)) * vector)
 
     couplings = (
