@@ -13,7 +13,8 @@ import qutip
 from qutip_qip.compiler import GateCompiler
 from qutip_qip.device import ModelProcessor
 
-from quchip.backend import _backend_context, _coerce_backend
+from quchip.algebra import algebra_context
+from quchip.backend import coerce_backend
 from quchip.engine.problem import build_solve_problem
 from quchip.gateset.gateset import DEFAULT_OPTIONS, _chip_fingerprint
 from quchip.results.propagator import _frame_phases, solver_levels
@@ -227,7 +228,7 @@ class ChipProcessor(ModelProcessor):
         schedule = compiler.schedule
         # A circuit of virtual gates takes no time; its Hamiltonian is the static one.
         stop = compiler.duration if compiler.duration > 0 else 1.0
-        with _backend_context(_coerce_backend("qutip")):
+        with algebra_context(coerce_backend("qutip")):
             problem = build_solve_problem(schedule._chip, schedule._materialize_drive_ops(), [0.0, stop],
                                           states="final", frame=self.pulse_gateset.frame, _product_space=True)
         backend = problem.backend

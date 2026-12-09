@@ -2033,9 +2033,10 @@ class QuantumSequence:
 
         if backend is None:
             return nullcontext()
-        from quchip.backend import _backend_context, _coerce_backend
+        from quchip.algebra import algebra_context
+        from quchip.backend import coerce_backend
 
-        return _backend_context(_coerce_backend(backend))
+        return algebra_context(coerce_backend(backend))
 
     def clone(self) -> "QuantumSequence":
         """Return an independently editable model and pulse schedule."""

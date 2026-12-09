@@ -36,7 +36,8 @@ from typing import Any, Literal, Mapping, Sequence
 
 import numpy as np
 
-from quchip.backend import Backend, SolverResult, _backend_context
+from quchip.algebra import algebra_context
+from quchip.backend import Backend, SolverResult
 from quchip.chip.chip import Chip
 from quchip.declarative.expr import as_operator_expr, materialize_expr
 from quchip.devices.base import BaseDevice
@@ -62,7 +63,7 @@ def prepare_local_op(
     backend: Any,
 ) -> Any:
     """Return one observable in the resolved local solver basis."""
-    with _backend_context(backend):
+    with algebra_context(backend):
         default_pauli = {"X": "sigma_x", "Y": "sigma_y", "Z": "sigma_z"}.get(spec) if isinstance(spec, str) else None
         if (
             default_pauli is not None

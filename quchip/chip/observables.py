@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from quchip.backend import _backend_context
+from quchip.algebra import algebra_context
 from quchip.devices.base import BaseDevice
 
 if TYPE_CHECKING:
@@ -73,7 +73,7 @@ def observable(chip: "Chip", device: str | BaseDevice, op: str | Any) -> Any:
 
     idx, dev = chip.resolve_device_index(device)
     basis = chip.resolve().bases[dev.label]
-    with _backend_context(chip.backend):
+    with algebra_context(chip.backend):
         local_op = prepare_local_op(dev, op, basis, chip.backend)
     return chip.backend.embed(local_op, idx, chip.dims)
 
