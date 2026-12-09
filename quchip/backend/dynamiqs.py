@@ -47,6 +47,7 @@ import jax.tree_util as jtu  # noqa: E402
 from quchip.utils.memory import dense_bytes, require_memory
 from quchip.backend._response import coherence_response, linear_response, stationary_condition_number
 from quchip.utils.jax_utils import contains_tracer
+from quchip.utils.deprecation import warn_renamed
 from quchip.utils.values import DeferredValue
 from quchip.backend._dims import (  # noqa: E402
     _embed_array,
@@ -645,6 +646,7 @@ class DynamiqsBackend(Backend):
         return jnp.asarray(dq.expect(op, stacked_states))
 
     def ptrace_over_time(self, stacked_states: Any, keep: int | list[int], dims: list[int]) -> Any:
+        warn_renamed("Backend.ptrace_over_time()", "Backend.ptrace() on each saved state", removal="0.7.0")
         keep_arg = tuple(keep) if isinstance(keep, list) else keep
         reduced = dq.ptrace(stacked_states, keep_arg, dims=tuple(dims))
         return jnp.asarray(reduced.to_jax(), dtype=jnp.complex128)

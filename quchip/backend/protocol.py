@@ -53,6 +53,7 @@ from quchip.backend.containers import (
     SteadyStateSolverResult,
     VmappedBatch,
 )
+from quchip.utils.deprecation import warn_renamed
 
 if TYPE_CHECKING:
     from quchip.engine.ir import (
@@ -449,11 +450,15 @@ class Backend(ABC):
     def eigenstates(self, op: Operator) -> tuple[Any, Any]:
         r"""Return ``(eigenvalues, eigenstates)`` of a Hermitian operator, ascending.
 
+        Deprecated: quchip 0.7.0 removes this method. Call
+        :meth:`eigensystem_data`, whose result holds both.
+
         Parameters
         ----------
         op : Operator
             Hermitian operator to diagonalize.
         """
+        warn_renamed("Backend.eigenstates()", "Backend.eigensystem_data()", removal="0.7.0")
         data = self.eigensystem_data(op)
         return data.eigenvalues, data.eigenstates
 
@@ -686,6 +691,9 @@ class Backend(ABC):
 
         Accepts a ket or DM trajectory and uses no per-point Python loop.
 
+        Deprecated: quchip 0.7.0 removes this method. Call :meth:`ptrace` on
+        each saved state.
+
         Parameters
         ----------
         stacked_states : array_like
@@ -695,6 +703,7 @@ class Backend(ABC):
         dims : list of int
             Full tensor-product dimensions before tracing.
         """
+        warn_renamed("Backend.ptrace_over_time()", "Backend.ptrace() on each saved state", removal="0.7.0")
         if isinstance(keep, int):
             keep = [keep]
         rho = np.asarray(stacked_states, dtype=complex)

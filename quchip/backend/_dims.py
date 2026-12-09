@@ -16,6 +16,8 @@ from typing import Any, Sequence
 
 import numpy as np
 
+from quchip.utils.deprecation import warn_unused
+
 
 def validate_two_body_indices(index_a: int, index_b: int, dims: Sequence[int]) -> None:
     r"""Raise ``ValueError`` when two-body device indices are equal or out of range.
@@ -40,6 +42,9 @@ def compute_two_body_permutation(
 ) -> tuple[list[int], list[int]]:
     """Compute permutations moving two subsystems to the front of a tensor product.
 
+    Deprecated: quchip uses this helper nowhere, and quchip 0.7.0 removes it
+    without a replacement.
+
     Returns ``(order, inverse)`` where *order* lists the original subsystem
     positions in their reordered layout (the two target subsystems first, in
     ascending index order, followed by spectators) and *inverse* maps each
@@ -53,12 +58,8 @@ def compute_two_body_permutation(
         Subsystem dimensions of the full tensor product. Only ``len(dims)``
         is read.
 
-    Examples
-    --------
-    >>> from quchip.backend._dims import compute_two_body_permutation
-    >>> compute_two_body_permutation(2, 0, [2, 2, 2, 2])
-    ([0, 2, 1, 3], [0, 2, 1, 3])
     """
+    warn_unused("quchip.backend.compute_two_body_permutation()", removal="0.7.0")
     first, second = sorted((idx_a, idx_b))
     n = len(dims)
     order = [first, second] + [i for i in range(n) if i not in (first, second)]

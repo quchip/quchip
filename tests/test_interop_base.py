@@ -78,9 +78,6 @@ def test_duplicate_source_raises():
 
 def test_invalid_export_declaration_leaves_no_ghost_import_registration():
     """A class with a valid source but an invalid export declaration registers neither side."""
-    from quchip.interop.base import registered_mappings
-
-    ghost_source = "fakemod.GhostSource"
     with pytest.raises(TypeError, match="target"):
         # source alone would register on the import side if validated non-atomically.
         class GhostMapping(ModelMapping):
@@ -89,4 +86,27 @@ def test_invalid_export_declaration_leaves_no_ghost_import_registration():
             def export_model(self, device, **opts):
                 return None  # no 'target' set: export declaration is invalid
 
-    assert ghost_source not in registered_mappings()
+    # The rejected class left the source free, so a valid mapping can take it.
+    class ValidMapping(ModelMapping):
+        source = "fakemod.GhostSource"
+
+        def import_model(self, obj, **opts):
+            return "valid"
+
+
+def test_registered_mappings_warns_and_returns_a_copy_of_the_import_registry():
+    """registered_mappings warns with its removal release and returns a dict that does not alias the registry."""
+    from quchip.interop.base import registered_mappings
+
+    class ListedMapping(ModelMapping):
+        source = "fakemod.ListedSource"
+
+        def import_model(self, obj, **opts):
+            return "listed"
+
+    with pytest.warns(DeprecationWarning, match=r"registered_mappings\(\).*no replacement.*quchip 0\.7\.0"):
+        mappings = registered_mappings()
+    assert mappings["fakemod.ListedSource"] is ListedMapping
+    mappings.clear()
+    with pytest.warns(DeprecationWarning):
+        assert registered_mappings()["fakemod.ListedSource"] is ListedMapping
