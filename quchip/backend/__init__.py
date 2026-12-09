@@ -135,9 +135,16 @@ def get_default_backend() -> Backend:
     if isinstance(override, Backend):
         return override
 
-    global _default_backend
     if _default_backend is None:
-        _default_backend = coerce_backend("qutip")
+        return coerce_backend("qutip")
+    return _default_backend
+
+
+def selected_default_backend() -> Backend | None:
+    """Return the backend that :func:`set_default_backend` selected, or None when it selected none.
+
+    Unlike :func:`get_default_backend`, this function loads no solver library.
+    """
     return _default_backend
 
 

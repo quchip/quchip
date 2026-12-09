@@ -191,6 +191,26 @@ def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
     )
 
 
+def resolution_on(resolution: _SystemResolution, algebra: OperatorAlgebra) -> _SystemResolution:
+    """Return a resolution whose local Hamiltonians are operators of *algebra*.
+
+    The basis records, the retained space, the compiled network and the
+    excitation records hold arrays and no native operator, so both
+    resolutions share them.
+
+    Parameters
+    ----------
+    resolution : object
+        Result of :func:`resolve_system` on any algebra.
+    algebra : OperatorAlgebra
+        Algebra of the calculation that reads the local Hamiltonians.
+    """
+    hamiltonians = tuple(algebra.coerce_operator(local) for local in resolution.hamiltonians)
+    if all(new is old for new, old in zip(hamiltonians, resolution.hamiltonians, strict=True)):
+        return resolution
+    return replace(resolution, hamiltonians=hamiltonians)
+
+
 def prepare_engine_assembly(
     chip: "Chip",
     frame_spec: Any,
@@ -667,12 +687,14 @@ def _collect_collapse_terms(
     resolution: _SystemResolution,
     *,
     check_frames: bool = True,
+    owners: Sequence[Any] | None = None,
 ) -> tuple[tuple[CollapseTerm, ...], tuple[tuple[str, ...], ...]]:
     """Canonicalize every collapse channel and attach accessible-port metadata.
 
     ``check_frames=False`` skips the frame check of channels that a solve
     without dissipation leaves out. Ports keep their check, because the port
-    network composes their frame frequencies.
+    network composes their frame frequencies. ``owners`` limits the channels
+    to those of the given components, and no other rate is read.
     """
     labels = tuple(device.label for device in chip.devices)
     terms: list[CollapseTerm] = []
@@ -680,7 +702,7 @@ def _collect_collapse_terms(
     ports_by_id = {id(port): port for port in chip.ports}
     port_counts = dict.fromkeys(ports_by_id, 0)
     with algebra_context(backend):
-        for contribution in chip.collapse_records(resolution.bases):
+        for contribution in chip.collapse_records(resolution.bases, owners):
             operator, rate, support = contribution.operator, contribution.rate, contribution.support
             source, channel = contribution.source_label, contribution.channel_name
             parameter_paths, owner = contribution.parameter_paths, contribution.owner
@@ -752,7 +774,8 @@ def _collect_collapse_terms(
             terms.append(term)
             if port is not None:
                 port_counts[id(port)] += 1
-    assert all(port_counts[id(port)] == 1 for port in chip.ports), "each port resolves to one collapse term"
+    wanted = chip.ports if owners is None else [port for port in chip.ports if any(port is owner for owner in owners)]
+    assert all(port_counts[id(port)] == 1 for port in wanted), "each port resolves to one collapse term"
     return tuple(terms), tuple(supports)
 
 
@@ -775,7 +798,7 @@ def _compact_network_hamiltonian(chip: "Chip", resolution: _SystemResolution, ba
     wanted = {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}
     ports: dict[str, tuple[Any, tuple[int, ...]]] = {}
     with algebra_context(backend):
-        for contribution in chip.collapse_records(resolution.bases):
+        for contribution in chip.collapse_records(resolution.bases, [p for p in chip.ports if p.label in wanted]):
             operator, rate, support = contribution.operator, contribution.rate, contribution.support
             owner = contribution.owner
             if not isinstance(owner, Port) or owner.label not in wanted:
@@ -805,6 +828,33 @@ def _compact_network_hamiltonian(chip: "Chip", resolution: _SystemResolution, ba
         else:
             total = total.at[rows, columns].add(values)
     return total
+
+
+def _static_network_terms(
+    chip: "Chip",
+    resolved_frame: "ResolvedFrame",
+    backend: OperatorAlgebra,
+    resolution: _SystemResolution,
+) -> tuple[StaticTerm, ...]:
+    """Return the Hamiltonian term that the port network generates, without the other channels.
+
+    A connection between ports generates a coherent term from their
+    operators: a cascade of two ports, or a feedback loop of one. A static
+    model needs this term and no collapse channel, so this function resolves
+    only the ports of the generated pairs and reads no other loss rate.
+    """
+    network = chip.port_network
+    pairs = () if resolution.network is None else resolution.network.generated_pairs
+    if network is None or not pairs:
+        return ()
+    wanted = {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}
+    collapse_terms, _ = _collect_collapse_terms(
+        chip, resolved_frame, backend, resolution, owners=[port for port in chip.ports if port.label in wanted])
+    channels = ResolvedSLH.from_terms(static_terms=(), dynamic_terms=(), collapse_terms=collapse_terms).channels
+    operators = {channel.collapse.label: channel.coupling for channel in channels}
+    generated = network._materialize_generated_hamiltonian(
+        pairs, operators, _compact_network_hamiltonian(chip, resolution, backend))
+    return () if generated is None else (StaticTerm(operator=generated, origin="network"),)
 
 
 def _concrete_port_resolution(
@@ -2181,15 +2231,22 @@ def _resolved_dressing_context(
     resolution: _SystemResolution,
 ) -> _ResolvedDressingContext:
     """Freeze assembly-time basis references for ``EngineResult.dress()``."""
+    import weakref
+
+    from quchip.algebra.array import ArrayAlgebra
     from quchip.engine.dressing import BareProductReference
 
+    backend = chip.backend
+    owner = weakref.ref(chip) if isinstance(backend, ArrayAlgebra) else None
     if resolution.space is not None:
-        return _ResolvedDressingContext(backend=chip.backend, reference=BareProductReference(resolution.operator_dims))
+        return _ResolvedDressingContext(backend=backend, reference=BareProductReference(resolution.operator_dims),
+                                        chip=owner)
     return _ResolvedDressingContext(
-        backend=chip.backend,
+        backend=backend,
         reference=BareProductReference(dims=tuple(resolution.dims), local_vectors=tuple(
             resolution.bases[device.label].energy_to_solver()
             for device in chip.devices)),
+        chip=owner,
     )
 
 
@@ -2203,6 +2260,7 @@ def compile_hamiltonian_template(
     _base_result: EngineResult | None = None,
     _advisories: list[str] | None = None,
     _check_collapse_frames: bool = True,
+    _static_only: bool = False,
 ) -> HamiltonianTemplate:
     """Compile the invariant Hamiltonian skeleton (H₀, couplings, pre-embedded drive bands).
 
@@ -2303,19 +2361,25 @@ def compile_hamiltonian_template(
         for term in invariant_dynamic_terms
     )
 
-    collapse_terms, collapse_supports = _collect_collapse_terms(
-        chip,
-        resolved_frame,
-        backend,
-        resolution,
-        check_frames=_check_collapse_frames,
-    )
+    collapse_terms: tuple[CollapseTerm, ...] = ()
+    collapse_supports: tuple[tuple[str, ...], ...] = ()
+    if _static_only:
+        # A static model has no collapse channel. It keeps the term that connected ports generate.
+        static_terms = (*static_terms, *_static_network_terms(chip, resolved_frame, backend, resolution))
+    else:
+        collapse_terms, collapse_supports = _collect_collapse_terms(
+            chip,
+            resolved_frame,
+            backend,
+            resolution,
+            check_frames=_check_collapse_frames,
+        )
     slh = ResolvedSLH.from_terms(
         static_terms=static_terms,
         dynamic_terms=simplified_invariant,
         collapse_terms=collapse_terms,
     )
-    if chip.port_network is not None:
+    if chip.port_network is not None and not _static_only:
         slh = chip.port_network.resolve(slh, _compiled=resolution.network,
                                         _generated=_compact_network_hamiltonian(chip, resolution, backend))
     channel_supports = list(collapse_supports)
@@ -2455,6 +2519,7 @@ def build_engine_result(
     _base_result: EngineResult | None = None,
     _advisories: list[str] | None = None,
     _check_collapse_frames: bool = True,
+    _static_only: bool = False,
 ) -> EngineResult:
     """Compile the template and instantiate one engine-result variant.
 
@@ -2489,6 +2554,7 @@ def build_engine_result(
         _base_result=_base_result,
         _advisories=_advisories,
         _check_collapse_frames=_check_collapse_frames,
+        _static_only=_static_only,
     )
     return instantiate_engine_result(template, drive_ops, chip)
 
@@ -2501,6 +2567,13 @@ def build_static_analysis_result(
     _advisories: list[str] | None = None,
 ) -> EngineResult:
     """Resolve the chip in the lab frame and retain only its static model.
+
+    The model holds the static Hamiltonian terms and no collapse channel. Of
+    the loss rates it reads only those of the ports that a cascade or a
+    feedback loop of the port network connects, because those connections
+    generate a Hamiltonian term. Inside
+    ``algebra_context(array_kernel())``, the model is built on the array
+    kernel.
 
     Parameters
     ----------
@@ -2522,6 +2595,7 @@ def build_static_analysis_result(
         approximation=approximation,
         _local_resolution=_local_resolution,
         _advisories=_advisories,
+        _static_only=True,
     )
     metadata = {key: value for key, value in result.metadata.items() if key in {"frame", "spectral_bound_ghz"}}
     return replace(

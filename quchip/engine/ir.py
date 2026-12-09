@@ -1188,6 +1188,9 @@ class _ResolvedDressingContext:
 
     backend: Any = field(repr=False, compare=False)
     reference: BareProductReference = field(repr=False, compare=False)
+    # Weak reference to the chip of a static model that the array kernel built. Such a model serves
+    # every backend of its chip, so ``dress()`` asks the chip which backend the call selects.
+    chip: Any = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)

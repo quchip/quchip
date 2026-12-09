@@ -48,13 +48,26 @@ _QUERIES = {
 }
 
 
-@pytest.mark.parametrize("query", _QUERIES)
+@pytest.mark.parametrize("query", ["vna", "pulse"])
 @pytest.mark.parametrize("transform", [jax.grad, jax.jit], ids=["grad", "jit"])
 def test_qutip_traced_queries_name_supported_backend(query, transform):
-    """Traced device frequencies receive the backend remedy on each public route."""
+    """Traced device frequencies receive the backend remedy on each route that runs a QuTiP solve."""
     chip = _chip("qutip")
     with pytest.raises(ValueError, match="JAX tracing requires backend='dynamiqs'.*'qutip'"):
         transform(lambda frequency: _QUERIES[query](chip.with_params({"q.freq": frequency})))(5.0)
+
+
+@pytest.mark.parametrize("query", ["frequency", "dispersive_shift"])
+def test_qutip_chip_differentiates_static_queries(query):
+    """A static query of a QuTiP chip takes a JAX gradient that equals a central difference."""
+    chip = _chip("qutip")
+
+    def evaluate(frequency):
+        return _QUERIES[query](chip.with_params({"q.freq": frequency}))
+
+    step = 1e-4
+    difference = (evaluate(5.0 + step) - evaluate(5.0 - step)) / (2 * step)
+    np.testing.assert_allclose(jax.grad(evaluate)(5.0), difference, rtol=2e-5, atol=1e-9)
 
 
 @pytest.mark.parametrize("parameter,value,error", [("qr.g", 0.06, ValueError), ("q.T1", 2000.0, RuntimeError)])
@@ -65,14 +78,15 @@ def test_qutip_traced_coupling_and_loss_name_supported_backend(parameter, value,
         jax.grad(lambda bound: _population(chip.with_params({parameter: bound})))(value)
 
 
-def test_qutip_traced_eigenbasis_names_supported_backend():
-    """Traced projected matrices receive the same remedy as native-basis scalars."""
+def test_qutip_chip_differentiates_an_eigenbasis_frequency():
+    """The dressed frequency of a QuTiP chip with a projected device takes a JAX gradient."""
     def frequency(josephson_energy):
         qubit = ChargeBasisTransmon(E_C=0.25, E_J=josephson_energy, num_basis=7, levels=3, label="q")
         return Chip([qubit], backend="qutip").freq("q")
 
-    with pytest.raises(ValueError, match="JAX tracing requires backend='dynamiqs'.*'qutip'"):
-        jax.grad(frequency)(12.5)
+    step = 1e-4
+    difference = (frequency(12.5 + step) - frequency(12.5 - step)) / (2 * step)
+    np.testing.assert_allclose(jax.grad(frequency)(12.5), difference, rtol=1e-6)
 
 
 @pytest.mark.unit
