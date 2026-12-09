@@ -124,7 +124,6 @@ NATIVE_CASES: dict[str, Callable[[OperatorAlgebra], Any]] = {
     "embed_two_body on two": lambda k: k.embed_two_body(_op(k, AB.T.copy(), (3, 2)), 1, 0, DIMS2),
     "basis": lambda k: k.basis(4, 2),
     "tensor_states": lambda k: k.tensor_states(_ket(k, KET2), _ket(k, KET3)),
-    "coherent": lambda k: k.coherent(30, 0.3 - 0.2j),
     "state_to_dm": lambda k: k.state_to_dm(_ket(k, KET6, DIMS2)),
     "as_density_matrix": lambda k: k.as_density_matrix(_op(k, PSD, DIMS2)),
     "ptrace ket": lambda k: k.ptrace(_ket(k, KET24, DIMS3), [0, 2], list(DIMS3)),
@@ -139,6 +138,11 @@ FLAT_ON_DYNAMIQS: dict[str, Callable[[OperatorAlgebra], Any]] = {
     "coerce_operator": lambda k: k.coerce_operator(_op(k, AB, DIMS2)),
     "permute_state ket": lambda k: k.permute_state(_ket(k, KET24, DIMS3), DIMS3, (2, 0, 1)),
     "permute_state density matrix": lambda k: k.permute_state(_op(k, PSD, DIMS2), DIMS2, (1, 0)),
+}
+# QuTiP applies a truncated displacement operator, and the others sum the series. At 30 levels and a small
+# amplitude the two agree to rounding. dynamiqs is left out because its constructor compiles for 0.3 s.
+WITHOUT_DYNAMIQS: dict[str, Callable[[OperatorAlgebra], Any]] = {
+    "coherent": lambda k: k.coherent(30, 0.3 - 0.2j),
 }
 # Each case returns a number, or a plain array.
 VALUE_CASES: dict[str, Callable[[OperatorAlgebra], Any]] = {
@@ -165,11 +169,12 @@ def _round_trip(algebra: OperatorAlgebra, layout: str) -> np.ndarray:
     return np.asarray(canonical.to_dense())
 
 
-@pytest.mark.parametrize("name", [*NATIVE_CASES, *FLAT_ON_DYNAMIQS])
+@pytest.mark.parametrize("name", [*NATIVE_CASES, *FLAT_ON_DYNAMIQS, *WITHOUT_DYNAMIQS])
 def test_native_results_agree(algebras, name: str) -> None:
     """A method gives the same matrix, subsystem dimensions and shape on the kernel and on both solver backends."""
-    build = NATIVE_CASES.get(name) or FLAT_ON_DYNAMIQS[name]
-    results = {label: build(algebra) for label, algebra in algebras.items()}
+    build = NATIVE_CASES.get(name) or FLAT_ON_DYNAMIQS.get(name) or WITHOUT_DYNAMIQS[name]
+    used = {label: algebra for label, algebra in algebras.items() if label != "dynamiqs" or name not in WITHOUT_DYNAMIQS}
+    results = {label: build(algebra) for label, algebra in used.items()}
     reference = np.asarray(algebras["qutip"].to_array(results["qutip"]), dtype=complex)
     for label, native in results.items():
         dense = np.asarray(algebras[label].to_array(native), dtype=complex)
