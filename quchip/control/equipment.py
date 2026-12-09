@@ -17,7 +17,7 @@ from quchip.utils.jax_utils import (
 )
 
 
-class CrosstalkMatrix(SignalTransform, serializable=True):
+class CrosstalkMatrix(SignalTransform, serializable=True, type_key="quchip.control.equipment.CrosstalkMatrix"):
     """Dense crosstalk transform and its matrix form in control-line order.
 
     Attributes

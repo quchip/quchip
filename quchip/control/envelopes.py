@@ -255,7 +255,7 @@ def _gaussian_sampling_times(duration: Any, sigmas: Any, xp: Any) -> Any:
                            xp.asarray([duration])))
 
 
-class Gaussian(Envelope):
+class Gaussian(Envelope, type_key="quchip.control.envelopes.Gaussian"):
     r"""Centered Gaussian pulse.
 
     .. math::
@@ -322,7 +322,7 @@ class Gaussian(Envelope):
         )
 
 
-class GaussianDRAG(Envelope):
+class GaussianDRAG(Envelope, type_key="quchip.control.envelopes.GaussianDRAG"):
     r"""Gaussian pulse with a derivative quadrature.
 
     .. math::
@@ -381,7 +381,7 @@ class GaussianDRAG(Envelope):
         return xp.asarray(in_phase + 1j * self.beta * derivative, dtype=complex)
 
 
-class GaussianEdge(Envelope):
+class GaussianEdge(Envelope, type_key="quchip.control.envelopes.GaussianEdge"):
     r"""Flat-top pulse with Gaussian ramp-up and ramp-down edges.
 
     Each edge is a Gaussian of width :math:`\sigma = \tau_e / (2 N_\sigma)`
@@ -458,7 +458,7 @@ class GaussianEdge(Envelope):
         return xp.asarray(out, dtype=complex)
 
 
-class SquareWithGaussianEdges(Envelope):
+class SquareWithGaussianEdges(Envelope, type_key="quchip.control.envelopes.SquareWithGaussianEdges"):
     r"""Flat-top pulse with Gaussian ramp-up and ramp-down edges.
 
     Each ramp has duration :math:`\tau_e = f_e \cdot \tau` with :math:`f_e` =
@@ -505,7 +505,7 @@ class SquareWithGaussianEdges(Envelope):
     value = GaussianEdge.value  # type: ignore[assignment]
 
 
-class LinearRamp(Envelope):
+class LinearRamp(Envelope, type_key="quchip.control.envelopes.LinearRamp"):
     r"""Linearly rising ramp that holds at peak amplitude.
 
     The envelope rises linearly from 0 to ``amplitude`` over the first
@@ -590,7 +590,7 @@ class LinearRamp(Envelope):
         )
 
 
-class Square(Envelope):
+class Square(Envelope, type_key="quchip.control.envelopes.Square"):
     r"""Constant-amplitude pulse.
 
     .. math::
@@ -629,7 +629,12 @@ class Square(Envelope):
         return xp.ones_like(t, dtype=complex) * self.amplitude
 
 
-class CosineEnvelope(Envelope):
+class CosineEnvelope(
+    Envelope,
+    type_key="quchip.control.envelopes.CosineEnvelope",
+    # quchip 0.4 saved this envelope under its former extensions module.
+    type_aliases=("quchip.extensions.envelopes.CosineEnvelope",),
+):
     r"""Raised-cosine pulse with zero endpoints and its peak at mid-pulse.
 
     .. math::
@@ -673,7 +678,3 @@ class CosineEnvelope(Envelope):
             0.5 * self.amplitude * (1.0 - xp.cos(2.0 * xp.pi * t / self.duration)),
             dtype=complex,
         )
-
-
-# quchip 0.4 saved this envelope under its former extensions module.
-Envelope._registry["quchip.extensions.envelopes.CosineEnvelope"] = CosineEnvelope

@@ -11,7 +11,7 @@ from quchip.declarative.parameters import UNBOUND, Scalar, parameter
 from quchip.devices.fock import FockDevice
 
 
-class Qubit(FockDevice):
+class Qubit(FockDevice, type_key="quchip.devices.qubit.Qubit"):
     r"""Ideal two-level device with ``H/h = freq * |1><1|``.
 
     Parameters

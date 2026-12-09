@@ -48,7 +48,7 @@ def _full(s: Any, a: EndpointOps, b: EndpointOps) -> PhysicsExpr:
     return s * a.charge * b.charge
 
 
-class Capacitive(CouplingModel):
+class Capacitive(CouplingModel, type_key="quchip.chip.couplings.Capacitive"):
     """Capacitive (charge-charge) coupling between two devices.
 
     The interaction is ``H_int = g · Q_a Q_b``, where ``Q`` is each endpoint's
@@ -164,7 +164,7 @@ class Capacitive(CouplingModel):
         )
 
 
-class TunableCapacitive(CouplingModel):
+class TunableCapacitive(CouplingModel, type_key="quchip.chip.couplings.TunableCapacitive"):
     r"""Capacitive coupling with a scheduled parametric pump.
 
     Effective two-body interaction with a static mean
@@ -277,7 +277,7 @@ class TunableCapacitive(CouplingModel):
         )
 
 
-class CrossKerr(CouplingModel):
+class CrossKerr(CouplingModel, type_key="quchip.chip.couplings.CrossKerr"):
     """Cross-Kerr (dispersive) coupling ``H_int = χ · n̂_a n̂_b``.
 
     This effective diagonal interaction remains when an exchange coupling is
@@ -348,7 +348,7 @@ class CrossKerr(CouplingModel):
         return f"CrossKerr('{self.device_a_label}' <-> '{self.device_b_label}', chi={self.chi})"
 
 
-class Coupling(_BaseCoupling):
+class Coupling(_BaseCoupling, type_key="quchip.chip.couplings.Coupling"):
     """Generic two-body coupling with a user-supplied interaction.
 
     Use this escape hatch when no concrete coupling class models the required

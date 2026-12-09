@@ -4,6 +4,10 @@ This file records notable user-visible changes to quchip.
 
 ## Unreleased
 
+### Added
+
+- The class keywords `type_key` and `type_aliases` fix the type that `to_dict()` writes for a device, coupling, drive, envelope, signal transform or time coefficient, and add former types that `from_dict()` loads. Every class that quchip ships fixes its current type, so saved chips keep loading after a class moves to another module.
+
 ## [0.5.0] - 2026-12-09 <a id="quchip-0-5-0"></a>
 
 ### 0.5 series highlights
