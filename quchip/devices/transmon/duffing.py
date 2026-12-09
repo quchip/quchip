@@ -85,7 +85,7 @@ def duffing_expr(op: LocalOps, freq: Scalar, anharmonicity: Scalar) -> PhysicsEx
     return freq * n + (0.5 * anharmonicity) * (n @ (n - op.I))
 
 
-class DuffingTransmon(FockDevice):
+class DuffingTransmon(FockDevice, type_key="quchip.devices.transmon.duffing.DuffingTransmon"):
     """Transmon modelled as a weakly anharmonic Duffing oscillator.
 
     Parameters

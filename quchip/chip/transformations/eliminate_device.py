@@ -91,7 +91,7 @@ if TYPE_CHECKING:
     from quchip.chip.coupling_base import BaseCoupling
 
 
-class _MediatedExchange(CouplingModel):
+class _MediatedExchange(CouplingModel, type_key="quchip.chip.transformations.eliminate_device._MediatedExchange"):
     """First-transition exchange. All other retained elements stay in EffectiveTerms."""
 
     g: Scalar = parameter(unit="GHz")

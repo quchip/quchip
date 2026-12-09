@@ -26,6 +26,11 @@ a class into your own code to use it. The quchip tests run the code on this page
 and check the physics of each class: analytical limits, serialization,
 projection, RWA, and JAX paths where each property applies.
 
+A saved chip names each class by its type key, which is `module.ClassName` by
+default. To keep saved chips loading after a class moves to another module, fix
+its key in the class statement, as in `class Mode(DeviceModel, type_key="mylab.Mode")`.
+`type_aliases=("mylab.old.Mode",)` loads files saved under former keys.
+
 ## Static devices
 
 Define the parameters and the Hamiltonian in the device's local operator

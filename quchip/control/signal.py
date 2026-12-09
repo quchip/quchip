@@ -265,7 +265,8 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
         super().__init_subclass__(**kwargs)
         cls._serializable = serializable
         if not serializable:
-            cls._registry.pop(cls._type_key(), None)
+            for key in (cls._type_key(), *cls._type_aliases):
+                cls._registry.pop(key, None)
 
     def __init__(self, **values: Any) -> None:
         settings = resolve_declared_settings(type(self), values)
@@ -349,7 +350,7 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
         return None if line in self.referenced_lines() else self
 
 
-class Delay(SignalTransform, serializable=True):
+class Delay(SignalTransform, serializable=True, type_key="quchip.control.signal.Delay"):
     """Shift every signal on one control line by ``delta_t`` ns.
 
     Parameters
@@ -388,7 +389,7 @@ class Delay(SignalTransform, serializable=True):
         """Return the line label affected by this delay."""
         return (self.line,)
 
-class Gain(SignalTransform, serializable=True):
+class Gain(SignalTransform, serializable=True, type_key="quchip.control.signal.Gain"):
     """Scale every signal on one control line by a complex factor.
 
     Parameters
@@ -427,7 +428,7 @@ class Gain(SignalTransform, serializable=True):
         """Return the line label affected by this gain."""
         return (self.line,)
 
-class Crosstalk(SignalTransform, serializable=True):
+class Crosstalk(SignalTransform, serializable=True, type_key="quchip.control.signal.Crosstalk"):
     r"""Linear crosstalk from a source drive line onto a victim line.
 
     For each scheduled operation on the source line, adds

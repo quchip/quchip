@@ -141,7 +141,7 @@ def _check_flux_bias_dispersion(flux_bias: Any, asymmetry: Any) -> None:
         )
 
 
-class FluxTunableTransmon(FockDevice):
+class FluxTunableTransmon(FockDevice, type_key="quchip.devices.transmon.flux_tunable.FluxTunableTransmon"):
     """SQUID-dispersion flux-tunable transmon.
 
     The constructor takes the calibrated local physical parameters. SQUID

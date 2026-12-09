@@ -4,6 +4,31 @@ This file records notable user-visible changes to quchip.
 
 ## Unreleased
 
+### Changes since 0.5.0
+
+[Full comparison: v0.5.0 → main](https://github.com/quchip/quchip/compare/v0.5.0...main).
+
+#### New features
+
+- The class keywords `type_key` and `type_aliases` fix the type that
+  `to_dict()` writes for a device, coupling, drive, envelope, signal
+  transform or time coefficient, and add former types that `from_dict()`
+  loads. Every class that quchip ships fixes its current type, so saved chips
+  keep loading after a class moves to another module.
+  ([#255](https://github.com/quchip/quchip/pull/255))
+
+#### Development
+
+- `tests/test_layering.py` checks the imports between the packages against
+  the layout that separates the core from the solvers, and
+  `tests/layering_known.txt` lists the imports that still break a rule.
+  `tests/public_api.txt` records every public name, and a test checks that
+  each one imports. `tools/write_refactor_references.py` writes reference
+  numbers for the statics, resolve and solve paths. The `core-only` CI job
+  runs the test modules of `tests/core_only.txt` with the optional libraries
+  blocked.
+  ([#255](https://github.com/quchip/quchip/pull/255))
+
 ## [0.5.0] - 2026-12-09 <a id="quchip-0-5-0"></a>
 
 ### 0.5 series highlights

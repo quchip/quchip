@@ -44,7 +44,7 @@ from quchip.declarative.parameters import UNBOUND, Scalar, parameter
 from quchip.devices.fock import FockDevice
 
 
-class KerrCavity(FockDevice):
+class KerrCavity(FockDevice, type_key="quchip.devices.kerr_cavity.KerrCavity"):
     """Kerr-nonlinear resonator supporting cat-qubit stabilisation.
 
     Hamiltonian:
