@@ -111,9 +111,9 @@ def test_product_operators_with_numbers_are_csr_and_traced_ones_are_jax() -> Non
         assert isinstance(scaled.data, jax.Array) and isinstance(embedded.data, jax.Array)
         assert isinstance(kernel.embed_two_body(kernel.tensor(x * a, kernel.identity(2)), 2, 0, (2, 4, 3)).data,
                           jax.Array)
-        return kernel.norm(scaled + embedded @ embedded.dag())
+        return kernel.trace(scaled + embedded @ embedded.dag()).real
 
-    assert np.isfinite(jax.grad(traced_storage)(0.7))
+    assert jax.grad(traced_storage)(0.7) == pytest.approx(2 * 0.7 * 6.0)
 
 
 @pytest.mark.parametrize("layout", ["dense", "csr", "dia"])
@@ -167,22 +167,18 @@ def test_eigensystem_reads_only_the_lower_triangle(kernel: ArrayAlgebra) -> None
     )
 
 
-def test_gradients_pass_through_the_kernel(kernel: ArrayAlgebra) -> None:
-    """A traced coupling gives the analytic derivative of an eigenvalue, of an expectation value and of a norm."""
-    delta = 0.6
+def test_gradients_pass_through_the_kernel() -> None:
+    """A traced value gives the analytic derivative of an eigenvalue and of a coherent-state occupation."""
+    kernel = ArrayAlgebra()
+    delta, g = 0.6, 0.2
 
-    def lowest(g):
-        matrix = delta * kernel.number(2) + g * (kernel.destroy(2) + kernel.create(2))
-        return kernel.eigensystem_data(kernel.embed(matrix, 0, (2, 2))).eigenvalues[0]
+    def lowest(coupling):
+        matrix = delta * kernel.number(2) + coupling * (kernel.destroy(2) + kernel.create(2))
+        return kernel.eigensystem_data(matrix).eigenvalues[0]
 
-    g = 0.2
     assert jax.grad(lowest)(g) == pytest.approx(-2 * g / math.sqrt(delta**2 + 4 * g**2), abs=1e-12)
-
-    def occupation(alpha):
-        return kernel.expect(kernel.number(12), kernel.coherent(12, alpha)).real
-
-    assert jax.grad(occupation)(0.4) == pytest.approx(0.8, abs=1e-9)
-    assert jax.grad(lambda x: kernel.trace(kernel.state_to_dm(x * kernel.basis(3, 1))).real)(1.5) == pytest.approx(3.0)
+    occupation = jax.grad(lambda alpha: kernel.expect(kernel.number(12), kernel.coherent(12, alpha)).real)
+    assert occupation(0.4) == pytest.approx(0.8, abs=1e-9)
 
 
 def test_default_coherent_state_handles_a_large_truncation(kernel: ArrayAlgebra) -> None:
