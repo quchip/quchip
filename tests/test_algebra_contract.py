@@ -173,7 +173,8 @@ def _round_trip(algebra: OperatorAlgebra, layout: str) -> np.ndarray:
 def test_native_results_agree(algebras, name: str) -> None:
     """A method gives the same matrix, subsystem dimensions and shape on the kernel and on both solver backends."""
     build = NATIVE_CASES.get(name) or FLAT_ON_DYNAMIQS.get(name) or WITHOUT_DYNAMIQS[name]
-    used = {label: algebra for label, algebra in algebras.items() if label != "dynamiqs" or name not in WITHOUT_DYNAMIQS}
+    skipped = {"dynamiqs"} if name in WITHOUT_DYNAMIQS else set()
+    used = {label: algebra for label, algebra in algebras.items() if label not in skipped}
     results = {label: build(algebra) for label, algebra in used.items()}
     reference = np.asarray(algebras["qutip"].to_array(results["qutip"]), dtype=complex)
     for label, native in results.items():
