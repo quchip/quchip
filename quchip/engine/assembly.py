@@ -636,12 +636,13 @@ def _resolved_frame_operator(record: BasisRecord, backend: Backend) -> Operator:
 
 # -- Dynamic-term assembly helpers ---------------------------------------
 #
-# Every dynamic operator that enters the solver-facing Hamiltonian passes
-# through ``_apply_2pi_canonical``: it is the *single* place the ``2π``
-# (angular-frequency) boundary is crossed for time-dependent terms.
-# ``bands.py`` never sees ``2π``; lab-frame
-# operators arrive here in ordinary GHz and leave canonicalized in angular
-# units, tagged for diagnostics.
+# ``bands.py`` never sees ``2π``: lab-frame operators arrive here in ordinary
+# GHz. ``_apply_2pi_canonical`` crosses the ``2π`` (angular-frequency)
+# boundary for the drive terms and the components' time-dependent terms, and
+# returns them canonicalized and tagged for diagnostics. It is not the only
+# place: ``_resolve_coupling_terms`` scales the oscillating coupling bands
+# itself, and the sector and linear-response models apply the factor to their
+# own blocks.
 
 
 def _apply_2pi_canonical(backend: Backend, embedded: Operator, *, dims, labels, tag: str) -> CanonicalOperator:
