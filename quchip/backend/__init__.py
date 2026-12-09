@@ -5,7 +5,7 @@ quchip ships two backends:
 * :class:`QuTiPBackend`: CPU, ``qutip.Qobj`` operators, process-parallel sweeps
   with loky. Default backend.
 * :class:`DynamiqsBackend`: JAX/dynamiqs, fully differentiable, native ``vmap``
-  batched solves. Optional extra (``pip install quchip[dynamiqs]``).
+  batched solves. Optional extra (``pip install "quchip[dynamiqs]"``).
 
 The public entry points are :func:`get_default_backend` /
 :func:`set_default_backend` / :func:`reset_default_backend`.
@@ -45,6 +45,7 @@ from quchip.backend.containers import (
     VmappedBatch,
 )
 from quchip.backend.protocol import Backend, Operator, State
+from quchip.utils.optional import import_optional
 
 __all__ = [
     "Backend",
@@ -74,10 +75,6 @@ _LAZY_BACKENDS: dict[str, tuple[str, str]] = {
     "qutip": ("quchip.backend.qutip", "QuTiPBackend"),
     "dynamiqs": ("quchip.backend.dynamiqs", "DynamiqsBackend"),
 }
-_DYNAMIQS_INSTALL_HINT = (
-    "DynamiqsBackend requires dynamiqs and JAX. Install with: pip install quchip[dynamiqs]"
-)
-
 _backend_override: ContextVar[Backend | None] = ContextVar("quchip_backend_override", default=None)
 _default_backend: Backend | None = None
 
@@ -93,12 +90,10 @@ def _resolve_backend_class(name: str) -> type[Backend]:
         raise ValueError(f"Unknown backend '{name}'. Available: {list(_LAZY_BACKENDS)}")
 
     module_name, class_name = module_spec
-    try:
+    if name == "dynamiqs":
+        module = import_optional(module_name, caller="DynamiqsBackend", extra="dynamiqs", library="dynamiqs and JAX")
+    else:
         module = importlib.import_module(module_name)
-    except ImportError as exc:
-        if name == "dynamiqs":
-            raise ImportError(_DYNAMIQS_INSTALL_HINT) from exc
-        raise
     return getattr(module, class_name)
 
 
