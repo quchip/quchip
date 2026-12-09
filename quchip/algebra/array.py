@@ -10,7 +10,6 @@ columns.
 
 from __future__ import annotations
 
-import math
 from functools import lru_cache, reduce
 from math import prod
 from numbers import Number
@@ -836,7 +835,12 @@ class ArrayAlgebra(OperatorAlgebra):
         return ArrayOperator(vector)
 
     def coherent(self, n: int, alpha: Any) -> State:
-        r"""Build the coherent state :math:`|\alpha\rangle` truncated to *n* Fock levels, from its analytic series.
+        r"""Build the coherent state :math:`|\alpha\rangle` of an *n*-level mode: the displacement of the vacuum.
+
+        The state is :math:`\exp(\alpha a^\dagger - \alpha^* a)\,|0\rangle` with the
+        *n*-level lowering operator, as ``qutip.coherent`` and ``dynamiqs.coherent``
+        build it. Its norm is 1 at every truncation, and it approaches the
+        analytic series when *n* is far above :math:`|\alpha|^2`.
 
         Parameters
         ----------
@@ -845,11 +849,16 @@ class ArrayAlgebra(OperatorAlgebra):
         alpha : complex
             Dimensionless coherent-state amplitude. A traced value stays traced.
         """
-        xp = concrete_array_module(alpha)
-        weights = np.array([1.0 / math.sqrt(math.factorial(k)) for k in range(n)])
-        amplitude = xp.asarray(alpha, dtype=complex)
-        coefficients = amplitude ** np.arange(n) * weights * xp.exp(-0.5 * xp.abs(amplitude) ** 2)
-        return ArrayOperator(coefficients.reshape(n, 1))
+        lowering = np.diag(np.sqrt(np.arange(1.0, n)), 1)
+        if contains_tracer(alpha):
+            import jax.scipy.linalg
+
+            amplitude = jnp.asarray(alpha, dtype=complex)
+            generator = amplitude * lowering.T - jnp.conj(amplitude) * lowering
+            return ArrayOperator(jax.scipy.linalg.expm(generator)[:, :1])
+        amplitude = complex(alpha)
+        generator = amplitude * lowering.T - amplitude.conjugate() * lowering
+        return ArrayOperator(np.ascontiguousarray(scipy.linalg.expm(generator)[:, :1]))
 
     def state_to_dm(self, state: State) -> State:
         r"""Return a density matrix, or pass *state* through if *state* is already one.
