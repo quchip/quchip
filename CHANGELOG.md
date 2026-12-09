@@ -1189,6 +1189,12 @@ This file records notable user-visible changes to quchip.
 
 - quchip requires QuTiP 5.3 or later, which added `matrix_form` to `mesolve`.
   ([#241](https://github.com/quchip/quchip/pull/241))
+- The `scqubits` extra no longer limits QuTiP below 5.3.1. scqubits 5.0
+  works with QuTiP 5.3.1, and scqubits 4.2 and later still install. With
+  scqubits 4.x and QuTiP 5.3.1 or later, `from_scqubits()` and
+  `to_scqubits()` of a `HilbertSpace` or chip raise an `ImportError`
+  that names both fixes, because scqubits 4.x cannot build a `HilbertSpace`
+  with that QuTiP. Single devices still convert.
 - The dynamiqs backend requires dynamiqs 0.3.7 or later, where `QArray` is
   abstract, and no longer limits JAX below 0.11.1. Sparse operators use the
   public constructor and keep JAX gradients. Batched integration uses the

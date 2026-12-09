@@ -17,20 +17,19 @@ permissions:
 
 jobs:
   fresh-resolve:
-    name: fresh-resolve (${{ matrix.python }}, ${{ matrix.extras }})
+    name: fresh-resolve (${{ matrix.python }}${{ matrix.pins && ', scqubits 4.x' || '' }})
     strategy:
       fail-fast: false
       matrix:
         python: ["3.11", "3.12"]
-        # The test extra holds QuTiP below 5.3.1 for scqubits, so the install
-        # without it checks the newest QuTiP while the scqubits tests skip.
-        extras: ["dev,test,dynamiqs", "dev,dynamiqs"]
+        # The second entry keeps scqubits 4.x tested on the QuTiP it supports.
+        pins: ["", "'scqubits==4.3.1' 'qutip<5.3.1'"]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
       - run: uv venv --python ${{ matrix.python }}
-      - run: uv pip install -e '.[${{ matrix.extras }}]'
+      - run: uv pip install -e '.[dev,test,dynamiqs]' ${{ matrix.pins }}
       - name: Report resolved versions
         run: uv pip freeze
       - name: Unit and end-to-end dependency checks
