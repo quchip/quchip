@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+import quchip.backend as backend_module
 from quchip.backend import reset_default_backend
 from quchip.utils.labeling import reset_label_counters
 
@@ -26,6 +27,10 @@ def _clean_backend_state():
     """Reset module-level backend state after every test for isolation."""
     yield
     reset_default_backend()
+    # The default is the shared QuTiP instance, and a test can patch one of its attributes. Drop
+    # it, so that the next test gets a new one, as it did when the default was its own instance.
+    for backend_class in [cls for cls in backend_module._class_instances if cls.__name__ == "QuTiPBackend"]:
+        del backend_module._class_instances[backend_class]
 
 
 @pytest.fixture(autouse=True)
