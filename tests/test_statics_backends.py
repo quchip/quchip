@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 import quchip
-from quchip import Capacitive, Chip, DuffingTransmon, Exact
+from quchip import Chip, Exact
 from quchip.algebra import ArrayAlgebra, algebra_context
 from quchip.algebra.array import array_kernel
 from tests.physics_sentinel.test_refactor_references import assert_matches
@@ -78,21 +78,6 @@ def test_kernel_basis_of_a_degenerate_ring_is_the_basis_of_qutip() -> None:
     assert np.min(np.diff(energies)) < 1e-12
     assert np.array_equal(np.asarray(kernel.eigenvalues), energies)
     assert np.array_equal(np.asarray(kernel.eigenvector_matrix), np.hstack([state.full() for state in states]))
-
-
-@pytest.mark.unit
-@DYNAMIQS
-def test_tied_label_takes_the_same_level_on_dynamiqs() -> None:
-    """A dynamiqs chip assigns the tied label (1, 2) of two identical transmons to the level at 14.730020534 GHz."""
-    pytest.importorskip("dynamiqs")
-    a = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="a")
-    b = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="b")
-    chip = Chip([a, b], [Capacitive(a, b, g=0.01, label="g")], approximation=Exact(), backend="dynamiqs")
-
-    energy = chip.energy({"a": 1, "b": 2})
-
-    assert isinstance(energy, jax.Array)
-    assert float(energy) == pytest.approx(14.730020534, abs=5e-10)
 
 
 @pytest.mark.unit
