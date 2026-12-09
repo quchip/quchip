@@ -124,3 +124,29 @@ jobs:
         # The suite takes about 4 minutes on hosted runners. The limit catches a hung solve.
         timeout-minutes: 10
         run: uv run --no-sync pytest -m e2e --durations=10
+
+  core-only:
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lightweight change
+        if: ${{ needs.changes.outputs.full_ci == 'false' }}
+        run: echo "Scientific tests are not needed for this change."
+      - uses: actions/checkout@v5
+        if: ${{ needs.changes.outputs.full_ci == 'true' }}
+      - uses: astral-sh/setup-uv@v6
+        if: ${{ needs.changes.outputs.full_ci == 'true' }}
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            ci-constraints-*.txt
+      - run: uv venv --python 3.11
+        if: ${{ needs.changes.outputs.full_ci == 'true' }}
+      - run: uv pip install -e '.[test,dynamiqs]' -c ci-constraints-3.11.txt
+        if: ${{ needs.changes.outputs.full_ci == 'true' }}
+      # The plugin makes the optional libraries fail to import, although they are installed.
+      - name: Core tests without the optional libraries
+        if: ${{ needs.changes.outputs.full_ci == 'true' }}
+        timeout-minutes: 2
+        run: grep -Ev '^(#|$)' tests/core_only.txt | xargs uv run --no-sync python -m pytest -p tests.block_extras -m "unit or e2e" --durations=10
