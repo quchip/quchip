@@ -517,8 +517,9 @@ def sector_label_ket(chip, model, space, levels):
     if contains_tracer(system.eigenvectors):
         # JAX's eigh derivative can be NaN at an unrelated exact tie.
         matrix = jnp.asarray(model.hamiltonian(system.space.totals))
-        column = differentiable_eigenvector(matrix, system.eigenvalues[index], system.eigenvalues,
-                                             system.eigenvectors, column)
+        # A block of numbers diagonalized inside a trace holds NumPy eigenvalues and a traced labeling.
+        eigenvalues = jnp.asarray(system.eigenvalues)
+        column = differentiable_eigenvector(matrix, eigenvalues[index], eigenvalues, system.eigenvectors, column)
         # That derivative transports the phase. The gauge restores the derivative of the anchor's phase.
         # Rolling the rows puts the label's own amplitude first, where the gauge anchors.
         column = column * gauge_phases(jnp.roll(column[:, None], -row, axis=0), jnp.zeros(1, dtype=int))[0]

@@ -46,6 +46,7 @@ from quchip.utils.values import TracedKey, copy_value, scoped_entry, scoped_hit
 from quchip.utils.warning_categories import AccuracyWarning
 
 if TYPE_CHECKING:
+    from quchip.algebra import OperatorAlgebra
     from quchip.backend.protocol import Backend
     from quchip.chip.partition import PartitionResult
     from quchip.engine.excitation import ExcitationStructure
@@ -173,6 +174,35 @@ def _require_unique_drive_labels(lines: Any) -> None:
     duplicates = [label for label, count in Counter(line.label for line in lines).items() if count > 1]
     if duplicates:
         raise ValueError(f"Drive labels must be unique; {duplicates} repeat.")
+
+
+def selected_algebra(chip: "Chip") -> "OperatorAlgebra | None":
+    """Return the algebra that a call, the chip or `set_default_backend()` selects, or None when none does.
+
+    The order is that of :attr:`Chip.backend`. None stands for the default
+    backend, which this function does not load, so the statics can ask for
+    the array type of a call without a solver library.
+
+    Parameters
+    ----------
+    chip : Chip
+        Chip of the call.
+    """
+    from quchip.backend import selected_default_backend
+
+    override = scoped_algebra()
+    if override is not None:
+        return override
+    if chip._backend is not None:
+        return chip._backend
+    return selected_default_backend()
+
+
+def default_solver() -> "Backend":
+    """Return the backend of a call for which :func:`selected_algebra` returns None."""
+    from quchip.backend import coerce_backend
+
+    return coerce_backend("qutip")
 
 
 class Chip:

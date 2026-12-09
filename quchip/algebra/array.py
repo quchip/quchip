@@ -811,6 +811,36 @@ class ArrayAlgebra(OperatorAlgebra):
         return len(shape) == 1 or (len(shape) == 2 and shape[1] == 1)
 
 
+
+_KERNEL = ArrayAlgebra()
+
+
+def array_kernel() -> ArrayAlgebra:
+    """Return the shared array kernel, the algebra on which the statics run."""
+    return _KERNEL
+
+
+def numbers_for(algebra: OperatorAlgebra | None, values: Any) -> Any:
+    r"""Return kernel numbers in the array type of *algebra*.
+
+    The kernel computes numbers as NumPy arrays and traced values as JAX
+    arrays. A solver backend on JAX receives its numbers as JAX arrays. Traced
+    values pass unchanged, and so do all values for the kernel, for a backend
+    on NumPy, and for None, which stands for the default backend.
+
+    Parameters
+    ----------
+    algebra : OperatorAlgebra or None
+        The algebra of the call, or None for the default backend.
+    values : array_like
+        Numbers or traced values from the kernel.
+    """
+    if algebra is None or isinstance(algebra, ArrayAlgebra) or algebra.array_module is not jnp:
+        return values
+    if not isinstance(values, (np.ndarray, np.generic)) and contains_tracer(values):
+        return values
+    return jnp.asarray(values)
+
 def _split_dims(dims: Any) -> tuple[tuple[int, ...] | None, tuple[int, ...] | None]:
     """Return the row and column dims of ``[[rows], [columns]]``, of a flat list, or of None."""
     if dims is None:
