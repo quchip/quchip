@@ -1,0 +1,51 @@
+[
+ {
+  "type": "quchip.extensions.envelopes.CosineEnvelope",
+  "duration": 20.0,
+  "amplitude": 0.5
+ },
+ {
+  "type": "quchip.control.envelopes.Gaussian",
+  "duration": 20.0,
+  "sigmas": 4.0,
+  "amplitude": 0.3
+ },
+ {
+  "type": "quchip.control.envelopes.GaussianDRAG",
+  "duration": 20.0,
+  "sigmas": 4.0,
+  "amplitude": 0.3,
+  "beta": 0.1
+ },
+ {
+  "type": "quchip.control.envelopes.GaussianEdge",
+  "duration": 40.0,
+  "edge_duration": 10.0,
+  "sigmas": 3.0,
+  "amplitude": 0.2
+ },
+ {
+  "type": "quchip.control.envelopes.LinearRamp",
+  "duration": 30.0,
+  "ramp_duration": 5.0,
+  "amplitude": 0.4
+ },
+ {
+  "type": "quchip.control.envelopes.Square",
+  "duration": 10.0,
+  "amplitude": 0.1
+ },
+ {
+  "type": "quchip.control.envelopes.SquareWithGaussianEdges",
+  "duration": 50.0,
+  "amplitude": 0.2,
+  "edge_frac": 0.2,
+  "sigmas": 3.0
+ },
+ {
+  "type": "quchip.declarative.dynamics.CosineCoefficient",
+  "amplitude": 0.01,
+  "frequency": 0.2,
+  "phase": 0.3
+ }
+]

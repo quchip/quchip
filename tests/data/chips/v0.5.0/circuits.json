@@ -1,0 +1,112 @@
+{
+ "format_version": 1,
+ "label": "circuits",
+ "frame": null,
+ "approximation": {
+  "type": "RWA"
+ },
+ "basis": "native",
+ "devices": [
+  {
+   "type": "quchip.devices.transmon.charge_basis.ChargeBasisTransmon",
+   "levels": 3,
+   "label": "cbt",
+   "T1": null,
+   "T2": null,
+   "thermal_occupation": null,
+   "E_C": 0.25,
+   "E_J": 12.5,
+   "n_g": 0.1,
+   "num_basis": 21,
+   "basis": null,
+   "collapse_model": "fermi_golden",
+   "coupling_channel": null,
+   "collapse_rate_threshold": 1e-08
+  },
+  {
+   "type": "quchip.devices.fluxonium.Fluxonium",
+   "levels": 3,
+   "label": "fx",
+   "T1": null,
+   "T2": null,
+   "thermal_occupation": null,
+   "E_C": 1.0,
+   "E_J": 4.0,
+   "E_L": 0.9,
+   "phi_ext": 0.5,
+   "num_basis": 60,
+   "phi_max": 15.707963267948966,
+   "basis": null,
+   "collapse_model": "fermi_golden",
+   "coupling_channel": null,
+   "collapse_rate_threshold": 1e-08
+  },
+  {
+   "type": "quchip.interop.eigenbasis.EigenbasisDevice",
+   "levels": 3,
+   "label": "eig",
+   "energies": [
+    0.0,
+    4.5,
+    8.7
+   ],
+   "charge_operator": [
+    [
+     [
+      0.0,
+      0.6,
+      0.0
+     ],
+     [
+      0.6,
+      0.0,
+      0.8
+     ],
+     [
+      0.0,
+      0.8,
+      0.0
+     ]
+    ],
+    [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   ],
+   "phase_operator": null,
+   "source_type": "example",
+   "collapse_model": "fermi_golden",
+   "coupling_channel": null,
+   "collapse_rate_threshold": 1e-08
+  }
+ ],
+ "couplings": [
+  {
+   "type": "quchip.chip.couplings.Capacitive",
+   "device_a_label": "cbt",
+   "device_b_label": "fx",
+   "label": "cap_0",
+   "g": 0.01
+  },
+  {
+   "type": "quchip.chip.couplings.Capacitive",
+   "device_a_label": "fx",
+   "device_b_label": "eig",
+   "label": "cap_1",
+   "g": 0.02
+  }
+ ]
+}

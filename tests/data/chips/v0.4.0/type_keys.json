@@ -1,0 +1,56 @@
+{
+ "BaseDevice": {
+  "quchip.declarative.models.DeviceModel": "quchip.declarative.models.DeviceModel",
+  "quchip.devices.fluxonium.Fluxonium": "quchip.devices.fluxonium.Fluxonium",
+  "quchip.devices.kerr_cavity.KerrCavity": "quchip.devices.kerr_cavity.KerrCavity",
+  "quchip.devices.qubit.Qubit": "quchip.devices.qubit.Qubit",
+  "quchip.devices.resonator.Resonator": "quchip.devices.resonator.Resonator",
+  "quchip.devices.transmon.charge_basis.ChargeBasisTransmon": "quchip.devices.transmon.charge_basis.ChargeBasisTransmon",
+  "quchip.devices.transmon.duffing.DuffingTransmon": "quchip.devices.transmon.duffing.DuffingTransmon",
+  "quchip.devices.transmon.flux_tunable.FluxTunableTransmon": "quchip.devices.transmon.flux_tunable.FluxTunableTransmon",
+  "quchip.extensions.devices.FrequencyModulatedMode": "quchip.extensions.devices.FrequencyModulatedMode",
+  "quchip.extensions.devices.LossyKerrCavity": "quchip.extensions.devices.LossyKerrCavity",
+  "quchip.extensions.spaces.SpinHalf": "quchip.extensions.spaces.SpinHalf",
+  "quchip.interop.eigenbasis.EigenbasisDevice": "quchip.interop.eigenbasis.EigenbasisDevice"
+ },
+ "BaseCoupling": {
+  "quchip.chip.couplings.Capacitive": "quchip.chip.couplings.Capacitive",
+  "quchip.chip.couplings.Coupling": "quchip.chip.couplings.Coupling",
+  "quchip.chip.couplings.CrossKerr": "quchip.chip.couplings.CrossKerr",
+  "quchip.chip.couplings.TunableCapacitive": "quchip.chip.couplings.TunableCapacitive",
+  "quchip.chip.transformations.eliminate_device._MediatedExchange": "quchip.chip.transformations.eliminate_device._MediatedExchange",
+  "quchip.declarative.models.CouplingModel": "quchip.declarative.models.CouplingModel",
+  "quchip.extensions.couplings.CollectiveDecayCoupling": "quchip.extensions.couplings.CollectiveDecayCoupling",
+  "quchip.extensions.couplings.ModulatedCapacitive": "quchip.extensions.couplings.ModulatedCapacitive"
+ },
+ "BaseDrive": {
+  "quchip.control.drive.ChargeDrive": "quchip.control.drive.ChargeDrive",
+  "quchip.control.drive.CouplingDrive": "quchip.control.drive.CouplingDrive",
+  "quchip.control.drive.DeviceDrive": "quchip.control.drive.DeviceDrive",
+  "quchip.control.drive.FluxDrive": "quchip.control.drive.FluxDrive",
+  "quchip.control.drive.ParametricDrive": "quchip.control.drive.ParametricDrive",
+  "quchip.control.drive.PhaseDrive": "quchip.control.drive.PhaseDrive",
+  "quchip.control.drives_two_photon.TwoPhotonDrive": "quchip.control.drives_two_photon.TwoPhotonDrive",
+  "quchip.extensions.drives.ChargePhaseDrive": "quchip.extensions.drives.ChargePhaseDrive",
+  "quchip.extensions.drives.LossyChargeDrive": "quchip.extensions.drives.LossyChargeDrive"
+ },
+ "Envelope": {
+  "quchip.control.envelopes.Gaussian": "quchip.control.envelopes.Gaussian",
+  "quchip.control.envelopes.GaussianDRAG": "quchip.control.envelopes.GaussianDRAG",
+  "quchip.control.envelopes.GaussianEdge": "quchip.control.envelopes.GaussianEdge",
+  "quchip.control.envelopes.LinearRamp": "quchip.control.envelopes.LinearRamp",
+  "quchip.control.envelopes.Square": "quchip.control.envelopes.Square",
+  "quchip.control.envelopes.SquareWithGaussianEdges": "quchip.control.envelopes.SquareWithGaussianEdges",
+  "quchip.extensions.envelopes.CosineEnvelope": "quchip.extensions.envelopes.CosineEnvelope"
+ },
+ "SignalTransform": {
+  "quchip.control.equipment.CrosstalkMatrix": "quchip.control.equipment.CrosstalkMatrix",
+  "quchip.control.signal.Crosstalk": "quchip.control.signal.Crosstalk",
+  "quchip.control.signal.Delay": "quchip.control.signal.Delay",
+  "quchip.control.signal.Gain": "quchip.control.signal.Gain",
+  "quchip.extensions.signals.CableLoss": "quchip.extensions.signals.CableLoss"
+ },
+ "TimeCoefficient": {
+  "quchip.declarative.dynamics.CosineCoefficient": "quchip.declarative.dynamics.CosineCoefficient"
+ }
+}

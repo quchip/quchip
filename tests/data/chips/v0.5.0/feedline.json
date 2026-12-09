@@ -1,0 +1,125 @@
+{
+ "format_version": 1,
+ "label": "feedline",
+ "frame": "lab",
+ "approximation": {
+  "type": "RWA"
+ },
+ "basis": "native",
+ "devices": [
+  {
+   "type": "quchip.devices.resonator.Resonator",
+   "levels": 2,
+   "label": "r1",
+   "T1": null,
+   "T2": null,
+   "thermal_occupation": null,
+   "freq": 7.0,
+   "internal_quality_factor": null
+  },
+  {
+   "type": "quchip.devices.resonator.Resonator",
+   "levels": 2,
+   "label": "r2",
+   "T1": null,
+   "T2": null,
+   "thermal_occupation": null,
+   "freq": 7.2,
+   "internal_quality_factor": null
+  }
+ ],
+ "couplings": [],
+ "port_network": {
+  "label": "feedline",
+  "ports": [
+   {
+    "targets": [
+     "r1"
+    ],
+    "rate": 0.0031415926535897933,
+    "external_quality_factor": null,
+    "operator": null,
+    "phase": 0.0,
+    "label": "r1_right"
+   },
+   {
+    "targets": [
+     "r2"
+    ],
+    "rate": 0.0031415926535897933,
+    "external_quality_factor": null,
+    "operator": null,
+    "phase": 0.0,
+    "label": "r2_right"
+   },
+   {
+    "targets": [
+     "r1"
+    ],
+    "rate": 0.0031415926535897933,
+    "external_quality_factor": null,
+    "operator": null,
+    "phase": 0.0,
+    "label": "r1_left"
+   },
+   {
+    "targets": [
+     "r2"
+    ],
+    "rate": 0.0031415926535897933,
+    "external_quality_factor": null,
+    "operator": null,
+    "phase": 0.0,
+    "label": "r2_left"
+   }
+  ],
+  "scattering": null,
+  "components": [],
+  "connections": [
+   {
+    "output": [
+     "r1_right",
+     "field"
+    ],
+    "input": [
+     "r2_right",
+     "field"
+    ]
+   },
+   {
+    "output": [
+     "r2_left",
+     "field"
+    ],
+    "input": [
+     "r1_left",
+     "field"
+    ]
+   }
+  ],
+  "exposures": [
+   {
+    "label": "in",
+    "input": [
+     "r1_right",
+     "field"
+    ],
+    "output": [
+     "r1_left",
+     "field"
+    ]
+   },
+   {
+    "label": "out",
+    "input": [
+     "r2_left",
+     "field"
+    ],
+    "output": [
+     "r2_right",
+     "field"
+    ]
+   }
+  ]
+ }
+}
