@@ -26,6 +26,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Sequence
 
 import numpy as np
+import scipy.linalg
 
 from quchip.algebra.canonical import CanonicalOperator
 from quchip.algebra.containers import EigensystemData
@@ -604,10 +605,12 @@ class OperatorAlgebra(ABC):
         return self.tensor(*states)
 
     def coherent(self, n: int, alpha: complex) -> State:
-        r"""Build the coherent state :math:`|\alpha\rangle` truncated to *n* Fock levels.
+        r"""Build the coherent state :math:`|\alpha\rangle` of an *n*-level mode: the displacement of the vacuum.
 
-        Built from the analytic series
-        :math:`|\alpha\rangle = e^{-|\alpha|^2/2} \sum_k \alpha^k/\sqrt{\Gamma(k+1)}\,|k\rangle`.
+        The state is :math:`\exp(\alpha a^\dagger - \alpha^* a)\,|0\rangle` with the
+        *n*-level lowering operator, as the array kernel, ``qutip.coherent`` and
+        ``dynamiqs.coherent`` build it. Its norm is 1 at every truncation, and it
+        approaches the analytic series when *n* is far above :math:`|\alpha|^2`.
 
         Parameters
         ----------
@@ -616,13 +619,10 @@ class OperatorAlgebra(ABC):
         alpha : complex
             Dimensionless coherent-state amplitude. Its squared magnitude sets the untruncated mean occupation.
         """
-        # math.sqrt takes the exact factorial, which leaves the 64-bit integers at k = 21.
-        coeffs = np.array(
-            [alpha**k / math.sqrt(math.factorial(k)) for k in range(n)],
-            dtype=complex,
-        )
-        coeffs *= np.exp(-0.5 * abs(alpha) ** 2)
-        return self.from_array(coeffs.reshape(n, 1))
+        lowering = np.diag(np.sqrt(np.arange(1.0, n)), 1)
+        amplitude = complex(alpha)
+        displacement = scipy.linalg.expm(amplitude * lowering.T - amplitude.conjugate() * lowering)
+        return self.from_array(np.ascontiguousarray(displacement[:, :1]))
 
     def state_to_dm(self, state: State) -> State:
         r"""Return a density matrix, or pass *state* through if *state* is already one.
