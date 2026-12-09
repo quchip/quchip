@@ -5,12 +5,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from quchip import Capacitive, ChargeDrive, Chip, DuffingTransmon, QuantumSequence, Resonator
+from quchip import RWA, Capacitive, ChargeDrive, Chip, DuffingTransmon, Exact, QuantumSequence, Resonator
 from quchip.algebra import ArrayAlgebra, active_algebra, algebra_context
 from quchip.algebra.array import array_kernel
 from quchip.backend import coerce_backend, reset_default_backend, set_default_backend
 from quchip.control.envelopes import Gaussian
 from quchip.engine import build_steadystate_problem
+from tools import write_refactor_references as references
 
 pytest.importorskip("dynamiqs")
 pytestmark = pytest.mark.optional_backend
@@ -31,6 +32,10 @@ def _pair(**options: object) -> tuple[Chip, QuantumSequence]:
     return chip, sequence
 
 
+def _number(value) -> np.ndarray:
+    return np.asarray(0.0 if value is None else value)
+
+
 def _terms(resolved) -> dict[str, list]:
     """Return every number of a resolved model: operators, coefficients, envelopes, rates, phases and frame."""
     return {
@@ -38,9 +43,8 @@ def _terms(resolved) -> dict[str, list]:
         "dynamic": [(np.asarray(t.operator.to_dense()),
                      np.asarray([t.time_dependence.signal.evaluate(time, xp=np) for time in TIMES]))
                     for t in resolved.dynamic_terms],
-        "channels": [(np.asarray(c.coupling.to_dense()), *(np.asarray(0.0 if value is None else value) for value in
-                                                           (c.collapse.rate, c.collapse.phase, c.collapse.frame_frequency)))
-                     for c in resolved.slh.channels],
+        "channels": [(np.asarray(c.coupling.to_dense()), _number(c.collapse.rate), _number(c.collapse.phase),
+                      _number(c.collapse.frame_frequency)) for c in resolved.slh.channels],
         "scattering": [(np.asarray(resolved.slh.S, dtype=complex),)],
         "frame": [tuple(np.asarray(value) for value in resolved.resolved_frame.frequencies.values())],
     }
@@ -49,7 +53,8 @@ def _terms(resolved) -> dict[str, list]:
 def _largest_difference(first, second) -> float:
     one, two = _terms(first), _terms(second)
     assert {key: len(value) for key, value in one.items()} == {key: len(value) for key, value in two.items()}
-    return max(float(np.max(np.abs(a - b))) for key in one for x, y in zip(one[key], two[key]) for a, b in zip(x, y))
+    differences = (np.abs(a - b) for key in one for x, y in zip(one[key], two[key]) for a, b in zip(x, y))
+    return max((float(np.max(difference)) for difference in differences if difference.size), default=0.0)
 
 
 def _layouts(resolved) -> set[str]:
@@ -134,3 +139,41 @@ def test_dress_of_a_kernel_model_returns_the_kets_of_the_chip_backend(backend: s
         wanted = np.linalg.eigvalsh(np.asarray(on_kernel.hamiltonian().matrix(t=time)))
         np.testing.assert_allclose(np.sort(np.asarray(ours.eigenvalues)), wanted, atol=1e-11)
     assert type(chip.resolve().dress().eigenstates[0]).__name__ == ket
+
+
+REFERENCE_CHIPS = {
+    "transmon_resonator": (references.transmon_resonator, references.FRAMES),
+    "two_transmons": (references.two_transmons, references.FRAMES),
+    "charge_transmon": (references.charge_transmon, references.FRAMES),
+    "ported_resonator": (references.ported_resonator, references.FRAMES),
+    "phase_shifted_port": (lambda **options: references.ported_resonator(phase_shifted=True, **options),
+                           references.FRAMES),
+    "bus_pair": (references.bus_pair, references.FRAMES),
+    "cutoff_pair": (references.cutoff_pair, references.FRAMES),
+    "feedline": (references.feedline, {"lab": "lab", "common": 7.1}),
+    "symmetric_pair": (lambda **options: references.identical_pair(coupled=True, **options), references.FRAMES),
+    "resonator_ring": (references.resonator_ring, references.FRAMES),
+    "cascade_pair": (references.cascade_pair, {"lab": "lab", "common": 5.2}),
+}
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize("name", sorted(REFERENCE_CHIPS))
+@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
+def test_kernel_model_of_each_reference_chip_equals_the_backend_model(name: str, backend: str) -> None:
+    """In each frame, with RWA and with Exact, chip.resolve() equals the model built on the backend to 1e-12."""
+    build, frames = REFERENCE_CHIPS[name]
+    for frame in frames.values():
+        for approximation in (RWA, Exact):
+            chip = build(backend=backend)
+            on_kernel = chip.resolve(frame=frame, approximation=approximation())
+            with algebra_context(coerce_backend(backend)):
+                native = chip.resolve(frame=frame, approximation=approximation())
+            # The compiled port network hands over dense operators on every algebra.
+            assert on_kernel is not native and _layouts(on_kernel) <= {"csr", "dense"}
+            assert on_kernel.dims == native.dims
+            assert [term.reason for term in on_kernel.dropped_terms] == [term.reason for term in native.dropped_terms]
+            dropped = [abs(complex(a.amplitude) - complex(b.amplitude))
+                       for a, b in zip(on_kernel.dropped_terms, native.dropped_terms) if a.amplitude is not None]
+            assert max(dropped, default=0.0) < 1e-12
+            assert _largest_difference(on_kernel, native) < 1e-12

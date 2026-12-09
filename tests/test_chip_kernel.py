@@ -130,7 +130,8 @@ def test_operators_and_kets_are_of_the_default_solver_or_of_the_kernel() -> None
     chip, q, _ = _pair()
     expected = "Qobj" if HAS_SOLVER else "ArrayOperator"
     helpers = (q.lowering_operator(), q.number_operator(), q.basis_state(1), chip.state({q: 1}),
-               chip.operator_in_dressed_basis(q, "n"), chip.dress().eigenstates[0], chip.resolve().dress().eigenstates[0])
+               chip.operator_in_dressed_basis(q, "n"), chip.dress().eigenstates[0],
+               chip.resolve().dress().eigenstates[0])
     assert {type(value).__name__ for value in helpers} == {expected}
     assert type(chip.backend).__name__ == ("QuTiPBackend" if HAS_SOLVER else "ArrayAlgebra")
     assert active_algebra() is chip.backend

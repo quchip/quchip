@@ -47,6 +47,38 @@ This file records notable user-visible changes to quchip.
   `Exact()`, `energy({a: 1, b: 2})` was 14.770020492 GHz on dynamiqs and is
   now 14.730020534 GHz, as on QuTiP. A solve on dynamiqs that starts from such
   a label starts from the other tied eigenvector. (#PR)
+- `Chip.resolve()`, `hamiltonian()`, `unresolved_hamiltonian()`,
+  `describe()` and `status()` need no solver library, and neither do
+  `QuantumSequence.resolve()`, `hamiltonian()` and `describe()`.
+  `ArrayAlgebra` builds the resolved model for a chip on every backend, with
+  NumPy values in the CSR layout, and a chip with no backend no longer loads
+  QuTiP for these calls. The terms, rates, phases and frame are those of the
+  model that the backend built, to rounding. For a chip on dynamiqs, the
+  operators of `chip.resolve()` are now NumPy arrays in the CSR layout, where
+  they were JAX arrays in the DIA layout, and `chip.resolve().dress()` gives a
+  tied label to the same state as on QuTiP. A solve still builds its own model
+  in the layout of its backend, CSR for QuTiP and DIA for dynamiqs. These
+  calls also accept JAX-traced parameters on a chip with `backend="qutip"` or
+  with no backend, where they raised before. (#PR)
+- On an install without a solver library, `chip.backend` returns the array
+  kernel, an `ArrayAlgebra`, and the operator and state helpers of a device
+  and of the chip return its `ArrayOperator` objects. With QuTiP installed
+  they return the same backend and the same `Qobj` or dynamiqs objects as
+  before. `chip.backend` is, in this order, the backend of the call, the
+  backend of the chip, the default that `set_default_backend()` selected,
+  QuTiP when it is installed, and the kernel. A solve without QuTiP still
+  raises `ImportError`. (#PR)
+- A Python callback that builds operators, such as the `interaction` of a
+  `Coupling`, a custom `interaction_hamiltonian()` or the operator code of a
+  custom device, receives `ArrayAlgebra` and its `ArrayOperator` objects
+  during the statics and during the chip's own `resolve()`, `hamiltonian()`
+  and `describe()`, where it received the operators of the chip's backend. A
+  callback written with `algebra.tensor`, `algebra.dag`, `+`, a scalar factor
+  and `@` works unchanged. `a * b` of two operators raises `TypeError` there,
+  because QuTiP reads it as the matrix product and dynamiqs as the
+  elementwise product: write `a @ b`. (#PR)
+- `Chip.describe()` of a chip with JAX-traced parameters shows the sector
+  line on every backend, where a chip on QuTiP showed "not available". (#PR)
 - A static calculation reads no loss rate, apart from the rates of the ports
   in a cascade or a feedback loop, which generate a Hamiltonian term. A chip
   under `Exact()` with `T1=UNBOUND` on a device now returns its dressed
