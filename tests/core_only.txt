@@ -8,6 +8,7 @@
 # optional library.
 tests/extended/test_demod.py
 tests/extended/test_dressing_kernel.py
+tests/test_array_algebra.py
 tests/test_charge_basis_transmon.py
 tests/test_chip_coupling_map.py
 tests/test_core_basics.py

@@ -10,6 +10,7 @@ columns.
 
 from __future__ import annotations
 
+import math
 from functools import reduce
 from math import prod
 from numbers import Number
@@ -770,6 +771,22 @@ class ArrayAlgebra(OperatorAlgebra):
         vector = np.zeros((n, 1), dtype=complex)
         vector[k, 0] = 1.0
         return ArrayOperator(vector)
+
+    def coherent(self, n: int, alpha: Any) -> State:
+        r"""Build the coherent state :math:`|\alpha\rangle` truncated to *n* Fock levels, from its analytic series.
+
+        Parameters
+        ----------
+        n : int
+            Fock-space truncation.
+        alpha : complex
+            Dimensionless coherent-state amplitude. A traced value stays traced.
+        """
+        xp = concrete_array_module(alpha)
+        weights = np.array([1.0 / math.sqrt(math.factorial(k)) for k in range(n)])
+        amplitude = xp.asarray(alpha, dtype=complex)
+        coefficients = amplitude ** np.arange(n) * weights * xp.exp(-0.5 * xp.abs(amplitude) ** 2)
+        return ArrayOperator(coefficients.reshape(n, 1))
 
     def state_to_dm(self, state: State) -> State:
         r"""Return a density matrix, or pass *state* through if *state* is already one.

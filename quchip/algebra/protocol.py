@@ -616,10 +616,9 @@ class OperatorAlgebra(ABC):
         alpha : complex
             Dimensionless coherent-state amplitude. Its squared magnitude sets the untruncated mean occupation.
         """
-        import math
-
+        # math.sqrt takes the exact factorial, which leaves the 64-bit integers at k = 21.
         coeffs = np.array(
-            [alpha**k / np.sqrt(math.factorial(k)) for k in range(n)],
+            [alpha**k / math.sqrt(math.factorial(k)) for k in range(n)],
             dtype=complex,
         )
         coeffs *= np.exp(-0.5 * abs(alpha) ** 2)

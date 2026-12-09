@@ -1,0 +1,209 @@
+"""The array kernel alone: its operators, their arithmetic, its storage and its eigensystem, with no solver."""
+
+from __future__ import annotations
+
+import math
+
+import jax
+import numpy as np
+import pytest
+from scipy import sparse
+
+from quchip.algebra import (
+    ArrayAlgebra,
+    ArrayOperator,
+    CanonicalOperator,
+    OperatorAlgebra,
+    active_algebra,
+    algebra_context,
+    scoped_algebra,
+)
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(params=[True, False], ids=["csr", "dense"])
+def kernel(request) -> ArrayAlgebra:
+    """The kernel with CSR product operators, and with dense ones."""
+    return ArrayAlgebra(sparse=request.param)
+
+
+def test_operator_arithmetic_follows_the_documented_rules(kernel: ArrayAlgebra) -> None:
+    """Sums, scalar factors, the matrix product and dag give the matrix results, on local and product operators."""
+    a = kernel.destroy(3)
+    number = np.diag([0.0, 1.0, 2.0])
+    np.testing.assert_allclose(np.asarray(kernel.dag(a) @ a), number)
+    np.testing.assert_allclose(np.asarray(a.dag() @ a + 2 * a - a / 2 + 0), number + 1.5 * np.asarray(a))
+    np.testing.assert_allclose(np.asarray(sum([a, a, -a])), np.asarray(a))
+    np.testing.assert_allclose(np.asarray(0 - a), -np.asarray(a))
+    wide = kernel.embed(a, 0, (3, 2))
+    np.testing.assert_allclose(np.asarray(wide.dag() @ wide - 0.5j * wide), np.kron(number, np.eye(2))
+                               - 0.5j * np.kron(np.asarray(a), np.eye(2)))
+    np.testing.assert_allclose(np.asarray(np.asarray(a) @ a), np.asarray(a) @ np.asarray(a))
+    np.testing.assert_allclose(np.asarray(np.float64(2.0) * a), 2.0 * np.asarray(a))
+    assert (wide + np.asarray(wide)).dims == (3, 2)
+
+
+def test_arithmetic_raises_where_the_solver_backends_disagree(kernel: ArrayAlgebra) -> None:
+    """A product of two operators, a scalar term, a bra times a ket and mismatched dims raise."""
+    a = kernel.destroy(3)
+    ket = kernel.basis(3, 1)
+    with pytest.raises(TypeError, match="a @ b"):
+        a * a
+    with pytest.raises(TypeError, match="a @ b"):
+        a * np.eye(3)
+    with pytest.raises(TypeError, match="scalar"):
+        a + 1.0
+    with pytest.raises(TypeError, match="scalar"):
+        2.0 - a
+    with pytest.raises(TypeError, match="overlap"):
+        ket.dag() @ ket
+    with pytest.raises(ValueError, match="dims"):
+        kernel.identity(6) + kernel.tensor(kernel.identity(2), kernel.identity(3))
+    with pytest.raises(ValueError, match="dims"):
+        kernel.identity(6) @ kernel.tensor(kernel.identity(2), kernel.identity(3))
+    with pytest.raises(TypeError):
+        a**2
+
+
+def test_states_keep_their_subsystem_dimensions(kernel: ArrayAlgebra) -> None:
+    """Six amplitudes are one six-level ket or a 2 x 3 ket, and each keeps its structure through the algebra."""
+    amplitudes = np.arange(1.0, 7.0).reshape(6, 1) / np.sqrt(91.0)
+    single = kernel.from_array(amplitudes)
+    pair = kernel.from_array(amplitudes, dims=[[2, 3], [1, 1]])
+    assert (single.dims, single.column_dims, single.shape) == ((6,), (1,), (6, 1))
+    assert (pair.dims, pair.column_dims, pair.shape) == ((2, 3), (1,), (6, 1))
+    assert pair.isket and not pair.isoper and pair.dag().isbra and pair.dag().column_dims == (2, 3)
+    assert kernel.is_ket(pair) and not kernel.is_ket(kernel.state_to_dm(pair))
+    assert kernel.state_to_dm(pair).dims == (2, 3)
+    product = kernel.tensor_states(kernel.basis(2, 1), kernel.basis(3, 2))
+    assert (product.dims, product.shape) == ((2, 3), (6, 1)) and np.asarray(product)[5, 0] == 1.0
+    assert kernel.ptrace(pair, 1, [2, 3]).dims == (3,)
+    assert kernel.permute_state(pair, (2, 3), (1, 0)).dims == (3, 2)
+    assert kernel.from_array(amplitudes.reshape(-1)).shape == (6, 1)
+    assert kernel.overlap(pair, pair) == pytest.approx(1.0)
+    assert kernel.is_native_state(pair) and not kernel.is_native_state(amplitudes)
+    with pytest.raises(ValueError, match="dims"):
+        kernel.from_array(amplitudes, dims=[[2, 2], [1, 1]])
+
+
+def test_product_operators_with_numbers_are_csr_and_traced_ones_are_jax() -> None:
+    """The kernel stores local operators as NumPy arrays, product operators as CSR, and traced values as JAX arrays."""
+    kernel = ArrayAlgebra()
+    a = kernel.destroy(3)
+    assert isinstance(a.data, np.ndarray)
+    products = [
+        kernel.embed(a, 1, (2, 3)),
+        kernel.tensor(kernel.identity(2), a),
+        kernel.embed_two_body(kernel.tensor(a, kernel.identity(2)), 2, 0, (2, 4, 3)),
+        kernel.diag(np.arange(6.0), dims=[[2, 3], [2, 3]]),
+        kernel.compact_operator([0, 1], [1, 0], [1.0, 1.0], 3),
+    ]
+    assert all(sparse.issparse(op.data) for op in products)
+    assert sparse.issparse((products[0] @ products[1] + 2.0 * products[0]).data)
+    assert isinstance(kernel.tensor_states(kernel.basis(2, 0), kernel.basis(3, 0)).data, np.ndarray)
+    dense = ArrayAlgebra(sparse=False)
+    assert isinstance(dense.embed(dense.destroy(3), 1, (2, 3)).data, np.ndarray)
+
+    def traced_storage(x):
+        scaled = x * kernel.embed(a, 1, (2, 3))
+        embedded = kernel.embed(x * a, 1, (2, 3))
+        assert isinstance(scaled.data, jax.Array) and isinstance(embedded.data, jax.Array)
+        assert isinstance(kernel.embed_two_body(kernel.tensor(x * a, kernel.identity(2)), 2, 0, (2, 4, 3)).data,
+                          jax.Array)
+        return kernel.norm(scaled + embedded @ embedded.dag())
+
+    assert np.isfinite(jax.grad(traced_storage)(0.7))
+
+
+@pytest.mark.parametrize("layout", ["dense", "csr", "dia"])
+def test_canonical_round_trip_keeps_values_dims_and_layout(kernel: ArrayAlgebra, layout: str) -> None:
+    """A canonical operator in each layout converts to a kernel operator and back with its values and dims."""
+    banded = (np.diag(np.arange(1.0, 7.0)) + np.diag(np.arange(1.0, 5.0) * 1j, 2)).astype(complex)
+    common = {"dims": (2, 3), "basis": "fock", "subsystem_labels": ("0", "1")}
+    if layout == "dense":
+        canonical = CanonicalOperator.from_dense(banded, **common)
+    elif layout == "csr":
+        csr = sparse.csr_array(banded)
+        canonical = CanonicalOperator.from_csr(csr.data, csr.indices, csr.indptr, shape=(6, 6), **common)
+    else:
+        dia = sparse.dia_array(banded)
+        canonical = CanonicalOperator.from_dia(dia.data, dia.offsets, shape=(6, 6), **common)
+    native = kernel.from_canonical_operator(canonical)
+    assert native.dims == (2, 3)
+    np.testing.assert_array_equal(np.asarray(native), banded)
+    back = kernel.to_canonical_operator(native)
+    assert back.dims == (2, 3) and back.subsystem_labels == ("0", "1")
+    assert back.layout == ("dense" if layout == "dense" or not kernel.sparse else "csr")
+    np.testing.assert_array_equal(np.asarray(back.to_dense()), banded)
+    with pytest.raises(ValueError, match="square"):
+        kernel.to_canonical_operator(kernel.basis(3, 0))
+
+
+def test_eigensystem_matches_an_analytic_two_level_problem(kernel: ArrayAlgebra) -> None:
+    """A two-level matrix gives its analytic eigenvalues, orthonormal eigenvectors and kets with the operator's dims."""
+    delta, g = 0.6, 0.2
+    matrix = np.array([[0.0, g], [g, delta]], dtype=complex)
+    system = kernel.eigensystem_data(kernel.from_array(matrix))
+    split = math.sqrt(delta**2 + 4 * g**2)
+    np.testing.assert_allclose(system.eigenvalues, [(delta - split) / 2, (delta + split) / 2], atol=1e-14)
+    vectors = system.eigenvector_matrix
+    np.testing.assert_allclose(vectors.conj().T @ vectors, np.eye(2), atol=1e-14)
+    np.testing.assert_allclose(matrix @ vectors, vectors * system.eigenvalues, atol=1e-14)
+    np.testing.assert_allclose(kernel.eigenenergies(kernel.from_array(matrix)), system.eigenvalues, atol=1e-14)
+    wide = kernel.eigensystem_data(kernel.tensor(kernel.from_array(matrix), kernel.identity(3)))
+    assert wide.eigenstates[0].dims == (2, 3) and wide.eigenstates[0].isket
+    projector = wide.eigenvector_matrix[:, :3] @ wide.eigenvector_matrix[:, :3].conj().T
+    lowest = vectors[:, :1] @ vectors[:, :1].conj().T
+    np.testing.assert_allclose(projector, np.kron(lowest, np.eye(3)), atol=1e-12)
+
+
+def test_eigensystem_reads_only_the_lower_triangle(kernel: ArrayAlgebra) -> None:
+    """The kernel always solves the Hermitian problem, so an asymmetric upper triangle changes nothing."""
+    lower = np.array([[1.0, 0.0], [2.0, 3.0]], dtype=complex)
+    skewed = lower + np.array([[0.0, 2.0 + 1e-6], [0.0, 0.0]])
+    np.testing.assert_array_equal(
+        kernel.eigensystem_data(kernel.from_array(skewed)).eigenvalues, np.linalg.eigvalsh(lower)
+    )
+
+
+def test_gradients_pass_through_the_kernel(kernel: ArrayAlgebra) -> None:
+    """A traced coupling gives the analytic derivative of an eigenvalue, of an expectation value and of a norm."""
+    delta = 0.6
+
+    def lowest(g):
+        matrix = delta * kernel.number(2) + g * (kernel.destroy(2) + kernel.create(2))
+        return kernel.eigensystem_data(kernel.embed(matrix, 0, (2, 2))).eigenvalues[0]
+
+    g = 0.2
+    assert jax.grad(lowest)(g) == pytest.approx(-2 * g / math.sqrt(delta**2 + 4 * g**2), abs=1e-12)
+
+    def occupation(alpha):
+        return kernel.expect(kernel.number(12), kernel.coherent(12, alpha)).real
+
+    assert jax.grad(occupation)(0.4) == pytest.approx(0.8, abs=1e-9)
+    assert jax.grad(lambda x: kernel.trace(kernel.state_to_dm(x * kernel.basis(3, 1))).real)(1.5) == pytest.approx(3.0)
+
+
+def test_default_coherent_state_handles_a_large_truncation(kernel: ArrayAlgebra) -> None:
+    """The default coherent state is normalized at 30 levels, where the factorial leaves the 64-bit integers."""
+    state = OperatorAlgebra.coherent(kernel, 30, 0.5 + 0.2j)
+    assert kernel.norm(state) == pytest.approx(1.0, abs=1e-12)
+    np.testing.assert_allclose(np.asarray(state), np.asarray(kernel.coherent(30, 0.5 + 0.2j)), atol=1e-14)
+
+
+def test_algebra_context_scopes_the_active_algebra(kernel: ArrayAlgebra) -> None:
+    """Inside a scope the kernel is the active algebra, a nested scope wins, and the scope ends with its block."""
+    from quchip import DuffingTransmon
+
+    assert scoped_algebra() is None
+    inner = ArrayAlgebra()
+    with algebra_context(kernel):
+        assert scoped_algebra() is kernel and active_algebra() is kernel
+        with algebra_context(inner):
+            assert active_algebra() is inner
+        assert active_algebra() is kernel
+        lowering = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q").lowering_operator()
+    assert scoped_algebra() is None
+    assert isinstance(lowering, ArrayOperator)
+    np.testing.assert_allclose(np.asarray(lowering), np.diag(np.sqrt([1.0, 2.0]), 1))

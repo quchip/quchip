@@ -22,7 +22,7 @@ from sphinx.ext.napoleon.docstring import NumpyDocstring
 # Package exports are authoritative. These additional types are returned by
 # public workflows without being re-exported at the package root.
 PUBLIC_MODULES = (
-    "quchip", "quchip.analysis", "quchip.approximations", "quchip.backend",
+    "quchip", "quchip.algebra", "quchip.analysis", "quchip.approximations", "quchip.backend",
     "quchip.chip", "quchip.control", "quchip.declarative", "quchip.devices",
     "quchip.engine", "quchip.gateset", "quchip.inverse_design",
     "quchip.interop", "quchip.results", "quchip.utils", "quchip.viz",
