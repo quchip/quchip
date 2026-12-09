@@ -32,6 +32,7 @@ from quchip.engine.dressing import (
     label_eigensystem,
 )
 from quchip.chip.ports import Port
+from quchip.declarative.dissipation import CollapseContribution
 from quchip.declarative.expr import materialize_expr
 from quchip.engine.assembly import (
     _energy_operator,
@@ -310,9 +311,9 @@ class SectorModel:
         return contains_tracer((self.energies, tuple(operator for operator, _ in self.terms), self._ports))
 
     @property
-    def contributions(self) -> tuple[tuple[Any, ...], ...]:
+    def contributions(self) -> tuple[CollapseContribution, ...]:
         """Collapse contributions of the chip, with retained coordinate maps applied."""
-        return tuple(self.chip._collapse_contributions_with_owners(self.bases))
+        return tuple(self.chip.collapse_records(self.bases))
 
     def class_of(self, total: int) -> tuple[int, ...]:
         """Return the totals of the block that holds ``total``.
@@ -397,9 +398,9 @@ class SectorModel:
         """Return each port's coupling and support, keyed by port label."""
         if self._ports is None:
             self._ports = {
-                owner.label: (self.channel_operator(operator, rate, support, owner.phase), support)
-                for operator, rate, support, _source, _channel, _paths, owner in self.contributions
-                if isinstance(owner, Port)
+                c.owner.label: (self.channel_operator(c.operator, c.rate, c.support, c.owner.phase), c.support)
+                for c in self.contributions
+                if isinstance(c.owner, Port)
             }
         return self._ports
 

@@ -889,20 +889,22 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     # captured coordinates of an earlier reduction. A local reduction reads
     # only the removed components and the mode's ports, from the full chip.
     if local:
-        contributions = chip._collapse_contributions_with_owners(
+        contributions = chip.collapse_records(
             chip_bases, owners=(chip[mode_label], *touching, *affected_ports),
         )
         contribution_labels = tuple(device.label for device in chip.devices)
         removed_owners = {id(chip[mode_label]), *(id(coupling) for coupling in touching)}
     else:
-        contributions = numeric._collapse_contributions_with_owners(source_bases)
+        contributions = numeric.collapse_records(source_bases)
         contribution_labels = tuple(labels)
         removed_owners = {id(numeric_mode), *(id(coupling) for coupling in numeric_touching)}
     affected_port_labels = {port.label for port in affected_ports}
     port_sources: dict[str, tuple[Any, tuple[str, ...]]] = {}
-    for operator, _rate, support, _source, _name, _paths, owner in contributions:
+    for contribution in contributions:
+        owner = contribution.owner
         if isinstance(owner, Port) and owner.label in affected_port_labels:
-            port_sources[owner.label] = (operator, tuple(contribution_labels[index] for index in support)
+            port_sources[owner.label] = (contribution.operator,
+                                         tuple(contribution_labels[index] for index in contribution.support)
                                          or contribution_labels)
     transformed_ports = {
         label: transform_operator(operator, support_labels)[1]
@@ -1184,7 +1186,9 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
                 effective_params[survivor]["kappa"] += rate * squared_magnitude(in_energy[0, excited])
 
     mode_owner = chip[mode_label] if local else numeric_mode
-    for operator, rate, support, owner_label, name, _paths, owner in contributions:
+    for contribution in contributions:
+        operator, rate, support = contribution.operator, contribution.rate, contribution.support
+        owner_label, name, owner = contribution.source_label, contribution.channel_name, contribution.owner
         if id(owner) in removed_owners or isinstance(owner, EffectiveTerms):
             support_labels = (tuple(contribution_labels[index] for index in support) if support
                               else contribution_labels)

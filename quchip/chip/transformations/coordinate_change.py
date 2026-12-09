@@ -105,8 +105,9 @@ def retain_coordinate_change(
 
     channels = []
     responses: dict[str, tuple[str, ...]] = {}
-    contributions = chip._collapse_contributions_with_owners(source.bases)
-    for operator, rate, support, owner_label, name, _paths, owner in contributions:
+    for contribution in chip.collapse_records(source.bases):
+        operator, rate, support = contribution.operator, contribution.rate, contribution.support
+        owner_label, name, owner = contribution.source_label, contribution.channel_name, contribution.owner
         if not (isinstance(owner, EffectiveTerms) or any(owner is removed for removed in removed_owners)):
             continue
         support_labels = tuple(labels[index] for index in support) if support else labels

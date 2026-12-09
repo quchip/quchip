@@ -332,8 +332,9 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
     # scattering and coherent inputs combine port channels only.
     coherent = any(isinstance(op, CoherentOp) for op in operations)
     ports = set()
-    for operator, _rate, support, *_, owner in chip._collapse_contributions_with_owners(bases):
-        port = isinstance(owner, Port)
+    for contribution in chip.collapse_records(bases):
+        operator, support = contribution.operator, contribution.support
+        port = isinstance(contribution.owner, Port)
         if not (dissipation or port and (coherent or resolution.network is not None)):
             continue
         weights = authored_excitation_changes(

@@ -619,15 +619,10 @@ def _collect_collapse_terms(
     ports_by_id = {id(port): port for port in chip.ports}
     port_counts = dict.fromkeys(ports_by_id, 0)
     with _backend_context(backend):
-        for (
-            operator,
-            rate,
-            support,
-            source,
-            channel,
-            parameter_paths,
-            owner,
-        ) in chip._collapse_contributions_with_owners(resolution.bases):
+        for contribution in chip.collapse_records(resolution.bases):
+            operator, rate, support = contribution.operator, contribution.rate, contribution.support
+            source, channel = contribution.source_label, contribution.channel_name
+            parameter_paths, owner = contribution.parameter_paths, contribution.owner
             compact = (None if resolution.space is None else
                        resolution.space.authored(backend, operator, support))
             local = (None if compact is not None else
@@ -719,7 +714,9 @@ def _compact_network_hamiltonian(chip: "Chip", resolution: _SystemResolution, ba
     wanted = {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}
     ports: dict[str, tuple[Any, tuple[int, ...]]] = {}
     with _backend_context(backend):
-        for operator, rate, support, *_, owner in chip._collapse_contributions_with_owners(resolution.bases):
+        for contribution in chip.collapse_records(resolution.bases):
+            operator, rate, support = contribution.operator, contribution.rate, contribution.support
+            owner = contribution.owner
             if not isinstance(owner, Port) or owner.label not in wanted:
                 continue
             local = backend.to_array(_project_on_support(chip, operator, support, resolution.bases, backend))

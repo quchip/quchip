@@ -152,6 +152,27 @@ def test_drive_and_coupling_channels_keep_owner_and_support_in_engine_terms():
     )
 
 
+def test_collapse_records_name_each_owner_and_match_the_tuples():
+    """collapse_records returns the channels of collapse_contributions by field, with the owner."""
+    a = _transmon("a")
+    b = _transmon("b")
+    drive = LossyChargeDrive(a, line_loss_rate=0.004, label="xy")
+    coupling = CollectiveDecayCoupling(a, b, exchange_strength=0.02, decay_rate=0.003, label="shared_line")
+    chip = Chip([a, b], couplings=[coupling])
+    chip.wire(drive)
+
+    records = chip.collapse_records()
+    tuples = chip.collapse_contributions()
+
+    assert [record.owner for record in records] == [drive, coupling]
+    assert len(tuples) == len(records)
+    for record, row in zip(records, tuples, strict=True):
+        assert row[2:] == (record.support, record.source_label, record.channel_name, record.parameter_paths)
+    assert [record.owner for record in chip.collapse_records(owners=[coupling])] == [coupling]
+    with pytest.raises(FrozenInstanceError):
+        records[0].rate = 0.0
+
+
 def test_component_hooks_reject_raw_collapse_tuples():
     class RawTupleDrive(LossyChargeDrive):
         def dissipation(self, target, op, p):
