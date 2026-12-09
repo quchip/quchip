@@ -22,10 +22,10 @@ _COLUMN_WIDTH = 3.0
 _ROW_HEIGHT = 2.8
 
 
-def _value_text(value: Any, precision: int = 3) -> str:
+def _value_text(value: Any) -> str:
     """Format one tracked value, and render traced values as ``<traced>``."""
     concrete = maybe_concrete_scalar(value)
-    return "<traced>" if concrete is None else f"{concrete:.{precision}g}"
+    return "<traced>" if concrete is None else f"{concrete:.3g}"
 
 
 def _network_of(source: Any) -> PortNetwork:

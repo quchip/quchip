@@ -505,7 +505,7 @@ class SimulationResult:
                 raise RuntimeError("This result has no captured chip for label targets; it was not created by a solve.")
             levels = self._label_targets.levels(target, self.dims)
             space = self._excitation_space
-            vector = self._label_targets.dressed(levels, self._bases, space)
+            vector = self._label_targets.dressed(levels, space)
             if vector is None:
                 vector = self._label_targets.bare(levels, self._bases, space)
                 dims = self._saved_dims()
@@ -654,17 +654,9 @@ class SimulationResult:
         """
         return self._exported(*self._saved_state(t, method), frame)
 
-    def _raw_state_at(self, t: Any, *, method: str = "exact") -> Any:
-        """Return a kept state at a scalar time without state interpolation.
-
-        Parameters
-        ----------
-        t : scalar
-            Requested time in ns.
-        method : {"exact", "nearest"}, default="exact"
-            Time-selection rule.
-        """
-        return self._saved_state(t, method)[0]
+    def _raw_state_at(self, t: Any) -> Any:
+        """Return the state kept at the scalar time ``t`` in ns, without state interpolation."""
+        return self._saved_state(t, "exact")[0]
 
     def _saved_state(self, t: Any, method: str) -> tuple[Any, Any]:
         """Return a kept native state and its time index."""

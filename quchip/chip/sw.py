@@ -321,14 +321,14 @@ def _orthonormalization_error(residual: Any) -> Exception:
     )
 
 
-def _inverse_sqrt_hermitian(matrix: Any, iterations: int = 64, *, error: Any = None) -> tuple[Any, Any]:
+def _inverse_sqrt_hermitian(matrix: Any, *, error: Any = None) -> tuple[Any, Any]:
     """Return a differentiable inverse square root of a positive-definite Hermitian matrix, and its residual.
 
     The coupled Newton-Schulz iteration evaluates the matrix function through
     products and sums, and therefore avoids eigenvector derivatives, which are
     undefined when the matrix has repeated eigenvalues even though its inverse
     square root remains smooth. Eager and traced calls verify the defining
-    residual. The fixed iteration count keeps the traced path compatible with
+    residual. The fixed count of 64 iterations keeps the traced path compatible with
     reverse-mode differentiation and resolves condition numbers through ``1e8`` in
     double precision. A residual ``‖X M X − I‖`` above ``1e-9``, or a
     non-finite one, raises ``error(residual)``, by default a ``ValueError``.
@@ -339,7 +339,7 @@ def _inverse_sqrt_hermitian(matrix: Any, iterations: int = 64, *, error: Any = N
     identity = xp.eye(matrix.shape[0], dtype=matrix.dtype)
     y = matrix / scale
     z = identity
-    for _ in range(iterations):
+    for _ in range(64):
         correction = 0.5 * (3.0 * identity - z @ y)
         y = y @ correction
         z = correction @ z

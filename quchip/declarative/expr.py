@@ -1056,11 +1056,10 @@ def materialize_array(
     expr: Any,
     *,
     bindings: Mapping[str, Any] | None = None,
-    t: Any | None = None,
 ) -> Any:
     """Build a backend-independent JAX array from the physics as defined."""
     return _ARRAY_LOWERER.to_array(
-        materialize_expr(expr, _ARRAY_LOWERER, bindings=bindings, t=t)
+        materialize_expr(expr, _ARRAY_LOWERER, bindings=bindings)
     )
 
 

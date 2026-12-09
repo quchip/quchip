@@ -372,8 +372,6 @@ def authored_component_values(component: Any) -> dict[str, Any]:
 
 def copy_authored_fields(source: Any, target: Any) -> None:
     """Give a derived component independent writable defined values."""
-    from quchip.utils.values import copy_value
-
     for name, value in copy_value(authored_component_values(source)).items():
         object.__setattr__(target, name, value)
 

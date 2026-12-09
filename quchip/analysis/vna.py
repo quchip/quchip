@@ -592,7 +592,7 @@ class VNA:
             return _sector_spectrum(sector, output_port, frequency_values)
         operating = self._stationary_output(output_port, options, reason=reason)
         engine, state, tones = operating.engine, operating.state, operating.tones
-        operators = port_operators(engine, self.chip.backend)
+        operators = port_operators(engine)
         incoming = _stationary_output_backgrounds(engine, tones, self.chip.backend)
         xp = self.chip.backend.array_module
         rho = xp.asarray(self.chip.backend.to_array(state.state), dtype=complex)
@@ -715,7 +715,7 @@ class VNA:
         operating = self._stationary_output(output_port, options, reason=reason)
         engine, state, tones = operating.engine, operating.state, operating.tones
         backend = self.chip.backend
-        operators = port_operators(engine, backend)
+        operators = port_operators(engine)
         incoming = _stationary_output_backgrounds(engine, tones, backend)
         xp = backend.array_module
         rho = xp.asarray(backend.to_array(state.state), dtype=complex)
@@ -1046,7 +1046,7 @@ def _small_signal_matrix(
     """
     engine = operating.engine
     backend = operating.prepared.backend
-    channels = port_operators(engine, backend)
+    channels = port_operators(engine)
     xp = backend.array_module
     rho = xp.asarray(backend.to_array(operating.state.state), dtype=complex)
     external = engine.slh.external_channels
@@ -1129,7 +1129,7 @@ def _plane_means(
     """
     xp = backend.array_module
     rho = xp.asarray(backend.to_array(state), dtype=complex)
-    operators = port_operators(engine, backend)
+    operators = port_operators(engine)
     backgrounds = _stationary_output_backgrounds(engine, tones, backend)
     channels = {channel.key: channel for channel in engine.slh.external_channels}
     boundaries = xp.stack([backgrounds.get(channel.key, 0.0)

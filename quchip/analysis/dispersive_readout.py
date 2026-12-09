@@ -321,7 +321,7 @@ def analyze_dispersive_readout(
         chi=frequencies[1] - frequencies[0],
         kappa=kappa,
         kappa_detected=kappa_detected,
-        nonlinearity=_nonlinearity(chip, qubit_device.label, resonator_device.label, photons, kappa, levels),
+        nonlinearity=_nonlinearity(chip, qubit_device.label, resonator_device.label, photons, kappa),
         notes=notes,
     )
 
@@ -384,7 +384,7 @@ def _shared_pole(resonator: str, labels: tuple[str, ...], frequency: Any, domina
     )
 
 
-def _nonlinearity(chip: "Chip", qubit: str, resonator: str, photons: Any, kappa: Any, levels: int) -> dict[str, Any]:
+def _nonlinearity(chip: "Chip", qubit: str, resonator: str, photons: Any, kappa: Any) -> dict[str, Any]:
     """Compare the pulls over the photon numbers that the pointer states occupy with the zero-photon pulls."""
     if contains_tracer((photons, kappa)):
         return {"status": "unchecked", "reason": "The check needs concrete values. Run it outside jax.jit."}
