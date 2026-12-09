@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from quchip.algebra.context import kernel_scope
 from quchip.chip.partition import _line_device_labels
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.labeling import resolve_label
@@ -117,6 +118,7 @@ class _EliminationChain:
     @property
     def mapping(self) -> Any:
         """Compose the captured state/operator maps from the source into this chip."""
+        from quchip.chip.chip import result_algebra
         from quchip.chip.transformations.result import ReductionMap
         from quchip.utils.values import DeferredValue
         from functools import reduce
@@ -126,7 +128,7 @@ class _EliminationChain:
         maps = tuple(step.mapping for step in self.steps)
         if not maps:
             labels, dims = tuple(d.label for d in self.chip.devices), tuple(self.chip.dims)
-            return ReductionMap(labels, dims, labels, dims, self.chip.backend,
+            return ReductionMap(labels, dims, labels, dims, result_algebra(self.chip),
                                 DeferredValue(lambda: jnp.eye(prod(dims))))
         return ReductionMap(maps[0].source_labels, maps[0].source_dims,
                             maps[-1].target_labels, maps[-1].target_dims, maps[0]._backend,
@@ -445,9 +447,10 @@ def eliminate_spectators(
         raise KeyError(f"eliminate_spectators(): keep names no device {unknown} on chip '{chip.label}'.")
     if not kept:
         raise ValueError("eliminate_spectators(): keep names no device.")
-    model, doomed, notes = _plan(chip, kept, order, "eliminate_spectators()")
-    working, steps, eliminated, chain_notes, omitted = _eliminate_chain(chip, model, doomed, method, local,
-                                                                        "eliminate_spectators()", kept)
+    with kernel_scope():
+        model, doomed, notes = _plan(chip, kept, order, "eliminate_spectators()")
+        working, steps, eliminated, chain_notes, omitted = _eliminate_chain(chip, model, doomed, method, local,
+                                                                            "eliminate_spectators()", kept)
     notes.extend(chain_notes)
     if working is chip:
         working = chip.clone()
@@ -549,11 +552,12 @@ def active_patch(
     chip = sequence._chip
     require_workflow(chip, "active_patch()")
     active = active_labels(sequence, hops=hops)
-    model, doomed, notes = _plan(chip, active, order, "active_patch()")
-    working, strip_notes = _strip_dead_control_lines(chip, sequence, doomed)
-    notes.extend(strip_notes)
-    working, steps, eliminated, elimination_notes, omitted = _eliminate_chain(working, model, doomed, method,
-                                                                              local, "active_patch()", active)
+    with kernel_scope():
+        model, doomed, notes = _plan(chip, active, order, "active_patch()")
+        working, strip_notes = _strip_dead_control_lines(chip, sequence, doomed)
+        notes.extend(strip_notes)
+        working, steps, eliminated, elimination_notes, omitted = _eliminate_chain(working, model, doomed, method,
+                                                                                  local, "active_patch()", active)
     notes.extend(elimination_notes)
 
     if working is chip:

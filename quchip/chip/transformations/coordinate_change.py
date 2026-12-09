@@ -42,7 +42,7 @@ def isolated_hamiltonian(chip: Any, devices: Any, approximation: Any, *, couplin
     """
     from quchip.chip.chip import Chip
 
-    settings = dict(basis=chip.basis, backend=chip.backend, approximation=approximation)
+    settings = dict(basis=chip.basis, backend=chip._backend, approximation=approximation)
     group = Chip(devices, list(couplings), effective_terms=effective_terms, **settings)
     matrix, labels, dims = bare_hamiltonian(group)
     energies = product_energies(group.resolve(frame="lab").bases, labels)
@@ -129,5 +129,7 @@ def retain_coordinate_change(
                                          @ source.bases[name].energy_vectors for name in labels))
     target_to_solver = final_lift.conj().T @ lift
     embedding = source_to_solver @ rotation @ target_to_solver.conj().T
-    mapping = ReductionMap(labels, dims, labels, dims, chip.backend, DeferredValue(lambda: embedding))
+    from quchip.chip.chip import result_algebra
+
+    mapping = ReductionMap(labels, dims, labels, dims, result_algebra(chip), DeferredValue(lambda: embedding))
     return final, mapping

@@ -11,6 +11,8 @@ from typing import Iterator
 from quchip.algebra.protocol import OperatorAlgebra
 
 _override: ContextVar[OperatorAlgebra | None] = ContextVar("quchip_algebra_override", default=None)
+# True while the nearest scope is one that `kernel_scope` opened.
+_kernel_opened: ContextVar[bool] = ContextVar("quchip_kernel_scope_opened", default=False)
 
 
 @contextmanager
@@ -25,16 +27,26 @@ def algebra_context(algebra: OperatorAlgebra) -> Iterator[None]:
     algebra : OperatorAlgebra
         The algebra, or the solver backend, that calculations in the block use.
     """
-    token = _override.set(algebra)
+    token, opened = _override.set(algebra), _kernel_opened.set(False)
     try:
         yield
     finally:
+        _kernel_opened.reset(opened)
         _override.reset(token)
 
 
 def scoped_algebra() -> OperatorAlgebra | None:
     """Return the algebra of the nearest :func:`algebra_context`, or None outside every scope."""
     return _override.get()
+
+
+def caller_scoped_algebra() -> OperatorAlgebra | None:
+    """Return the algebra of the nearest scope that the caller opened, or None when there is none.
+
+    A scope of :func:`kernel_scope` does not count. A call inside that scope
+    reads here the algebra of the solver objects that its result builds later.
+    """
+    return None if _kernel_opened.get() else _override.get()
 
 
 @contextmanager
@@ -51,7 +63,11 @@ def kernel_scope() -> Iterator[None]:
     from quchip.algebra.array import array_kernel
 
     with algebra_context(array_kernel()):
-        yield
+        opened = _kernel_opened.set(True)
+        try:
+            yield
+        finally:
+            _kernel_opened.reset(opened)
 
 
 def active_algebra() -> OperatorAlgebra:

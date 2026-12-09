@@ -23,6 +23,7 @@ from quchip import (
     QuantumSequence,
     Resonator,
     Scalar,
+    eliminate,
     parameter,
 )
 from quchip.algebra import ArrayAlgebra, ArrayOperator, active_algebra
@@ -102,10 +103,11 @@ def test_resolved_model_of_a_default_chip_is_stored_by_the_kernel() -> None:
 
 @pytest.mark.e2e
 def test_own_calls_of_a_default_chip_load_no_solver_library() -> None:
-    """After every own call of a chip and of a sequence, sys.modules holds neither qutip nor dynamiqs."""
+    """After every own call of a chip and of a sequence, and after a reduction, sys.modules holds no solver library."""
     script = (
         "import contextlib, io, sys\n"
         "from quchip import Capacitive, ChargeDrive, Chip, DuffingTransmon, QuantumSequence, Resonator\n"
+        "from quchip import eliminate, eliminate_spectators\n"
         "from quchip.control.envelopes import Gaussian\n"
         "q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=4, label='q')\n"
         "r = Resonator(freq=7.0, levels=5, label='r')\n"
@@ -118,7 +120,11 @@ def test_own_calls_of_a_default_chip_load_no_solver_library() -> None:
         "with contextlib.redirect_stdout(io.StringIO()):\n"
         "    chip.status()\n"
         "sequence.resolve(); sequence.describe(); q.resolve()\n"
-        "chip.freq(q); chip.kerr_matrix(); chip.dispersive_shift(q, r)\n"
+        "chip.freq(q); chip.kerr_matrix(); chip.dispersive_shift(q, r); chip.settings; chip.partition()\n"
+        "q2 = DuffingTransmon(freq=5.3, anharmonicity=-0.22, levels=3, label='q2')\n"
+        "joined = Chip([q, q2, r], [Capacitive(q, r, g=0.05), Capacitive(q2, r, g=0.04)])\n"
+        "reduced = eliminate(joined, r).chip\n"
+        "reduced.freq(q); eliminate_spectators(joined, [q, q2]).chip.freq(q2)\n"
         "print(sorted(name for name in ('qutip', 'dynamiqs') if sys.modules.get(name) is not None))\n"
     )
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
@@ -132,7 +138,8 @@ def test_operators_and_kets_are_of_the_default_solver_or_of_the_kernel() -> None
     expected = "Qobj" if HAS_SOLVER else "ArrayOperator"
     helpers = (q.lowering_operator(), q.number_operator(), q.basis_state(1), chip.state({q: 1}),
                chip.operator_in_dressed_basis(q, "n"), chip.dress().eigenstates[0],
-               chip.resolve().dress().eigenstates[0])
+               chip.resolve().dress().eigenstates[0],
+               eliminate(chip, "r").mapping.project_state(chip.state({q: 1})))
     assert {type(value).__name__ for value in helpers} == {expected}
     assert type(chip.backend).__name__ == ("QuTiPBackend" if HAS_SOLVER else "ArrayAlgebra")
     assert active_algebra() is chip.backend

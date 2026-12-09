@@ -1335,11 +1335,13 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     def numeric_map() -> Any:
         return _kron(*source_factors) @ reduction.embedding(ctx) @ target_to_solver.conj().T
 
+    from quchip.chip.chip import result_algebra
+
     if chip_bases is None:
         mapping = ReductionMap(
             source_labels=tuple(labels), source_dims=tuple(dims),
             target_labels=tuple(survivor_labels), target_dims=tuple(final_resolved.dims),
-            _backend=chip.backend,
+            _backend=result_algebra(chip),
             _embedding=DeferredValue(numeric_map),
         )
     else:
@@ -1350,7 +1352,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
         mapping = ReductionMap(
             source_labels=tuple(label for label, _ in source_dims), source_dims=tuple(d for _, d in source_dims),
             target_labels=tuple(label for label, _ in target_dims), target_dims=tuple(d for _, d in target_dims),
-            _backend=chip.backend,
+            _backend=result_algebra(chip),
             _embedding=DeferredValue(lambda: _embed_patch_map(
                 numeric_map(), tuple(labels), tuple(dims), tuple(numeric_survivors), tuple(final_resolved.dims),
                 source_dims, target_dims,
