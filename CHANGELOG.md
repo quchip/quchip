@@ -71,6 +71,16 @@ This file records notable user-visible changes to quchip.
   in the layout of its backend, CSR for QuTiP and DIA for dynamiqs. These
   calls also accept JAX-traced parameters on a chip with `backend="qutip"` or
   with no backend, where they raised before. (#PR)
+- The reductions build on the array kernel for a chip on every backend:
+  `eliminate()`, `eliminate_spectators()`, `active_patch()` and
+  `Chip.partition()`. `analyze_dispersive_readout()` does the same, and
+  `chip.settings` names the backend and does not load it. A chip with no
+  backend no longer loads QuTiP for these calls, and their numbers are the
+  same as before. The reduction map of a result
+  still returns operators and states of the chip's backend, and loads that
+  backend when it builds the first one. A coupling or a device whose
+  operators come from Python code receives the kernel in a reduction, as in
+  the statics. (#PR)
 - On an install without a solver library, `chip.backend` returns the array
   kernel, an `ArrayAlgebra`, and the operator and state helpers of a device
   and of the chip return its `ArrayOperator` objects. With QuTiP installed
