@@ -447,7 +447,7 @@ def export_chip(chip: Chip, **opts: Any) -> Any:
         subsystems.append(subsys)
     label_to_subsys = {device.label: subsys for device, subsys in zip(chip.devices, subsystems)}
 
-    hs = scqubits.HilbertSpace(subsystems)  # type: ignore[abstract]  # scqubits stub marks HilbertSpace abstract
+    hs = scqubits.HilbertSpace(subsystems)
     backend = chip.backend
     bases = chip.resolve().bases
     for coupling in chip.couplings:
