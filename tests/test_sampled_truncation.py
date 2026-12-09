@@ -56,13 +56,10 @@ def test_intrinsically_finite_qubit_has_no_cutoff_warning():
     assert check_truncation(result) == {}
 
 
-def test_result_method_warns_and_returns_the_function_report():
-    """The deprecated method calls quchip.check_truncation, which rejects a request that has no solve."""
+def test_check_truncation_rejects_a_request_that_has_no_solve():
+    """quchip.check_truncation raises a TypeError for a SolveProblem, which holds no solved states."""
     chip = Chip([DrivenLadder(label="q")], frame="lab")
     sequence = QuantumSequence(chip)
-    result = sequence.simulate([0.0, 1.0], initial_state=chip.backend.basis(2, 0))
-    with pytest.warns(DeprecationWarning, match=r"quchip\.check_truncation\(result\).*quchip 0\.6"):
-        assert result.check_truncation(threshold=2.0) == check_truncation(result, threshold=2.0)
     with pytest.raises(TypeError, match="not SolveProblem"):
         check_truncation(sequence.build_problem([0.0, 1.0]))
 
