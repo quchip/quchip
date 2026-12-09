@@ -10,12 +10,12 @@ columns.
 
 from __future__ import annotations
 
-import math
 from functools import lru_cache, reduce
 from math import prod
 from numbers import Number
 from typing import Any, Sequence
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import scipy.linalg
@@ -836,7 +836,12 @@ class ArrayAlgebra(OperatorAlgebra):
         return ArrayOperator(vector)
 
     def coherent(self, n: int, alpha: Any) -> State:
-        r"""Build the coherent state :math:`|\alpha\rangle` truncated to *n* Fock levels, from its analytic series.
+        r"""Build the coherent state :math:`|\alpha\rangle` of an *n*-level mode: the displacement of the vacuum.
+
+        The state is :math:`\exp(\alpha a^\dagger - \alpha^* a)\,|0\rangle` with the
+        *n*-level lowering operator, as ``qutip.coherent`` and ``dynamiqs.coherent``
+        build it. Its norm is 1 at every truncation, and it approaches the
+        analytic series when *n* is far above :math:`|\alpha|^2`.
 
         Parameters
         ----------
@@ -845,11 +850,16 @@ class ArrayAlgebra(OperatorAlgebra):
         alpha : complex
             Dimensionless coherent-state amplitude. A traced value stays traced.
         """
-        xp = concrete_array_module(alpha)
-        weights = np.array([1.0 / math.sqrt(math.factorial(k)) for k in range(n)])
-        amplitude = xp.asarray(alpha, dtype=complex)
-        coefficients = amplitude ** np.arange(n) * weights * xp.exp(-0.5 * xp.abs(amplitude) ** 2)
-        return ArrayOperator(coefficients.reshape(n, 1))
+        lowering = np.diag(np.sqrt(np.arange(1.0, n)), 1)
+        if contains_tracer(alpha):
+            from jax.scipy.linalg import expm
+
+            amplitude = jnp.asarray(alpha, dtype=complex)
+            generator = amplitude * lowering.T - jnp.conj(amplitude) * lowering
+            return ArrayOperator(expm(generator)[:, :1])
+        number = complex(alpha)
+        matrix = scipy.linalg.expm(number * lowering.T - number.conjugate() * lowering)
+        return ArrayOperator(np.ascontiguousarray(matrix[:, :1]))
 
     def state_to_dm(self, state: State) -> State:
         r"""Return a density matrix, or pass *state* through if *state* is already one.
@@ -902,7 +912,10 @@ def numbers_for(algebra: OperatorAlgebra | None, values: Any) -> Any:
         return values
     if not isinstance(values, (np.ndarray, np.generic)) and contains_tracer(values):
         return values
-    return jnp.asarray(values)
+    # Inside a JAX trace a plain conversion returns a traced constant, which a cache of the chip
+    # must never hold. Evaluated at compile time, the numbers stay numbers.
+    with jax.ensure_compile_time_eval():
+        return jnp.asarray(values)
 
 def _split_dims(dims: Any) -> tuple[tuple[int, ...] | None, tuple[int, ...] | None]:
     """Return the row and column dims of ``[[rows], [columns]]``, of a flat list, or of None."""

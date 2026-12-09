@@ -34,9 +34,18 @@ This file records notable user-visible changes to quchip.
   Hamiltonian with one eigensolver for a chip on every backend, and the
   backend sets only the array type of the numbers and the type of the kets. A
   chip with no backend loads QuTiP only when a call returns a ket or an
-  operator. The numbers of a chip on QuTiP do not change. A static calculation
-  on a chip with `backend="qutip"` or with no backend now accepts JAX-traced
-  parameters, where it raised before. (#PR)
+  operator. A static calculation on a chip with `backend="qutip"` or with no
+  backend now accepts JAX-traced parameters, where it raised before. (#PR)
+- The numbers of a chip on QuTiP do not change, apart from two cases at the
+  size of rounding. The kernel keeps a static matrix element below `1e-14`
+  GHz, which QuTiP's sparse addition removed: two identical two-level
+  resonators at 0.001 GHz with `g = 1e-15` GHz under `Exact()` had both
+  one-excitation energies at 0.001 GHz and now have `0.001 ± 1e-15` GHz, each
+  an equal mixture of the two bare states. The Hermitian solver reads the
+  lower triangle of a matrix of numbers, and `EffectiveTerms` accepts an
+  asymmetry up to `1e-12`, so such terms can move an energy by that size:
+  6.25e-13 GHz for opposite entries of 2 and `2 + 2e-12` GHz on a two-level
+  mode at 5 GHz. A traced value uses the symmetrized matrix. (#PR)
 - A chip on dynamiqs now diagonalizes its statics with the same LAPACK solver
   as a chip on QuTiP. Its energies change only by rounding. Its dressed
   vectors and labels can change in two cases. Inside an exactly degenerate
@@ -46,7 +55,9 @@ This file records notable user-visible changes to quchip.
   transmons (5.0 GHz, anharmonicity -0.25 GHz, `g = 0.01` GHz) under
   `Exact()`, `energy({a: 1, b: 2})` was 14.770020492 GHz on dynamiqs and is
   now 14.730020534 GHz, as on QuTiP. A solve on dynamiqs that starts from such
-  a label starts from the other tied eigenvector. (#PR)
+  a label starts from the other tied eigenvector. Rounding in the eigenvectors
+  decides which of the two tied levels a label takes, so it can differ between
+  LAPACK builds. The change guarantees that the backends agree. (#PR)
 - `Chip.resolve()`, `hamiltonian()`, `unresolved_hamiltonian()`,
   `describe()` and `status()` need no solver library, and neither do
   `QuantumSequence.resolve()`, `hamiltonian()` and `describe()`.
@@ -79,7 +90,7 @@ This file records notable user-visible changes to quchip.
   elementwise product: write `a @ b`. (#PR)
 - `Chip.describe()` of a chip with JAX-traced parameters shows the sector
   line on every backend, where a chip on QuTiP showed "not available". (#PR)
-- A static calculation reads no loss rate, apart from the rates of the ports
+- A static quantity depends on no loss rate, apart from the rates of the ports
   in a cascade or a feedback loop, which generate a Hamiltonian term. A chip
   under `Exact()` with `T1=UNBOUND` on a device now returns its dressed
   frequencies, where it raised a `TypeError`. (#PR)
