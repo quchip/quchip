@@ -49,7 +49,7 @@ def from_array(chip: "Chip", data: Any, device: str | BaseDevice | None = None) 
     from quchip.engine.observables import prepare_local_op
 
     idx, dev = chip.resolve_device_index(device)
-    basis = chip.resolve().bases[dev.label]
+    basis = chip._resolve().bases[dev.label]
     local = prepare_local_op(dev, array, basis, chip.backend)
     return chip.backend.embed(local, idx, chip.dims)
 
@@ -72,7 +72,7 @@ def observable(chip: "Chip", device: str | BaseDevice, op: str | Any) -> Any:
     from quchip.engine.observables import prepare_local_op
 
     idx, dev = chip.resolve_device_index(device)
-    basis = chip.resolve().bases[dev.label]
+    basis = chip._resolve().bases[dev.label]
     with algebra_context(chip.backend):
         local_op = prepare_local_op(dev, op, basis, chip.backend)
     return chip.backend.embed(local_op, idx, chip.dims)

@@ -449,7 +449,7 @@ def export_chip(chip: Chip, **opts: Any) -> Any:
 
     hs = scqubits.HilbertSpace(subsystems)
     backend = chip.backend
-    bases = chip.resolve().bases
+    bases = chip._resolve().bases
     for coupling in chip.couplings:
         _check_approximation_exportable(chip, coupling)
         g, matrix_a, matrix_b = _coupling_product_factors(coupling, backend, bases)
