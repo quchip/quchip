@@ -11,7 +11,7 @@ columns.
 from __future__ import annotations
 
 import math
-from functools import reduce
+from functools import lru_cache, reduce
 from math import prod
 from numbers import Number
 from typing import Any, Sequence
@@ -34,6 +34,73 @@ __all__ = ["ArrayAlgebra", "ArrayOperator"]
 def _is_scalar(value: Any) -> bool:
     """Whether a value is a number or a 0-d array, and not an operator."""
     return isinstance(value, Number) or getattr(value, "shape", None) == ()
+
+
+# Largest dimension for which a tensor product of local operators goes through one dense array.
+_DENSE_PRODUCT_DIMENSION = 256
+
+
+def _entries(data: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the rows, the columns and the values of the stored entries of a matrix of numbers."""
+    if sparse.issparse(data):
+        coo = data.tocoo()
+        return coo.row, coo.col, np.asarray(coo.data, dtype=complex)
+    matrix = np.asarray(data, dtype=complex)
+    rows, columns = np.nonzero(matrix)
+    return rows, columns, matrix[rows, columns]
+
+
+def _csr(rows: np.ndarray, columns: np.ndarray, values: np.ndarray, size: int, *, ordered: bool) -> Any:
+    """Build a square CSR array from entries without repeated positions.
+
+    SciPy's own constructors validate and convert through several formats,
+    which costs more than the arithmetic for the small operators of a chip.
+    """
+    if not ordered:
+        order = np.lexsort((columns, rows))
+        rows, columns, values = rows[order], columns[order], values[order]
+    indptr = np.zeros(size + 1, dtype=np.int64)
+    np.cumsum(np.bincount(rows, minlength=size), out=indptr[1:])
+    return sparse.csr_array((values, columns, indptr), shape=(size, size))
+
+
+def _embedded_csr(data: Any, support: Sequence[int], dims: Sequence[int]) -> Any:
+    """Return an operator on the subsystems of ``support`` as a CSR array on the full space.
+
+    The operator acts as the identity on every other subsystem. Each stored
+    entry is written once for each basis state of those subsystems, so no
+    Kronecker product with an identity is formed.
+    """
+    dims = tuple(int(dim) for dim in dims)
+    strides = [prod(dims[index + 1:]) for index in range(len(dims))]
+    local_dims = [dims[index] for index in support]
+    rows, columns, values = _entries(data)
+    row_offset = np.zeros(rows.shape, dtype=np.int64)
+    column_offset = np.zeros(rows.shape, dtype=np.int64)
+    for index, row_digit, column_digit in zip(support, np.unravel_index(rows, local_dims),
+                                              np.unravel_index(columns, local_dims), strict=True):
+        row_offset += row_digit * strides[index]
+        column_offset += column_digit * strides[index]
+    base = np.zeros(1, dtype=np.int64)
+    for index in range(len(dims)):
+        if index not in support:
+            base = (base[:, None] + np.arange(dims[index], dtype=np.int64) * strides[index]).reshape(-1)
+    return _csr((base[:, None] + row_offset).reshape(-1), (base[:, None] + column_offset).reshape(-1),
+                np.tile(values, base.size), prod(dims), ordered=False)
+
+
+@lru_cache(maxsize=256)
+def _ladder(n: int, offset: int) -> np.ndarray:
+    """Return a read-only single-mode matrix: lowering (1), raising (-1) or number (0).
+
+    The statics build these for every device on every call, so each size is built once.
+    """
+    if offset == 0:
+        matrix = np.diag(np.arange(n, dtype=complex))
+    else:
+        matrix = np.diag(np.sqrt(np.arange(1, n)), offset).astype(complex)
+    matrix.flags.writeable = False
+    return matrix
 
 
 def _dense(data: Any) -> Any:
@@ -108,6 +175,14 @@ class ArrayOperator:
         self.dims = rows
         self.column_dims = columns
 
+    def _with_data(self, data: Any) -> "ArrayOperator":
+        """Return an operator of the same shape and dimensions with another matrix, without the checks."""
+        new = object.__new__(ArrayOperator)
+        new.data = data
+        new.dims = self.dims
+        new.column_dims = self.column_dims
+        return new
+
     # -- structure -----------------------------------------------------
 
     @property
@@ -177,7 +252,7 @@ class ArrayOperator:
         left, right = self.data, other.data
         if not (sparse.issparse(left) and sparse.issparse(right)):
             left, right = _dense(left), _dense(right)
-        return ArrayOperator(left + right if sign == 1 else left - right, self.dims, self.column_dims)
+        return self._with_data(left + right if sign == 1 else left - right)
 
     @staticmethod
     def _is_zero(value: Any) -> bool:
@@ -196,7 +271,7 @@ class ArrayOperator:
         return -self if self._is_zero(other) else (-self)._sum(other, 1, "subtract")
 
     def __neg__(self) -> "ArrayOperator":
-        return ArrayOperator(-self.data, self.dims, self.column_dims)
+        return self._with_data(-self.data)
 
     def __pos__(self) -> "ArrayOperator":
         return self
@@ -214,7 +289,7 @@ class ArrayOperator:
             else:
                 # A concrete JAX scalar becomes a NumPy scalar, which keeps the CSR storage.
                 factor = np.asarray(factor)[()]
-        return ArrayOperator(data / factor if divide else data * factor, self.dims, self.column_dims)
+        return self._with_data(data / factor if divide else data * factor)
 
     def __mul__(self, other: Any) -> "ArrayOperator":
         return self._scaled(other)
@@ -366,9 +441,6 @@ class ArrayAlgebra(OperatorAlgebra):
     # Operator factories
     # ------------------------------------------------------------------
 
-    def _single_mode(self, data: np.ndarray) -> Operator:
-        return ArrayOperator(data)
-
     def destroy(self, n: int) -> Operator:
         r"""Build the annihilation operator :math:`\hat a` for an *n*-level Fock space.
 
@@ -377,7 +449,7 @@ class ArrayAlgebra(OperatorAlgebra):
         n : int
             Positive Hilbert-space dimension.
         """
-        return ArrayOperator(np.diag(np.sqrt(np.arange(1, n)), 1).astype(complex))
+        return ArrayOperator(_ladder(n, 1))
 
     def create(self, n: int) -> Operator:
         r"""Build the creation operator :math:`\hat a^\dagger` for an *n*-level Fock space.
@@ -387,7 +459,7 @@ class ArrayAlgebra(OperatorAlgebra):
         n : int
             Positive Hilbert-space dimension.
         """
-        return ArrayOperator(np.diag(np.sqrt(np.arange(1, n)), -1).astype(complex))
+        return ArrayOperator(_ladder(n, -1))
 
     def number(self, n: int) -> Operator:
         r"""Build the number operator :math:`\hat n = \hat a^\dagger \hat a`.
@@ -397,7 +469,7 @@ class ArrayAlgebra(OperatorAlgebra):
         n : int
             Positive Hilbert-space dimension.
         """
-        return ArrayOperator(np.diag(np.arange(n, dtype=complex)))
+        return ArrayOperator(_ladder(n, 0))
 
     def identity(self, n: int) -> Operator:
         r"""Build the identity operator for an *n*-level space.
@@ -689,6 +761,10 @@ class ArrayAlgebra(OperatorAlgebra):
         data = [factor.data for factor in factors]
         square = all(factor.shape[0] == factor.shape[1] for factor in factors)
         if self.sparse and square and not contains_tracer(data):
+            if prod(rows) <= _DENSE_PRODUCT_DIMENSION:
+                # A small product is cheaper as one dense array than through SciPy's sparse product.
+                product = reduce(np.kron, [np.asarray(_dense(matrix), dtype=complex) for matrix in data])
+                return ArrayOperator(_csr(*_entries(product), product.shape[0], ordered=True), rows, columns)
             product = reduce(lambda left, right: sparse.kron(left, right, format="csr"), data)
             return ArrayOperator(sparse.csr_array(product), rows, columns)
         dense = [_dense(matrix) for matrix in data]
@@ -717,10 +793,7 @@ class ArrayAlgebra(OperatorAlgebra):
             raise ValueError(
                 f"Operator dimension {local.shape[0]} does not match dims[{device_index}] = {dims[device_index]}"
             )
-        before, after = prod(dims[:device_index]), prod(dims[device_index + 1:])
-        product = sparse.kron(sparse.kron(sparse.identity(before, format="csr"), local.data, format="csr"),
-                              sparse.identity(after, format="csr"), format="csr")
-        return ArrayOperator(sparse.csr_array(product, dtype=complex), tuple(dims))
+        return ArrayOperator(_embedded_csr(local.data, (device_index,), dims), tuple(dims))
 
     def embed_two_body(self, op_ab: Operator, index_a: int, index_b: int, dims: Sequence[int]) -> Operator:
         r"""Embed a two-body operator on devices *index_a* ⊗ *index_b* into the full space.
@@ -746,17 +819,7 @@ class ArrayAlgebra(OperatorAlgebra):
         if not self.sparse or contains_tracer(data):
             data = _dense(data)
             return ArrayOperator(embed_array(data, (index_a, index_b), dims, concrete_array_module(data)), tuple(dims))
-        # The product with the spectators has the two targets first. A permutation
-        # of the basis states restores the order of the subsystems.
-        support = (index_a, index_b)
-        rest = tuple(index for index in range(len(dims)) if index not in support)
-        order = support + rest
-        padded = sparse.csr_array(
-            sparse.kron(data, sparse.identity(prod(dims[index] for index in rest), format="csr"), format="csr")
-        )
-        ordered = np.arange(prod(dims)).reshape([dims[index] for index in order])
-        position = np.transpose(ordered, [order.index(index) for index in range(len(dims))]).reshape(-1)
-        return ArrayOperator(sparse.csr_array(padded[position][:, position], dtype=complex), tuple(dims))
+        return ArrayOperator(_embedded_csr(data, (index_a, index_b), dims), tuple(dims))
 
     def basis(self, n: int, k: int) -> State:
         r"""Build the Fock basis ket :math:`|k\rangle` in an *n*-level space.
