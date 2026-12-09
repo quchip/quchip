@@ -13,13 +13,14 @@ This file records notable user-visible changes to quchip.
 - The `check_truncation()` methods of `SimulationResult`, `TrajectoryResult`
   and `PartitionedSimulationResult` are removed, as their deprecation in 0.5
   announced. Call `quchip.check_truncation(result)`, which returns the same
-  report. (#PR)
+  report. ([#256](https://github.com/quchip/quchip/pull/256))
 - Four names that nothing in quchip uses are deprecated. Each warns with a
   `DeprecationWarning`, and quchip 0.7.0 removes them. Call
   `Backend.eigensystem_data()` for `Backend.eigenstates()`, and
   `Backend.ptrace()` on each saved state for `Backend.ptrace_over_time()`.
   `quchip.backend.compute_two_body_permutation()` and
-  `quchip.interop.base.registered_mappings()` have no replacement. (#PR)
+  `quchip.interop.base.registered_mappings()` have no replacement.
+  ([#256](https://github.com/quchip/quchip/pull/256))
 
 #### New features
 
@@ -41,6 +42,12 @@ This file records notable user-visible changes to quchip.
   runs the test modules of `tests/core_only.txt` with the optional libraries
   blocked.
   ([#255](https://github.com/quchip/quchip/pull/255))
+- The packages call each other through public names. Collapse channels come
+  as `CollapseContribution` records from `Chip.collapse_records()`, and
+  code that nothing reached is removed. A call whose optional library is
+  missing raises one `ImportError` with the install line in quotes, as in
+  `pip install "quchip[scqubits]"`.
+  ([#256](https://github.com/quchip/quchip/pull/256))
 
 ## [0.5.0] - 2026-12-09 <a id="quchip-0-5-0"></a>
 
