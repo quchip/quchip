@@ -220,7 +220,7 @@ def bare_state(
     """
     from quchip.engine.states import bare_state_from_bases
 
-    bases = chip.resolve().bases
+    bases = chip._resolve().bases
 
     def product(spec: Any, keywords: dict[str, Any] | None = None) -> State:
         resolved = normalize_device_state_mapping(chip, spec, keywords or {})

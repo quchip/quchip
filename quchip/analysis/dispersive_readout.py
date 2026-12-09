@@ -366,7 +366,7 @@ def _resonator_linewidths(chip: "Chip", resonator: str, frequency: Any, drive: A
 
 def _require_passive_output(chip: "Chip", label: str) -> None:
     """Raise when the reference run of ``label`` adds gain or noise, which the vacuum-noise SNR omits."""
-    run = next(item.reference.outbound for item in chip.resolve().slh.external_channels if item.key == label)
+    run = next(item.reference.outbound for item in chip._resolve().slh.external_channels if item.key == label)
     noisy = [element.label for element in run if (occupation := source_occupation(element)) is not None
              and maybe_concrete_scalar(occupation) != 0]
     if has_amplifier(run) or noisy:
@@ -394,7 +394,7 @@ def _nonlinearity(chip: "Chip", qubit: str, resonator: str, photons: Any, kappa:
     shared = max(ranges[0][1], ranges[1][1])
     tops = [shared, shared, *(high for _, high in ranges[2:])]
     index, _ = chip.resolve_device_index(resonator)
-    dimension = chip.resolve().dims[index]
+    dimension = chip._resolve().dims[index]
     # The upper state |j, n+1> mixes down to |0, n+j+1>, which the resonator must hold.
     needed = max(top + level + 2 for level, top in enumerate(tops))
     if dimension < needed:

@@ -931,7 +931,7 @@ def _resolve_exposure(chip: Any, value: Any) -> str:
 
 def _exposure_reference_frequency(chip: Any, label: str) -> Any:
     """Return the exposure carrier in the chip's natural rotating frame."""
-    resolved = chip.resolve(frame="rotating")
+    resolved = chip._resolve(frame="rotating")
     for channel in resolved.slh.external_channels:
         if channel.key == label:
             frequency = channel.collapse.frame_frequency

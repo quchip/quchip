@@ -23,6 +23,7 @@ import numpy as np
 from jax.core import Tracer
 
 from quchip.algebra import Operator, State, algebra_context, scoped_algebra
+from quchip.algebra.array import ArrayAlgebra
 from quchip.algebra.context import kernel_scope
 from quchip.approximations import Approximation, RWA, require_approximation
 from quchip.cutoff import ExcitationCutoff, active_cutoff, require_space
@@ -400,6 +401,9 @@ class Chip:
         # values produced under a JAX trace are never retained.
         self._unresolved_hamiltonian_cache: tuple[Any, Any, PhysicsExpr] | None = None
         self._resolved_result_cache: tuple[Any, Any, EngineResult] | None = None
+        # The resolved model of the chip's own calls, which the array kernel builds. A solve keeps its
+        # model, in the layout of its backend, in the entry above, so neither replaces the other.
+        self._kernel_result_cache: tuple[Any, Any, EngineResult] | None = None
         # The gate set of run(). Copies, dictionaries, and pickles of the chip leave it out.
         self._gateset: PulseGateSet | None = None
 
@@ -425,7 +429,8 @@ class Chip:
     def __getstate__(self) -> dict[str, Any]:
         """Return the state as defined, without the gate set and the caches that the chip rebuilds on demand."""
         state = self.__dict__.copy()
-        state.update(_analysis=None, _unresolved_hamiltonian_cache=None, _resolved_result_cache=None, _gateset=None)
+        state.update(_analysis=None, _unresolved_hamiltonian_cache=None, _resolved_result_cache=None,
+                     _kernel_result_cache=None, _gateset=None)
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
@@ -624,7 +629,8 @@ class Chip:
         except ValueError:
             signature = None
 
-        cache = self._resolved_result_cache
+        slot = "_kernel_result_cache" if isinstance(self.backend, ArrayAlgebra) else "_resolved_result_cache"
+        cache = getattr(self, slot, None)
         if signature is not None and scoped_hit(cache, signature):
             return cache[2]
 
@@ -649,7 +655,7 @@ class Chip:
         )
         if signature is not None:
             # A traced resolution is reused only inside the JAX trace that produced it.
-            self._resolved_result_cache = scoped_entry(signature, result, traced=result._contains_tracer())
+            setattr(self, slot, scoped_entry(signature, result, traced=result._contains_tracer()))
         return result
 
     # ------------------------------------------------------------------
@@ -1047,13 +1053,13 @@ class Chip:
             )
         network.validate_for(self)
         self._port_network = network
-        self._resolved_result_cache = None
+        self._resolved_result_cache = self._kernel_result_cache = None
 
     def disconnect_network(self) -> PortNetwork | None:
         """Detach and return the accessible field boundary."""
         network = self._port_network
         self._port_network = None
-        self._resolved_result_cache = None
+        self._resolved_result_cache = self._kernel_result_cache = None
         return network
 
     def set_noise(
