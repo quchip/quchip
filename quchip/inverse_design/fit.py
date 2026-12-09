@@ -387,12 +387,22 @@ def _parameter_seed_metadata(
     return metadata
 
 
-def _identifiability_receipt(
+def identifiability_receipt(
     jacobian: Any,
     names: list[str],
     parameter_scale: np.ndarray,
 ) -> dict[str, Any]:
-    """Analyze the final residual Jacobian in the solver's scaled coordinates."""
+    """Analyze the final residual Jacobian in the solver's scaled coordinates.
+
+    Parameters
+    ----------
+    jacobian : array_like
+        Jacobian of the residuals with respect to the fitted parameters.
+    names : list of str
+        Parameter names, in the Jacobian's column order.
+    parameter_scale : numpy.ndarray
+        Scale of each parameter in the solver's coordinates.
+    """
     matrix = np.asarray(jacobian, dtype=float)
     if matrix.ndim == 1:
         matrix = matrix.reshape(1, -1)
@@ -762,7 +772,7 @@ def fit_a_dress(
         history[-1] = final_loss
 
     fitted_chip = chip.with_params(dict(zip(names, result.x, strict=True)))
-    identifiability = _identifiability_receipt(result.jac, names, parameter_scale)
+    identifiability = identifiability_receipt(result.jac, names, parameter_scale)
     if identifiability["rank_deficient"]:
         weak_names = sorted(
             {

@@ -288,29 +288,29 @@ class TestSolverHintsMaxStep:
 
 
 class TestBatchMetadataAggregation:
-    """_aggregate_batch_metadata combines advisory hints across every element in a batch."""
+    """aggregate_batch_metadata combines advisory hints across every element in a batch."""
 
     def test_max_step_ns_aggregates_by_minimum(self):
         """max_step_ns takes the minimum across batch elements."""
-        from quchip.engine.ir import _aggregate_batch_metadata
+        from quchip.engine.ir import aggregate_batch_metadata
 
         wide = _empty_engine_result(metadata={"max_step_ns": 10.0})
         narrow = _empty_engine_result(metadata={"max_step_ns": 2.5})
-        metadata = _aggregate_batch_metadata([wide, narrow])
+        metadata = aggregate_batch_metadata([wide, narrow])
         assert metadata["max_step_ns"] == pytest.approx(2.5)
 
     def test_max_step_ns_omitted_when_any_element_lacks_it(self):
         """A single element missing max_step_ns (e.g. from tracing) omits it for the whole batch."""
-        from quchip.engine.ir import _aggregate_batch_metadata
+        from quchip.engine.ir import aggregate_batch_metadata
 
         has_hint = _empty_engine_result(metadata={"max_step_ns": 10.0})
         missing_hint = _empty_engine_result(metadata={})
-        metadata = _aggregate_batch_metadata([has_hint, missing_hint])
+        metadata = aggregate_batch_metadata([has_hint, missing_hint])
         assert "max_step_ns" not in metadata
 
     def test_carrier_and_spectral_bounds_aggregate_by_maximum(self):
         """max_carrier_freq_ghz and spectral_bound_ghz take the maximum across batch elements."""
-        from quchip.engine.ir import _aggregate_batch_metadata
+        from quchip.engine.ir import aggregate_batch_metadata
 
         a = _empty_engine_result(
             metadata={"max_carrier_freq_ghz": 5.0, "spectral_bound_ghz": 1.0},
@@ -318,7 +318,7 @@ class TestBatchMetadataAggregation:
         b = _empty_engine_result(
             metadata={"max_carrier_freq_ghz": 7.5, "spectral_bound_ghz": 0.5},
         )
-        metadata = _aggregate_batch_metadata([a, b])
+        metadata = aggregate_batch_metadata([a, b])
         assert metadata["max_carrier_freq_ghz"] == pytest.approx(7.5)
         assert metadata["spectral_bound_ghz"] == pytest.approx(1.0)
 

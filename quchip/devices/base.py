@@ -49,15 +49,23 @@ if TYPE_CHECKING:
 # Common device noise fields. Declarative model constructors expose these as
 # keyword-only arguments; plain BaseDevice subclasses use the same names in
 # their hand-written constructors.
-_NOISE_FIELDS: tuple[str, ...] = (
+NOISE_FIELDS: tuple[str, ...] = (
     "T1",
     "T2",
     "thermal_occupation",
 )
 
 
-def _validate_level_pair(lower: Any, upper: Any, dimension: int) -> None:
-    """Validate an ordered pair of energy-level indices."""
+def validate_level_pair(lower: Any, upper: Any, dimension: int) -> None:
+    """Validate an ordered pair of energy-level indices.
+
+    Parameters
+    ----------
+    lower, upper : int
+        Energy-level indices with ``lower < upper``.
+    dimension : int
+        Number of levels of the device.
+    """
     for name, value in (("lower", lower), ("upper", upper)):
         if isinstance(value, bool) or not isinstance(value, int):
             raise TypeError(f"{name} must be an integer level index, got {type(value).__name__}.")
@@ -73,8 +81,16 @@ def _validate_level_pair(lower: Any, upper: Any, dimension: int) -> None:
         )
 
 
-def _energy_basis_dissipation(device: Any, p: Any) -> tuple[CollapseChannel, ...]:
-    """Build relaxation and dephasing from one retained energy basis."""
+def energy_basis_dissipation(device: Any, p: Any) -> tuple[CollapseChannel, ...]:
+    """Build relaxation and dephasing from one retained energy basis.
+
+    Parameters
+    ----------
+    device : BaseDevice
+        Device whose noise fields define the channels.
+    p : ParameterNamespace
+        Symbolic parameters of the device.
+    """
     from quchip.engine.basis import resolve_device_basis
 
     ladder = device.collapse_model == "ladder"
@@ -281,14 +297,14 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
                 levels=value if name == "projection_levels" else self.projection_levels,
                 native_dimension=self.local_space().dimension,
             )
-        if name in _NOISE_FIELDS:
-            candidate = {field: getattr(self, field, None) for field in _NOISE_FIELDS}
+        if name in NOISE_FIELDS:
+            candidate = {field: getattr(self, field, None) for field in NOISE_FIELDS}
             candidate[name] = value
             _validate_noise_params(**candidate)
         if name in ("T1", "collapse_model", "coupling_channel") and hasattr(self, "collapse_model"):
             current = {"T1": self.T1, "collapse_model": self.collapse_model,
                        "coupling_channel": getattr(self, "coupling_channel", None), name: value}
-            _validate_relaxation(current["collapse_model"], current["coupling_channel"], current["T1"])
+            validate_relaxation(current["collapse_model"], current["coupling_channel"], current["T1"])
 
     # -- Bare-parameter introspection (inverse design / autodiff) ------------
 
@@ -528,7 +544,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         data = super().to_dict()
         data["levels"] = int(self.levels)
         data["label"] = self.label
-        for attr in _NOISE_FIELDS:
+        for attr in NOISE_FIELDS:
             value = getattr(self, attr)
             if value is not None:
                 data[attr] = float(value)
@@ -545,7 +561,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     @staticmethod
     def _noise_kwargs_from_dict(d: dict[str, Any]) -> dict[str, Any]:
         """Pull noise kwargs out of a serialization dict (helper for subclass from_dict)."""
-        return {field: d.get(field) for field in _NOISE_FIELDS}
+        return {field: d.get(field) for field in NOISE_FIELDS}
 
     def _restore_reference_freq(self: _DeviceT, d: dict[str, Any]) -> _DeviceT:
         """Restore a serialized ``reference_freq`` override (helper for from_dict).
@@ -910,7 +926,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         from quchip.engine.basis import resolve_device_basis
 
         authored_dimension = self.local_space().dimension
-        _validate_level_pair(
+        validate_level_pair(
             lower,
             upper,
             self.resolved_dimension(self.basis or "native"),
@@ -933,7 +949,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         """
         from quchip.engine.basis import resolve_device_basis
 
-        _validate_level_pair(
+        validate_level_pair(
             lower,
             upper,
             self.resolved_dimension(self.basis or "native"),
@@ -1210,11 +1226,25 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         )
 
 
-def _validate_relaxation(
+def validate_relaxation(
     collapse_model: Any, coupling_channel: Any, T1: Any, collapse_rate_threshold: Any = 0.0,
     channels: tuple[str, ...] | None = None,
 ) -> None:
-    """Check the relaxation options of an energy-basis device. ``channels=None`` skips the channel names."""
+    """Check the relaxation options of an energy-basis device. ``channels=None`` skips the channel names.
+
+    Parameters
+    ----------
+    collapse_model : str
+        ``"fermi_golden"`` or ``"ladder"``.
+    coupling_channel : str or None
+        Operator channel through which the device relaxes.
+    T1 : float or None
+        Relaxation time in ns.
+    collapse_rate_threshold : float, default=0.0
+        Smallest relative rate that keeps a transition.
+    channels : tuple[str, ...] or None, default=None
+        Valid names for ``coupling_channel``.
+    """
     if collapse_model not in ("fermi_golden", "ladder"):
         raise ValueError(f"collapse_model must be 'fermi_golden' or 'ladder', got {collapse_model!r}.")
     if channels is not None and coupling_channel not in (None, *channels):

@@ -34,7 +34,7 @@ def test_automatic_idle_grid_resolves_fast_population_exchange():
 def test_sparse_spectral_span_covers_off_diagonal_and_ignores_energy_origin():
     from scipy import sparse
     from quchip.engine.ir import CanonicalOperator, StaticTerm
-    from quchip.engine.solver_hints import _static_spectral_span
+    from quchip.engine.solver_hints import static_spectral_span
 
     matrix = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=complex)
     metadata = dict(dims=(2,), basis="fock", subsystem_labels=("q",))
@@ -44,7 +44,7 @@ def test_sparse_spectral_span_covers_off_diagonal_and_ignores_energy_origin():
                  CanonicalOperator.from_dia(dia.data, dia.offsets, shape=dia.shape, **metadata)]
     for operator in operators:
         shift = CanonicalOperator.from_dense(np.eye(2) * 1000.0, dims=(2,), basis="fock", subsystem_labels=("q",))
-        assert _static_spectral_span((StaticTerm(operator), StaticTerm(shift))) == pytest.approx(2.0)
+        assert static_spectral_span((StaticTerm(operator), StaticTerm(shift))) == pytest.approx(2.0)
 
 
 @pytest.mark.validation
@@ -97,7 +97,7 @@ def test_carrier_hint_uses_product_and_power_frequencies():
 
 def test_large_sparse_spectral_bound_does_not_need_dense_materialization(monkeypatch):
     from quchip.engine.ir import CanonicalOperator, StaticTerm
-    from quchip.engine.solver_hints import _static_spectral_span
+    from quchip.engine.solver_hints import static_spectral_span
 
     size = 4096
     operator = CanonicalOperator.from_dia(np.ones((2, size)), np.array([-1, 1]), shape=(size, size),
@@ -105,7 +105,7 @@ def test_large_sparse_spectral_bound_does_not_need_dense_materialization(monkeyp
     def reject_dense(self):
         raise AssertionError("Sampling must not materialize the global sparse Hamiltonian")
     monkeypatch.setattr(CanonicalOperator, "to_dense", reject_dense)
-    assert _static_spectral_span((StaticTerm(operator),)) == pytest.approx(4.0)
+    assert static_spectral_span((StaticTerm(operator),)) == pytest.approx(4.0)
 
 
 def test_partitioned_automatic_grid_supports_simultaneous_correlations():

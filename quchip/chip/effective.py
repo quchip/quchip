@@ -272,8 +272,21 @@ def _reach(steps: tuple[OperatorProjection, ...], labels: tuple[str, ...],
     return labels if acted else None
 
 
-def _in_device_order(chip: Any, operator: Any, labels: tuple[str, ...],
+def in_device_order(chip: Any, operator: Any, labels: tuple[str, ...],
                      dims: tuple[int, ...]) -> tuple[Any, tuple[str, ...], tuple[int, ...]]:
+    """Return an operator, its labels and its dimensions with the tensor factors in the chip's device order.
+
+    Parameters
+    ----------
+    chip : Chip
+        Chip that defines the device order.
+    operator : array_like
+        Matrix on the product space of ``labels``.
+    labels : tuple[str, ...]
+        Device labels in the operator's tensor order.
+    dims : tuple[int, ...]
+        Dimension of each device in ``labels``.
+    """
     order = tuple(sorted(range(len(labels)), key=lambda index: chip.device_index(labels[index])))
     if order == tuple(range(len(labels))):
         return operator, labels, dims
@@ -328,7 +341,7 @@ def transport_retained_operator(chip: Any, operator: Any, labels: tuple[str, ...
             acted = acted or moved
     if not acted:
         return None
-    return _in_device_order(chip, operator, labels, dims)
+    return in_device_order(chip, operator, labels, dims)
 
 
 def retained_operator(chip: Any, operator: Any, labels: tuple[str, ...], backend: Any,

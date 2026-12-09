@@ -14,7 +14,7 @@ from quchip.engine.routes import (
 )
 from quchip.utils.memory import fits_memory
 from quchip.cutoff import active_cutoff
-from quchip.results.receiver import _engineering_iq, noise_grid
+from quchip.results.receiver import engineering_iq, noise_grid
 from quchip.engine.ir import LinearResponseProblem
 from quchip.devices.spaces import FockSpace
 from quchip.engine.linear_response import try_build_linear_response_problem
@@ -23,8 +23,8 @@ from quchip.engine.reference import (
     FieldChannel, cw_transfer,
 )
 from quchip.results.measurement import VNAMeasurement
-from quchip.results.input_output import MeanFieldResponseResult, _LazyDiagnostics
-from quchip.sweep import Sweep, ZippedSweep, _iter_axis_points
+from quchip.results.input_output import MeanFieldResponseResult, LazyDiagnostics
+from quchip.sweep import Sweep, ZippedSweep, iter_axis_points
 from quchip.utils.jax_utils import contains_tracer, squared_magnitude
 from quchip.utils.labeling import resolve_label
 
@@ -148,7 +148,7 @@ def _acquire(
     amplitude_values, amplitude_axis = _axis_values(amplitudes)
     vna._validate_variations(variations, reserved=(
         *(("frequency",) if frequency_axis else ()), *(("amplitude",) if amplitude_axis else ())))
-    shape, variation_points = _iter_axis_points(variations)
+    shape, variation_points = iter_axis_points(variations)
     axes = _public_axes(variations)
     if amplitude_axis:
         shape += (len(amplitude_values),)
@@ -233,9 +233,9 @@ def _acquire(
     if any(tuple(point.components) != names for point in captured):
         raise ValueError("Measurement variations must preserve noise source structure.")
     components = {
-        name: (_engineering_iq(xp.stack([point.components[name][0] for point in captured])
+        name: (engineering_iq(xp.stack([point.components[name][0] for point in captured])
                               .reshape((*shape, size, size)), xp),
-               _engineering_iq(xp.stack([point.components[name][1] for point in captured])
+               engineering_iq(xp.stack([point.components[name][1] for point in captured])
                               .reshape((*shape, len(offsets), size, size)), xp))
         for name in names
     }
@@ -373,6 +373,6 @@ def _sector_acquire(entries: list[Any], *, labels: tuple[str, ...], offsets: Any
             diagnostics["cutoff_check"]["noise_compared"] = (noise and check.status == "passed"
                                                              and check.states <= _NOISE_CHECK_STATES)
         acquired.append(_Acquisition(xp.asarray(point.mean), components, None if delays is None else xp.asarray(delays),
-                                     _LazyDiagnostics(diagnostics), xp.asarray(point.mode_amplitudes),
+                                     LazyDiagnostics(diagnostics), xp.asarray(point.mode_amplitudes),
                                      xp.asarray(point.photon_numbers), xp.asarray(frames)))
     return acquired

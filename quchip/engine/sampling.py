@@ -12,7 +12,7 @@ from quchip.engine.ir import (
     CoefficientRef, EnvelopeRef, Shift, Window, decompose_carrier_bands,
     evaluate_signal_program, signal_children,
 )
-from quchip.engine.solver_hints import _static_spectral_span, operator_norm_bound
+from quchip.engine.solver_hints import static_spectral_span, operator_norm_bound
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
 
@@ -94,7 +94,7 @@ def _problem_scales(problem: Any) -> tuple[float, list[tuple[float, Any]], list[
     from quchip.engine.truncation import boundary_sampling_frequency
 
     engine = problem.engine_result
-    static = float(_concrete(_static_spectral_span(engine.static_terms))) / TWO_PI
+    static = float(_concrete(static_spectral_span(engine.static_terms))) / TWO_PI
     decay = sum(
         2 * float(_concrete(term.rate)) * float(_concrete(operator_norm_bound(term.operator))) ** 2
         for term in engine.collapse_terms

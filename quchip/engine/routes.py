@@ -205,11 +205,11 @@ def plan_sectors(
 
 def weak_probe_reason(chip: Any, labels: tuple[str, ...]) -> str:
     """Return why neither the harmonic nor the vacuum response gives a chip's small-signal matrix."""
-    from quchip.engine.linear_response import _UnsupportedLinearModel, _sector_response_model
+    from quchip.engine.linear_response import UnsupportedLinearModel, sector_response_model
 
     try:
-        _sector_response_model(chip, labels)
-    except _UnsupportedLinearModel as error:
+        sector_response_model(chip, labels)
+    except UnsupportedLinearModel as error:
         detail = str(error) or "The model does not keep the excitation structure of the vacuum response."
     else:
         detail = "The vacuum response does not support this port network."

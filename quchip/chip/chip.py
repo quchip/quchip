@@ -119,8 +119,14 @@ def _identity_if_opaque(fingerprint: Callable[[], Any], owner: Any) -> Any:
         return TracedKey(id(owner))
 
 
-def _operator_cache_value(value: Any) -> Any:
-    """Return a content-based cache key for one concrete port operator."""
+def operator_cache_value(value: Any) -> Any:
+    """Return a content-based cache key for one concrete port operator.
+
+    Parameters
+    ----------
+    value : expression, backend operator, str or None
+        Concrete port operator. A traced value raises ``ValueError``.
+    """
     if value is None or isinstance(value, str):
         return value
     if isinstance(value, PhysicsExpr) and value.kind == "matrix":
@@ -481,7 +487,7 @@ class Chip:
         which leaves the collapse channels out.
         """
         from quchip.engine.assembly import (
-            _prepare_engine_assembly,
+            prepare_engine_assembly,
             build_engine_result,
         )
 
@@ -531,7 +537,7 @@ class Chip:
                             (name, _concrete_cache_value(value, traced=True))
                             for name, value in port.parameter_values().items()
                         ),
-                        _identity_if_opaque(lambda: _operator_cache_value(port.operator), port.operator),
+                        _identity_if_opaque(lambda: operator_cache_value(port.operator), port.operator),
                     )
                     for port in self.ports
                 ),
@@ -544,7 +550,7 @@ class Chip:
         if signature is not None and scoped_hit(cache, signature):
             return cache[2]
 
-        local_resolution, resolved_frame = _prepare_engine_assembly(self, frame_spec, strategy, resolution=_resolution)
+        local_resolution, resolved_frame = prepare_engine_assembly(self, frame_spec, strategy, resolution=_resolution)
         policy = active_cutoff(self)
         if policy is not None:
             from dataclasses import replace

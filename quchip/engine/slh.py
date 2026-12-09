@@ -231,8 +231,8 @@ def feedback_reduce(slh: ResolvedSLH, *, output: str | SLHChannel, input: str | 
     KeyError
         An unknown channel key.
     """
-    x = _index(slh, output)
-    y = _index(slh, input)
+    x = channel_index(slh, output)
+    y = channel_index(slh, input)
     closed_output, closed_input = slh.channels[x], slh.channels[y]
     _require_joinable("feedback_reduce", closed_output, closed_input)
     template = _template(slh)
@@ -280,7 +280,16 @@ def feedback_reduce(slh: ResolvedSLH, *, output: str | SLHChannel, input: str | 
     )
 
 
-def _index(slh: ResolvedSLH, channel: str | SLHChannel) -> int:
+def channel_index(slh: ResolvedSLH, channel: str | SLHChannel) -> int:
+    """Return the position of a channel in ``slh.channels``.
+
+    Parameters
+    ----------
+    slh : ResolvedSLH
+        SLH model that holds the channel.
+    channel : str or SLHChannel
+        Channel or its key.
+    """
     key = channel.key if isinstance(channel, SLHChannel) else channel
     for index, candidate in enumerate(slh.channels):
         if candidate.key == key:
@@ -328,7 +337,7 @@ def _require_joinable(operation: str, upstream: SLHChannel, downstream: SLHChann
     prefix = f"{operation} cannot join {upstream.key!r} to {downstream.key!r}: "
     if upstream.accessibility != downstream.accessibility:
         raise ValueError(prefix + "both channels must share accessibility.")
-    if not _same_carrier(upstream.carrier, downstream.carrier):
+    if not same_carrier(upstream.carrier, downstream.carrier):
         raise ValueError(prefix + "carriers are not statically known to be equal.")
     if downstream.input_occupation is not None:
         raise ValueError(prefix + "the connected input cannot keep an independent thermal bath.")
@@ -336,8 +345,14 @@ def _require_joinable(operation: str, upstream: SLHChannel, downstream: SLHChann
         raise ValueError(prefix + "reference runs must be empty on the joined legs.")
 
 
-def _same_carrier(first: Any, second: Any) -> bool:
-    """Allow concrete roundoff in static SLH composition, and require identity for traced carriers."""
+def same_carrier(first: Any, second: Any) -> bool:
+    """Allow concrete roundoff in static SLH composition, and require identity for traced carriers.
+
+    Parameters
+    ----------
+    first, second : scalar
+        Carrier frequencies in GHz.
+    """
     first_concrete = maybe_concrete_scalar(first)
     second_concrete = maybe_concrete_scalar(second)
     if first_concrete is not None and second_concrete is not None:

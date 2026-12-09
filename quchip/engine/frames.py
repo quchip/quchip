@@ -431,9 +431,9 @@ def plan_frame(
     FrameConflict
         In strict mode, when a tone cannot be made static.
     """
-    from quchip.engine.assembly import _resolve_system, coupling_band_records
+    from quchip.engine.assembly import resolve_system, coupling_band_records
 
-    resolution = local_resolution if local_resolution is not None else _resolve_system(chip, chip.backend)
+    resolution = local_resolution if local_resolution is not None else resolve_system(chip, chip.backend)
     references = (
         resolve_reference_frequencies(chip, local_resolution=resolution)
         if reference_frequencies is None
@@ -824,9 +824,9 @@ def planning_resolution(chip: "Chip") -> Any:
     Bases from constant device matrices stay concrete inside ``jit``, while
     bases that depend on traced inputs remain traced.
     """
-    from quchip.engine.assembly import _resolve_system
+    from quchip.engine.assembly import resolve_system
 
-    return _resolve_system(chip, chip.backend)
+    return resolve_system(chip, chip.backend)
 
 
 def resolve_for_operations(

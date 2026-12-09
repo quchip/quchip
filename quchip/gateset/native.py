@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from quchip.control.batch import _PULSE_FIELDS, PulseHandle
+from quchip.control.batch import PULSE_FIELDS, PulseHandle
 from quchip.declarative.parameters import parameter_fields
 from quchip.gateset.ideals import canonical_name, ideal_unitary
 from quchip.utils.labeling import resolve_label
@@ -117,10 +117,10 @@ def _default_scale_and_lower(sequence: "QuantumSequence", path: str, value: floa
         return 0.1, -np.inf
     if field == "start_time":
         return max(abs(value), 0.1), 0.0
-    from quchip.control.sequence import _PulseEntry
+    from quchip.control.sequence import PulseEntry
 
     entry = sequence._entries[sequence._pulse_entry_indices()[int(index)]]
-    assert isinstance(entry, _PulseEntry)
+    assert isinstance(entry, PulseEntry)
     envelope = entry.envelope
     declaration = parameter_fields(type(envelope)).get(field.removeprefix("envelope."))
     floor = 0.1 if declaration is not None and declaration.unit == "ns" else 1e-3
@@ -172,7 +172,7 @@ def bind_pulses(sequence: "QuantumSequence", bindings: Mapping[str, Any]) -> "Qu
     :meth:`QuantumSequence.with_params` clones the chip. Gate templates keep
     the gate set's chip, so their copies compose with ``extend()``.
     """
-    from quchip.control.sequence import _PulseEntry
+    from quchip.control.sequence import PulseEntry
 
     bound = sequence._copy_with_chip(sequence._chip)
     pulses = bound._pulse_entry_indices()
@@ -182,14 +182,14 @@ def bind_pulses(sequence: "QuantumSequence", bindings: Mapping[str, Any]) -> "Qu
         grouped.setdefault(pulses[int(index)], {})[field] = value
     for position, updates in grouped.items():
         entry = bound._entries[position]
-        assert isinstance(entry, _PulseEntry)
+        assert isinstance(entry, PulseEntry)
         envelope_updates = {
-            field.removeprefix("envelope."): value for field, value in updates.items() if field not in _PULSE_FIELDS
+            field.removeprefix("envelope."): value for field, value in updates.items() if field not in PULSE_FIELDS
         }
         entry_updates: dict[str, Any] = {
             "requested_start_time" if field == "start_time" else field: value
             for field, value in updates.items()
-            if field in _PULSE_FIELDS
+            if field in PULSE_FIELDS
         }
         if envelope_updates:
             entry_updates["envelope"] = entry.envelope.with_params(envelope_updates)

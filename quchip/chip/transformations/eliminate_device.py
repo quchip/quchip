@@ -44,7 +44,7 @@ from quchip.chip.couplings import Capacitive, TunableCapacitive
 from quchip.chip.effective import (
     EffectiveTerms,
     OperatorProjection,
-    _in_device_order,
+    in_device_order,
     lineage,
     lineage_labels,
     retained_support,
@@ -52,7 +52,7 @@ from quchip.chip.effective import (
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.chip.ports import Port
 from quchip.engine.bands import embed_on_support
-from quchip.engine.assembly import _analysis_matrix_ghz
+from quchip.engine.assembly import analysis_matrix_ghz
 from quchip.chip.sw import (
     _exact_eigensystem,
     bare_hamiltonian,
@@ -196,14 +196,14 @@ def _level_dependent(chip: "Chip", operator: Any, labels: tuple[str, ...], label
     devices, so it changes the Schrieffer-Wolff denominators. A diagonal that
     stays traced counts as dependent.
     """
-    from quchip.engine.assembly import _project_on_support, _support_semantic_transform
+    from quchip.engine.assembly import project_on_support, support_semantic_transform
 
     support = tuple(chip.device_index(name) for name in labels)
     backend = chip.backend
     with jax.ensure_compile_time_eval():
         local = materialize_expr(operator, backend, local_bases=bases)
-        matrix = _array(backend.to_array(_project_on_support(chip, local, support, bases, backend)))
-        transform = _support_semantic_transform(labels, bases)
+        matrix = _array(backend.to_array(project_on_support(chip, local, support, bases, backend)))
+        transform = support_semantic_transform(labels, bases)
         if transform is not None:
             matrix = transform.conj().T @ matrix @ transform
         dims = tuple(bases[name].resolved_dim for name in labels)
@@ -314,10 +314,10 @@ def _hamiltonian_interactions(chip: "Chip", resolution: Any, approximation: Any)
     An effective term can hold only carried channels, on many devices. It adds
     no energy or coupling, so projecting it would only cost memory.
     """
-    from quchip.engine.assembly import _resolved_energy_interactions
+    from quchip.engine.assembly import resolved_energy_interactions
 
     static = tuple(terms for terms in chip.effective_terms if _holds_hamiltonian(terms))
-    return _resolved_energy_interactions(chip, resolution, approximation, effective_terms=static)
+    return resolved_energy_interactions(chip, resolution, approximation, effective_terms=static)
 
 
 def _one_excitation_elements(chip: "Chip", resolution: Any, labels: tuple[str, ...], approximation: Any,
@@ -796,9 +796,9 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     numeric, chip_bases, lone = chip, None, False
     absorbed: tuple[EffectiveTerms, ...] = ()
     if local:
-        from quchip.engine.assembly import _resolve_system
+        from quchip.engine.assembly import resolve_system
 
-        resolution = _resolve_system(chip, chip.backend)
+        resolution = resolve_system(chip, chip.backend)
         chip_bases = resolution.bases
         patch, absorbed = _local_patch(chip, mode_label, chip_bases)
         numeric = _patch_chip(chip, reduced, patch, absorbed)
@@ -1084,7 +1084,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     # of this matrix; they must not determine which elements survive.
     retained_h = reduction.retained_hamiltonian(ctx)
     final_resolved = numeric_final.resolve(frame="lab", approximation=approximation)
-    final_matrix = _array(_analysis_matrix_ghz(final_resolved, include_network=False))
+    final_matrix = _array(analysis_matrix_ghz(final_resolved, include_network=False))
     final_lift = _kron(*(final_resolved.bases[label].vectors for label in numeric_survivors))
     correction = lift @ retained_h @ lift.conj().T - final_lift @ final_matrix @ final_lift.conj().T
     inherited_channels = []
@@ -1115,7 +1115,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     def carry(operator: Any, support_labels: tuple[str, ...], support_dims: tuple[int, ...], rate: Any,
               name: str, changes: frozenset[int] | None, omitted: tuple[str, ...]) -> None:
         assert step is not None
-        matrix, carried_labels, carried_dims = _in_device_order(
+        matrix, carried_labels, carried_dims = in_device_order(
             chip, *step._embed(_array(operator), support_labels, support_dims),
         )
         carried.append((CollapseChannel(matrix, rate, name), carried_labels, carried_dims, changes,

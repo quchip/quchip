@@ -15,8 +15,14 @@ from quchip.utils.jax_utils import (
 from quchip.utils.labeling import resolve_label
 
 
-class _LazyDiagnostics(Mapping[str, Any]):
-    """Read-only diagnostic values with explicitly deferred calculations."""
+class LazyDiagnostics(Mapping[str, Any]):
+    """Read-only diagnostic values with explicitly deferred calculations.
+
+    Parameters
+    ----------
+    values : mapping
+        Diagnostic values by name. A callable value is computed on each read.
+    """
 
     def __init__(self, values: Mapping[str, Any]):
         self._values = MappingProxyType(dict(values))
@@ -36,7 +42,7 @@ class _LazyDiagnostics(Mapping[str, Any]):
 
     def __reduce__(self) -> tuple[Any, ...]:
         # Deferred calculations hold local closures, so pickling evaluates them first.
-        return _LazyDiagnostics, ({key: self[key] for key in self._values},)
+        return LazyDiagnostics, ({key: self[key] for key in self._values},)
 
 
 @dataclass(frozen=True)
@@ -84,7 +90,7 @@ class SParameterResult:
         object.__setattr__(
             self,
             "diagnostics",
-            tuple(item if isinstance(item, _LazyDiagnostics) else _LazyDiagnostics(item) for item in self.diagnostics),
+            tuple(item if isinstance(item, LazyDiagnostics) else LazyDiagnostics(item) for item in self.diagnostics),
         )
 
     @property
@@ -430,7 +436,7 @@ class MeanFieldResponseResult:
         object.__setattr__(
             self,
             "diagnostics",
-            tuple(item if isinstance(item, _LazyDiagnostics) else _LazyDiagnostics(item) for item in self.diagnostics),
+            tuple(item if isinstance(item, LazyDiagnostics) else LazyDiagnostics(item) for item in self.diagnostics),
         )
 
     @property
@@ -513,7 +519,7 @@ class OutputSpectrumResult:
     signal_incoherent_flux: Any
     steady_state: Any
     fourier_convention: str = "2 Re integral_0^inf d tau exp(-j 2 pi f tau) C_engineering(tau), j = i"
-    diagnostics: Mapping[str, Any] = field(default_factory=lambda: _LazyDiagnostics({}), repr=False)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: LazyDiagnostics({}), repr=False)
 
 
 @dataclass(frozen=True)
@@ -551,7 +557,7 @@ class OutputCorrelationResult:
     output_intensity: Any
     steady_state: Any
     normalization: str
-    diagnostics: Mapping[str, Any] = field(default_factory=lambda: _LazyDiagnostics({}), repr=False)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: LazyDiagnostics({}), repr=False)
 
     @property
     def port(self) -> str:

@@ -125,7 +125,14 @@ class SubspacePropagator:
         return self.matrix[np.ix_(computational, computational)]
 
 
-def _namespace(*values: Any) -> Any:
+def values_namespace(*values: Any) -> Any:
+    """Return ``jax.numpy`` when a value is traced or a JAX array, else ``numpy``.
+
+    Parameters
+    ----------
+    *values : object
+        Values to inspect.
+    """
     if contains_tracer(values) or any(type(value).__module__.startswith("jax") for value in values):
         import jax.numpy as jnp
 
@@ -194,7 +201,7 @@ def average_fidelity(matrix: Any, target: Any) -> Any:
     target : array_like, shape (d, d)
         Unitary target in the frame and state order of ``matrix``.
     """
-    xp = _namespace(matrix, target)
+    xp = values_namespace(matrix, target)
     matrix = xp.asarray(matrix)
     target = xp.asarray(target, dtype=complex)
     if target.shape != matrix.shape:
@@ -235,7 +242,7 @@ def subspace_propagator(batch: Any, devices: tuple[str, ...], labels: tuple[tupl
         if not backend.is_ket(result._raw_final_state()):
             raise TypeError("A propagator needs ket solves.")
         finals.append(backend.to_array(result._raw_final_state()).reshape(-1))
-    xp = _namespace(vectors, finals)
+    xp = values_namespace(vectors, finals)
     amplitudes = xp.conj(xp.stack(vectors)) @ xp.stack(finals).T
     leakage = 1.0 - xp.sum(squared_magnitude(amplitudes), axis=0)
     shift = xp.stack([xp.asarray(value, dtype=float) for value in shifts])

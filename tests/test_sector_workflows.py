@@ -294,10 +294,10 @@ def test_opaque_traced_operator_requires_declared_changes():
     """Undeclared traced matrix support is unknown; a supplied conservation declaration survives tracing."""
     from quchip.engine.excitation import authored_excitation_changes
     from quchip.declarative.expr import PhysicsExpr
-    from quchip.engine.assembly import _resolve_system
+    from quchip.engine.assembly import resolve_system
 
     chip = pair()
-    bases = _resolve_system(chip, chip.backend).bases
+    bases = resolve_system(chip, chip.backend).bases
     seen = []
 
     @jax.jit
