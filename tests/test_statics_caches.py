@@ -98,6 +98,33 @@ def test_cached_statics_keep_no_value_of_a_trace(dynamiqs_default: None) -> None
 
 @pytest.mark.e2e
 @DYNAMIQS
+def test_resolved_model_keeps_no_value_of_a_trace(dynamiqs_default: None) -> None:
+    """resolve() and both Hamiltonians return the numbers of a new chip after jax.jit read them."""
+    from quchip.algebra.array import array_kernel
+
+    kernel = array_kernel()
+
+    def numbers(chip: Chip) -> Any:
+        matrices = [
+            chip.resolve(frame="rotating").hamiltonian().matrix(t=0.0, backend=kernel),
+            chip.hamiltonian().matrix(backend=kernel),
+            chip.unresolved_hamiltonian().matrix(backend=kernel),
+        ]
+        return sum(jax.numpy.real(jax.numpy.asarray(matrix)[1, 3] + jax.numpy.asarray(matrix)[4, 4])
+                   for matrix in matrices)
+
+    warm, cold = _pair(), _pair()
+    reference = float(numbers(warm))
+    quchip.set_default_backend("dynamiqs")
+
+    for chip in (warm, cold):
+        assert float(jax.jit(lambda x: x * numbers(chip))(2.0)) == pytest.approx(2 * reference, abs=1e-12)
+        assert float(numbers(chip)) == reference
+        assert isinstance(chip.resolve().dress().eigenvalues, jax.Array)
+
+
+@pytest.mark.e2e
+@DYNAMIQS
 def test_lab_frame_propagator_of_a_cascade_runs_twice_on_dynamiqs() -> None:
     """A second propagator call reads the cached all-ground label, which stands for the bare vacuum."""
     pytest.importorskip("dynamiqs")

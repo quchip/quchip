@@ -113,6 +113,12 @@ This file records notable user-visible changes to quchip.
   `TypeError` for more than 21 levels. It now builds the state for every
   truncation. QuTiP and dynamiqs use their own constructors and were not
   affected. (#PR)
+- The default `Backend.coherent()` now returns the state that QuTiP and
+  dynamiqs return: the displacement `exp(alpha a† - alpha* a)` of the
+  n-level mode on its vacuum, with norm 1. It summed the analytic series, cut
+  at n levels and not normalized, which differs by 0.0217 at 5 levels and by
+  0.235 at 2 levels for alpha = 1. Only a custom backend that inherits
+  `coherent()` changes. (#PR)
 
 #### Development
 

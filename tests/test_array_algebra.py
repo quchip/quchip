@@ -182,11 +182,17 @@ def test_gradient_passes_through_the_eigensystem() -> None:
     assert jax.grad(lowest)(g) == pytest.approx(-2 * g / math.sqrt(delta**2 + 4 * g**2), abs=1e-12)
 
 
-def test_default_coherent_state_handles_a_large_truncation(kernel: ArrayAlgebra) -> None:
-    """The default coherent state is normalized at 30 levels, where the factorial leaves the 64-bit integers."""
-    state = OperatorAlgebra.coherent(kernel, 30, 0.5 + 0.2j)
-    assert kernel.norm(state) == pytest.approx(1.0, abs=1e-12)
-    np.testing.assert_allclose(np.asarray(state), np.asarray(kernel.coherent(30, 0.5 + 0.2j)), atol=1e-14)
+@pytest.mark.parametrize("levels", [2, 5, 30])
+def test_default_coherent_state_is_the_displaced_vacuum_of_the_kernel(kernel: ArrayAlgebra, levels: int) -> None:
+    """The coherent state that a custom algebra inherits equals the kernel's at 2, 5 and 30 levels, with norm 1."""
+    for alpha in (1.0, 0.5 + 0.2j):
+        state = OperatorAlgebra.coherent(kernel, levels, alpha)
+        assert state.shape == (levels, 1)
+        assert kernel.norm(state) == pytest.approx(1.0, abs=1e-12)
+        np.testing.assert_allclose(np.asarray(state), np.asarray(kernel.coherent(levels, alpha)), rtol=0, atol=1e-14)
+    # The analytic series, cut at two levels, is exp(-1/2) (1, 1) for alpha = 1.
+    two = np.asarray(OperatorAlgebra.coherent(kernel, 2, 1.0)).reshape(-1)
+    np.testing.assert_allclose(two, [np.cos(1.0), np.sin(1.0)], rtol=0, atol=1e-14)
 
 
 def test_algebra_context_scopes_the_active_algebra(kernel: ArrayAlgebra) -> None:

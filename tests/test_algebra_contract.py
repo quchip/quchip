@@ -258,6 +258,20 @@ def test_kernel_coherent_state_of_a_traced_amplitude_is_that_of_a_number(algebra
     np.testing.assert_allclose(np.asarray(slope), difference, rtol=0, atol=1e-8)
 
 
+def test_device_coherent_state_on_the_kernel_is_that_of_qutip(algebras) -> None:
+    """Resonator.coherent_state at three levels gives the same ket in the scope of the kernel and of QuTiP."""
+    from quchip import Resonator
+
+    mode = Resonator(freq=5.0, levels=3, label="r")
+    kets = {}
+    for label in ("kernel", "qutip"):
+        with algebra_context(algebras[label]):
+            kets[label] = mode.coherent_state(0.8 - 0.6j)
+    assert isinstance(kets["kernel"], ArrayOperator) and _structure(kets["kernel"]) == _structure(kets["qutip"])
+    np.testing.assert_allclose(algebras["kernel"].to_array(kets["kernel"]),
+                               algebras["qutip"].to_array(kets["qutip"]), rtol=0, atol=1e-14)
+
+
 def test_kernel_reads_the_lower_triangle_as_the_hermitian_solver_of_qutip() -> None:
     """A matrix that is Hermitian to 1e-13 gets the eigenvalues of QuTiP, from the lower triangle."""
     import qutip
