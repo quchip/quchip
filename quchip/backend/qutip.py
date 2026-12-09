@@ -38,7 +38,7 @@ from scipy import sparse
 from quchip.utils.memory import dense_bytes, fits_memory, require_memory, sparse_lu_bytes
 from quchip.backend._response import coherence_response, linear_response, stationary_condition_number
 from quchip.utils.values import DeferredValue
-from quchip.backend._dims import (
+from quchip.algebra.dims import (
     default_solver_steps,
     validate_two_body_indices,
 )

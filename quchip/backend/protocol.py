@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
 
 import numpy as np
 
-from quchip.backend._dims import normalize_dims_from_list
+from quchip.algebra.dims import normalize_dims_from_list
 from quchip.backend.containers import (
     _DEFAULT_SOLVE_OPTIONS,
     DeferredBatch,

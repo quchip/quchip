@@ -49,7 +49,7 @@ from quchip.backend._response import coherence_response, linear_response, statio
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.deprecation import warn_renamed
 from quchip.utils.values import DeferredValue
-from quchip.backend._dims import (  # noqa: E402
+from quchip.algebra.dims import (  # noqa: E402
     _embed_array,
     default_solver_steps,
     normalize_dims_from_list,

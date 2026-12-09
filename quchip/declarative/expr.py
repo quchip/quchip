@@ -1064,7 +1064,7 @@ class _ArrayLowerer:
 
     @staticmethod
     def embed_two_body(local: Any, first: int, second: int, dims: tuple[int, ...]) -> Any:
-        from quchip.backend._dims import _embed_array
+        from quchip.algebra.dims import _embed_array
 
         return _embed_array(local, (first, second), dims, concrete_array_module(local))
 

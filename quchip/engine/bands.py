@@ -579,7 +579,7 @@ def embed_on_support(backend: Any, op: Any, support: tuple[int, ...], dims: Any)
         return backend.embed_two_body(op, support[0], support[1], dims)
     if len(set(support)) != len(support):
         raise ValueError(f"Operator support repeats a subsystem: {support!r}.")
-    from quchip.backend._dims import _embed_array
+    from quchip.algebra.dims import _embed_array
 
     dimensions = tuple(int(value) for value in dims)
     local = backend.to_array(op)
