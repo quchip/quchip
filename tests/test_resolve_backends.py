@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gc
+
 import numpy as np
 import pytest
 
@@ -139,6 +141,9 @@ def test_dress_of_a_kernel_model_returns_the_kets_of_the_chip_backend(backend: s
         wanted = np.linalg.eigvalsh(np.asarray(on_kernel.hamiltonian().matrix(t=time)))
         np.testing.assert_allclose(np.sort(np.asarray(ours.eigenvalues)), wanted, atol=1e-11)
     assert type(chip.resolve().dress().eigenstates[0]).__name__ == ket
+    del chip, sequence
+    gc.collect()
+    assert type(on_kernel.dress(at_time=2.0).eigenstates[0]).__name__ == ket
 
 
 REFERENCE_CHIPS = {

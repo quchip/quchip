@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import importlib.util
 import subprocess
 import sys
@@ -139,6 +140,15 @@ def test_operators_and_kets_are_of_the_default_solver_or_of_the_kernel() -> None
     np.testing.assert_allclose(lowering, np.diag(np.sqrt(np.arange(1.0, 4.0)), 1), atol=1e-15)
     if not HAS_SOLVER:
         assert isinstance(q.lowering_operator(), ArrayOperator) and isinstance(chip.backend, ArrayAlgebra)
+
+
+@pytest.mark.unit
+def test_resolved_model_gives_the_same_kets_after_its_chip_is_gone() -> None:
+    """dress() of a resolved model whose chip was collected returns kets of the default solver, as with the chip."""
+    resolved = _pair()[0].resolve()
+    gc.collect()
+    expected = "Qobj" if HAS_SOLVER else "ArrayOperator"
+    assert type(resolved.dress().eigenstates[0]).__name__ == expected
 
 
 @pytest.mark.e2e
