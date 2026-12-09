@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 from typing import Any, Iterator
 
 import jax
@@ -113,3 +114,21 @@ def test_lab_frame_propagator_of_a_cascade_runs_twice_on_dynamiqs() -> None:
     second = sequence.propagator([0.0, 0.01], frame="lab", dissipation=False)
 
     np.testing.assert_array_equal(np.asarray(second.matrix), np.asarray(first.matrix))
+
+
+@pytest.mark.unit
+@DYNAMIQS
+def test_static_result_of_a_dynamiqs_chip_dresses_to_dynamiqs_kets_after_the_chip_is_gone() -> None:
+    """dress() of a kept static EngineResult returns the kets of the chip's backend once the chip is collected."""
+    pytest.importorskip("dynamiqs")
+    chip = _pair(backend="dynamiqs")
+    result = chip.analysis.engine_result()
+    alive = result.dress()
+    del chip
+    gc.collect()
+
+    collected = result.dress()
+
+    assert type(collected.eigenstates[0]) is type(alive.eigenstates[0])
+    assert type(collected.eigenstates[0]).__name__ == "MaterializedQArray"
+    assert isinstance(collected.eigenvalues, jax.Array)

@@ -2240,13 +2240,14 @@ def _resolved_dressing_context(
     owner = weakref.ref(chip) if isinstance(backend, ArrayAlgebra) else None
     if resolution.space is not None:
         return _ResolvedDressingContext(backend=backend, reference=BareProductReference(resolution.operator_dims),
-                                        chip=owner)
+                                        chip=owner, chip_backend=chip._backend)
     return _ResolvedDressingContext(
         backend=backend,
         reference=BareProductReference(dims=tuple(resolution.dims), local_vectors=tuple(
             resolution.bases[device.label].energy_to_solver()
             for device in chip.devices)),
         chip=owner,
+        chip_backend=chip._backend,
     )
 
 

@@ -188,14 +188,23 @@ def selected_algebra(chip: "Chip") -> "OperatorAlgebra | None":
     chip : Chip
         Chip of the call.
     """
+    return selected_backend(chip._backend)
+
+
+def selected_backend(own: "OperatorAlgebra | None") -> "OperatorAlgebra | None":
+    """Return the algebra that a call selects for a chip whose own backend is *own*, or None when none does.
+
+    Parameters
+    ----------
+    own : OperatorAlgebra or None
+        The backend that the chip was built with, or None.
+    """
     from quchip.backend import selected_default_backend
 
     override = scoped_algebra()
     if override is not None:
         return override
-    if chip._backend is not None:
-        return chip._backend
-    return selected_default_backend()
+    return own if own is not None else selected_default_backend()
 
 
 def default_solver() -> "Backend":
