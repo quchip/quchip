@@ -1141,7 +1141,10 @@ class ChipAnalysis:
 
         Computes ``U† O_embedded U``, where ``U`` is the dressed eigenvector
         matrix in solver coordinates. Each column has a real, nonnegative
-        amplitude on its assigned bare state, as in :meth:`state`. Optional
+        amplitude on its assigned bare state, as in :meth:`state`. Inside an
+        exactly degenerate eigenspace, the columns are the basis that LAPACK's
+        Hermitian solver returns, with those phases, for a chip on every
+        backend. That basis can depend on the LAPACK build. Optional
         truncation keeps the lowest ``truncate`` dressed levels.
 
         Parameters

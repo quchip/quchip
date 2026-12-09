@@ -26,8 +26,31 @@ This file records notable user-visible changes to quchip.
   `Backend` subclass works unchanged. The new package `quchip.algebra` also
   holds `ArrayAlgebra`, which implements these methods on NumPy, SciPy and
   JAX with no solver library, `CanonicalOperator` and `EigensystemData`.
-  No calculation uses `ArrayAlgebra` yet. The names that `quchip.backend`
-  and `quchip.engine` export stay importable from there. (#PR)
+  The names that `quchip.backend` and `quchip.engine` export stay importable
+  from there. (#PR)
+- The dressed statics (`Chip.dress()`, `freq()`, `energy()`,
+  `dispersive_shift()`, `kerr_matrix()` and the calculations built on them)
+  need no solver library. `ArrayAlgebra` builds and diagonalizes the static
+  Hamiltonian with one eigensolver for a chip on every backend, and the
+  backend sets only the array type of the numbers and the type of the kets. A
+  chip with no backend loads QuTiP only when a call returns a ket or an
+  operator. The numbers of a chip on QuTiP do not change. A static calculation
+  on a chip with `backend="qutip"` or with no backend now accepts JAX-traced
+  parameters, where it raised before. (#PR)
+- A chip on dynamiqs now diagonalizes its statics with the same LAPACK solver
+  as a chip on QuTiP. Its energies change only by rounding. Its dressed
+  vectors and labels can change in two cases. Inside an exactly degenerate
+  eigenspace, the vectors are now the basis of LAPACK's Hermitian solver.
+  At an exact tie of the label assignment between distinct eigenvalues, a
+  label can move to the other tied state: for two identical three-level
+  transmons (5.0 GHz, anharmonicity -0.25 GHz, `g = 0.01` GHz) under
+  `Exact()`, `energy({a: 1, b: 2})` was 14.770020492 GHz on dynamiqs and is
+  now 14.730020534 GHz, as on QuTiP. A solve on dynamiqs that starts from such
+  a label starts from the other tied eigenvector. (#PR)
+- A static calculation reads no loss rate, apart from the rates of the ports
+  in a cascade or a feedback loop, which generate a Hamiltonian term. A chip
+  under `Exact()` with `T1=UNBOUND` on a device now returns its dressed
+  frequencies, where it raised a `TypeError`. (#PR)
 
 #### New features
 
