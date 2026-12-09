@@ -1994,22 +1994,45 @@ by overlap, and stores a `DressedResult` with:
 
 Every static calculation builds this Hamiltonian and diagonalizes it with
 `quchip.algebra.ArrayAlgebra` on NumPy, SciPy and JAX, whatever the backend of
-the chip, so it needs no solver library. A matrix of numbers goes to LAPACK's
-Hermitian solver through `scipy.linalg.eigh`, which reads the lower triangle,
-and each eigenvector is scaled to unit BLAS norm. A traced matrix goes to
-`jax.numpy.linalg.eigh`. The chip keeps one eigensystem as numbers: the
-eigenvalues, the eigenvector matrix and the labels. The backend of a call sets
-only the types of what the call returns: NumPy numbers and `Qobj` kets for
-QuTiP, JAX arrays and dynamiqs kets for dynamiqs. A chip with no backend
-returns NumPy numbers and loads QuTiP only when a call returns a ket or an
-operator. Each `DressedResult` keeps the kets of the backend that built it.
+the chip, so it needs no solver library. On the full-space route, a matrix of
+numbers goes to LAPACK's Hermitian solver through `scipy.linalg.eigh`, which
+reads the lower triangle, and each eigenvector is scaled to unit BLAS norm. A
+traced matrix goes to `jax.numpy.linalg.eigh`, which symmetrizes its input to
+`(H + H†)/2`. The two agree for a Hermitian matrix. `EffectiveTerms` accepts
+an asymmetry up to `1e-12`, so a number and a traced value, or this route and
+v0.5.0, can differ by that size: for a two-level mode at 5 GHz with opposite
+entries of 2 and `2 + 2e-12` GHz, the upper level of the symmetrized matrix
+is 6.25e-13 GHz above that of the lower triangle. The chip keeps one
+full-space eigensystem as numbers: the eigenvalues, the eigenvector matrix and
+the labels. The sector route below diagonalizes each excitation block, with
+`numpy.linalg.eigh` for numbers and `jax.numpy.linalg.eigh` for traced
+values.
 
-The static Hamiltonian holds the terms of the devices and the couplings, and
-the Hamiltonian that a connection between ports generates (§3.3.2): a cascade
-of two ports or a feedback loop of one port. A static calculation reads the
-rates of the ports in those connections and no other loss rate. `T1`, `T2`,
-the loss of a coupling and the rate of an unconnected port generate no
-Hamiltonian term, so they can stay unbound.
+The backend of a call sets only the types of what the call returns.
+`Chip.freq()`, `Chip.energy()`, `Chip.dispersive_shift()` and the arrays of
+a `DressedResult` are NumPy numbers for QuTiP and JAX arrays for dynamiqs, and
+the kets are `Qobj` or dynamiqs kets. `Chip.kerr_matrix().values` is a JAX
+array on every chip. A chip with no backend returns what a chip on QuTiP
+returns, and loads QuTiP only when a call returns a ket or an operator. Each
+`DressedResult` keeps the kets of the backend that built it.
+
+The kernel keeps every matrix element. QuTiP's sparse addition removes a
+stored entry below its `auto_tidyup_atol` of `1e-14` in absolute value, so up
+to v0.5.0 a chip on QuTiP dropped a static matrix element below `1e-14` GHz.
+Two identical two-level resonators at 0.001 GHz with `g = 1e-15` GHz under
+`Exact()` had both one-excitation energies at 0.001 GHz, each on one bare
+state. They are now at `0.001 ± 1e-15` GHz, each an equal mixture of the two
+bare states.
+
+The static Hamiltonian holds the terms of the devices and the couplings, the
+coherent part of retained `EffectiveTerms`, and the Hamiltonian that a
+connection between ports generates (§3.3.2): a cascade of two ports or a
+feedback loop of one port. The static model holds no collapse term. The build
+forms the couplings `L_p` of the connected ports only to compute the
+generated Hamiltonian. A static quantity depends on the rates of the ports in
+those connections and on no other loss rate. `T1`, `T2`, the loss of a
+coupling and the rate of an unconnected port generate no Hamiltonian term, so
+they can stay unbound.
 
 `Chip.dress()` is always intrinsic static lab-frame analysis and is not part of
 the runtime frame transform. A resolved `EngineResult` also provides `dress()`,
@@ -2045,12 +2068,15 @@ The assignment can also tie between distinct eigenvalues. Two identical
 three-level transmons (5.0 GHz, anharmonicity -0.25 GHz) with `g = 0.01` GHz
 under `Exact()` have a symmetric and an antisymmetric state that overlap
 equally with the bare states `(1, 2)` and `(2, 1)`, and rounding in the
-eigenvectors decides which label each one receives. `energy({a: 1, b: 2})` is
-14.730020534 GHz, and the other tied level is at 14.770020492 GHz. Since one
-eigensolver serves every backend, a chip on QuTiP and a chip on dynamiqs
-return the same level. Labeled results agree between backends, between the
+eigenvectors decides which label each one receives, so the choice can differ
+between LAPACK builds. In the run that this section quotes,
+`energy({a: 1, b: 2})` is 14.730020534 GHz, and the other tied level is at
+14.770020492 GHz. quchip guarantees only that the backends agree: one
+eigensolver serves every backend, so a chip on QuTiP and a chip on dynamiqs
+return the same level. A labeled energy agrees between backends, between the
 full-space and the sector route, and between numbers and traced values only
-when the assignment and the phase anchor are stable.
+when the assignment is stable. A phase-sensitive matrix element also needs a
+stable phase anchor.
 
 `Chip.freq()` evaluates dressed `0 -> 1` frequencies through a traceable
 labeled eigensystem, and `DressedResult` does not store them. Frequencies,
@@ -3357,7 +3383,7 @@ of excitation-conserving models do.
 
 These operations require concrete Python values:
 
-- `Chip.dress()` returns a concrete dict-based result and is not traceable. The bare→dressed assignment itself is discrete and piecewise. Traced callers use `Chip.energy()`, `Chip.freq(target, when=...)`, `Chip.dispersive_shift()` or `Chip.kerr_matrix()`, which route through `label_eigensystem` in the pure-JAX kernel of `quchip/engine/dressing.py`. The labeled energy lookup stays differentiable away from label discontinuities. These calculations accept traced values for a chip on every backend and for a chip with no backend, because the array kernel of §9 builds and diagonalizes the static matrix, with `jax.numpy.linalg.eigh` for traced values. A traced loss rate that the static Hamiltonian does not read has a zero derivative. `track_path` is a separate continuation utility that follows labels through a stacked eigensystem along a parameter sweep.
+- `Chip.dress()` returns a concrete dict-based result and is not traceable. The bare→dressed assignment itself is discrete and piecewise. Traced callers use `Chip.energy()`, `Chip.freq(target, when=...)`, `Chip.dispersive_shift()` or `Chip.kerr_matrix()`, which route through `label_eigensystem` in the pure-JAX kernel of `quchip/engine/dressing.py`. The labeled energy lookup stays differentiable away from label discontinuities. These calculations accept traced values for a chip on every backend and for a chip with no backend, because the array kernel of §9 builds and diagonalizes the static matrix, with `jax.numpy.linalg.eigh` for traced values. A static quantity has a zero derivative with respect to a traced loss rate on which it does not depend. `track_path` is a separate continuation utility that follows labels through a stacked eigensystem along a parameter sweep.
 - Human-facing serialization and diagnostics coerce to Python scalars.
 
 Local eigenvector derivatives use first-order Hermitian perturbation theory.

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 import quchip
-from quchip import Capacitive, Chip, DuffingTransmon, Exact
+from quchip import Chip, Exact
 from quchip.algebra import ArrayAlgebra, algebra_context
 from quchip.algebra.array import array_kernel
 from tests.physics_sentinel.test_refactor_references import assert_matches
