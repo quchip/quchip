@@ -21,6 +21,13 @@ This file records notable user-visible changes to quchip.
   `quchip.backend.compute_two_body_permutation()` and
   `quchip.interop.base.registered_mappings()` have no replacement.
   ([#256](https://github.com/quchip/quchip/pull/256))
+- For the author of a custom backend: the operator and state methods of
+  `Backend` are now in its base class `quchip.algebra.OperatorAlgebra`, and a
+  `Backend` subclass works unchanged. The new package `quchip.algebra` also
+  holds `ArrayAlgebra`, which implements these methods on NumPy, SciPy and
+  JAX with no solver library, `CanonicalOperator` and `EigensystemData`.
+  No calculation uses `ArrayAlgebra` yet. The names that `quchip.backend`
+  and `quchip.engine` export stay importable from there. (#PR)
 
 #### New features
 
@@ -30,6 +37,16 @@ This file records notable user-visible changes to quchip.
   loads. Every class that quchip ships fixes its current type, so saved chips
   keep loading after a class moves to another module.
   ([#255](https://github.com/quchip/quchip/pull/255))
+
+#### Fixes
+
+- `get_default_backend()` returns the shared QuTiP backend that
+  `backend="qutip"` names. Before, the default was a second instance with its
+  own operator cache. (#PR)
+- The default `Backend.coherent()`, which a custom backend inherits, raised
+  `TypeError` for more than 21 levels. It now builds the state for every
+  truncation. QuTiP and dynamiqs use their own constructors and were not
+  affected. (#PR)
 
 #### Development
 

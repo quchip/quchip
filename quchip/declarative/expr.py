@@ -897,7 +897,8 @@ def materialize_expr(
     if missing:
         raise UnboundParameterError("Missing numerical bindings: " + ", ".join(missing))
 
-    combine = getattr(backend, "linear_combination", None)
+    # The array kernel adds and scales on the host already, so its own arithmetic needs no combined form.
+    combine = None if isinstance(backend, ArrayAlgebra) else getattr(backend, "linear_combination", None)
 
     def lower(node: PhysicsExpr) -> Any:
         if node.kind == "literal":
