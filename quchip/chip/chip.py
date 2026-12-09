@@ -1055,10 +1055,16 @@ class Chip:
         label : str or BaseDevice
             Device label or object.
         """
-        return self._resolve_device_index(label)[0]
+        return self.resolve_device_index(label)[0]
 
-    def _resolve_device_index(self, device: str | BaseDevice) -> tuple[int, BaseDevice]:
-        """Return ``(index, device)`` for a label string or a device object."""
+    def resolve_device_index(self, device: str | BaseDevice) -> tuple[int, BaseDevice]:
+        """Return ``(index, device)`` for a label string or a device object.
+
+        Parameters
+        ----------
+        device : str or BaseDevice
+            Device label or object.
+        """
         label = resolve_label(device)
         idx = self._label_to_index.get(label)
         if idx is None:
@@ -1067,7 +1073,7 @@ class Chip:
 
     def __getitem__(self, label: str | BaseDevice) -> BaseDevice:
         try:
-            return self._resolve_device_index(label)[1]
+            return self.resolve_device_index(label)[1]
         except ValueError as err:
             raise KeyError(str(err)) from None
 
@@ -1193,10 +1199,6 @@ class Chip:
         """
         return self._analysis
 
-    def _canonical_bare_labels(self) -> tuple[tuple[int, ...], ...]:
-        """Internal delegate used by sweep/result utilities."""
-        return self._analysis._canonical_bare_labels()
-
     def dress(
         self,
         *,
@@ -1224,9 +1226,6 @@ class Chip:
             force=force,
             labeling=labeling,
         )
-
-    def _ensure_dressed(self) -> DressedResult:
-        return self._analysis._ensure_dressed()
 
     @property
     def is_dressed(self) -> bool:
@@ -1585,7 +1584,7 @@ class Chip:
 
         return clone_chip(self)
 
-    def _parameter_targets(self) -> dict[str, tuple[str, int, str, Any]]:
+    def parameter_targets(self) -> dict[str, tuple[str, int, str, Any]]:
         """Map public parameter paths to component-owned local values."""
         targets: dict[str, tuple[str, int, str, Any]] = {}
 
@@ -1620,7 +1619,7 @@ class Chip:
     @property
     def parameters(self) -> Mapping[str, Any]:
         """Bindable numerical values keyed by stable component paths."""
-        return MappingProxyType({path: target[3] for path, target in self._parameter_targets().items()})
+        return MappingProxyType({path: target[3] for path, target in self.parameter_targets().items()})
 
     @property
     def settings(self) -> Mapping[str, Any]:
@@ -1684,7 +1683,7 @@ class Chip:
         bindings : mapping[str, Any]
             Fully qualified parameter paths and replacement values.
         """
-        targets = self._parameter_targets()
+        targets = self.parameter_targets()
         unknown = set(bindings) - set(targets)
         if unknown:
             raise KeyError(

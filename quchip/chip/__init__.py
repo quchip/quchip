@@ -4,7 +4,7 @@ A :class:`Chip` bundles devices, couplings, and (optionally) control equipment
 into one composite system, which the engine assembles into a solver-ready
 problem. Dressed-state analysis lives in :mod:`quchip.chip.analysis`.
 """
-# Every chip holds the dressed-state analysis as `chip._analysis` and exposes it
+# Every chip holds the dressed-state analysis as `chip.analysis` and exposes it
 # via the chip's public methods.
 
 from quchip.chip.analysis import KerrMatrix

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from math import prod
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 import jax.numpy as jnp
 import numpy as np
@@ -270,6 +270,21 @@ def _reach(steps: tuple[OperatorProjection, ...], labels: tuple[str, ...],
             labels = step.target_labels + tuple(label for label in labels if label not in step.source_labels)
             acted = True
     return labels if acted else None
+
+
+def replace_effective_terms(chip: Any, terms: Sequence[EffectiveTerms]) -> None:
+    """Replace the retained contributions of a chip that a reduction builds.
+
+    The caller validates the new terms against the chip.
+
+    Parameters
+    ----------
+    chip : Chip
+        Chip that a reduction has built and still owns.
+    terms : sequence of EffectiveTerms
+        Contributions that the chip holds from now on.
+    """
+    chip._effective_terms = tuple(terms)
 
 
 def in_device_order(chip: Any, operator: Any, labels: tuple[str, ...],

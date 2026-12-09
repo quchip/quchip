@@ -1012,7 +1012,7 @@ class PulseGateSet:
         unknown = sorted(set(bindings) - set(available))
         if unknown:
             raise KeyError(f"Unknown gate-set parameter paths {unknown}; gateset.parameters lists the paths.")
-        targets = origin._structure.chip._parameter_targets()
+        targets = origin._structure.chip.parameter_targets()
         chip_bindings = {path: value for path, value in bindings.items() if path in targets}
         for path in chip_bindings:
             kind, _, name, _ = targets[path]

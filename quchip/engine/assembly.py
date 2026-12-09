@@ -813,7 +813,7 @@ def _concrete_port_resolution(
 ) -> CanonicalOperator:
     """Build one explicit port in its semantic product basis."""
     labels = port.resolve_targets(chip)
-    support = tuple(chip._label_to_index[label] for label in labels)
+    support = tuple(chip.device_index(label) for label in labels)
     records = resolution.bases
     traced = contains_tracer(
         tuple(value for record in records.values() for value in (record.vectors, record.energy_vectors))

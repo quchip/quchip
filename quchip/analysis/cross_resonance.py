@@ -105,8 +105,8 @@ def analyze_cr_susceptibility(
     Malekakhlagh, Magesan, and McKay, Phys. Rev. A 102, 042605 (2020).
     https://arxiv.org/abs/2005.00133.
     """
-    _, control_device = chip._resolve_device_index(control)
-    _, target_device = chip._resolve_device_index(target)
+    _, control_device = chip.resolve_device_index(control)
+    _, target_device = chip.resolve_device_index(target)
     if control_device is target_device:
         raise ValueError("control and target must be different devices")
 

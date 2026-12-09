@@ -54,7 +54,7 @@ def test_exact_sector_frequency_and_drive_gradients_match_analytic_exchange():
 
     def outputs(g):
         bound = chip.with_params({"qr.g": g})
-        assert bound.analysis._sector_model() is not None
+        assert bound.analysis.sector_model() is not None
         return jnp.stack([bound.freq("q"), jnp.abs(bound.drive_matrix_elements("q")["xy"])])
 
     def reference(g):
@@ -92,7 +92,7 @@ def test_traced_counter_rotating_frequency_uses_the_full_eigensystem_as_eager():
 
     def frequency(x):
         bound = chip.with_params({"q.freq": x})
-        assert bound.analysis._sector_model() is None
+        assert bound.analysis.sector_model() is None
         return bound.freq("q")
 
     value, derivative = jax.jit(jax.value_and_grad(frequency))(5.)
@@ -150,7 +150,7 @@ def test_sector_and_full_fallback_refuse_impossible_allocations(monkeypatch):
     from quchip.utils import memory as _memory
 
     chip = pair()
-    model = chip.analysis._sector_model()
+    model = chip.analysis.sector_model()
     monkeypatch.setattr(_memory, "available_memory_bytes", lambda: 1)
     with pytest.raises(MemoryError, match="Excitation sector"):
         model.eigensystem(2)
@@ -176,7 +176,7 @@ def test_conserving_chip_state_reads_its_sector_and_matches_the_full_eigensystem
     q = ChargeBasisTransmon(E_C=0.25, E_J=12.0, n_g=0.0, num_basis=7, basis="native", label="q")
     r = DuffingTransmon(freq=5.1, anharmonicity=-0.22, levels=3, label="r")
     chip = Chip([q, r], [Capacitive(q, r, g=0.03)], approximation=RWA(), backend=backend)
-    assert chip.analysis._sector_model() is not None
+    assert chip.analysis.sector_model() is not None
     dressed = chip.dress()
     matrix = np.asarray(dressed.eigenvector_matrix)
     labels = [label for label in dressed.bare_labels if sum(label) <= 2]
@@ -353,7 +353,7 @@ def test_single_state_sectors_give_bare_values_and_gradients():
 
     def outputs(x):
         bound = chip.with_params({"q.freq": x[0], "q.anharmonicity": x[1]})
-        assert bound.analysis._sector_model() is not None
+        assert bound.analysis.sector_model() is not None
         return jnp.stack([bound.freq("q"), bound.kerr_matrix().values[0, 0]])
 
     point = jnp.array([5.0, -0.25])
