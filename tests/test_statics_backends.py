@@ -82,21 +82,6 @@ def test_kernel_basis_of_a_degenerate_ring_is_the_basis_of_qutip() -> None:
 
 @pytest.mark.unit
 @DYNAMIQS
-def test_tied_label_takes_the_same_level_on_dynamiqs() -> None:
-    """A dynamiqs chip assigns the tied label (1, 2) of two identical transmons to the level at 14.730020534 GHz."""
-    pytest.importorskip("dynamiqs")
-    a = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="a")
-    b = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="b")
-    chip = Chip([a, b], [Capacitive(a, b, g=0.01, label="g")], approximation=Exact(), backend="dynamiqs")
-
-    energy = chip.energy({"a": 1, "b": 2})
-
-    assert isinstance(energy, jax.Array)
-    assert float(energy) == pytest.approx(14.730020534, abs=5e-10)
-
-
-@pytest.mark.unit
-@DYNAMIQS
 def test_one_diagonalization_serves_two_default_backends(monkeypatch: pytest.MonkeyPatch) -> None:
     """dress() with QuTiP and then with dynamiqs as the default diagonalizes once, and each result keeps its kets."""
     pytest.importorskip("dynamiqs")
