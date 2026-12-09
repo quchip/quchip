@@ -44,7 +44,7 @@ import numpy as np
 from scipy.optimize import brentq, least_squares
 
 from quchip.analysis.effective_hamiltonian import effective_hamiltonian_between_states
-from quchip.backend import _backend_context
+from quchip.algebra import algebra_context
 from quchip.chip import Chip
 from quchip.chip.serialization import serialize_chip
 from quchip.cutoff import active_cutoff
@@ -483,7 +483,7 @@ def _fit_residuals(values, stored, targets, scales, structure, names, specs, eva
     for component in (*candidate.devices, *candidate.couplings):
         for name in parameter_fields(type(component)):
             object.__setattr__(component, name, stored[f"{component.label}.{name}"])
-    with _backend_context(structure.backend):
+    with algebra_context(structure.backend):
         candidate = candidate.with_params(dict(zip(names, values, strict=True)))
         observed = jnp.stack([jnp.asarray(_evaluate_checked_spec(candidate, spec, evaluator, max_hilbert_dim))
                               for spec in specs])

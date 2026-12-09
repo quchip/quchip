@@ -22,7 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import lax
 
-from quchip.backend import EigensystemData
+from quchip.algebra import EigensystemData
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, squared_magnitude
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AccuracyWarning
@@ -553,7 +553,7 @@ class DressedResult:
         Backend eigenstate objects in the same order as ``eigenvalues``, with
         the phases of ``eigenvector_matrix``. They are built lazily on
         first access from the underlying
-        :class:`~quchip.backend.containers.EigensystemData`. The dressing and
+        :class:`~quchip.algebra.containers.EigensystemData`. The dressing and
         sweep hot path never touches them, so the backend builds per-column
         kets only on request.
     state_map : dict[tuple[int, ...], int]

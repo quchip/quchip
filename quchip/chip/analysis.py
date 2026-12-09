@@ -36,7 +36,7 @@ import jax.numpy as jnp
 import jax.tree_util as jtu
 import numpy as np
 
-from quchip.backend import Operator, State, _backend_context
+from quchip.algebra import Operator, State, algebra_context
 from quchip.engine.dressing import (
     DRESS_TRACING_ERROR,
     DressedResult,
@@ -1211,7 +1211,7 @@ class ChipAnalysis:
             from quchip.control.signal import AnalyticSignal
             from quchip.engine.ir import Constant
 
-            with _backend_context(backend):
+            with algebra_context(backend):
                 authored = drive.hamiltonian(
                     device,
                     AnalyticSignal(program=Constant(1.0 + 0.0j)),

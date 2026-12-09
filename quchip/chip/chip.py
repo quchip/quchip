@@ -17,13 +17,12 @@ from collections import Counter
 from dataclasses import replace
 from math import prod
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, overload
+from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, cast, overload
 
 import numpy as np
 from jax.core import Tracer
 
-from quchip.backend import _backend_context
-from quchip.backend.protocol import Backend, Operator, State
+from quchip.algebra import Operator, State, algebra_context, scoped_algebra
 from quchip.approximations import Approximation, RWA, require_approximation
 from quchip.cutoff import ExcitationCutoff, active_cutoff, require_space
 from quchip.chip.analysis import ChipAnalysis, KerrMatrix
@@ -47,6 +46,7 @@ from quchip.utils.values import TracedKey, copy_value, scoped_entry, scoped_hit
 from quchip.utils.warning_categories import AccuracyWarning
 
 if TYPE_CHECKING:
+    from quchip.backend.protocol import Backend
     from quchip.chip.partition import PartitionResult
     from quchip.engine.excitation import ExcitationStructure
     from quchip.engine.ir import EngineResult, FrameSpec, SolveProblem
@@ -328,9 +328,9 @@ class Chip:
             coupling._resolve_devices(self._device_map)
 
         if backend is not None:
-            from quchip.backend import _coerce_backend
+            from quchip.backend import coerce_backend
 
-            self._backend: Backend | None = _coerce_backend(backend)
+            self._backend: Backend | None = coerce_backend(backend)
         else:
             self._backend = None
 
@@ -413,7 +413,7 @@ class Chip:
         if scoped_hit(cache, signature):
             return cache[2]
 
-        with _backend_context(backend):
+        with algebra_context(backend):
             labels = tuple(device.label for device in self._devices)
             H: PhysicsExpr | None = None
             for i, dev in enumerate(self._devices):
@@ -598,7 +598,7 @@ class Chip:
         # Drive terms enter through the engine assembly's drive compilation.
         backend = self.backend
         out: list[tuple[Operator, Any, tuple[int, ...], Any, str, str]] = []
-        with _backend_context(backend):
+        with algebra_context(backend):
             for coupling in self._couplings:
                 terms = coupling._time_terms()
                 if not terms:
@@ -682,7 +682,7 @@ class Chip:
         def skip(owner: Any) -> bool:
             return wanted is not None and id(owner) not in wanted
 
-        with _backend_context(backend):
+        with algebra_context(backend):
             for i, dev in enumerate(self._devices):
                 if skip(dev):
                     continue
@@ -827,13 +827,13 @@ class Chip:
         chip constructor set, so one chip can run, e.g., QuTiP sweeps and
         dynamiqs gradient solves without changing global state.
         """
-        # `quchip.backend._backend_context` sets the scope of the per-call
+        # `quchip.algebra.algebra_context` sets the scope of the per-call
         # backend override.
-        from quchip.backend import _backend_override, get_default_backend
+        from quchip.backend import get_default_backend
 
-        override = _backend_override.get()
+        override = scoped_algebra()
         if override is not None:
-            return override
+            return cast("Backend", override)
         if self._backend is not None:
             return self._backend
         return get_default_backend()

@@ -43,9 +43,9 @@ def _default_solver_options(backend: Any) -> dict[str, Any]:
     """Return the default gate-set solver settings in the form of the backend that solves."""
     import sys
 
-    from quchip.backend import _coerce_backend
+    from quchip.backend import coerce_backend
 
-    resolved = _coerce_backend(backend)
+    resolved = coerce_backend(backend)
     module = sys.modules.get("quchip.backend.dynamiqs")
     if module is not None and isinstance(resolved, module.DynamiqsBackend):
         import dynamiqs as dq

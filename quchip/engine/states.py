@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import jax
 import numpy as np
 
-from quchip.backend.protocol import State
+from quchip.algebra import State
 from quchip.engine.pulse_space import PulseSpace
 from quchip.utils.jax_utils import array_namespace, concrete_array_module, maybe_concrete_scalar
 from quchip.utils.stack import user_stacklevel

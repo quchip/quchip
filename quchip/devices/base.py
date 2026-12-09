@@ -30,8 +30,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Mapping, Self, TypeVar
 
 import jax.numpy as jnp
 
-from quchip.backend import get_default_backend
-from quchip.backend.protocol import Operator, State
+from quchip.algebra import Operator, State, active_algebra
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.parameters import parameter
 from quchip.utils.jax_utils import maybe_concrete_scalar, squared_magnitude
@@ -724,15 +723,15 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     def lowering_operator(self) -> Operator:
         """Bosonic lowering operator ``a`` on the truncated Fock basis."""
-        return self.local_space().operator("a", get_default_backend())
+        return self.local_space().operator("a", active_algebra())
 
     def raising_operator(self) -> Operator:
         """Bosonic raising operator ``a†`` on the truncated Fock basis."""
-        return self.local_space().operator("adag", get_default_backend())
+        return self.local_space().operator("adag", active_algebra())
 
     def number_operator(self) -> Operator:
         """Number operator ``n̂ = a†a`` on the truncated Fock basis."""
-        return self.local_space().operator("n", get_default_backend())
+        return self.local_space().operator("n", active_algebra())
 
     def energy_level_operator(self) -> Operator:
         """Return the energy-level index expressed in the device's own local basis."""
@@ -744,7 +743,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     def identity(self) -> Operator:
         """Identity operator on the truncated Fock basis."""
-        return self.local_space().operator("I", get_default_backend())
+        return self.local_space().operator("I", active_algebra())
 
     def local_operator(self, name: str) -> Operator:
         """Map an operator-name string to this device's own local operator.
@@ -788,7 +787,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         if name == "I":
             return self.identity()
         try:
-            return self.local_space().operator(name, get_default_backend())
+            return self.local_space().operator(name, active_algebra())
         except ValueError as error:
             raise ValueError(f"Unknown operator {name!r} for device {self.label!r}: {error}") from error
 
@@ -800,7 +799,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         n : int
             Non-negative basis index below ``levels``.
         """
-        return get_default_backend().basis(self.levels, n)
+        return active_algebra().basis(self.levels, n)
 
     def coherent_state(self, alpha: complex) -> State:
         """Return coherent state ``|alpha>`` on the truncated Fock basis.
@@ -810,7 +809,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         alpha : complex
             Dimensionless coherent-state amplitude.
         """
-        return get_default_backend().coherent(self.levels, alpha)
+        return active_algebra().coherent(self.levels, alpha)
 
     def plot_energy_levels(self, *, ax: Any = None, **kwargs: Any) -> Any:
         """Plot the device's bare energy-level ladder.
@@ -868,7 +867,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
             if not contains_tracer(matrix):
                 matrices[name] = matrix
         dimension = self.local_space().dimension
-        return get_default_backend().from_array(matrix, dims=[[dimension], [dimension]])
+        return active_algebra().from_array(matrix, dims=[[dimension], [dimension]])
 
     @property
     def sigma_x(self) -> Operator:
@@ -907,7 +906,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         ``|i><i|`` and ``projector(i, j)`` for ``|i><j|``. No subspace
         approximation: the operator acts on the device's full local space.
         """
-        backend = get_default_backend()
+        backend = active_algebra()
         ket_i = backend.basis(self.local_space().dimension, i)
         ket_j = backend.basis(self.local_space().dimension, j)
         return backend.matmul(ket_i, backend.dag(ket_j))
@@ -934,7 +933,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         vectors = resolve_device_basis(self, basis="native").energy_vectors
         off_diagonal = jnp.outer(vectors[:, lower], jnp.conj(vectors[:, upper]))
         matrix = off_diagonal + jnp.conj(off_diagonal.T)
-        return get_default_backend().from_array(
+        return active_algebra().from_array(
             matrix,
             dims=[[authored_dimension], [authored_dimension]],
         )
@@ -1044,7 +1043,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         from quchip.declarative.expr import materialize_expr
         from quchip.engine.basis import resolve_device_basis
 
-        backend = get_default_backend()
+        backend = active_algebra()
         policy = self.resolved_basis()
         levels = self.resolved_dimension() if policy == "eigen" else None
         basis = resolve_device_basis(self, basis=policy, levels=levels)
