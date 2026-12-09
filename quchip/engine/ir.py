@@ -1579,6 +1579,24 @@ class ResolvedFrame:
 # ── Solve Problem ───────────────────────────────────────────────────
 
 
+def _solver_of(chip: Any) -> Any:
+    """Return the backend that solves a problem of *chip*.
+
+    Inside one of the chip's own calls, and on an install without a solver
+    library, ``chip.backend`` is the array kernel, which has no solver. The
+    chip then names its solver backend, or raises the ``ImportError`` of the
+    missing library.
+    """
+    from quchip.algebra.array import ArrayAlgebra
+
+    backend = chip.backend
+    if isinstance(backend, ArrayAlgebra):
+        from quchip.chip.chip import solver_backend
+
+        return solver_backend(chip)
+    return backend
+
+
 def _reject_backend_option(options: dict[str, Any], *, cls_name: str) -> dict[str, Any]:
     """Reject a chip-owned ``"backend"`` key and return a defensive copy of ``options``.
 
@@ -1711,7 +1729,7 @@ class SolveProblem:
         for name in ("monitoring", "run_args", "options", "tlist", "e_ops"):
             object.__setattr__(self, name, capture_solve_input(getattr(self, name)))
         if self.backend is None and self.chip is not None:
-            object.__setattr__(self, "backend", self.chip.backend)
+            object.__setattr__(self, "backend", _solver_of(self.chip))
         if not self.device_info:
             object.__setattr__(self, "device_info", tuple(
                 (device.label, device.computational) for device in getattr(self.chip, "devices", ())
@@ -1850,7 +1868,7 @@ class SteadyStateProblem:
         )
         object.__setattr__(self, "e_ops", capture_solve_input(self.e_ops))
         if self.backend is None:
-            object.__setattr__(self, "backend", self.chip.backend)
+            object.__setattr__(self, "backend", _solver_of(self.chip))
         if not self.device_info:
             object.__setattr__(self, "device_info", tuple(
                 (device.label, device.computational) for device in self.chip.devices

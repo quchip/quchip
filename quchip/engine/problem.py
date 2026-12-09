@@ -224,7 +224,9 @@ def prepare_solve_problem_context(
     """
     if not isinstance(dissipation, bool):
         raise TypeError("dissipation must be a boolean calculation choice.")
-    backend = chip.backend
+    from quchip.chip.chip import solver_backend
+
+    backend = solver_backend(chip)
     automatic = isinstance(tlist, AutomaticTimeGrid)
     tlist_arr = backend.array_module.asarray(tlist.bounds if automatic else tlist, dtype=float)
     _validate_tlist(tlist_arr)
@@ -308,10 +310,12 @@ def _prepare_context_eops(
     """Project raw observable specs once the engine basis maps are available."""
     if context.e_ops is None:
         return None, None
+    from quchip.chip.chip import solver_backend
+
     return decompose_eops(
         context.e_ops,
         context.chip,
-        context.chip.backend,
+        solver_backend(context.chip),
         engine_result.bases,
         engine_result=engine_result,
     )

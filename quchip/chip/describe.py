@@ -67,12 +67,8 @@ def _section(title: str, rule: str = "─") -> list[str]:
 
 def _sector_line(chip: "Chip") -> str:
     """Summarize the excitation-number verdict and the largest dressed block for labels with N <= 2."""
-    import numpy as np
-
     from quchip.engine.excitation import format_changes
 
-    if chip.backend.array_module is np and contains_tracer(dict(chip.parameters)):
-        return "not available while JAX traces a QuTiP chip"
     structure = chip.excitation_structure()
     block = structure.largest_block(2)
     if structure.cutoff is not None:

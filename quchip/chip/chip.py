@@ -17,12 +17,13 @@ from collections import Counter
 from dataclasses import replace
 from math import prod
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, cast, overload
+from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, overload
 
 import numpy as np
 from jax.core import Tracer
 
 from quchip.algebra import Operator, State, algebra_context, scoped_algebra
+from quchip.algebra.context import kernel_scope
 from quchip.approximations import Approximation, RWA, require_approximation
 from quchip.cutoff import ExcitationCutoff, active_cutoff, require_space
 from quchip.chip.analysis import ChipAnalysis, KerrMatrix
@@ -85,7 +86,7 @@ def _same_concrete_value(a: Any, b: Any) -> bool:
 
 def _as_physics_expr(
     authored: Any,
-    backend: Backend,
+    backend: OperatorAlgebra,
     *,
     labels: tuple[str, ...],
     dims: tuple[int, ...],
@@ -198,11 +199,38 @@ def selected_algebra(chip: "Chip") -> "OperatorAlgebra | None":
     return selected_default_backend()
 
 
-def default_solver() -> "Backend":
-    """Return the backend of a call for which :func:`selected_algebra` returns None."""
-    from quchip.backend import coerce_backend
+def default_solver() -> "OperatorAlgebra":
+    """Return the algebra of a call for which :func:`selected_algebra` returns None.
 
-    return coerce_backend("qutip")
+    It is the QuTiP backend, or the array kernel on an install without QuTiP.
+    """
+    from quchip.algebra.array import array_kernel
+    from quchip.backend import default_backend_if_installed
+
+    backend = default_backend_if_installed()
+    return array_kernel() if backend is None else backend
+
+
+def solver_backend(chip: "Chip") -> "Backend":
+    """Return the solver backend of a call on *chip*.
+
+    The order is that of :attr:`Chip.backend`. On an install without a solver
+    library the call raises the ``ImportError`` of
+    :func:`~quchip.backend.get_default_backend`.
+
+    Parameters
+    ----------
+    chip : Chip
+        Chip of the solve.
+    """
+    from quchip.backend import get_default_backend
+    from quchip.backend.protocol import Backend
+
+    override = scoped_algebra()
+    if isinstance(override, Backend):
+        return override
+    # The scope of one of the chip's own calls holds the array kernel, which selects no solver.
+    return get_default_backend() if chip._backend is None else chip._backend
 
 
 class Chip:
@@ -430,6 +458,11 @@ class Chip:
         """
         # The 2π boundary crossing and the subtraction are both in
         # `quchip.engine.assembly._build_static_h0`.
+        with kernel_scope():
+            return self._unresolved_hamiltonian()
+
+    def _unresolved_hamiltonian(self) -> PhysicsExpr:
+        """Build :meth:`unresolved_hamiltonian` on the active algebra."""
         from quchip.declarative.parameters import component_fingerprint
 
         backend = self.backend
@@ -482,7 +515,12 @@ class Chip:
         return H
 
     def hamiltonian(self) -> PhysicsExpr:
-        """Return the Hamiltonian after the chip's engine policies."""
+        """Return the Hamiltonian after the chip's engine policies.
+
+        The result is a :class:`~quchip.declarative.expr.PhysicsExpr`. Its
+        ``.matrix()`` is an operator of the default backend, or of the array
+        kernel on an install without a solver library.
+        """
         return self.resolve().hamiltonian()
 
     def resolve(
@@ -504,8 +542,16 @@ class Chip:
             Snapshot frame, or ``None`` to use :attr:`frame`.
         approximation : Approximation or None, default=None
             Snapshot approximation, or ``None`` to use :attr:`approximation`.
+
+        Notes
+        -----
+        The result holds arrays and no solver object, and the call builds it
+        on the array kernel (:class:`~quchip.algebra.ArrayAlgebra`), so it
+        needs no solver library. A solve builds its own resolved model in the
+        storage layout of its backend.
         """
-        return self._resolve(frame=frame, approximation=approximation)
+        with kernel_scope():
+            return self._resolve(frame=frame, approximation=approximation)
 
     def _resolve(
         self, *, frame: FrameSpec | None = None, approximation: Approximation | None = None,
@@ -513,6 +559,8 @@ class Chip:
     ) -> EngineResult:
         """Resolve with optional preparation supplied by frame planning.
 
+        The model is built on the active algebra: the solver backend of a
+        solve, or the array kernel inside :meth:`resolve`.
         ``_check_collapse_frames=False`` serves a solve without dissipation,
         which leaves the collapse channels out.
         """
@@ -848,7 +896,7 @@ class Chip:
         return self._coupling_map[label]
 
     @property
-    def backend(self) -> Backend:
+    def backend(self) -> OperatorAlgebra:
         """Active backend: per-call override, then chip-specific backend, then process default.
 
         The per-call override is the ``backend=`` argument of
@@ -856,17 +904,17 @@ class Chip:
         ``simulate_batch``. The override has priority over a backend that the
         chip constructor set, so one chip can run, e.g., QuTiP sweeps and
         dynamiqs gradient solves without changing global state.
+
+        The process default is the backend that
+        :func:`~quchip.backend.set_default_backend` selected, or QuTiP. On an
+        install without a solver library the property returns the array kernel
+        (:class:`~quchip.algebra.ArrayAlgebra`), which builds operators and
+        states and has no solver.
         """
         # `quchip.algebra.algebra_context` sets the scope of the per-call
-        # backend override.
-        from quchip.backend import get_default_backend
-
-        override = scoped_algebra()
-        if override is not None:
-            return cast("Backend", override)
-        if self._backend is not None:
-            return self._backend
-        return get_default_backend()
+        # backend override. The chip's own calls open it with the array kernel.
+        selected = selected_algebra(self)
+        return default_solver() if selected is None else selected
 
     @property
     def frame(self) -> FrameSpec | None:
@@ -2520,7 +2568,8 @@ class Chip:
         """
         from quchip.chip.describe import describe_chip
 
-        return describe_chip(self)
+        with kernel_scope():
+            return describe_chip(self)
 
     def __repr__(self) -> str:
         return (

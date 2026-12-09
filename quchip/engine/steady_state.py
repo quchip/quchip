@@ -39,7 +39,11 @@ def build_steadystate_problem(
     """
     require_workflow(chip, "steadystate()")
     require_eops_mapping(e_ops)
-    engine_result = chip.resolve(frame=frame, approximation=approximation)
+    from quchip.chip.chip import solver_backend
+
+    backend = solver_backend(chip)
+    # The solver receives the model in the storage layout of its own backend.
+    engine_result = chip._resolve(frame=frame, approximation=approximation)
     if engine_result.dynamic_terms:
         raise ValueError(
             "steadystate() requires a static resolved Hamiltonian; "
@@ -53,7 +57,7 @@ def build_steadystate_problem(
     solver_e_ops = None
     e_ops_meta = None
     if e_ops is not None:
-        solver_e_ops, e_ops_meta = decompose_eops(e_ops, chip, chip.backend, engine_result.bases, engine_result)
+        solver_e_ops, e_ops_meta = decompose_eops(e_ops, chip, backend, engine_result.bases, engine_result)
     return SteadyStateProblem(
         chip=chip,
         engine_result=engine_result,

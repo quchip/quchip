@@ -22,6 +22,8 @@ Example
 from __future__ import annotations
 
 import importlib
+import importlib.util
+import sys
 
 from quchip.algebra.containers import EigensystemData
 from quchip.algebra.context import scoped_algebra
@@ -138,6 +140,21 @@ def get_default_backend() -> Backend:
     if _default_backend is None:
         return coerce_backend("qutip")
     return _default_backend
+
+
+def default_backend_if_installed() -> Backend | None:
+    """Return the default backend, or None on an install without QuTiP.
+
+    The default backend is the one that :func:`set_default_backend` selected,
+    or the shared :class:`QuTiPBackend`. Unlike :func:`get_default_backend`,
+    this function reads no scope and raises no ``ImportError``.
+    """
+    if _default_backend is not None:
+        return _default_backend
+    # A missing library is found without a new import attempt on every call.
+    if sys.modules.get("qutip") is None and importlib.util.find_spec("qutip") is None:
+        return None
+    return coerce_backend("qutip")
 
 
 def selected_default_backend() -> Backend | None:
