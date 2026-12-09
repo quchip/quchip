@@ -202,6 +202,26 @@ solver-facing `EngineResult` keeps the internal `2π`.
 `QuantumSequence.hamiltonian()` follows the same path and adds the sequence's
 scheduled drive and crosstalk terms.
 
+`Chip.resolve()`, `QuantumSequence.resolve()` and the Hamiltonian methods of
+this section build their operators on the array kernel
+(`quchip.algebra.ArrayAlgebra`), which needs no solver library. The resolved
+model stores numbers as NumPy arrays in the CSR layout and traced values as
+dense JAX arrays. A solve resolves the same terms again on its own backend, in
+the CSR layout for QuTiP and in the DIA layout for dynamiqs. The two models
+hold the same terms with the same frame, rates and phases. Their entries
+differ by rounding, and QuTiP removes an entry below its tidy-up tolerance of
+`1e-14`, which the kernel keeps. `EngineResult.dress()` of either model
+diagonalizes the Hamiltonian of that model, in its frame and at the given
+time, with the eigensolver of §9, and returns kets of the chip's backend.
+
+A coupling or a device whose operators come from Python code, such as the
+callback of `Coupling(interaction=...)`, receives the kernel and its
+`ArrayOperator` objects in these calls and in the statics, and the solver
+backend with its native operators during a solve. `algebra.tensor`,
+`algebra.dag`, `+`, a scalar factor and `@` give the same operator on each.
+`a * b` of two operators is the matrix product on QuTiP and the elementwise
+product on dynamiqs, so an `ArrayOperator` raises `TypeError` for it.
+
 These methods return `PhysicsExpr`, the backend-neutral algebra for physics
 as defined and as resolved. It keeps the defined parameters, matrices, time-dependent
 scalars, labels and opaque JAX callables without forcing numerical values.
@@ -3330,7 +3350,9 @@ The engine does not hardcode transmon-specific or resonator-specific formulas,
 backend-native operator types, or device-specific noise models beyond asking
 each device for its collapse operators. Devices, couplings and drives supply
 the domain-specific physics, and the engine handles their shared frame and RWA
-bookkeeping.
+bookkeeping. It builds every operator through the active operator algebra:
+the array kernel for the statics (§9) and for the chip's own `resolve()`
+(§2.3), and the solver backend for a solve.
 
 Backends keep every carrier analytic. dynamiqs evaluates each envelope
 exactly. QuTiP interpolates each windowed envelope linearly on samples, with
@@ -3384,6 +3406,10 @@ differentiable eigensolve above.
 Numerical outputs can remain differentiable while concrete input validation is
 skipped under tracing, and a finite derivative alone does not establish
 accuracy. Other engine paths avoid implicit conversion to host arrays.
+
+`Chip.resolve()`, `Chip.hamiltonian()` and their sequence forms accept traced
+values for a chip on every backend, because the array kernel builds them
+(§2.3). A solve with traced values needs a backend on JAX.
 
 ## 14. Audit pointers
 
