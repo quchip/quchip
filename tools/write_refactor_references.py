@@ -236,6 +236,39 @@ def identical_pair(*, coupled: bool, **chip_options: Any) -> Chip:
     return Chip([q1, q2], couplings, **chip_options)
 
 
+def resonator_ring(**chip_options: Any) -> Chip:
+    """Return three identical resonators with equal couplings, whose static matrix is not diagonal.
+
+    The symmetry of the ring gives twofold levels, exactly degenerate also
+    with the counter-rotating terms. Inside such a level the eigenvectors and
+    their labels depend on the eigensolver.
+    """
+    modes = [Resonator(freq=6.0, levels=2, label=f"r{index + 1}") for index in range(3)]
+    couplings = [
+        Capacitive(modes[a], modes[b], g=0.05, label=f"g{a + 1}{b + 1}") for a, b in ((0, 1), (1, 2), (0, 2))
+    ]
+    return Chip(modes, couplings, **chip_options)
+
+
+def cascade_pair(**chip_options: Any) -> Chip:
+    """Return two resonators in a zero-phase cascade from a to b, which generates an exchange term."""
+    a = Resonator(freq=5.0, levels=3, label="a")
+    b = Resonator(freq=5.4, levels=3, label="b")
+    network = PortNetwork(label="line")
+    port_a = network.port("a_port", target=a, rate=0.04)
+    port_b = network.port("b_port", target=b, rate=0.03)
+    network.cascade(port_a, port_b)
+    network.expose("feedline", input=port_a.input, output=port_b.output)
+    return Chip([a, b], port_network=network, **chip_options)
+
+
+def readout_pair(**chip_options: Any) -> Chip:
+    """Return a three-level transmon and a three-level resonator, the second chip of the statics gradient."""
+    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
+    r = Resonator(freq=6.0, levels=3, label="r")
+    return Chip([q, r], [Capacitive(q, r, g=0.06, label="qr")], **chip_options)
+
+
 # ── Resolved models ─────────────────────────────────────────────────
 
 
@@ -424,6 +457,30 @@ def degenerate_spectrum(*, coupled: bool, **options: Any) -> dict[str, Any]:
     }
 
 
+def ring_spectrum(**options: Any) -> dict[str, Any]:
+    """Encode the energies of the resonator ring and the projector onto each subspace of equal energy.
+
+    No label and no eigenvector is stored, since the eigensolver chooses them
+    inside a twofold level.
+    """
+    energies, _, groups, vectors, _ = _labelled_order(resonator_ring(approximation=Exact(), **options))
+    projectors = [matrix(vectors[:, group] @ vectors[:, group].conj().T, atol=RTOL) for group in groups]
+    return {"energies": numbers(energies), "dimensions": [len(group) for group in groups], "projectors": projectors}
+
+
+def cascade_exchange() -> dict[str, Any]:
+    """Encode the element <01|H|10> in GHz of the Hamiltonian that the cascade generates.
+
+    Its sign follows the direction of the cascade, and the dressed frequencies
+    do not depend on it. The analytic value is -i sqrt(rate_a rate_b) / (4 pi).
+    """
+    engine = cascade_pair().resolve(frame="lab", approximation=Exact())
+    (term,) = [term for term in engine.static_terms if term.origin == "network"]
+    generated = np.asarray(to_array(term.operator), dtype=complex) * term.coefficient / (2 * np.pi)
+    # With three levels on each resonator, |10> is product state 3 and |01> is product state 1.
+    return {"element_01_10": numbers(np.asarray([generated[1, 3]]))}
+
+
 def dressed_operators(*, coupled: bool, **options: Any) -> dict[str, Any]:
     """Encode operator_in_dressed_basis for local operators of both devices.
 
@@ -545,18 +602,17 @@ def driven_port_output(*, backend: str) -> dict[str, Any]:
     return {"amplitude": numbers(np.asarray(result.output(plane).amplitude, dtype=complex), atol=SOLVE_ATOL)}
 
 
-def statics_gradient() -> dict[str, Any]:
-    """Encode the JAX derivatives of a dressed frequency and of the dispersive shift of two transmons."""
+def statics_gradient(build: Callable[..., Chip], paths: tuple[str, ...], first: str, second: str) -> dict[str, Any]:
+    """Encode the JAX derivatives of the first device's dressed frequency and of the dispersive shift."""
     import jax
     import jax.numpy as jnp
 
-    chip = two_transmons(backend="dynamiqs", approximation=Exact())
-    paths = ("q1.freq", "q1.anharmonicity", "q2.freq", "g.g")
+    chip = build(backend="dynamiqs", approximation=Exact())
     point = jnp.asarray([chip.parameters[path] for path in paths], dtype=float)
 
     def observables(values: Any) -> Any:
         rebound = chip.with_params(dict(zip(paths, values)))
-        return jnp.stack([rebound.freq("q1"), rebound.dispersive_shift("q1", "q2")])
+        return jnp.stack([rebound.freq(first), rebound.dispersive_shift(first, second)])
 
     jacobian = np.asarray(jax.jacrev(observables)(point), dtype=float)
     return {
@@ -625,8 +681,12 @@ def _entries() -> dict[str, Entry]:
     add("ported_resonator/drive_resolve", driven_port_resolve)
     add_per_backend("ported_resonator/drive_output", driven_port_output)
     add("bus_pair/eliminate", bus_elimination, both=True)
-    gradient = "two_transmons/statics_gradient/dynamiqs"
-    entries.append(Entry(gradient, statics_gradient, gradient, True))
+    for name, build, paths, devices in (
+        ("two_transmons", two_transmons, ("q1.freq", "q1.anharmonicity", "q2.freq", "g.g"), ("q1", "q2")),
+        ("readout_pair", readout_pair, ("q.freq", "q.anharmonicity", "r.freq", "qr.g"), ("q", "r")),
+    ):
+        gradient = f"{name}/statics_gradient/dynamiqs"
+        entries.append(Entry(gradient, partial(statics_gradient, build, paths, *devices), gradient, True))
 
     add("phase_shifted_port/resolve", chip_resolve, ported_resonator, phase_shifted=True)
     add("cutoff_pair/statics", cutoff_statics, both=True)
@@ -636,6 +696,10 @@ def _entries() -> dict[str, Entry]:
     for name, coupled in (("uncoupled_pair", False), ("symmetric_pair", True)):
         add(f"{name}/spectrum", degenerate_spectrum, coupled=coupled, both=True)
         add(f"{name}/dressed_operators", dressed_operators, coupled=coupled)
+    add("resonator_ring/spectrum", ring_spectrum, both=True)
+    add("cascade_pair/statics", statics, cascade_pair, both=True)
+    add("cascade_pair/resolve", chip_resolve, cascade_pair, frames={"lab": "lab", "common": 5.2})
+    add("cascade_pair/generated_exchange", cascade_exchange)
     return {entry.name: entry for entry in entries}
 
 

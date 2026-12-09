@@ -31,6 +31,7 @@ VALIDATION = {
     "transmon_resonator/pulse/dynamiqs",
     "transmon_resonator/steady_state/dynamiqs",
     "ported_resonator/drive_output/dynamiqs",
+    "readout_pair/statics_gradient/dynamiqs",
 }
 
 
@@ -108,6 +109,24 @@ def test_every_reference_is_stored_and_computed() -> None:
     """The reference file holds exactly the references that the entries name."""
     assert set(load_references()) == {entry.reference for entry in ENTRIES.values()}
     assert VALIDATION <= set(ENTRIES)
+
+
+@pytest.mark.unit
+def test_stored_cascade_exchange_has_the_analytic_value_and_sign() -> None:
+    """The stored <01|H|10> of a zero-phase cascade from a to b is -i sqrt(rate_a rate_b) / (4 pi) in GHz."""
+    stored = decode(load_references()["cascade_pair/generated_exchange"]["element_01_10"])
+    # The series product gives H = (L_b^dag L_a - L_a^dag L_b) / 2i with L = sqrt(rate) a, and GHz divides by 2 pi.
+    np.testing.assert_allclose(stored, [-1j * np.sqrt(0.04 * 0.03) / (4 * np.pi)], rtol=1e-12)
+
+
+@pytest.mark.unit
+def test_stored_statics_gradient_matches_an_independent_value() -> None:
+    """The stored coupling derivatives of the readout pair equal values from an independent calculation."""
+    stored = load_references()["readout_pair/statics_gradient/dynamiqs"]
+    coupling = stored["parameter_paths"].index("qr.g")
+    # The independent values hold eight decimals.
+    assert decode(stored["frequency"])[coupling] == pytest.approx(-0.13058222, abs=5e-9)
+    assert decode(stored["dispersive_shift"])[coupling] == pytest.approx(-0.04659428, abs=5e-9)
 
 
 @pytest.mark.unit
