@@ -20,7 +20,7 @@ from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AccuracyWarning
 
 
-class ChargeBasisTransmon(DeviceModel):
+class ChargeBasisTransmon(DeviceModel, type_key="quchip.devices.transmon.charge_basis.ChargeBasisTransmon"):
     r"""Transmon with its Hamiltonian defined in the integer-charge basis.
 
     Its Hamiltonian is :math:`4E_C(n-n_g)^2-E_J\cos\varphi` in

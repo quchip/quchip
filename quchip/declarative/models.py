@@ -238,7 +238,7 @@ def _synthesize_coupling_init(cls: Any) -> Any:
     )
 
 
-class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
+class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declarative.models.DeviceModel"):
     """Declarative base for physics device models.
 
     Subclasses define their parameters as annotated class attributes with
@@ -548,7 +548,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta):
         return notes
 
 
-class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta):
+class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta, type_key="quchip.declarative.models.CouplingModel"):
     """Declarative two-body coupling base.
 
     Subclasses define physics parameters with :func:`parameter` and implement

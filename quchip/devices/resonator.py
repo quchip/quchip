@@ -71,7 +71,7 @@ from quchip.declarative.parameters import UNBOUND, Scalar, parameter
 from quchip.devices.fock import FockDevice
 
 
-class Resonator(FockDevice):
+class Resonator(FockDevice, type_key="quchip.devices.resonator.Resonator"):
     """Linear microwave / photonic resonator (pure harmonic oscillator).
 
     Parameters

@@ -382,7 +382,7 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
         return f"{type(self).__name__}({', '.join(attrs)})"
 
 
-class DeviceDrive(BaseDrive):
+class DeviceDrive(BaseDrive, type_key="quchip.control.drive.DeviceDrive"):
     """Drive base for a device-local Hamiltonian contribution.
 
     Subclasses must implement :meth:`hamiltonian` and accept a compatible
@@ -397,7 +397,7 @@ class DeviceDrive(BaseDrive):
     """
 
 
-class CouplingDrive(BaseDrive):
+class CouplingDrive(BaseDrive, type_key="quchip.control.drive.CouplingDrive"):
     """Drive base for a two-endpoint coupling Hamiltonian.
 
     Subclasses implement :meth:`hamiltonian` for the coupling physics they
@@ -435,7 +435,7 @@ class CouplingDrive(BaseDrive):
         self._target = target
 
 
-class ChargeDrive(DeviceDrive):
+class ChargeDrive(DeviceDrive, type_key="quchip.control.drive.ChargeDrive"):
     r"""Microwave charge drive on a transmon-like device.
 
     Contributes the charge-coupling Hamiltonian
@@ -502,7 +502,7 @@ class ChargeDrive(DeviceDrive):
         ]
 
 
-class PhaseDrive(DeviceDrive):
+class PhaseDrive(DeviceDrive, type_key="quchip.control.drive.PhaseDrive"):
     r"""Microwave phase drive coupling to :math:`\hat a + \hat a^\dagger`.
 
     Same carrier machinery as :class:`ChargeDrive` but with an in-phase (rather
@@ -551,7 +551,7 @@ class PhaseDrive(DeviceDrive):
         ]
 
 
-class FluxDrive(DeviceDrive):
+class FluxDrive(DeviceDrive, type_key="quchip.control.drive.FluxDrive"):
     r"""Real-valued flux drive coupling to :math:`\hat n`.
 
     The in-phase quadrature of the delivered signal modulates the device
@@ -605,7 +605,7 @@ class FluxDrive(DeviceDrive):
         ]
 
 
-class ParametricDrive(CouplingDrive):
+class ParametricDrive(CouplingDrive, type_key="quchip.control.drive.ParametricDrive"):
     """Control line pumping a modulable coupling's strength δ(t) in GHz.
 
     Targets a coupling (object or label string). Labels late-bind through
