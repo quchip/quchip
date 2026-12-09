@@ -270,8 +270,8 @@ def analyze_dispersive_readout(
     for name, value in (("delta_r", delta_r), ("eps", eps)):
         if value is not None and not contains_tracer(value) and np.any(~np.isfinite(np.asarray(value))):
             raise ValueError(f"{name} must be finite.")
-    _, qubit_device = chip._resolve_device_index(qubit)
-    _, resonator_device = chip._resolve_device_index(resonator)
+    _, qubit_device = chip.resolve_device_index(qubit)
+    _, resonator_device = chip.resolve_device_index(resonator)
     if qubit_device.label == resonator_device.label:
         raise ValueError("The qubit and the resonator must be different devices.")
 
@@ -393,7 +393,7 @@ def _nonlinearity(chip: "Chip", qubit: str, resonator: str, photons: Any, kappa:
     # The pull change compares levels 0 and 1 over both of their ranges.
     shared = max(ranges[0][1], ranges[1][1])
     tops = [shared, shared, *(high for _, high in ranges[2:])]
-    index, _ = chip._resolve_device_index(resonator)
+    index, _ = chip.resolve_device_index(resonator)
     dimension = chip.resolve().dims[index]
     # The upper state |j, n+1> mixes down to |0, n+j+1>, which the resonator must hold.
     needed = max(top + level + 2 for level, top in enumerate(tops))

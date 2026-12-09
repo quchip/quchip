@@ -47,6 +47,7 @@ from quchip.chip.effective import (
     in_device_order,
     lineage,
     lineage_labels,
+    replace_effective_terms,
     retained_support,
 )
 from quchip.declarative.dissipation import CollapseChannel
@@ -300,11 +301,11 @@ def _patch_chip(chip: "Chip", clone: "Chip", labels: tuple[str, ...],
     carrier = [device.label for device in chip.devices if device.label != labels[0]][:1] if len(labels) == 1 else []
     group = [device.label for device in chip.devices if device.label in (*labels, *carrier)]
     patch = _build_component_chip(chip, clone, 0, group, [], network)
-    patch._effective_terms = tuple(
+    replace_effective_terms(patch, tuple(
         replace(terms, channels=(), projection=None,
                 excitation_changes=None if terms.excitation_changes is None else {}, omitted_responses={})
         for terms in absorbed
-    )
+    ))
     return patch
 
 

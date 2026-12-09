@@ -58,14 +58,14 @@ def test_cr_susceptibility_ignores_eigensolver_column_signs(monkeypatch) -> None
     """Flipping arbitrary dressed eigenvector signs leaves IX and ZX unchanged."""
     chip, control, target, drive = _driven_pair()
     reference = analyze_cr_susceptibility(chip, control, target, drive=drive)
-    compute = chip._analysis._compute_array_labeled
+    compute = chip.analysis._compute_array_labeled
 
     def sign_flipped_eigensystem(engine_result=None):
         eigenvalues, eigenvectors, overlaps, labeling = compute(engine_result)
         signs = np.where(np.arange(eigenvectors.shape[1]) % 2, -1.0, 1.0)
         return eigenvalues, eigenvectors * signs[None, :], overlaps, labeling
 
-    monkeypatch.setattr(chip._analysis, "_compute_array_labeled", sign_flipped_eigensystem)
+    monkeypatch.setattr(chip.analysis, "_compute_array_labeled", sign_flipped_eigensystem)
     flipped = analyze_cr_susceptibility(chip, control, target, drive=drive)
 
     for field in ("m_control_0", "m_control_1", "IX_per_amplitude", "ZX_per_amplitude"):

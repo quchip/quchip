@@ -412,7 +412,7 @@ def plot_energy_levels(
     >>> chip = qc.Chip([qb0, qb1], [qc.Capacitive(qb0, qb1, g=0.005)])
     >>> fig = plot_energy_levels(chip, max_states=6)
     """
-    dressed = chip._ensure_dressed()
+    dressed = chip.analysis.ensure_dressed()
     levels = sorted(dressed.dressed_eigenvalues.items(), key=lambda item: item[1])
     if max_states is None:
         max_states = min(12, len(levels))

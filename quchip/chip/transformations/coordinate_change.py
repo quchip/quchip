@@ -15,7 +15,7 @@ from typing import Any
 import jax.numpy as jnp
 
 from quchip.engine.dressing import BareProductReference, label_eigensystem
-from quchip.chip.effective import EffectiveTerms, OperatorProjection
+from quchip.chip.effective import EffectiveTerms, OperatorProjection, replace_effective_terms
 from quchip.chip.sw import bare_hamiltonian
 from quchip.chip.transformations.plumbing import inherited_notes, rebuild_chip
 from quchip.chip.transformations.result import ReductionMap
@@ -124,7 +124,7 @@ def retain_coordinate_change(
     terms = EffectiveTerms(labels, retained_dims, correction, tuple(channels), label=label,
                            projection=projection, notes=(*inherited_notes(chip), *notes), omitted_responses=responses)
     terms.validate_for(final)
-    final._effective_terms = (terms,)
+    replace_effective_terms(final, (terms,))
     source_to_solver = reduce(jnp.kron, (source.bases[name].vectors.conj().T
                                          @ source.bases[name].energy_vectors for name in labels))
     target_to_solver = final_lift.conj().T @ lift

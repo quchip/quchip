@@ -88,7 +88,7 @@ def _choose_default_frame(chip: Chip, resolve: Any, resolution: Any) -> tuple[st
     ``0 -> 1`` reference of the rotating frame has no reliable label
     assignment.
     """
-    if unreliable := chip.analysis._unreliable_references(_local_resolution=resolution):
+    if unreliable := chip.analysis.unreliable_references(_local_resolution=resolution):
         names = [name for name, _ in unreliable]
         raise ValueError(
             "The chip sets no frame, and the rotating frame of a solve needs the dressed 0 -> 1 frequency of each "

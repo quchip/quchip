@@ -390,7 +390,7 @@ def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorRe
         raise UnsupportedLinearModel("The chip has no port network.")
     if chip.dynamic_contributions():
         raise UnsupportedLinearModel("The chip has time-dependent contributions.")
-    sectors = chip.analysis._sector_model()
+    sectors = chip.analysis.sector_model()
     if sectors is None:
         raise UnsupportedLinearModel("The static model does not conserve the total excitation N.")
     backend = chip.backend

@@ -344,7 +344,7 @@ def resolve_reference_frequencies(chip: Any, *, local_resolution: Any = None) ->
     # References use the chip's approximation. Its advisories stay on the cached
     # analysis for public queries, and the requested snapshot reports its own.
     dressed = (
-        chip.analysis._dressed_frequencies(_local_resolution=local_resolution, _advise=False)
+        chip.analysis.dressed_frequencies(_local_resolution=local_resolution, _advise=False)
         if any(device.reference_freq is None for device in chip.devices)
         else {}
     )
@@ -364,7 +364,7 @@ def _warn_unreliable_references(chip: Any, local_resolution: Any) -> None:
 
     from quchip.engine.problem import _name_list
 
-    if not (unreliable := chip.analysis._unreliable_references(_local_resolution=local_resolution)):
+    if not (unreliable := chip.analysis.unreliable_references(_local_resolution=local_resolution)):
         return
     names = [name for name, _ in unreliable]
     warnings.warn(

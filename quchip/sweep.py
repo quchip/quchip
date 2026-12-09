@@ -510,7 +510,7 @@ class SpectrumSweep:
                 )
 
         shape, expanded = iter_axis_points(self.axes)
-        bare_labels = self.chip._canonical_bare_labels()
+        bare_labels = self.chip.analysis.canonical_bare_labels()
         n_bare = len(bare_labels)
 
         total_dim = self.chip.total_dim

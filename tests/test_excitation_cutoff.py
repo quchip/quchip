@@ -460,7 +460,7 @@ def test_ring_pilot_keeps_exact_classes_without_a_convergence_claim():
     for max_total, (even, odd) in sizes.items():
         limited = exact.with_space(ExcitationCutoff(max_total))
         frequencies = limited.freq()
-        model = limited.analysis._sector_model()
+        model = limited.analysis.sector_model()
         assert tuple(model.space(group).size for group in model.classes) == even + odd
         assert all(np.isfinite(float(value)) for value in frequencies.values())
         if max_total == 1:

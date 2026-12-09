@@ -207,7 +207,7 @@ class ChipAnalysis:
     chip : Chip
         Chip whose static lab-frame Hamiltonian is analyzed under its approximation.
     """
-    # The chip stores its `ChipAnalysis` as `chip._analysis`.
+    # The chip stores its `ChipAnalysis` as `chip.analysis`.
 
     def __init__(self, chip: "Chip") -> None:
         self._chip = chip
@@ -312,7 +312,7 @@ class ChipAnalysis:
         assert context is not None, "a resolved analysis captures its dressing reference"
         return reference_amplitudes(context.reference, eigenvectors)
 
-    def _canonical_bare_labels(self) -> tuple[tuple[int, ...], ...]:
+    def canonical_bare_labels(self) -> tuple[tuple[int, ...], ...]:
         """Product energy-level labels in chip order."""
         return self._bare_labels_with_index()[0]
 
@@ -351,7 +351,7 @@ class ChipAnalysis:
         and device names, then build the chip-ordered label with unspecified levels zero."""
         semantic_dims = dict(zip(self._device_labels(), self._semantic_dims()))
         for device_label, value in resolved.items():
-            _, device = self._chip._resolve_device_index(device_label)
+            _, device = self._chip.resolve_device_index(device_label)
             if isinstance(value, bool):
                 raise ValueError(f"Level index for '{device.label}' must be an integer, got bool: {value!r}")
             if not isinstance(value, int):
@@ -368,7 +368,7 @@ class ChipAnalysis:
     def _label_from_plain_mapping(self, device_states: Mapping[Any, Any]) -> tuple[int, ...]:
         """Build a lookup label after validating device names only."""
         for device_label in device_states:
-            self._chip._resolve_device_index(device_label)
+            self._chip.resolve_device_index(device_label)
         return bare_label_from_mapping(self._device_labels(), device_states, {})
 
     def _device_labels(self) -> tuple[str, ...]:
@@ -409,7 +409,7 @@ class ChipAnalysis:
         if policy is not None:
             raise ValueError(_CUTOFF_SPECTRUM_ERROR.format(max_total=policy.max_total))
 
-    def _sector_model(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> SectorModel | None:
+    def sector_model(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> SectorModel | None:
         """Return the chip's block model, or ``None`` when it needs the full static eigensystem.
 
         Labeled dressed energies of a conserving chip come from the sector of
@@ -473,7 +473,7 @@ class ChipAnalysis:
         states beyond the levels of a truncated device warns once for this
         lookup.
         """
-        model = self._sector_model(_local_resolution=_local_resolution, _advise=_advise)
+        model = self.sector_model(_local_resolution=_local_resolution, _advise=_advise)
         entry: Callable[[tuple[int, ...]], tuple[Any, Any, Any]]
         if model is not None:
             bases = model.bases
@@ -681,10 +681,10 @@ class ChipAnalysis:
         total : int
             Largest total energy-level index of the requested labels.
         """
-        model = self._sector_model()
+        model = self.sector_model()
         return self._chip.total_dim if model is None else model.structure.largest_block(total)
 
-    def _label_ket(self, label: tuple[int, ...], approximation: "Approximation") -> Any | None:
+    def label_ket(self, label: tuple[int, ...], approximation: "Approximation") -> Any | None:
         """Return the lab-frame eigenstate assigned to ``label`` for ``approximation``.
 
         The ket uses solver coordinates and has real, nonnegative overlap on
@@ -697,6 +697,13 @@ class ChipAnalysis:
         inside their trace. A traced ket is differentiated by first-order
         perturbation theory over the same eigensystem, masking gaps at the
         tolerance of :func:`~quchip.engine.basis._differentiable_eigenpairs`.
+
+        Parameters
+        ----------
+        label : tuple[int, ...]
+            Energy-level index of each device, in chip order.
+        approximation : Approximation
+            Approximation of the static Hamiltonian.
         """
         from quchip.cutoff import active_cutoff
         from quchip.engine.assembly import analysis_matrix_ghz, build_static_analysis_result
@@ -715,7 +722,7 @@ class ChipAnalysis:
         model = None
         if any(label) or active_cutoff(chip) is not None:
             model = block_model(chip, approximation)
-        elif (self._sector_model(_advise=False) is not None if same_approximation
+        elif (self.sector_model(_advise=False) is not None if same_approximation
               else excitation_structure(chip, approximation).conserves):
             self._label_cache = scoped_entry(key, None, traced=False)
             return None
@@ -748,8 +755,16 @@ class ChipAnalysis:
         self._label_cache = scoped_entry(key, column, traced=contains_tracer(column))
         return column
 
-    def _label_energy(self, label: tuple[int, ...], approximation: "Approximation") -> Any:
-        """Return the energy in GHz of the eigenstate that :meth:`_label_ket` assigns to ``label``."""
+    def label_energy(self, label: tuple[int, ...], approximation: "Approximation") -> Any:
+        """Return the energy in GHz of the eigenstate that :meth:`label_ket` assigns to ``label``.
+
+        Parameters
+        ----------
+        label : tuple[int, ...]
+            Energy-level index of each device, in chip order.
+        approximation : Approximation
+            Approximation of the static Hamiltonian.
+        """
         from quchip.engine.assembly import build_static_analysis_result
         from quchip.engine.states import block_model
 
@@ -870,8 +885,12 @@ class ChipAnalysis:
         self._dressed_signature = signature
         return result
 
-    def _ensure_dressed(self) -> DressedResult:
-        """Build the cached dict result only from concrete labeling."""
+    def ensure_dressed(self) -> DressedResult:
+        """Return the cached dressed result, and compute it when the chip changed.
+
+        A call inside a JAX trace raises ``RuntimeError``, because the result
+        needs concrete labels.
+        """
         _, _, _, kernel_labeling = self._compute_array_labeled()
         if not self._array_labeled_concrete(kernel_labeling):
             raise RuntimeError(DRESS_TRACING_ERROR)
@@ -912,7 +931,7 @@ class ChipAnalysis:
 
     def dressed_spectrum(self) -> Any:
         """Raw sorted eigenvalue array of the dressed Hamiltonian (GHz)."""
-        return self._ensure_dressed().eigenvalues
+        return self.ensure_dressed().eigenvalues
 
     def _dressed_state(self, **device_states: int) -> Any:
         """Gather the assigned eigenvector column under tracing; eagerly use the dressed result.
@@ -921,7 +940,7 @@ class ChipAnalysis:
         from the block of the label's total level.
         """
         label_t = self._label_from_plain_mapping(device_states)
-        model = self._sector_model()
+        model = self.sector_model()
         if model is not None:
             return self._sector_state(model, self._sector_label(label_t))
         engine = self.engine_result()
@@ -932,7 +951,7 @@ class ChipAnalysis:
             dims = list(engine.dims)
             return self._chip.backend.from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
 
-        dressed = self._ensure_dressed()
+        dressed = self.ensure_dressed()
         try:
             eigen_idx = dressed.state_map[label_t]
         except KeyError:
@@ -958,7 +977,7 @@ class ChipAnalysis:
         dims = list(model.dims)
         return self._chip.backend.from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
 
-    def _dressed_frequencies(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> dict[str, Any]:
+    def dressed_frequencies(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> dict[str, Any]:
         """Per-device dressed 0 → 1 transition frequencies (GHz)."""
         lookup = self._labeled_lookup(_local_resolution=_local_resolution, _advise=_advise)
         ground = (0,) * len(self._chip.devices)
@@ -970,7 +989,7 @@ class ChipAnalysis:
             frequencies[device.label] = lookup(tuple(excited))[0] - ground_energy
         return frequencies
 
-    def _unreliable_references(self, *, _local_resolution: Any | None = None) -> list[tuple[str, str]]:
+    def unreliable_references(self, *, _local_resolution: Any | None = None) -> list[tuple[str, str]]:
         """Name each dressed ``0 -> 1`` reference whose label assignment is unreliable, with its overlap and margin.
 
         A device with an explicit ``reference_freq`` needs no assignment. The
@@ -1006,7 +1025,7 @@ class ChipAnalysis:
             Per-device energy levels keyed by label.
         """
         label = self._state_label_from_mapping(device_states, **device_state_kwargs)
-        return self._ensure_dressed().state_map.get(label)
+        return self.ensure_dressed().state_map.get(label)
 
     def bare_label(self, dressed_index: int) -> tuple[int, ...]:
         """Return the bare label assigned to a dressed index.
@@ -1019,7 +1038,7 @@ class ChipAnalysis:
         if isinstance(dressed_index, bool) or not isinstance(dressed_index, int):
             raise TypeError(f"dressed_index must be an integer, got {type(dressed_index).__name__}")
         try:
-            return self._ensure_dressed().bare_labels_by_dressed_index[dressed_index]
+            return self.ensure_dressed().bare_labels_by_dressed_index[dressed_index]
         except KeyError:
             raise ValueError(f"No bare-state label assigned to dressed index {dressed_index}") from None
 
@@ -1049,11 +1068,11 @@ class ChipAnalysis:
         """
         chip = self._chip
         backend = chip.backend
-        dressed = self._ensure_dressed()
+        dressed = self.ensure_dressed()
         from quchip.engine.observables import prepare_local_op
         from quchip.declarative.expr import materialize_expr
 
-        idx, dev = chip._resolve_device_index(device)
+        idx, dev = chip.resolve_device_index(device)
         engine = self.engine_result()
         xp = backend.array_module
         U = xp.asarray(dressed.eigenvector_matrix, dtype=complex)
@@ -1162,7 +1181,7 @@ class ChipAnalysis:
 
         initial_label, final_label = self._transition_labels(transition)
 
-        sectors = self._sector_model()
+        sectors = self.sector_model()
         xp = self._chip.backend.array_module
         if sectors is None:
             engine = self.engine_result()
@@ -1188,7 +1207,7 @@ class ChipAnalysis:
                     f"Drive '{drive.label}' targets a coupling; dressed drive matrix elements "
                     "currently require a device-target line"
                 )
-            device_index, device = self._chip._resolve_device_index(drive.device_label)
+            device_index, device = self._chip.resolve_device_index(drive.device_label)
             from quchip.control.signal import AnalyticSignal
             from quchip.engine.ir import Constant
 
@@ -1231,7 +1250,7 @@ class ChipAnalysis:
     def _transition_labels(self, transition: Any) -> tuple[tuple[int, ...], tuple[int, ...]]:
         """Return the initial and final bare labels of a device shorthand or an ``(initial, final)`` pair."""
         if isinstance(transition, (str, BaseDevice)):
-            _, device = self._chip._resolve_device_index(transition)
+            _, device = self._chip.resolve_device_index(transition)
             return self._state_label_from_mapping({}), self._state_label_from_mapping({device: 1})
         if (
             isinstance(transition, tuple)
@@ -1338,7 +1357,7 @@ class ChipAnalysis:
         """
         if n_components <= 0:
             raise ValueError(f"n_components must be positive, got {n_components}")
-        dressed = self._ensure_dressed()
+        dressed = self.ensure_dressed()
         if isinstance(state, int) and not isinstance(state, bool):
             dressed_idx: int = state
         else:
@@ -1377,8 +1396,8 @@ class ChipAnalysis:
         >>> chip = Chip([q0, q1], couplings=[Capacitive(q0, q1, g=0.02)])
         >>> zz = chip.dispersive_shift(q0, q1)  # residual ZZ in GHz
         """
-        index_a, _ = self._chip._resolve_device_index(device_a)
-        index_b, _ = self._chip._resolve_device_index(device_b)
+        index_a, _ = self._chip.resolve_device_index(device_a)
+        index_b, _ = self._chip.resolve_device_index(device_b)
         return _kerr_coefficient(index_a, index_b, self._semantic_dims(), self._energy_lookup())
 
     def excitation_structure(self) -> ExcitationStructure:
@@ -1460,7 +1479,7 @@ class ChipAnalysis:
             ``{device: energy_level}`` mapping or a full chip-ordered level tuple.
         """
         # Every label of a sector has an assignment, so the sector route needs no dressed view.
-        state_map = None if self._sector_model() is not None else self._ensure_dressed().state_map
+        state_map = None if self.sector_model() is not None else self.ensure_dressed().state_map
         labels = []
         for state in states:
             label = state if isinstance(state, tuple) else self._state_label_from_mapping(state)
@@ -1484,7 +1503,7 @@ class ChipAnalysis:
         """
         from quchip.chip.sw import exact_subspace
 
-        sectors = self._sector_model()
+        sectors = self.sector_model()
         if sectors is not None:
             # A conserving chip needs only the sectors that the requested states occupy.
             labels = [tuple(state) for state in basis]
@@ -1515,7 +1534,7 @@ class ChipAnalysis:
         device : str or BaseDevice
             Device label or object. All other devices are grounded.
         """
-        index, _ = self._chip._resolve_device_index(device)
+        index, _ = self._chip.resolve_device_index(device)
         return _kerr_coefficient(index, index, self._semantic_dims(), self._energy_lookup())
 
     def transition_frequency(
@@ -1539,7 +1558,7 @@ class ChipAnalysis:
         when : dict or None, default=None
             Conditioning levels for spectator devices.
         """
-        idx_target, target_device = self._chip._resolve_device_index(target)
+        idx_target, target_device = self._chip.resolve_device_index(target)
         validate_level_pair(lower, upper, self._semantic_dims()[idx_target])
 
         conditioned = normalize_device_state_mapping(self._chip, when, {})
@@ -1590,7 +1609,7 @@ class ChipAnalysis:
             evaluated. Unlisted devices stay in their ground state.
         """
         if target is None:
-            return self._dressed_frequencies()
+            return self.dressed_frequencies()
         return self.transition_frequency(target, 0, 1, when=when)
 
     def frame_info(self) -> dict[str, Any]:
