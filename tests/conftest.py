@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from quchip.backend import reset_default_backend
-from quchip.backend.qutip import QuTiPBackend
 from quchip.utils.labeling import reset_label_counters
+
+if TYPE_CHECKING:
+    from quchip.backend.qutip import QuTiPBackend
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +38,8 @@ def _reset_labels():
 @pytest.fixture
 def backend() -> QuTiPBackend:
     """Return a fresh QuTiPBackend instance for each test."""
+    from quchip.backend.qutip import QuTiPBackend
+
     return QuTiPBackend()
 
 
