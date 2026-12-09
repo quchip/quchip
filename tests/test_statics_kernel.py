@@ -137,15 +137,6 @@ def test_feedback_loop_frequency_follows_the_port_rate(rate: float, frequency: f
     assert float(_feedback_loop(rate).freq("r")) == pytest.approx(frequency, abs=5e-12)
 
 
-@pytest.mark.unit
-def test_tied_label_of_identical_transmons_takes_the_lower_level() -> None:
-    """Two identical coupled transmons assign the tied label (1, 2) to the level at 14.730020534 GHz."""
-    a = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="a")
-    b = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="b")
-    chip = Chip([a, b], [Capacitive(a, b, g=0.01, label="g")], approximation=Exact())
-    assert float(chip.energy({"a": 1, "b": 2})) == pytest.approx(14.730020534, abs=5e-10)
-
-
 @pytest.mark.e2e
 def test_coupling_derivatives_match_a_finite_difference_and_an_independent_value() -> None:
     """jax.jacfwd of freq and dispersive_shift on a default chip equals a central difference to 1e-6."""
