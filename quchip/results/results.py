@@ -1002,22 +1002,6 @@ class SimulationResult:
 
         return plot_wigner(self, index, trace_out=trace_out, ax=ax, **kwargs)
 
-    def check_truncation(self, *, threshold: float = 1e-3) -> dict[Any, Any]:
-        """Deprecated method form of :func:`quchip.check_truncation`.
-
-        quchip 0.6 removes this method. Call ``quchip.check_truncation(result)``.
-
-        Parameters
-        ----------
-        threshold : float, default=1e-3
-            Maximum accepted boundary population.
-        """
-        from quchip.engine.truncation import check_truncation
-        from quchip.utils.deprecation import warn_renamed
-
-        warn_renamed(f"{type(self).__name__}.check_truncation()", "quchip.check_truncation(result)", removal="0.6")
-        return check_truncation(self, threshold=threshold)
-
     def __repr__(self) -> str:
         t_min = float(self.times[0]) if len(self.times) > 0 else 0.0
         t_max = float(self.times[-1]) if len(self.times) > 0 else 0.0

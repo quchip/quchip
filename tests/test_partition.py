@@ -217,8 +217,6 @@ def test_engine_partition_parity_with_joint_solve():
     assert report.keys() == reference.keys() == {"q0", "q1", "q2", "q3"}
     for label, value in reference.items():
         assert float(report[label]) == pytest.approx(float(value), abs=1e-8)
-    with pytest.warns(DeprecationWarning, match="PartitionedSimulationResult.check_truncation"):
-        assert split.check_truncation(1.0) == report
 
 
 def test_engine_partition_mapping_initial_state():

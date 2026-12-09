@@ -205,8 +205,6 @@ def test_advanced_jump_sampling_retains_no_click_diagnostics(backend):
     diagnostics = check_truncation(result, threshold=2.)
     assert len(diagnostics["deterministic"]) == 1
     assert diagnostics["deterministic"][0]["r"] == pytest.approx(1.)
-    with pytest.warns(DeprecationWarning, match="TrajectoryResult.check_truncation"):
-        assert result.check_truncation(threshold=2.)["maximum"] == diagnostics["maximum"]
 
 
 @pytest.mark.validation

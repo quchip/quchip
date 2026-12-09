@@ -8,6 +8,13 @@ This file records notable user-visible changes to quchip.
 
 [Full comparison: 0.5.1 → main](https://github.com/quchip/quchip/compare/2b8f346834376681f21e91d08828b9345b08efa2...main).
 
+#### Changes and migration
+
+- The `check_truncation()` methods of `SimulationResult`, `TrajectoryResult`
+  and `PartitionedSimulationResult` are removed, as their deprecation in 0.5
+  announced. Call `quchip.check_truncation(result)`, which returns the same
+  report. (#PR)
+
 #### New features
 
 - The class keywords `type_key` and `type_aliases` fix the type that
