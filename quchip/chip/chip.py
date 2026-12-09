@@ -522,9 +522,8 @@ class Chip:
     def hamiltonian(self) -> PhysicsExpr:
         """Return the Hamiltonian after the chip's engine policies.
 
-        The result is a :class:`~quchip.declarative.expr.PhysicsExpr`. Its
-        ``.matrix()`` is an operator of the default backend, or of the array
-        kernel on an install without a solver library.
+        The result is a :class:`~quchip.declarative.expr.PhysicsExpr`, built
+        from :meth:`resolve`, and its ``.matrix()`` is a dense array in GHz.
         """
         return self.resolve().hamiltonian()
 
