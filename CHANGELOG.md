@@ -4,7 +4,7 @@ This file records notable user-visible changes to quchip.
 
 ## Unreleased
 
-## [0.5.0] - 2026-10-19 <a id="quchip-0-5-0"></a>
+## [0.5.0] - 2026-12-09 <a id="quchip-0-5-0"></a>
 
 ### 0.5 series highlights
 
