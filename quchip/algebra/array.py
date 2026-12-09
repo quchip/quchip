@@ -857,9 +857,9 @@ class ArrayAlgebra(OperatorAlgebra):
             amplitude = jnp.asarray(alpha, dtype=complex)
             generator = amplitude * lowering.T - jnp.conj(amplitude) * lowering
             return ArrayOperator(expm(generator)[:, :1])
-        amplitude = complex(alpha)
-        generator = amplitude * lowering.T - amplitude.conjugate() * lowering
-        return ArrayOperator(np.ascontiguousarray(scipy.linalg.expm(generator)[:, :1]))
+        number = complex(alpha)
+        matrix = scipy.linalg.expm(number * lowering.T - number.conjugate() * lowering)
+        return ArrayOperator(np.ascontiguousarray(matrix[:, :1]))
 
     def state_to_dm(self, state: State) -> State:
         r"""Return a density matrix, or pass *state* through if *state* is already one.
