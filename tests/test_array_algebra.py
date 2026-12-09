@@ -204,3 +204,25 @@ def test_algebra_context_scopes_the_active_algebra(kernel: ArrayAlgebra) -> None
     assert scoped_algebra() is None
     assert isinstance(lowering, ArrayOperator)
     np.testing.assert_allclose(np.asarray(lowering), np.diag(np.sqrt([1.0, 2.0]), 1))
+
+
+def test_product_operators_are_canonical_csr_below_and_above_the_dense_product_size() -> None:
+    """A tensor product and an embedding equal the Kronecker products, as CSR arrays in canonical form."""
+    kernel = ArrayAlgebra()
+    rng = np.random.default_rng(7)
+    for dims in ((3, 2, 4), (5, 9, 7)):
+        factors = [rng.normal(size=(dim, dim)) + 1j * rng.normal(size=(dim, dim)) for dim in dims]
+        factors[1][0, :] = 0.0
+        product = kernel.tensor(*(ArrayOperator(factor) for factor in factors))
+        middle = kernel.embed(ArrayOperator(factors[1]), 1, dims)
+        outer = kernel.embed_two_body(ArrayOperator(np.kron(factors[2], factors[0])), 2, 0, dims)
+        ends = np.einsum("ab,cd,ef->acebdf", factors[0], np.eye(dims[1]), factors[2]).reshape(product.shape)
+        expected = (
+            (product, np.kron(np.kron(factors[0], factors[1]), factors[2])),
+            (middle, np.kron(np.kron(np.eye(dims[0]), factors[1]), np.eye(dims[2]))),
+            (outer, ends),
+        )
+        for operator, dense in expected:
+            assert sparse.issparse(operator.data) and operator.data.has_canonical_format
+            assert operator.dims == dims and operator.data.dtype == complex
+            np.testing.assert_allclose(operator.data.toarray(), dense, atol=1e-14)
