@@ -244,9 +244,8 @@ pyzmq==27.1.0
     # via
     #   ipykernel
     #   jupyter-client
-qutip==5.3.0
+qutip==5.3.1
     # via
-    #   -c ci-constraints.in
     #   quchip (pyproject.toml)
     #   dynamiqs
     #   scqubits
@@ -268,7 +267,7 @@ scipy==1.17.1
     #   jaxlib
     #   qutip
     #   scqubits
-scqubits==4.3.1
+scqubits==5.0
     # via quchip (pyproject.toml)
 six==1.17.0
     # via python-dateutil
@@ -277,6 +276,8 @@ soupsieve==2.9.2
 stack-data==0.6.3
     # via ipython
 sympy==1.14.0
+    # via scqubits
+threadpoolctl==3.8.0
     # via scqubits
 tinycss2==1.5.1
     # via bleach
@@ -310,7 +311,6 @@ typing-extensions==4.16.0
     #   mypy
     #   optimistix
     #   referencing
-    #   scqubits
 wadler-lindig==0.1.7
     # via
     #   diffrax

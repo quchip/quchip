@@ -59,6 +59,28 @@ def _transmon_oscillator_hilbertspace(units_per_ghz: float = 1.0) -> Any:  # typ
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("scqubits_version", "qutip_version", "rejected"),
+    [("4.3.1", "5.3.1", True), ("4.3.1", "5.3.0", False), ("5.0", "5.3.1", False)],
+)
+def test_hilbertspace_rejects_scqubits_4_with_qutip_sparse_arrays(
+    monkeypatch, scqubits_version, qutip_version, rejected
+):
+    """scqubits 4.x with QuTiP 5.3.1+ raises a clear ImportError on both composite paths."""
+    import qutip
+
+    hs = _transmon_oscillator_hilbertspace()
+    chip = _transmon_oscillator_chip()
+    monkeypatch.setattr(scq, "__version__", scqubits_version)
+    monkeypatch.setattr(qutip, "__version__", qutip_version)
+    for call in (lambda: from_scqubits(hs), lambda: to_scqubits(chip)):
+        if rejected:
+            with pytest.raises(ImportError, match="scqubits 5.0 or later"):
+                call()
+        else:
+            call()
+
+
 def test_hilbertspace_dressed_spectrum_matches_oracle():
     """The imported chip's dressed spectrum matches ``hs.eigenvals`` (physics gate)."""
     hs = _transmon_oscillator_hilbertspace()

@@ -28,11 +28,11 @@ dependencies = [
 [project.optional-dependencies]
 dynamiqs = ["dynamiqs>=0.3.7"]
 viz = ["pyvis"]
-scqubits = ["scqubits>=4.2", "qutip<5.3.1"]
+scqubits = ["scqubits>=4.2"]
 # The processor uses the circuit API of qutip-qip 0.5, from its development versions on,
 # which need Python 3.12.
 qutip-qip = ["qutip-qip>=0.5.0.dev0; python_version >= '3.12'"]
-test = ["pytest", "pyvis", "scqubits>=4.2", "qutip<5.3.1", "jupytext", "nbconvert", "ipykernel"]
+test = ["pytest", "pyvis", "scqubits>=4.2", "jupytext", "nbconvert", "ipykernel"]
 dev = ["ruff", "mypy", "pytest", "pyvis", "jupytext", "nbconvert", "ipykernel"]
 docs = ["sphinx", "furo", "myst-parser", "sphinx-copybutton"]
 

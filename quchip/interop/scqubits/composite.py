@@ -30,6 +30,7 @@ energies and interaction strengths from the current scqubits unit,
 
 from __future__ import annotations
 
+import re
 import warnings
 from typing import Any, Callable
 
@@ -48,6 +49,29 @@ from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AccuracyWarning
 
 _SUPPORTED_EXPORT_COUPLINGS = "Capacitive, TunableCapacitive, CrossKerr, or product-form Coupling"
+
+
+def _release(version: str) -> tuple[int, ...]:
+    """Return the leading release numbers of a version string, such as (5, 3, 1)."""
+    match = re.match(r"\d+(?:\.\d+)*", version)
+    return tuple(int(part) for part in match.group().split(".")) if match else ()
+
+
+def _require_sparse_array_support() -> None:
+    """Reject scqubits 4.x with QuTiP 5.3.1 or later, which breaks every HilbertSpace.
+
+    QuTiP 5.3.1 returns SciPy sparse arrays, and scqubits before 5.0 raises
+    TypeError on them (https://github.com/scqubits/scqubits/issues/320).
+    Single-device imports and exports are unaffected.
+    """
+    import qutip
+    import scqubits
+
+    if _release(scqubits.__version__) < (5,) and _release(qutip.__version__) >= (5, 3, 1):
+        raise ImportError(
+            f"scqubits {scqubits.__version__} cannot build a HilbertSpace with QuTiP "
+            f"{qutip.__version__}. Upgrade to scqubits 5.0 or later, or install qutip<5.3.1."
+        )
 
 
 def _eigenbasis_matrix(subsys: Any, operator: Any) -> np.ndarray:
@@ -194,6 +218,7 @@ def import_hilbertspace(hs: Any, **opts: Any) -> Chip:
         A string-expression (``InteractionTermStr``) or non-pairwise
         interaction term is present.
     """
+    _require_sparse_array_support()
     subsystems = list(hs.subsystem_list)
     devices: list[BaseDevice] = [_snapshot_subsystem(subsys) for subsys in subsystems]
     couplings: list[BaseCoupling] = [
@@ -391,6 +416,7 @@ def export_chip(chip: Chip, **opts: Any) -> Any:
     # operators by `_coupling_product_factors`.
     import scqubits
 
+    _require_sparse_array_support()
     if opts:
         raise TypeError(
             f"export_chip got unexpected keyword argument(s): {', '.join(sorted(opts))}. "
@@ -421,7 +447,7 @@ def export_chip(chip: Chip, **opts: Any) -> Any:
         subsystems.append(subsys)
     label_to_subsys = {device.label: subsys for device, subsys in zip(chip.devices, subsystems)}
 
-    hs = scqubits.HilbertSpace(subsystems)  # type: ignore[abstract]  # scqubits stub marks HilbertSpace abstract
+    hs = scqubits.HilbertSpace(subsystems)
     backend = chip.backend
     bases = chip.resolve().bases
     for coupling in chip.couplings:
