@@ -123,6 +123,8 @@ NATIVE_CASES: dict[str, Callable[[OperatorAlgebra], Any]] = {
     "embed_two_body apart, reversed": lambda k: k.embed_two_body(_op(k, AC.T.copy(), (4, 2)), 2, 0, DIMS3),
     "embed_two_body on two": lambda k: k.embed_two_body(_op(k, AB.T.copy(), (3, 2)), 1, 0, DIMS2),
     "basis": lambda k: k.basis(4, 2),
+    # At two levels the truncation sets the state: the analytic series differs from it by 0.23.
+    "coherent, two levels": lambda k: k.coherent(2, 1.0),
     "tensor_states": lambda k: k.tensor_states(_ket(k, KET2), _ket(k, KET3)),
     "state_to_dm": lambda k: k.state_to_dm(_ket(k, KET6, DIMS2)),
     "as_density_matrix": lambda k: k.as_density_matrix(_op(k, PSD, DIMS2)),
@@ -139,10 +141,11 @@ FLAT_ON_DYNAMIQS: dict[str, Callable[[OperatorAlgebra], Any]] = {
     "permute_state ket": lambda k: k.permute_state(_ket(k, KET24, DIMS3), DIMS3, (2, 0, 1)),
     "permute_state density matrix": lambda k: k.permute_state(_op(k, PSD, DIMS2), DIMS2, (1, 0)),
 }
-# QuTiP applies a truncated displacement operator, and the others sum the series. At 30 levels and a small
-# amplitude the two agree to rounding. dynamiqs is left out because its constructor compiles for 0.3 s.
+# dynamiqs is left out of these because its coherent state compiles for 0.3 s at each new truncation.
 WITHOUT_DYNAMIQS: dict[str, Callable[[OperatorAlgebra], Any]] = {
-    "coherent": lambda k: k.coherent(30, 0.3 - 0.2j),
+    "coherent, three levels": lambda k: k.coherent(3, 1.0j),
+    "coherent, five levels": lambda k: k.coherent(5, -1.3 + 0.8j),
+    "coherent, thirty levels": lambda k: k.coherent(30, 0.3 - 0.2j),
 }
 # Each case returns a number, or a plain array.
 VALUE_CASES: dict[str, Callable[[OperatorAlgebra], Any]] = {
@@ -237,6 +240,22 @@ def test_kernel_eigenvectors_are_those_of_qobj_eigenstates(matrix) -> None:
         system = kernel.eigensystem_data(kernel.from_array(matrix))
         np.testing.assert_allclose(system.eigenvalues, evals, rtol=0, atol=1e-14)
         np.testing.assert_allclose(system.eigenvector_matrix, expected, rtol=0, atol=1e-14)
+
+
+def test_kernel_coherent_state_of_a_traced_amplitude_is_that_of_a_number(algebras) -> None:
+    """A traced amplitude gives the coherent state of QuTiP at three levels, with the derivative of a difference."""
+    import jax
+
+    kernel, alpha, step = algebras["kernel"], 0.9 - 0.4j, 1e-6
+
+    def amplitudes(scale: Any) -> Any:
+        return kernel.to_array(kernel.coherent(3, scale * alpha)).reshape(-1)
+
+    reference = np.asarray(algebras["qutip"].to_array(algebras["qutip"].coherent(3, alpha))).reshape(-1)
+    value, slope = jax.jvp(amplitudes, (1.0,), (1.0,))
+    np.testing.assert_allclose(np.asarray(value), reference, rtol=0, atol=ATOL)
+    difference = (np.asarray(amplitudes(1.0 + step)) - np.asarray(amplitudes(1.0 - step))) / (2 * step)
+    np.testing.assert_allclose(np.asarray(slope), difference, rtol=0, atol=1e-8)
 
 
 def test_kernel_reads_the_lower_triangle_as_the_hermitian_solver_of_qutip() -> None:
