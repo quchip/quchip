@@ -2005,7 +2005,7 @@ returns NumPy numbers and loads QuTiP only when a call returns a ket or an
 operator. Each `DressedResult` keeps the kets of the backend that built it.
 
 The static Hamiltonian holds the terms of the devices and the couplings, and
-the Hamiltonian that a connection between ports generates (`3.3.2): a cascade
+the Hamiltonian that a connection between ports generates (§3.3.2): a cascade
 of two ports or a feedback loop of one port. A static calculation reads the
 rates of the ports in those connections and no other loss rate. `T1`, `T2`,
 the loss of a coupling and the rate of an unconnected port generate no
@@ -2082,8 +2082,9 @@ full-space assignment when the assigned overlaps are nonzero, the eigenvalue
 gaps are resolved and the assignment has no tie. At a tie the two routes can
 give one label to different eigenstates: for the identical transmons above
 under `RWA()`, `Chip.energy({a: 0, b: 2})` is 9.748410111 GHz, and
-`Chip.dress()` assigns that label to the level at 9.750000000 GHz. At an exact degeneracy between sectors, the
-sector state is an eigenstate of both `H` and `N`. Memory checks precede local
+`Chip.dress()` assigns that label to the level at 9.750000000 GHz. At an
+exact degeneracy between sectors, the sector state is an eigenstate of both
+`H` and `N`. Memory checks precede local
 projection, sector enumeration and the full-space fallback. Traced blocks use
 differentiable eigensolves, and derivatives require separated eigenvalues and a
 locally stable assignment. These static calculations do not change pulse
@@ -3356,7 +3357,7 @@ of excitation-conserving models do.
 
 These operations require concrete Python values:
 
-- `Chip.dress()` returns a concrete dict-based result and is not traceable. The bare→dressed assignment itself is discrete and piecewise. Traced callers use `Chip.energy()`, `Chip.freq(target, when=...)`, `Chip.dispersive_shift()` or `Chip.kerr_matrix()`, which route through `label_eigensystem` in the pure-JAX kernel of `quchip/engine/dressing.py`. The labeled energy lookup stays differentiable away from label discontinuities. These calculations accept traced values for a chip on every backend and for a chip with no backend, because the array kernel of `9 builds and diagonalizes the static matrix, with `jax.numpy.linalg.eigh` for traced values. A traced loss rate that the static Hamiltonian does not read has a zero derivative. `track_path` is a separate continuation utility that follows labels through a stacked eigensystem along a parameter sweep.
+- `Chip.dress()` returns a concrete dict-based result and is not traceable. The bare→dressed assignment itself is discrete and piecewise. Traced callers use `Chip.energy()`, `Chip.freq(target, when=...)`, `Chip.dispersive_shift()` or `Chip.kerr_matrix()`, which route through `label_eigensystem` in the pure-JAX kernel of `quchip/engine/dressing.py`. The labeled energy lookup stays differentiable away from label discontinuities. These calculations accept traced values for a chip on every backend and for a chip with no backend, because the array kernel of §9 builds and diagonalizes the static matrix, with `jax.numpy.linalg.eigh` for traced values. A traced loss rate that the static Hamiltonian does not read has a zero derivative. `track_path` is a separate continuation utility that follows labels through a stacked eigensystem along a parameter sweep.
 - Human-facing serialization and diagnostics coerce to Python scalars.
 
 Local eigenvector derivatives use first-order Hermitian perturbation theory.
