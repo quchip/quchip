@@ -192,7 +192,7 @@ def test_cold_conserving_resolution_warns_once():
 @pytest.mark.parametrize("levels, strength", [(4, 0.0), (4, 0.03), (400, 0.03)])
 def test_sparse_compact_diagnostics_preserve_resonance_and_mask(levels, strength):
     """Sparse large supports preserve resonant-band warnings and the conserving operator."""
-    from quchip.engine.assembly import _resolve_system, _resolved_energy_interactions
+    from quchip.engine.assembly import resolve_system, resolved_energy_interactions
     from quchip.interop.eigenbasis import EigenbasisDevice
 
     charge = np.zeros((levels, levels))
@@ -204,7 +204,7 @@ def test_sparse_compact_diagnostics_preserve_resonance_and_mask(levels, strength
     chip = Chip([a, b], [Capacitive(a, b, g=strength, label="ab")], approximation=RWA())
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        terms = list(_resolved_energy_interactions(chip, _resolve_system(chip, chip.backend), chip.approximation))
+        terms = list(resolved_energy_interactions(chip, resolve_system(chip, chip.backend), chip.approximation))
     assert len(caught) == (1 if strength else 0)
     if strength:
         assert "nonzero resonant entry" in str(caught[0].message)

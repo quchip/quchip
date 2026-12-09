@@ -1663,7 +1663,7 @@ class PulseGateSet:
         ``concrete=True`` sets traced RZ angles to zero after the expansion,
         so the schedule has the same placements and holds no traced value.
         """
-        from quchip.control.sequence import QuantumSequence, _PulseEntry
+        from quchip.control.sequence import QuantumSequence, PulseEntry
 
         if policy not in ("asap", "serial"):
             raise ValueError(f"policy must be 'asap' or 'serial'; got {policy!r}.")
@@ -1693,7 +1693,7 @@ class PulseGateSet:
                 if policy == "serial":
                     sequence.barrier()
                 sequence.extend(calibration.sequence)
-                pulses = sum(isinstance(entry, _PulseEntry) for entry in calibration.sequence._entries)
+                pulses = sum(isinstance(entry, PulseEntry) for entry in calibration.sequence._entries)
                 placements.append((key, count, pulses))
                 count += pulses
                 if self._used:
@@ -1765,11 +1765,11 @@ class PulseGateSet:
                           UserWarning, stacklevel=user_stacklevel())
 
     def _offsets(self, sequence: Any) -> dict[str, float]:
-        from quchip.control.sequence import _FrameShiftEntry
+        from quchip.control.sequence import FrameShiftEntry
 
         offsets = dict.fromkeys(self.qubits, 0.0)
         for entry in sequence._entries:
-            if isinstance(entry, _FrameShiftEntry):
+            if isinstance(entry, FrameShiftEntry):
                 offsets[entry.device_label] = offsets.get(entry.device_label, 0.0) + _value(entry.angle)
         return offsets
 

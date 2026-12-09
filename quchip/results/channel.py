@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from quchip.results.propagator import _label_frame, _namespace
+from quchip.results.propagator import _label_frame, values_namespace
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import contains_tracer
 
@@ -82,7 +82,7 @@ class SubspaceChannel:
         counts population that reaches labeled leakage levels and
         population that leaves the labels, such as an excited spectator.
         """
-        xp = _namespace(self.superoperator)
+        xp = values_namespace(self.superoperator)
         computational = self._computational()
         populations = self._populations(xp)
         kept = xp.sum(populations[np.ix_(computational, computational)])
@@ -101,7 +101,7 @@ class SubspaceChannel:
         ValueError
             If every label is computational.
         """
-        xp = _namespace(self.superoperator)
+        xp = values_namespace(self.superoperator)
         computational = self._computational()
         leaked = [index for index in range(len(self.labels)) if index not in computational]
         if not leaked:
@@ -142,7 +142,7 @@ class SubspaceChannel:
             Unitary target on the computational labels, in the frame and label
             order of this record.
         """
-        xp = _namespace(self.superoperator, target)
+        xp = values_namespace(self.superoperator, target)
         block, dimension = self._block(xp)
         target = self._target(xp, target, dimension)
         process = xp.real(xp.sum(xp.conj(_conjugation(xp, target)) * block)) / dimension**2
@@ -192,7 +192,7 @@ class SubspaceChannel:
         target : array_like, shape (d_C, d_C) or (d, d)
             Unitary target in the frame and label order of this record.
         """
-        xp = _namespace(self.superoperator, target)
+        xp = values_namespace(self.superoperator, target)
         shape = np.shape(target)
         if shape == (len(self.labels),) * 2:
             superoperator, labels = xp.asarray(self.superoperator), self.labels
@@ -217,7 +217,7 @@ class SubspaceChannel:
         ValueError
             If the labels are not every product of levels 0 and 1.
         """
-        xp = _namespace(self.superoperator)
+        xp = values_namespace(self.superoperator)
         names, vectors = self._paulis(xp)
         dimension = len(self.labels)
         return xp.real(xp.conj(vectors).T @ xp.asarray(self.superoperator) @ vectors) / dimension
@@ -229,7 +229,7 @@ class SubspaceChannel:
         ``"XI"``. On an error map, ``f(I…I)`` is 1 minus the average leakage.
         """
         names, _ = self._paulis(np)
-        diagonal = _namespace(self.superoperator).diagonal(self.ptm())
+        diagonal = values_namespace(self.superoperator).diagonal(self.ptm())
         return dict(zip(names, diagonal))
 
     def pauli_rates(self) -> dict[str, Any]:
@@ -240,7 +240,7 @@ class SubspaceChannel:
         ``p(I…I)`` is the weight of the identity in the twirled map, and the
         rates sum to ``f(I…I)``, which is below 1 when there is leakage.
         """
-        xp = _namespace(self.superoperator)
+        xp = values_namespace(self.superoperator)
         names, _ = self._paulis(np)
         fidelities = self.pauli_fidelities()
         signs = np.array([[-1.0 if _anticommute(p, q) else 1.0 for q in names] for p in names])
@@ -254,7 +254,7 @@ class SubspaceChannel:
         :meth:`error` map to get the Pauli channel that randomized compiling
         and cycle benchmarking see.
         """
-        xp = _namespace(self.superoperator)
+        xp = values_namespace(self.superoperator)
         names, _ = self._paulis(np)
         superoperator = xp.asarray(self.superoperator)
         total = 0.0
@@ -359,7 +359,7 @@ def subspace_channel(batch: Any, devices: tuple[str, ...], labels: tuple[tuple[i
         raise ValueError(f"Expected {dimension**2} solves, got {len(results)}.")
     backend = results[0]._backend
     finals = [backend.to_array(result._raw_final_state()) for result in results]
-    xp = _namespace(vectors, finals)
+    xp = values_namespace(vectors, finals)
     targets = xp.stack(vectors)
     shift = xp.stack([xp.asarray(value, dtype=float) for value in shifts])
     after = xp.exp(1j * TWO_PI * stop * shift)

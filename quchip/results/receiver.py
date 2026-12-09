@@ -140,8 +140,16 @@ def noise_grid(frequencies: Any = None) -> np.ndarray:
     return values
 
 
-def _engineering_iq(spectrum: Any, xp: Any) -> Any:
-    """Reverse both Q axes and conjugate spectra, preserving physical sideband labels."""
+def engineering_iq(spectrum: Any, xp: Any) -> Any:
+    """Reverse both Q axes and conjugate spectra, preserving physical sideband labels.
+
+    Parameters
+    ----------
+    spectrum : array_like
+        IQ spectrum in the physics convention, with paired I and Q rows and columns.
+    xp : module
+        Array module of ``spectrum``.
+    """
     signs = xp.where(xp.arange(spectrum.shape[-1]) % 2, -1, 1)
     return signs[:, None] * xp.conj(spectrum) * signs[None, :]
 

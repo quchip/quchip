@@ -49,7 +49,7 @@ from quchip.engine.dressing import (
     warn_weak_assignment,
 )
 from quchip.chip.states import normalize_device_state_mapping
-from quchip.devices.base import BaseDevice, _validate_level_pair
+from quchip.devices.base import BaseDevice, validate_level_pair
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.values import TracedKey, scoped_entry, scoped_hit
 from quchip.utils.labeling import LabelKeyedDict, bare_label_from_mapping, resolve_label, top_components
@@ -233,7 +233,7 @@ class ChipAnalysis:
         add coherent terms to the dressed Hamiltonian. Traced values are keyed by identity, so their
         results are reused only inside the trace that produced them.
         """
-        from quchip.chip.chip import _operator_cache_value
+        from quchip.chip.chip import operator_cache_value
         from quchip.declarative.parameters import component_fingerprint
 
         chip = self._chip
@@ -244,7 +244,7 @@ class ChipAnalysis:
 
         def operator(value: Any) -> Any:
             try:
-                return _operator_cache_value(value)
+                return operator_cache_value(value)
             except ValueError:
                 return TracedKey(id(value))
 
@@ -289,7 +289,7 @@ class ChipAnalysis:
 
     def engine_result(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> EngineResult:
         """Return the resolved static lab-frame engine result used by analysis."""
-        from quchip.engine.assembly import _build_static_analysis_result
+        from quchip.engine.assembly import build_static_analysis_result
 
         self._require_full_space()
         signature = self._analysis_signature()
@@ -298,7 +298,7 @@ class ChipAnalysis:
             return _reported(cache[2], _advise)
 
         advisories: list[str] = []
-        result = _build_static_analysis_result(
+        result = build_static_analysis_result(
             self._chip,
             approximation=self._chip.approximation,
             _local_resolution=_local_resolution,
@@ -417,7 +417,7 @@ class ChipAnalysis:
         cutoff classes of :class:`~quchip.engine.sectors.SectorModel`. Results
         cache like the full eigensystem.
         """
-        from quchip.engine.assembly import _resolve_system
+        from quchip.engine.assembly import resolve_system
         from quchip.engine.excitation import excitation_structure, round_off_advisory
         from quchip.engine.routes import static_route
         from quchip.engine.sectors import SectorModel
@@ -426,7 +426,7 @@ class ChipAnalysis:
         if scoped_hit(self._sector_cache, signature):
             return _reported(self._sector_cache[2], _advise)
         chip = self._chip
-        resolution = _resolve_system(chip, chip.backend) if _local_resolution is None else _local_resolution
+        resolution = resolve_system(chip, chip.backend) if _local_resolution is None else _local_resolution
         advisories: list[str] = []
         structure = excitation_structure(chip, chip.approximation, resolution=resolution)
         model = None
@@ -613,7 +613,7 @@ class ChipAnalysis:
         creates.
         """
         from quchip.declarative.expr import is_energy_diagonal
-        from quchip.engine.assembly import _interaction_contributions
+        from quchip.engine.assembly import interaction_contributions
         from quchip.engine.excitation import authored_excitation_changes, keeps_zero_total_only
 
         chip = self._chip
@@ -629,7 +629,7 @@ class ChipAnalysis:
             if not filtered and (changes is None or any(changes)):
                 sources.update(support)
 
-        for term in _interaction_contributions(chip):
+        for term in interaction_contributions(chip):
             expression = term.expression()
             if not is_energy_diagonal(expression, bases):
                 add(term.labels, authored_excitation_changes(expression, term.labels, chip.backend, bases),
@@ -699,8 +699,8 @@ class ChipAnalysis:
         tolerance of :func:`~quchip.engine.basis._differentiable_eigenpairs`.
         """
         from quchip.cutoff import active_cutoff
-        from quchip.engine.assembly import _analysis_matrix_ghz, _build_static_analysis_result
-        from quchip.engine.basis import _differentiable_eigenvector
+        from quchip.engine.assembly import analysis_matrix_ghz, build_static_analysis_result
+        from quchip.engine.basis import differentiable_eigenvector
         from quchip.engine.excitation import excitation_structure
         from quchip.engine.states import block_model
 
@@ -725,7 +725,7 @@ class ChipAnalysis:
             return ket
         static = (
             self.engine_result(_advise=False) if same_approximation
-            else _build_static_analysis_result(chip, approximation=approximation, _advisories=[])
+            else build_static_analysis_result(chip, approximation=approximation, _advisories=[])
         )
         # A residual test cannot prove that a bare product is an eigenstate near a degeneracy, so the label
         # always takes its assigned eigenvector, as chip.state() does.
@@ -739,8 +739,8 @@ class ChipAnalysis:
         column = xp.asarray(vectors)[:, index]
         if static._contains_tracer():
             # JAX's eigh derivative can be NaN at an unrelated exact tie.
-            matrix = jnp.asarray(_analysis_matrix_ghz(static))
-            column = _differentiable_eigenvector(matrix, values[index], values, vectors, column)
+            matrix = jnp.asarray(analysis_matrix_ghz(static))
+            column = differentiable_eigenvector(matrix, values[index], values, vectors, column)
             # That derivative transports the phase. The gauge restores the derivative of the anchor's phase.
             # Rolling the rows puts the label's own amplitude first, where the gauge anchors.
             amplitudes = jnp.roll(self._semantic_amplitudes(column[:, None], static), -position, axis=0)
@@ -750,7 +750,7 @@ class ChipAnalysis:
 
     def _label_energy(self, label: tuple[int, ...], approximation: "Approximation") -> Any:
         """Return the energy in GHz of the eigenstate that :meth:`_label_ket` assigns to ``label``."""
-        from quchip.engine.assembly import _build_static_analysis_result
+        from quchip.engine.assembly import build_static_analysis_result
         from quchip.engine.states import block_model
 
         chip = self._chip
@@ -760,7 +760,7 @@ class ChipAnalysis:
         if approximation == chip.approximation:
             values, _, _, labeling = self._compute_array_labeled(self.engine_result(_advise=False))
         else:
-            static = _build_static_analysis_result(chip, approximation=approximation, _advisories=[])
+            static = build_static_analysis_result(chip, approximation=approximation, _advisories=[])
             values, _, _, labeling = labeled_eigensystem(static, chip.backend)
         return self._eigenvalue_of_label(label, precomputed=(values, labeling))
 
@@ -1198,7 +1198,7 @@ class ChipAnalysis:
                     AnalyticSignal(program=Constant(1.0 + 0.0j)),
                 )
             from quchip.declarative.expr import split_dynamic_hamiltonian
-            from quchip.engine.assembly import _project_on_support, _retained_operator
+            from quchip.engine.assembly import project_on_support, retained_operator_on_support
 
             channels = split_dynamic_hamiltonian(authored)
             if len(channels) != 1:
@@ -1208,7 +1208,7 @@ class ChipAnalysis:
                 )
 
             bases = sectors.bases if sectors is not None else engine.bases
-            authored, support = _retained_operator(
+            authored, support = retained_operator_on_support(
                 self._chip, channels[0][1], (device_index,), backend, f"drive:{drive.label}", bases=bases,
             )
             if sectors is not None:
@@ -1217,7 +1217,7 @@ class ChipAnalysis:
                                       sectors.class_of(sum(initial_label)))
                 acted = xp.asarray(block) @ initial
             else:
-                local_operator = _project_on_support(self._chip, authored, support, bases, backend)
+                local_operator = project_on_support(self._chip, authored, support, bases, backend)
                 operator = xp.asarray(backend.to_array(local_operator), dtype=complex)
                 local_dims = tuple(engine.dims[index] for index in support)
                 operator = operator.reshape(local_dims + local_dims)
@@ -1540,7 +1540,7 @@ class ChipAnalysis:
             Conditioning levels for spectator devices.
         """
         idx_target, target_device = self._chip._resolve_device_index(target)
-        _validate_level_pair(lower, upper, self._semantic_dims()[idx_target])
+        validate_level_pair(lower, upper, self._semantic_dims()[idx_target])
 
         conditioned = normalize_device_state_mapping(self._chip, when, {})
         if target_device.label in conditioned:

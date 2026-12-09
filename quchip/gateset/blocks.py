@@ -18,7 +18,7 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
-from quchip.results.propagator import _namespace, average_fidelity
+from quchip.results.propagator import values_namespace, average_fidelity
 from quchip.utils.jax_utils import contains_tracer
 
 
@@ -79,7 +79,7 @@ def project_computational(
     qubits : sequence of str
         Qubit labels in matrix order.
     """
-    xp = _namespace(image)
+    xp = values_namespace(image)
     block = xp.conj(columns).T @ image
     leaked = image - columns @ block
     if t0 is not None:

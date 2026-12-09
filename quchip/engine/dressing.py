@@ -754,14 +754,14 @@ def labeled_eigensystem(engine_result: "EngineResult", backend: Any) -> tuple[An
     traced Hamiltonians stay traced. Each eigenvector follows the phase
     convention of :func:`~quchip.engine.dressing.gauge_phases`.
     """
-    from quchip.engine.assembly import _analysis_matrix_ghz
+    from quchip.engine.assembly import analysis_matrix_ghz
 
     context = engine_result._dressing_context
     assert context is not None, "a resolved analysis captures its dressing reference"
     dims = list(engine_result.dims)
     _require_eigensystem_memory(dims)
     eigensystem = backend.eigensystem_data(
-        backend.from_array(_analysis_matrix_ghz(engine_result), dims=[dims, dims])
+        backend.from_array(analysis_matrix_ghz(engine_result), dims=[dims, dims])
     )
     labeling = label_eigensystem(eigensystem.eigenvector_matrix, context.reference, policy=assign_rowwise_greedy)
     eigensystem = _gauge_fixed_eigensystem(eigensystem, context.reference, labeling)

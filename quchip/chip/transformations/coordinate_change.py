@@ -22,7 +22,7 @@ from quchip.chip.transformations.result import ReductionMap
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.expr import materialize_expr
 from quchip.engine.bands import embed_on_support
-from quchip.engine.basis import _lowest_eigenpairs
+from quchip.engine.basis import lowest_eigenpairs
 from quchip.utils.values import DeferredValue
 
 
@@ -55,7 +55,7 @@ def isolated_hamiltonian(chip: Any, devices: Any, approximation: Any, *, couplin
 
 def labeled_eigenvectors(matrix: Any, dims: tuple[int, ...]) -> Any:
     """Return the eigenvectors of ``matrix`` ordered by the bare product label of largest overlap."""
-    _, vectors = _lowest_eigenpairs(matrix, matrix.shape[0])
+    _, vectors = lowest_eigenpairs(matrix, matrix.shape[0])
     return vectors[:, label_eigensystem(vectors, BareProductReference(dims)).indices]
 
 

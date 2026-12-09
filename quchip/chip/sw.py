@@ -115,13 +115,13 @@ def bare_hamiltonian(
     intentionally builds a dense matrix. Set ``include_network=False`` to omit terms
     that the network generates from its ports.
     """
-    from quchip.engine.assembly import _analysis_matrix_ghz
+    from quchip.engine.assembly import analysis_matrix_ghz
 
     labels = [dev.label for dev in chip.devices]
     # Dressed-state analysis retains the complete authored Hamiltonian.
     # Reduction acts on the model selected for engine use.
     result = chip.resolve(frame="lab", approximation=approximation)
-    h = _analysis_matrix_ghz(result, include_network=include_network)
+    h = analysis_matrix_ghz(result, include_network=include_network)
     records = [result.bases[device.label] for device in chip.devices]
     transforms = [record.energy_to_solver() for record in records]
     xp = concrete_array_module(h, transforms)

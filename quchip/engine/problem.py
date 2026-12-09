@@ -40,7 +40,7 @@ from quchip.engine.ir import (
     SolveBatch,
     SolveProblem,
     StateStorage,
-    _aggregate_batch_metadata,
+    aggregate_batch_metadata,
 )
 from quchip.engine.assembly import build_engine_result
 from quchip.engine.frames import FrameMap, IncompatibleFrameError, resolve_for_operations
@@ -231,7 +231,7 @@ def prepare_solve_problem_context(
 
     require_eops_mapping(e_ops)
     from math import prod
-    from quchip.engine.assembly import _resolve_system, _prepare_engine_assembly
+    from quchip.engine.assembly import resolve_system, prepare_engine_assembly
     from quchip.engine.frames import plan_for_operations
     from quchip.engine.pulse_space import plan_pulse_space
     from quchip.engine.excitation import sector_size
@@ -239,7 +239,7 @@ def prepare_solve_problem_context(
     from quchip.cutoff import active_cutoff
 
     strategy = chip.approximation if approximation is None else require_approximation(approximation)
-    resolution = _resolve_system(chip, backend)
+    resolution = resolve_system(chip, backend)
     policy = active_cutoff(chip)
     deterministic = solver in (None, "sesolve", "mesolve")
     if policy is not None and not deterministic:
@@ -263,7 +263,7 @@ def prepare_solve_problem_context(
             ), resolution
         spec = plan_for_operations(chip, frame_spec, drive_ops or [], approximation=strategy,
                                    solve_window=(tlist_arr[0], tlist_arr[-1]), _resolution=resolution)
-        prepared, resolved_frame = _prepare_engine_assembly(chip, spec, strategy, resolution=resolution)
+        prepared, resolved_frame = prepare_engine_assembly(chip, spec, strategy, resolution=resolution)
         return build_engine_result(chip, [], resolved_frame=resolved_frame, approximation=strategy,
                                    _local_resolution=replace(prepared, space=space),
                                    _check_collapse_frames=dissipation), prepared
@@ -421,7 +421,7 @@ def build_solve_batch_from_results(
         for state_spec, result in zip(initial_states, engine_results)
     )
 
-    shared_metadata = _aggregate_batch_metadata(engine_results)
+    shared_metadata = aggregate_batch_metadata(engine_results)
     e_ops, e_ops_meta = _prepare_context_eops(context, ref)
     problems: list[SolveProblem] = []
     for state, result in zip(states, engine_results):

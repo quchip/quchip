@@ -70,7 +70,7 @@ from quchip.engine.ir import (  # noqa: E402
     Add,
     ScalarModulation,
     Scale,
-    _aggregate_batch_metadata,
+    aggregate_batch_metadata,
     evaluate_signal_program,
     signal_window_bounds,
 )
@@ -1604,7 +1604,7 @@ class DynamiqsBackend(Backend):
                 dynamic_signals=tuple(dynamic_signals),
             ),
             batch_size=batch.batch_size,
-            metadata=_aggregate_batch_metadata(list(engine_results)),
+            metadata=aggregate_batch_metadata(list(engine_results)),
             tlist=batch.tlist,
         )
 

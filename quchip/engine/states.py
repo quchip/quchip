@@ -352,13 +352,13 @@ def compact_state(chip, *components, dressed=True):
     """
     from quchip.chip.states import normalize_device_state_mapping
     from quchip.cutoff import active_cutoff
-    from quchip.engine.assembly import _resolve_system
+    from quchip.engine.assembly import resolve_system
     from quchip.engine.dressing import warn_weak_assignment
     from quchip.engine.excitation import excitation_structure
     from quchip.engine.sectors import SectorModel
     from quchip.utils.jax_utils import maybe_concrete_scalar
 
-    resolution = _resolve_system(chip, chip.backend)
+    resolution = resolve_system(chip, chip.backend)
     labels = tuple(d.label for d in chip.devices)
     policy = active_cutoff(chip)
     entries = []
@@ -503,7 +503,7 @@ def sector_label_ket(chip, model, space, levels):
     """
     import jax.numpy as jnp
 
-    from quchip.engine.basis import _differentiable_eigenvector
+    from quchip.engine.basis import differentiable_eigenvector
     from quchip.engine.dressing import gauge_phases, warn_weak_assignment
     from quchip.utils.jax_utils import contains_tracer
 
@@ -517,7 +517,7 @@ def sector_label_ket(chip, model, space, levels):
     if contains_tracer(system.eigenvectors):
         # JAX's eigh derivative can be NaN at an unrelated exact tie.
         matrix = jnp.asarray(model.hamiltonian(system.space.totals))
-        column = _differentiable_eigenvector(matrix, system.eigenvalues[index], system.eigenvalues,
+        column = differentiable_eigenvector(matrix, system.eigenvalues[index], system.eigenvalues,
                                              system.eigenvectors, column)
         # That derivative transports the phase. The gauge restores the derivative of the anchor's phase.
         # Rolling the rows puts the label's own amplitude first, where the gauge anchors.

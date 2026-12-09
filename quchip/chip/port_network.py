@@ -14,7 +14,7 @@ from scipy import sparse
 from quchip.chip.ports import Port
 from quchip.engine.field_noise import amplifier_values, attenuation_value, noise_parameters, thermal_occupation_value
 from quchip.engine.output_network import pad_mixing
-from quchip.engine.slh import CompiledChannel, CompiledNetwork, ModeResponse, _same_carrier, cascade_hamiltonian
+from quchip.engine.slh import CompiledChannel, CompiledNetwork, ModeResponse, same_carrier, cascade_hamiltonian
 from quchip.engine.reference import (
     FieldChannel,
     ReferenceAmplifier,
@@ -2503,7 +2503,7 @@ class PortNetwork:
             return None
         reference = channels[sources[0]].collapse.frame_frequency
         if any(
-            not _same_carrier(
+            not same_carrier(
                 reference,
                 channels[source].collapse.frame_frequency,
             )

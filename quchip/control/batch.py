@@ -139,7 +139,7 @@ class _BaseEntryHandle:
 
 
 #: Pulse-record fields that rebind and sweep apart from envelope parameters.
-_PULSE_FIELDS = ("freq", "phase", "start_time", "detuning")
+PULSE_FIELDS = ("freq", "phase", "start_time", "detuning")
 
 
 class PulseHandle(_BaseEntryHandle):
@@ -157,13 +157,13 @@ class PulseHandle(_BaseEntryHandle):
         Pulse entry index in the sequence.
     """
 
-    _reserved_fields = _PULSE_FIELDS
+    _reserved_fields = PULSE_FIELDS
 
     def _normalize_field(self, field: str) -> str:
-        from quchip.control.sequence import _PulseEntry
+        from quchip.control.sequence import PulseEntry
 
         entry = self._resolve_entry()
-        if not isinstance(entry, _PulseEntry):
+        if not isinstance(entry, PulseEntry):
             raise TypeError("PulseHandle does not point to a pulse entry")
         if field in self._reserved_fields:
             return field

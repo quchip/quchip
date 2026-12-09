@@ -170,7 +170,7 @@ class ReadoutWiring:
         from quchip.engine.field_statistics import propagate_noise
         from quchip.engine.output_network import pad_mixing
         from quchip.engine.reference import cw_transfer
-        from quchip.results.receiver import _engineering_iq, integrate_noise, noise_grid
+        from quchip.results.receiver import engineering_iq, integrate_noise, noise_grid
         from quchip.utils.jax_utils import is_jax_array, is_jax_namespace
 
         label = resolve_label(output)
@@ -200,7 +200,7 @@ class ReadoutWiring:
             self.fields, xp.eye(len(self.fields)), self.graph,
             xp.zeros((len(offsets), size, size), dtype=complex), (label,), frequency, offsets, xp,
             include_inputs=False)
-        components = {name: (_engineering_iq(white, xp), _engineering_iq(excess, xp))
+        components = {name: (engineering_iq(white, xp), engineering_iq(excess, xp))
                       for name, (white, excess) in components.items()}
         covariance, budget, dc_gain = integrate_noise(xp.zeros(1), offsets, components, delays, receiver)
         return IQReadout(centers * dc_gain, covariance, budget)

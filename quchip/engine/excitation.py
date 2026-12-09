@@ -20,7 +20,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from quchip.declarative.expr import (
-    PhysicsExpr, _bound_values, declared_excitation_changes, is_energy_diagonal, materialize_expr,
+    PhysicsExpr, bound_values, declared_excitation_changes, is_energy_diagonal, materialize_expr,
 )
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
 
@@ -186,7 +186,7 @@ def authored_excitation_changes(
         return declared
     if bases is None or any(label not in bases for label in labels):
         return None
-    bindings = _bound_values(operator) if isinstance(operator, PhysicsExpr) else None
+    bindings = bound_values(operator) if isinstance(operator, PhysicsExpr) else None
 
     def changes(node: Any, support: tuple[str, ...]) -> frozenset[int] | None:
         declared = declared_excitation_changes(node)
@@ -251,7 +251,7 @@ def largest_changing_entry(
     """
     if bases is None or any(label not in bases for label in labels):
         return None
-    bindings = _bound_values(operator) if isinstance(operator, PhysicsExpr) else None
+    bindings = bound_values(operator) if isinstance(operator, PhysicsExpr) else None
     if contains_tracer((operator, bindings)):
         return None
     from quchip.utils.memory import dense_bytes, fits_memory
@@ -406,14 +406,14 @@ class ExcitationStructure:
 
     def __init__(self, chip: Any, approximation: Any, resolution: Any) -> None:
         from quchip.cutoff import active_cutoff
-        from quchip.engine.assembly import _interaction_contributions
+        from quchip.engine.assembly import interaction_contributions
 
         policy = active_cutoff(chip)
         self.approximation = approximation
         self.dims = tuple(int(dimension) for dimension in resolution.dims)
         self.cutoff = None if policy is None else int(policy.max_total)
         self._chip, self._bases = chip, resolution.bases
-        self._interactions = tuple(_interaction_contributions(chip))
+        self._interactions = tuple(interaction_contributions(chip))
         self._pairs = () if resolution.network is None else tuple(resolution.network.generated_pairs)
         self._pair_ports = tuple(dict.fromkeys(label for downstream, upstream, _ in self._pairs
                                                for label in (downstream, upstream)))
@@ -659,9 +659,9 @@ def excitation_structure(chip: Any, approximation: Any, *, resolution: Any = Non
         Evaluate every fact now and keep no reference to ``chip``. Such a
         record is not cached.
     """
-    from quchip.engine.assembly import _resolve_system
+    from quchip.engine.assembly import resolve_system
 
-    resolution = _resolve_system(chip, chip.backend) if resolution is None else resolution
+    resolution = resolve_system(chip, chip.backend) if resolution is None else resolution
     if complete:
         return ExcitationStructure(chip, approximation, resolution)._evaluated()
     cache = resolution.excitation
@@ -692,14 +692,14 @@ def drive_excitation_changes(chip: Any, drive: Any, target: Any, bases: Mapping[
         Approximation the model is resolved with.
     """
     from quchip.control.drive import CouplingDrive
-    from quchip.engine.assembly import _drive_authored_terms, _keeps_drive_band, _retained_operator
+    from quchip.engine.assembly import _drive_authored_terms, _keeps_drive_band, retained_operator_on_support
 
     changes: set[int] = set()
     for _, authored in _drive_authored_terms(chip, drive, target, chip.backend):
         support = tuple(chip.device_index(label) for label in authored.labels)
         retained = any(term.projection is not None for term in chip.effective_terms)
         if retained:
-            authored, support = _retained_operator(chip, authored, support, chip.backend,
+            authored, support = retained_operator_on_support(chip, authored, support, chip.backend,
                                                    f"drive:{drive.label}", bases=bases)
         weights: set[int] | frozenset[int] | None
         if not retained and isinstance(drive, CouplingDrive) and approximation.conserves_excitation_number():
