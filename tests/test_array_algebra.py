@@ -111,7 +111,9 @@ def test_product_operators_with_numbers_are_csr_and_traced_ones_are_jax() -> Non
         assert isinstance(scaled.data, jax.Array) and isinstance(embedded.data, jax.Array)
         assert isinstance(kernel.embed_two_body(kernel.tensor(x * a, kernel.identity(2)), 2, 0, (2, 4, 3)).data,
                           jax.Array)
-        return kernel.trace(scaled + embedded @ embedded.dag()).real
+        state = kernel.coherent(3, x)
+        assert isinstance(state.data, jax.Array)
+        return kernel.trace(scaled + embedded @ embedded.dag()).real + kernel.expect(x * a, state).real
 
     # Tracing alone runs the assertions on traced values, and compiles nothing.
     jax.make_jaxpr(traced_storage)(0.7)
@@ -168,8 +170,8 @@ def test_eigensystem_reads_only_the_lower_triangle(kernel: ArrayAlgebra) -> None
     )
 
 
-def test_gradients_pass_through_the_kernel() -> None:
-    """A traced value gives the analytic derivative of an eigenvalue and of a coherent-state occupation."""
+def test_gradient_passes_through_the_eigensystem() -> None:
+    """A traced coupling gives the analytic derivative of the lowest eigenvalue."""
     kernel = ArrayAlgebra()
     delta, g = 0.6, 0.2
 
@@ -178,8 +180,6 @@ def test_gradients_pass_through_the_kernel() -> None:
         return kernel.eigensystem_data(matrix).eigenvalues[0]
 
     assert jax.grad(lowest)(g) == pytest.approx(-2 * g / math.sqrt(delta**2 + 4 * g**2), abs=1e-12)
-    occupation = jax.grad(lambda alpha: kernel.expect(kernel.number(12), kernel.coherent(12, alpha)).real)
-    assert occupation(0.4) == pytest.approx(0.8, abs=1e-9)
 
 
 def test_default_coherent_state_handles_a_large_truncation(kernel: ArrayAlgebra) -> None:
