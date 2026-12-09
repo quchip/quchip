@@ -694,12 +694,12 @@ def dress_engine_result(
     eigenvalues, eigenvector_matrix, kernel_labeling = _labeled_kernel_eigensystem(
         hamiltonian, result.dims, context.reference)
     selected, default = backend, None
-    chip = None if context.chip is None else context.chip()
-    if isinstance(backend, ArrayAlgebra) and chip is not None:
+    if isinstance(backend, ArrayAlgebra) and context.chip is not None:
         # A static model of the kernel serves every backend of its chip, so the call selects the kets.
-        from quchip.chip.chip import default_solver, selected_algebra
+        # The selection needs only the chip's own backend, so it holds after the chip is collected.
+        from quchip.chip.chip import default_solver, selected_backend
 
-        selected, default = selected_algebra(chip), default_solver
+        selected, default = selected_backend(context.chip_backend), default_solver
     eigensystem = native_eigensystem(eigenvalues, eigenvector_matrix, result.dims, selected, default)
     if result.excitation_space is not None:
         from dataclasses import replace

@@ -1191,6 +1191,9 @@ class _ResolvedDressingContext:
     # Weak reference to the chip of a static model that the array kernel built. Such a model serves
     # every backend of its chip, so ``dress()`` asks the chip which backend the call selects.
     chip: Any = field(default=None, repr=False, compare=False)
+    # The backend that this chip was built with, or None. The result can outlive the chip, and its
+    # kets keep the type that the chip selects.
+    chip_backend: Any = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
