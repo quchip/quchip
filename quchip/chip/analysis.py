@@ -244,12 +244,14 @@ class ChipAnalysis:
 
         Retained effective terms and the port network enter because they add
         coherent terms to the dressed Hamiltonian. The backend does not enter,
-        because the statics run on the array kernel. Of the loss rates, only
-        those of the ports that the network connects in a cascade or a feedback
-        loop enter: no other rate changes a static quantity, so the key reads
-        no noise parameter of a device and no value of another port. Traced
-        values are keyed by identity, so their results are reused only inside
-        the trace that produced them.
+        because the statics run on the array kernel. Every parameter of a
+        device and of a coupling enters, also one defined with
+        ``parameter(noise=True)``, because a device model can use any of its
+        parameters in its Hamiltonian. An unbound parameter is keyed by a
+        marker. Of the port values, only those of the ports that the network
+        connects in a cascade or a feedback loop enter, since the static build
+        reads no other port. Traced values are keyed by identity, so their
+        results are reused only inside the trace that produced them.
         """
         from quchip.chip.chip import operator_cache_value
         from quchip.declarative.parameters import component_fingerprint
@@ -288,7 +290,7 @@ class ChipAnalysis:
             chip.basis,
             chip.approximation,
             chip.space,
-            tuple(component_fingerprint(device, traced=True, noise=False) for device in chip.devices),
+            tuple(component_fingerprint(device, traced=True) for device in chip.devices),
             tuple(
                 (
                     f"{type(coupling).__module__}.{type(coupling).__qualname__}",
@@ -454,10 +456,14 @@ class ChipAnalysis:
         algebra = self._call_algebra()
         if algebra is None or isinstance(algebra, ArrayAlgebra) or algebra.array_module is not jnp:
             return numbers
-        if self._array_view is None:
-            eigenvalues, vectors, labeling = numbers
-            self._array_view = (numbers_for(algebra, eigenvalues), numbers_for(algebra, vectors), labeling)
-        return self._array_view
+        if self._array_view is not None:
+            return self._array_view
+        eigenvalues, vectors, labeling = numbers
+        view = (numbers_for(algebra, eigenvalues), numbers_for(algebra, vectors), labeling)
+        # A traced eigensystem belongs to its trace, so only numbers are kept.
+        if not contains_tracer((view[0], view[1], labeling.indices, labeling.overlaps)):
+            self._array_view = view
+        return view
 
     def _require_full_space(self) -> None:
         """Raise when an active excitation cutoff excludes full product-space analysis."""
@@ -781,7 +787,9 @@ class ChipAnalysis:
         algebra = self._call_algebra()
         # The cache holds numbers, and each call takes them in the array type of its backend.
         if scoped_hit(self._label_cache, key):
-            return numbers_for(algebra, self._label_cache[2])
+            cached = self._label_cache[2]
+            # None stands for the bare product of the all-ground label and passes unchanged.
+            return None if cached is None else numbers_for(algebra, cached)
         chip = self._chip
         kernel = array_kernel()
         # Reuse dressed analysis only when it describes the solve's approximation.

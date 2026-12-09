@@ -15,6 +15,7 @@ from math import prod
 from numbers import Number
 from typing import Any, Sequence
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import scipy.linalg
@@ -851,11 +852,11 @@ class ArrayAlgebra(OperatorAlgebra):
         """
         lowering = np.diag(np.sqrt(np.arange(1.0, n)), 1)
         if contains_tracer(alpha):
-            import jax.scipy.linalg
+            from jax.scipy.linalg import expm
 
             amplitude = jnp.asarray(alpha, dtype=complex)
             generator = amplitude * lowering.T - jnp.conj(amplitude) * lowering
-            return ArrayOperator(jax.scipy.linalg.expm(generator)[:, :1])
+            return ArrayOperator(expm(generator)[:, :1])
         amplitude = complex(alpha)
         generator = amplitude * lowering.T - amplitude.conjugate() * lowering
         return ArrayOperator(np.ascontiguousarray(scipy.linalg.expm(generator)[:, :1]))
@@ -911,7 +912,10 @@ def numbers_for(algebra: OperatorAlgebra | None, values: Any) -> Any:
         return values
     if not isinstance(values, (np.ndarray, np.generic)) and contains_tracer(values):
         return values
-    return jnp.asarray(values)
+    # Inside a JAX trace a plain conversion returns a traced constant, which a cache of the chip
+    # must never hold. Evaluated at compile time, the numbers stay numbers.
+    with jax.ensure_compile_time_eval():
+        return jnp.asarray(values)
 
 def _split_dims(dims: Any) -> tuple[tuple[int, ...] | None, tuple[int, ...] | None]:
     """Return the row and column dims of ``[[rows], [columns]]``, of a flat list, or of None."""
