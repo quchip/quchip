@@ -14,6 +14,7 @@ import sys
 from typing import TYPE_CHECKING, Any
 
 from quchip.gateset.ideals import VIRTUAL, canonical_name, rule_table
+from quchip.utils.optional import import_optional
 
 if TYPE_CHECKING:
     from quchip.gateset import PulseGateSet
@@ -27,16 +28,10 @@ BASIS = ["CX", "RX", "RY", "RZ"]
 _SOURCE = "\nUntil qutip-qip 0.5 is on PyPI, install it from https://github.com/qutip/qutip-qip first."
 
 
-def _require_qutip_qip() -> None:
+def _require_qutip_qip(caller: str) -> None:
     """Import qutip-qip on demand so quchip remains usable without it."""
-    try:
-        import qutip_qip
-    except ModuleNotFoundError:
-        needs = _SOURCE if sys.version_info >= (3, 12) else "\nqutip-qip 0.5 needs Python 3.12 or later."
-        raise ImportError(
-            "qutip-qip is required for this feature. "
-            "Install it with:  pip install quchip[qutip-qip]" + needs
-        ) from None
+    needs = _SOURCE if sys.version_info >= (3, 12) else "\nqutip-qip 0.5 needs Python 3.12 or later."
+    qutip_qip = import_optional("qutip_qip", caller=caller, extra="qutip-qip", library="qutip-qip", note=needs)
     version = tuple(int(part) for part in qutip_qip.__version__.split(".")[:2])
     if version < (0, 5):
         raise ImportError(f"quchip needs qutip-qip 0.5 or later; found qutip-qip {qutip_qip.__version__}." + _SOURCE)
@@ -67,7 +62,7 @@ def to_qutip_qip(pulse_gateset: "PulseGateSet") -> Any:
     ImportError
         The optional ``quchip[qutip-qip]`` dependency is unavailable.
     """
-    _require_qutip_qip()
+    _require_qutip_qip("to_qutip_qip()")
     from .processor import ChipProcessor
 
     return ChipProcessor(pulse_gateset)
@@ -103,7 +98,7 @@ def from_qutip_qip(circuit: Any, pulse_gateset: "PulseGateSet") -> list[tuple[An
     ImportError
         The optional ``quchip[qutip-qip]`` dependency is unavailable.
     """
-    _require_qutip_qip()
+    _require_qutip_qip("from_qutip_qip()")
     from qutip_qip.circuit import QubitCircuit
 
     labels = pulse_gateset.qubits

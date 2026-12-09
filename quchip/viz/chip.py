@@ -10,6 +10,7 @@ from matplotlib.figure import Figure
 
 from quchip.chip.chip import Chip
 from quchip.utils.jax_utils import maybe_concrete_scalar
+from quchip.utils.optional import import_optional
 from quchip.viz._common import _basis_label, _draw_energy_ladder
 from quchip.viz._style import _GRAPH_PALETTE, _cyclic_colors, _quchip_style, _resolve_single_axes
 
@@ -285,10 +286,7 @@ def plot_graph(
     """
     # The removal of dangling edge-pump controls is implemented in
     # `_collect_topology`.
-    try:
-        from pyvis.network import Network
-    except ImportError as exc:
-        raise ImportError("pyvis is required for graph visualization: pip install 'quchip[viz]'") from exc
+    Network = import_optional("pyvis.network", caller="plot_graph()", extra="viz").Network
 
     valid_layouts = {"force_atlas", "hierarchical"}
     if layout not in valid_layouts:
