@@ -107,20 +107,22 @@ def bare_hamiltonian(
     *,
     approximation: "Approximation | None" = None,
     include_network: bool = True,
+    resolution: Any = None,
 ) -> tuple[Any, list[str], tuple[int, ...]]:
     """Full bare Hamiltonian as a dense array in GHz, with labels and dims.
 
     This path is for analysis only. It applies the chip's approximation
     strategy, does not change the Hamiltonian as the chip defines it, and
     intentionally builds a dense matrix. Set ``include_network=False`` to omit terms
-    that the network generates from its ports.
+    that the network generates from its ports. ``resolution`` holds the resolved local
+    bases of the chip to reuse.
     """
     from quchip.engine.assembly import analysis_matrix_ghz
 
     labels = [dev.label for dev in chip.devices]
     # Dressed-state analysis retains the complete authored Hamiltonian.
     # Reduction acts on the model selected for engine use.
-    result = chip.resolve(frame="lab", approximation=approximation)
+    result = chip._resolve(frame="lab", approximation=approximation, _resolution=resolution)
     h = analysis_matrix_ghz(result, include_network=include_network)
     records = [result.bases[device.label] for device in chip.devices]
     transforms = [record.energy_to_solver() for record in records]
@@ -312,7 +314,8 @@ def _inverse_sqrt_hermitian(matrix: Any, *, error: Any = None) -> tuple[Any, Any
     square root remains smooth. Eager and traced calls verify the defining
     residual. The fixed count of 64 iterations keeps the traced path compatible with
     reverse-mode differentiation and resolves condition numbers through ``1e8`` in
-    double precision. A residual ``‖X M X − I‖`` above ``1e-9``, or a
+    double precision. A concrete call stops earlier once both iterates repeat bit for
+    bit, which leaves the result of 64 iterations. A residual ``‖X M X − I‖`` above ``1e-9``, or a
     non-finite one, raises ``error(residual)``, by default a ``ValueError``.
     """
     xp = concrete_array_module(matrix)
@@ -323,8 +326,10 @@ def _inverse_sqrt_hermitian(matrix: Any, *, error: Any = None) -> tuple[Any, Any
     z = identity
     for _ in range(64):
         correction = 0.5 * (3.0 * identity - z @ y)
-        y = y @ correction
-        z = correction @ z
+        previous = y, z
+        y, z = y @ correction, correction @ z
+        if xp is np and y.tobytes() == previous[0].tobytes() and z.tobytes() == previous[1].tobytes():
+            break
     inverse_sqrt = z / xp.sqrt(scale)
     inverse_sqrt = 0.5 * (inverse_sqrt + inverse_sqrt.conj().T)
     residual = xp.linalg.norm(inverse_sqrt @ matrix @ inverse_sqrt - identity)

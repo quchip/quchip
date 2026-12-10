@@ -435,3 +435,39 @@ class TestDynamiqsPopulationHessians:
 
         # The last ket gives sin²t, whose second derivative is 2 cos 2t.
         npt.assert_allclose(jax.hessian(excited)(0.3), 2.0 * np.cos(0.6), rtol=1e-12)
+
+
+@pytest.mark.parametrize(("case", "conversions", "shared"), [
+    ("copies", 0, True), ("equal values", 2, True), ("unequal values", 2, False), ("traced", 0, False)])
+def test_batch_shares_copied_observables_without_a_dense_comparison(monkeypatch, case, conversions, shared) -> None:
+    """Observables that share their buffers across the problems of a batch are shared with no dense conversion."""
+    pytest.importorskip("dynamiqs")
+    from dataclasses import replace
+
+    import jax
+
+    from quchip import QuantumSequence, Resonator
+    from quchip.backend.dynamiqs import DynamiqsBackend
+    from quchip.dynamics.problems import SolveBatch
+
+    r = Resonator(freq=5.0, levels=40, label="r")
+    chip = Chip([r], backend="dynamiqs", frame="rotating")
+    problem = QuantumSequence(chip).build_problem(np.linspace(0.0, 1.0, 3), e_ops={"r": r.number_operator()},
+                                                  states="none")
+    converted = []
+    to_array = DynamiqsBackend.to_array
+    monkeypatch.setattr(DynamiqsBackend, "to_array", lambda self, op: converted.append(1) or to_array(self, op))
+
+    def batch_e_ops(scale):
+        factor = {"copies": None, "equal values": 1.0, "unequal values": 2.0, "traced": scale}[case]
+        second = replace(problem) if factor is None else replace(problem, e_ops=[factor * op for op in problem.e_ops])
+        first = replace(problem, e_ops=[scale * op for op in problem.e_ops]) if case == "traced" else problem
+        common, by_point = chip.backend._batch_e_ops(SolveBatch(chip=chip, problems=(first, second)))
+        assert (common is first.e_ops and by_point is None) if shared else (common is None and len(by_point) == 1)
+        return scale
+
+    if case == "traced":
+        jax.make_jaxpr(batch_e_ops)(1.0)
+    else:
+        batch_e_ops(1.0)
+    assert len(converted) == conversions

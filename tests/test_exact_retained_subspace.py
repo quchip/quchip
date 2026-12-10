@@ -109,3 +109,71 @@ def test_exact_retained_projection_batches_match_independent_models():
     actual = jax.jit(jax.vmap(value))(frequencies)
     expected = jnp.stack([value(frequency) for frequency in frequencies])
     np.testing.assert_allclose(actual, expected, atol=1e-12)
+
+
+class _CountedProducts(np.ndarray):
+    """Array that counts the matrix products it takes part in."""
+
+    products = 0
+
+    def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
+        if ufunc is np.matmul:
+            _CountedProducts.products += 1
+        result = getattr(ufunc, method)(*(np.asarray(value) for value in inputs), **kwargs)
+        return result.view(_CountedProducts) if isinstance(result, np.ndarray) else result
+
+
+def _inverse_sqrt_of_64_iterations(matrix):
+    matrix = .5 * (matrix + matrix.conj().T)
+    scale = np.linalg.norm(matrix, ord='fro')
+    identity = np.eye(len(matrix), dtype=matrix.dtype)
+    y, z = matrix / scale, identity
+    for _ in range(64):
+        correction = .5 * (3. * identity - z @ y)
+        y, z = y @ correction, correction @ z
+    inverse_sqrt = z / np.sqrt(scale)
+    inverse_sqrt = .5 * (inverse_sqrt + inverse_sqrt.conj().T)
+    return inverse_sqrt, np.linalg.norm(inverse_sqrt @ matrix @ inverse_sqrt - identity)
+
+
+def _gram(condition, size=8):
+    rng = np.random.default_rng(3)
+    basis, _ = np.linalg.qr(rng.normal(size=(size, size)) + 1j * rng.normal(size=(size, size)))
+    return (basis * np.geomspace(1., 1. / condition, size)) @ basis.conj().T
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('gram, products', [(np.array([[.7 + 0j]]), 5), (_gram(1e7), 194)],
+                         ids=['one state', 'nearly singular'])
+def test_concrete_inverse_sqrt_stops_when_both_iterates_repeat(gram, products):
+    """A concrete inverse square root stops at a bitwise fixed point and equals the result of 64 iterations."""
+    from quchip.analysis.sw import _inverse_sqrt_hermitian
+    expected, expected_residual = _inverse_sqrt_of_64_iterations(gram)
+    _CountedProducts.products = 0
+    inverse_sqrt, residual = _inverse_sqrt_hermitian(gram.view(_CountedProducts))
+    assert _CountedProducts.products == products  # three for each iteration and two for the residual
+    np.testing.assert_array_equal(np.asarray(inverse_sqrt), expected)
+    assert float(residual) == float(expected_residual)
+
+
+@pytest.mark.unit
+def test_concrete_inverse_sqrt_reports_the_residual_of_64_iterations_for_an_ill_conditioned_gram():
+    """An ill-conditioned Gram matrix raises with the residual that 64 iterations leave."""
+    from quchip.analysis.sw import EliminationError, _inverse_sqrt_hermitian, _orthonormalization_error
+    gram = _gram(1e12)
+    _, expected_residual = _inverse_sqrt_of_64_iterations(gram)
+    assert expected_residual > 1e-9
+    with pytest.raises(EliminationError, match='Gram matrix') as raised:
+        _inverse_sqrt_hermitian(gram, error=_orthonormalization_error)
+    assert raised.value.residual == float(expected_residual)
+
+
+@pytest.mark.unit
+def test_traced_inverse_sqrt_keeps_64_iterations():
+    """A traced inverse square root runs all 64 iterations and matches the concrete one."""
+    from quchip.analysis.sw import _inverse_sqrt_hermitian
+    gram = np.array([[.7 + 0j]])
+    traced = jax.jit(lambda matrix: _inverse_sqrt_hermitian(matrix)[0])
+    lowered = traced.lower(jnp.asarray(gram)).as_text()
+    assert lowered.count('dot_general') >= 3 * 64
+    np.testing.assert_allclose(traced(jnp.asarray(gram)), _inverse_sqrt_hermitian(gram)[0], rtol=1e-14)
