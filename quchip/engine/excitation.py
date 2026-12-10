@@ -219,7 +219,7 @@ def authored_excitation_changes(
                 return None
         elif contains_tracer(node):
             return None
-        energy = _energy_matrix(node, support, backend, bases, bindings)
+        energy = energy_matrix(node, support, backend, bases, bindings)
         return None if energy is None else concrete_excitation_changes(*energy)
 
     return changes(operator, labels)
@@ -257,9 +257,9 @@ def largest_changing_entry(
     from quchip.utils.memory import dense_bytes, fits_memory
 
     dimension = prod(bases[label].native_dim for label in labels)
-    if not fits_memory(dense_bytes(dimension, dimension, copies=_ENERGY_MATRIX_COPIES)):
+    if not fits_memory(dense_bytes(dimension, dimension, copies=ENERGY_MATRIX_COPIES)):
         return None
-    energy = _energy_matrix(operator, labels, backend, bases, bindings)
+    energy = energy_matrix(operator, labels, backend, bases, bindings)
     if energy is None:
         return None
     values, dims = energy
@@ -268,10 +268,10 @@ def largest_changing_entry(
 
 
 # The local operator, the energy vectors and the products of the basis change.
-_ENERGY_MATRIX_COPIES = 5
+ENERGY_MATRIX_COPIES = 5
 
 
-def _energy_matrix(node: Any, support: tuple[str, ...], backend: Any, bases: Mapping[str, Any],
+def energy_matrix(node: Any, support: tuple[str, ...], backend: Any, bases: Mapping[str, Any],
                    bindings: Any) -> tuple[np.ndarray, tuple[int, ...]] | None:
     """Return ``node`` on ``support`` in the product energy basis and its level counts, or ``None`` when traced."""
     records = [bases[label] for label in support]
@@ -280,7 +280,7 @@ def _energy_matrix(node: Any, support: tuple[str, ...], backend: Any, bases: Map
     from quchip.utils.memory import dense_bytes, require_memory
 
     dimension = prod(record.native_dim for record in records)
-    require_memory(dense_bytes(dimension, dimension, copies=_ENERGY_MATRIX_COPIES),
+    require_memory(dense_bytes(dimension, dimension, copies=ENERGY_MATRIX_COPIES),
                    task="Excitation-number proof on local support",
                    remedy="Use factored operators or set their excitation_changes.")
     with jax.ensure_compile_time_eval(), backend.eager_operators():
