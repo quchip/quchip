@@ -4,10 +4,23 @@ from __future__ import annotations
 
 import gc
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from quchip import RWA, Capacitive, ChargeDrive, Chip, DuffingTransmon, Exact, QuantumSequence, Resonator
+from quchip import (
+    RWA,
+    Capacitive,
+    ChargeDrive,
+    Chip,
+    Coupling,
+    DuffingTransmon,
+    Exact,
+    QuantumSequence,
+    Resonator,
+    eliminate,
+)
 from quchip.algebra import ArrayAlgebra, active_algebra, algebra_context
 from quchip.algebra.array import array_kernel
 from quchip.backend import coerce_backend, reset_default_backend, set_default_backend
@@ -105,6 +118,7 @@ def test_solve_builds_its_model_in_the_layout_of_its_backend(backend: str) -> No
     tlist = np.linspace(0.0, 10.0, 11)
     fresh_chip, fresh_sequence = _pair(backend=backend)
     reference = fresh_sequence.build_problem(tlist=tlist)
+    fresh_stationary = build_steadystate_problem(fresh_chip)
     chip, sequence = _pair(backend=backend)
     own = chip.resolve()
     problem = sequence.build_problem(tlist=tlist)
@@ -114,6 +128,7 @@ def test_solve_builds_its_model_in_the_layout_of_its_backend(backend: str) -> No
     for model in (problem.engine_result, stationary.engine_result, reference.engine_result):
         assert _layouts(model) == {NATIVE_LAYOUT[backend]}
     assert _largest_difference(problem.engine_result, reference.engine_result) == 0.0
+    assert _largest_difference(stationary.engine_result, fresh_stationary.engine_result) == 0.0
     assert _largest_difference(stationary.engine_result, own) < 1e-13
     prepared = problem.backend.prepare_hamiltonian(problem.engine_result, problem.tlist).rhs
     expected = reference.backend.prepare_hamiltonian(reference.engine_result, reference.tlist).rhs
@@ -122,6 +137,79 @@ def test_solve_builds_its_model_in_the_layout_of_its_backend(backend: str) -> No
         assert type(getattr(value, "data", value)).__name__ == RHS_STORAGE[backend]
         np.testing.assert_array_equal(problem.backend.to_array(value), reference.backend.to_array(wanted))
     assert _layouts(chip.resolve()) == {"csr"}
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
+def test_problems_built_inside_the_kernel_scope_are_those_built_outside_it(backend: str) -> None:
+    """Inside algebra_context(array_kernel()), a pulse and a steady-state problem equal the native ones bit for bit."""
+    tlist = np.linspace(0.0, 10.0, 11)
+    chip, sequence = _pair(backend=backend)
+    outside = (sequence.build_problem(tlist=tlist), build_steadystate_problem(chip))
+    chip, sequence = _pair(backend=backend)
+    with algebra_context(array_kernel()):
+        inside = (sequence.build_problem(tlist=tlist), build_steadystate_problem(chip))
+    for built, reference in zip(inside, outside):
+        assert built.backend is reference.backend and type(built.backend) is type(coerce_backend(backend))
+        assert _layouts(built.engine_result) == {NATIVE_LAYOUT[backend]}
+        assert _largest_difference(built.engine_result, reference.engine_result) == 0.0
+    np.testing.assert_array_equal(inside[0].backend.to_array(inside[0].initial_state),
+                                  outside[0].backend.to_array(outside[0].initial_state))
+
+
+@pytest.mark.e2e
+def test_solve_on_qutip_builds_a_callback_coupling_with_the_operators_of_qutip() -> None:
+    """A callback that uses QuTiP's operator product runs in simulate(): P_a(1 ns) = exp(-1/50) = 0.98019867."""
+    a = Resonator(freq=5.0, levels=2, label="a", T1=50.0)
+    b = Resonator(freq=6.0, levels=2, label="b", T1=50.0)
+    a.reference_freq, b.reference_freq = 5.0, 6.0
+
+    def interaction(first, second, algebra):
+        # The product of two Qobj is their matrix product. An ArrayOperator raises for it.
+        return algebra.tensor(algebra.dag(first.lowering_operator()) * first.lowering_operator(), algebra.identity(2))
+
+    chip = Chip([a, b], [Coupling(a, b, g=0.1, interaction=interaction, label="ab")], approximation=Exact())
+    result = QuantumSequence(chip).simulate(tlist=np.array([0.0, 1.0]), initial_state=chip.bare_state(a=1),
+                                            frame="lab", e_ops={"a": "n"})
+
+    assert float(np.real(np.asarray(result.expect("a"))[-1])) == pytest.approx(0.98019867, abs=1e-7)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("options", [{}, {"backend": "qutip"}, {"backend": "dynamiqs"}],
+                         ids=["none", "qutip", "dynamiqs"])
+def test_matrix_with_no_backend_argument_is_differentiable_on_every_chip(options: dict) -> None:
+    """d/df_q of <10|H|10> is 1 through hamiltonian().matrix() and unresolved_hamiltonian().matrix()."""
+    def element(freq, call):
+        q = DuffingTransmon(freq=freq, anharmonicity=-0.25, levels=3, label="q")
+        r = Resonator(freq=7.0, levels=4, label="r")
+        chip = Chip([q, r], [Capacitive(q, r, g=0.08, label="qr")], approximation=Exact(), frame="lab", **options)
+        return jnp.real(call(chip).matrix()[4, 4])
+
+    for call in (Chip.hamiltonian, Chip.unresolved_hamiltonian):
+        assert float(jax.grad(element)(5.0, call)) == pytest.approx(1.0, abs=1e-12)
+
+
+@pytest.mark.e2e
+def test_results_keep_the_backend_selection_of_the_call_that_built_them() -> None:
+    """A reduction map and a DressedResult built with no selection return Qobj after dynamiqs becomes the default."""
+    chip, _ = _pair()
+    mapping, state = eliminate(chip, "r").mapping, chip.state({"q": 1})
+    used_map, used_state = eliminate(chip, "r").mapping, chip.state({"q": 1})
+    assert type(used_map.project_state(used_state)).__name__ == "Qobj"
+    dressed, resolved_dressed = chip.dress(), chip.resolve().dress()
+    try:
+        set_default_backend("dynamiqs")
+        kinds = [type(value).__name__ for value in (
+            mapping.project_state(state), used_map.project_state(used_state),
+            dressed.eigenstates[0], resolved_dressed.eigenstates[0])]
+        selected = chip.dress()
+        selected_map = eliminate(chip, "r").mapping
+    finally:
+        reset_default_backend()
+    assert kinds == ["Qobj"] * 4
+    assert type(selected.eigenstates[0]).__name__ == "MaterializedQArray"
+    assert type(selected_map.project_state(state)).__name__ == "MaterializedQArray"
 
 
 @pytest.mark.unit

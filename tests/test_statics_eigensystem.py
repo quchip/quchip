@@ -7,8 +7,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from quchip import Capacitive, ChargeDrive, Chip, Coupling, DuffingTransmon, Exact, Resonator
-from quchip.algebra import OperatorAlgebra
+from quchip import Capacitive, ChargeDrive, Chip, Coupling, DuffingTransmon, Exact, Resonator, eliminate
+from quchip.algebra import OperatorAlgebra, algebra_context
+from quchip.algebra.array import array_kernel
+from quchip.backend import coerce_backend
 
 pytestmark = pytest.mark.filterwarnings("ignore::quchip.AccuracyWarning")
 
@@ -41,17 +43,54 @@ def _transmon_pair(**options: Any) -> Chip:
 @pytest.mark.parametrize("backend", BACKENDS)
 @pytest.mark.parametrize("build", [_callback_chip, _transmon_pair], ids=["callback coupling", "transmon pair"])
 def test_dressed_eigensystem_diagonalizes_the_lab_frame_hamiltonian_of_the_backend(build: Any, backend: str) -> None:
-    """With U and E from chip.dress() and H in GHz from the chip's lab-frame resolve, H U = U diag(E) to rounding."""
+    """With U and E from chip.dress() and H in GHz as the solver backend assembles it, H U = U diag(E) to rounding."""
     if backend == "dynamiqs":
         pytest.importorskip("dynamiqs")
     chip = build(backend=backend)
     dressed = chip.dress()
     vectors = np.asarray(dressed.eigenvector_matrix, dtype=complex)
     energies = np.asarray(dressed.eigenvalues, dtype=float)
-    native = chip.resolve(frame="lab").hamiltonian().matrix(backend=chip.backend)
-    hamiltonian = np.asarray(chip.backend.to_array(native), dtype=complex)
+    # Inside the scope of the backend, resolve() builds on it and not on the kernel of the statics.
+    with algebra_context(chip.backend):
+        resolved = chip.resolve(frame="lab")
+        native = resolved.hamiltonian().matrix()
+    if backend == "dynamiqs":
+        # The kernel stores CSR. dynamiqs stores DIA, or a dense operator for the dense projector.
+        assert "csr" not in {term.operator.layout for term in resolved.static_terms}
+    hamiltonian = np.asarray(native, dtype=complex)
 
     np.testing.assert_allclose(hamiltonian @ vectors, vectors * energies[None, :], rtol=0, atol=1e-12)
+
+
+@pytest.mark.e2e
+@DYNAMIQS
+@pytest.mark.parametrize(("levels", "alpha"), [(3, 1.0j), (5, -1.3 + 0.8j)])
+def test_coherent_state_of_dynamiqs_is_that_of_the_kernel_and_of_qutip(levels: int, alpha: complex) -> None:
+    """At 3 and 5 levels, coherent() of dynamiqs equals that of the kernel and of QuTiP to 1e-12."""
+    pytest.importorskip("dynamiqs")
+    states = [np.asarray(algebra.to_array(algebra.coherent(levels, alpha)), dtype=complex)
+              for algebra in (coerce_backend("dynamiqs"), array_kernel(), coerce_backend("qutip"))]
+
+    np.testing.assert_allclose(states[0], states[1], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(states[0], states[2], rtol=0, atol=1e-12)
+
+
+@pytest.mark.unit
+def test_exact_elimination_keeps_an_exchange_below_the_tidy_up_of_qutip() -> None:
+    """Modes detuned by 2e-15 GHz with g = 1e-15 GHz: the lifted |1> of an exact elimination has P_b = 0.1464."""
+    exchange = 1e-15
+    a = Resonator(freq=0.001, levels=2, label="a")
+    b = Resonator(freq=0.001 + 2e-15, levels=2, label="b")
+    detuning = float(b.freq) - float(a.freq)
+    chip = Chip([a, b], [Capacitive(a, b, g=exchange, label="ab")], approximation=Exact(), backend="qutip")
+
+    lifted = np.asarray(eliminate(chip, "b", method="exact").mapping.embedding)[:, 1]
+
+    # The two-state mixing. QuTiP's addition removes this exchange, and a reduction built with it gave zero.
+    two_state = (1 - abs(detuning) / np.sqrt(detuning**2 + 4 * exchange**2)) / 2
+    # Rounding of the two frequencies at 1e-19 GHz moves the mixing in its fifth digit.
+    assert two_state == pytest.approx(0.14645, abs=1e-5)
+    assert abs(lifted[1]) ** 2 + abs(lifted[3]) ** 2 == pytest.approx(two_state, abs=5e-5)
 
 
 def _identical_transmons(**options: Any) -> Chip:
