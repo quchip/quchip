@@ -1266,13 +1266,8 @@ def wrap_solver_results_from_batch(
 def capture_label_targets(problem: SolveProblem, captured: dict[int, list[tuple[Any, Any, Any]]]) -> Any:
     """Capture the label-target record of a solve, once for each chip and approximation of a batch.
 
-    Parameters
-    ----------
-    problem : SolveProblem
-        Finished solve request.
-    captured : dict
-        ``(chip, approximation, record)`` entries already captured for this batch, by chip identity.
-        The function adds new ones.
+    ``captured`` maps the identity of a chip to its ``(chip, approximation, record)``
+    entries of this batch, and the function adds new ones.
     """
     from quchip.dynamics.states import LabelTargets
 
