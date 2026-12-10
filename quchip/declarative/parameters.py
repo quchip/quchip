@@ -215,6 +215,24 @@ def serializable_value(value: Any) -> Any:
     return concrete if concrete is not None else value
 
 
+def saved_field_names(cls: type) -> tuple[str, ...]:
+    """Return the serialized parameters of *cls* and then its serialized settings, in definition order."""
+    return tuple(name for name, spec in {**parameter_fields(cls), **setting_fields(cls)}.items() if spec.serialize)
+
+
+def saved_fields(component: Any, *, skip_unbound: bool = False) -> dict[str, Any]:
+    """Return the saved form of the serialized fields of *component*. An unbound parameter saves as ``None``."""
+    settings = setting_fields(type(component))
+    data: dict[str, Any] = {}
+    for name in saved_field_names(type(component)):
+        value = getattr(component, name)
+        if name in settings:
+            data[name] = value
+        elif not (skip_unbound and value is UNBOUND):
+            data[name] = serializable_value(value)
+    return data
+
+
 def validate_sign(name: str, spec: Parameter, value: Any) -> None:
     """Enforce defined sign constraints on concrete scalars.
 

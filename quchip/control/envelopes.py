@@ -25,7 +25,8 @@ from quchip.declarative.parameters import (
     parameter,
     parameter_fields,
     resolve_declared_params,
-    serializable_value,
+    saved_field_names,
+    saved_fields,
     validate_sign,
 )
 from quchip.utils.jax_utils import array_namespace as _pick_namespace
@@ -192,21 +193,12 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the concrete type and its parameters."""
-        data = super().to_dict()
-        for name, spec in parameter_fields(type(self)).items():
-            if spec.serialize:
-                data[name] = serializable_value(getattr(self, name))
-        return data
+        return {**super().to_dict(), **saved_fields(self)}
 
     @classmethod
     def _from_dict_payload(cls, data: dict[str, Any]) -> "Envelope":
         """Reconstruct one concrete envelope from its parameters."""
-        params = {
-            name: data[name]
-            for name, spec in parameter_fields(cls).items()
-            if spec.serialize and name in data
-        }
-        return cls(**params)
+        return cls(**{name: data[name] for name in saved_field_names(cls) if name in data})
 
     def __repr__(self) -> str:
         """Return a constructor-like representation of the envelope parameters."""

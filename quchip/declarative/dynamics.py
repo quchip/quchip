@@ -19,7 +19,8 @@ from quchip.declarative.parameters import (
     parameter,
     parameter_fields,
     resolve_declared_params,
-    serializable_value,
+    saved_field_names,
+    saved_fields,
     validate_declared_fields,
 )
 from quchip.utils.constants import TWO_PI
@@ -87,18 +88,11 @@ class TimeCoefficient(Registrable, ABC, registry_root=True, metaclass=Declarativ
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the concrete coefficient and its numerical fields."""
-        data = super().to_dict()
-        data.update(
-            {
-                name: serializable_value(getattr(self, name))
-                for name in type(self).__quchip_param_fields__
-            }
-        )
-        return data
+        return {**super().to_dict(), **saved_fields(self)}
 
     @classmethod
     def _from_dict_payload(cls, data: dict[str, Any]) -> TimeCoefficient:
-        return cls(**{name: data[name] for name in cls.__quchip_param_fields__})
+        return cls(**{name: data[name] for name in saved_field_names(cls) if name in data})
 
 
 class CosineCoefficient(TimeCoefficient, type_key="quchip.declarative.dynamics.CosineCoefficient"):

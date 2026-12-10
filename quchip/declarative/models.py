@@ -27,25 +27,14 @@ from quchip.declarative.parameters import (
     parameter_fields,
     resolve_declared_params,
     resolve_declared_settings,
-    serializable_value,
+    saved_field_names,
+    saved_fields,
     setting_fields,
     validate_sign,
     validate_declared_fields,
 )
 from quchip.devices.base import NOISE_FIELDS, BaseDevice
 from quchip.utils.state_versioning import wrap_init_for_finish
-
-
-def _serialize_declared_params(obj: Any, data: dict[str, Any]) -> dict[str, Any]:
-    """Write each serializable defined parameter of *obj* into *data*, in place."""
-    for name, spec in type(obj).__quchip_param_fields__.items():
-        value = getattr(obj, name)
-        if spec.serialize and value is not UNBOUND:
-            data[name] = serializable_value(value)
-    for name, spec in setting_fields(type(obj)).items():
-        if spec.serialize:
-            data[name] = getattr(obj, name)
-    return data
 
 
 def symbolic_parameters(obj: Any) -> ParameterNamespace:
@@ -490,7 +479,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize common device state and defined parameter values."""
-        return _serialize_declared_params(self, super().to_dict())
+        return {**super().to_dict(), **saved_fields(self, skip_unbound=True)}
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "DeviceModel":
@@ -501,23 +490,8 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
         d : mapping
             Serialized device record.
         """
-        fields = cls.__quchip_param_fields__
-        params = {
-            name: d[name]
-            for name, spec in fields.items()
-            if spec.serialize and name in d
-        }
-        settings = {
-            name: d[name]
-            for name, spec in setting_fields(cls).items()
-            if spec.serialize and name in d
-        }
-        return cls(
-            levels=d.get("levels", 2),
-            label=d.get("label"),
-            **params,
-            **settings,
-        )._restore_reference_freq(d)
+        saved = {name: d[name] for name in saved_field_names(cls) if name in d}
+        return cls(levels=d.get("levels", 2), label=d.get("label"), **saved)._restore_reference_freq(d)
 
     def physics_notes(self) -> list[str]:
         """Return base device notes plus the defined approximation, if any."""
@@ -858,24 +832,12 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta, type_key="quchip.de
         ``__init__``. Subclasses with bespoke serialization (e.g. envelope
         modulations) override this.
         """
-        fields = cls.__quchip_param_fields__
-        params = {name: d[name] for name in fields if name in d}
-        settings = {
-            name: d[name]
-            for name, spec in setting_fields(cls).items()
-            if spec.serialize and name in d
-        }
-        return cls(
-            device_a=device_a,
-            device_b=device_b,
-            label=d.get("label"),
-            **params,
-            **settings,
-        )
+        saved = {name: d[name] for name in saved_field_names(cls) if name in d}
+        return cls(device_a=device_a, device_b=device_b, label=d.get("label"), **saved)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize common coupling state and defined parameter values."""
-        return _serialize_declared_params(self, super().to_dict())
+        return {**super().to_dict(), **saved_fields(self, skip_unbound=True)}
 
     def _time_terms(self) -> tuple[TimeDependentTerm, ...]:
         """Normalize the coupling's defined time-dependent interactions for chip assembly."""

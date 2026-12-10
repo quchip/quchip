@@ -30,7 +30,7 @@ from quchip.declarative.signals import (
 )
 from quchip.utils.constants import TWO_PI
 from quchip.declarative.parameters import (
-    KeywordOnlyDeclarativeMeta, parameter, setting, parameter_fields, setting_fields,
+    KeywordOnlyDeclarativeMeta, parameter, setting, parameter_fields, saved_field_names,
     resolve_declared_params, resolve_declared_settings, validate_sign, UNBOUND,
 )
 from quchip.utils.values import copy_value
@@ -299,9 +299,8 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
         """Serialize the defined fields for a class that opted into persistence."""
         if not self._serializable:
             raise TypeError(f"{type(self).__name__} requires serializable=True to save its instances.")
-        fields: dict[str, Any] = {**parameter_fields(type(self)), **setting_fields(type(self))}
         return {**super().to_dict(), **{name: _encode_field(getattr(self, name))
-                                       for name, spec in fields.items() if spec.serialize}}
+                                       for name in saved_field_names(type(self))}}
 
     @classmethod
     def _from_dict_payload(cls, data: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
