@@ -10,6 +10,10 @@ This file records notable user-visible changes to quchip.
 
 #### Breaking changes
 
+- `quchip.analysis.PortTone` to `quchip.dynamics.vna.PortTone`
+- `quchip.analysis.VNA` to `quchip.dynamics.vna.VNA`
+- `quchip.analysis.vna` to `quchip.dynamics.vna`
+- `quchip.analysis.vna._PortTransfers` to `quchip.engine.port_response.PortTransfers`, so a resonance result that quchip 0.5 pickled does not load
 - `quchip.backend.Backend.eigenstates()` to `quchip.backend.Backend.eigensystem_data()`
 - `quchip.backend.Backend.ptrace_over_time()` to `quchip.backend.Backend.ptrace()` on each saved state
 - `quchip.backend.compute_two_body_permutation()` removed
@@ -22,10 +26,58 @@ This file records notable user-visible changes to quchip.
 - `quchip.backend.protocol.State` to `quchip.algebra.State`
 - `quchip.backend.State` to `quchip.algebra.State`
 - `quchip.backend.validate_two_body_indices` to `quchip.algebra.validate_two_body_indices`
+- `quchip.control.sequence._FrameShiftEntry` to `quchip.control.sequence.FrameShiftEntry`, so a sequence that quchip 0.5 pickled does not load
+- `quchip.control.sequence._PulseEntry` to `quchip.control.sequence.PulseEntry`, so a sequence that quchip 0.5 pickled does not load
+- `quchip.engine.build_problem()` to `quchip.dynamics.solve.build_problem()`
+- `quchip.engine.build_steadystate_problem()` to `quchip.dynamics.solve.build_steadystate_problem()`
 - `quchip.engine.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
+- `quchip.engine.Carrier` to `quchip.declarative.signals.Carrier`
 - `quchip.engine.dressing.assign_argmax()` removed
+- `quchip.engine.ir.Add` to `quchip.declarative.signals.Add`
 - `quchip.engine.ir.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
+- `quchip.engine.ir.Carrier` to `quchip.declarative.signals.Carrier`
+- `quchip.engine.ir.CarrierBand` to `quchip.declarative.signals.CarrierBand`
+- `quchip.engine.ir.CoefficientRef` to `quchip.declarative.signals.CoefficientRef`
+- `quchip.engine.ir.CoherenceResponseProblem` to `quchip.dynamics.problems.CoherenceResponseProblem`
+- `quchip.engine.ir.CoherentOp` to `quchip.control.ops.CoherentOp`
+- `quchip.engine.ir.Conjugate` to `quchip.declarative.signals.Conjugate`
+- `quchip.engine.ir.Constant` to `quchip.declarative.signals.Constant`
+- `quchip.engine.ir.ControlOp` to `quchip.control.ops.ControlOp`
+- `quchip.engine.ir.decompose_carrier_bands()` to `quchip.declarative.signals.decompose_carrier_bands()`
+- `quchip.engine.ir.DriveOp` to `quchip.control.ops.DriveOp`
+- `quchip.engine.ir.EnvelopeRef` to `quchip.declarative.signals.EnvelopeRef`
+- `quchip.engine.ir.evaluate_signal_program()` to `quchip.declarative.signals.evaluate_signal_program()`
+- `quchip.engine.ir.ImagPart` to `quchip.declarative.signals.ImagPart`
+- `quchip.engine.ir.Multiply` to `quchip.declarative.signals.Multiply`
+- `quchip.engine.ir.PolarScale` to `quchip.declarative.signals.PolarScale`
+- `quchip.engine.ir.RealPart` to `quchip.declarative.signals.RealPart`
+- `quchip.engine.ir.ScalarModulation` to `quchip.declarative.signals.ScalarModulation`
+- `quchip.engine.ir.Scale` to `quchip.declarative.signals.Scale`
+- `quchip.engine.ir.Shift` to `quchip.declarative.signals.Shift`
+- `quchip.engine.ir.signal_children()` to `quchip.declarative.signals.signal_children()`
+- `quchip.engine.ir.signal_window_bounds()` to `quchip.declarative.signals.signal_window_bounds()`
+- `quchip.engine.ir.SignalNode` to `quchip.declarative.signals.SignalNode`
+- `quchip.engine.ir.SignalPower` to `quchip.declarative.signals.SignalPower`
+- `quchip.engine.ir.SignalProgram` to `quchip.declarative.signals.SignalProgram`
+- `quchip.engine.ir.simplify_signal()` to `quchip.declarative.signals.simplify_signal()`
+- `quchip.engine.ir.SolveBatch` to `quchip.dynamics.problems.SolveBatch`
+- `quchip.engine.ir.SolveProblem` to `quchip.dynamics.problems.SolveProblem`
+- `quchip.engine.ir.StateStorage` to `quchip.dynamics.problems.StateStorage`
+- `quchip.engine.ir.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
+- `quchip.engine.ir.Window` to `quchip.declarative.signals.Window`
+- `quchip.engine.ScalarModulation` to `quchip.declarative.signals.ScalarModulation`
+- `quchip.engine.simulate()` to `quchip.dynamics.solve.simulate()`
+- `quchip.engine.solve_batch()` to `quchip.dynamics.solve.solve_batch()`
+- `quchip.engine.solve_many()` to `quchip.dynamics.solve.solve_many()`
+- `quchip.engine.solve_problem()` to `quchip.dynamics.solve.solve_problem()`
+- `quchip.engine.SolveBatch` to `quchip.dynamics.problems.SolveBatch`
+- `quchip.engine.SolveProblem` to `quchip.dynamics.problems.SolveProblem`
+- `quchip.engine.steadystate()` to `quchip.dynamics.solve.steadystate()`
+- `quchip.engine.steadystate_batch()` to `quchip.dynamics.solve.steadystate_batch()`
+- `quchip.engine.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
+- `quchip.engine.truncation` to `quchip.dynamics.truncation`
 - `quchip.interop.base.registered_mappings()` removed
+- `quchip.results.input_output._LazyDiagnostics` to `quchip.results.input_output.LazyDiagnostics`, so a result that quchip 0.5 pickled does not load
 
 #### Changes and migration
 
@@ -158,21 +210,14 @@ This file records notable user-visible changes to quchip.
   nodes, `ScalarModulation`, `CarrierBand`, `decompose_carrier_bands()` and
   the other signal functions) are in `quchip.declarative.signals`. The control
   operations `DriveOp`, `CoherentOp` and `ControlOp` are in
-  `quchip.control.ops`. Their old paths in `quchip.engine.ir` still work,
-  warn with a `DeprecationWarning`, and quchip 0.7.0 removes them.
-  `quchip.engine` exports the same names as before. (#PR)
+  `quchip.control.ops`. (#PR)
 - The time-domain solves moved to the new package `quchip.dynamics`. The solve
   calls `simulate`, `build_problem`, `solve_problem`, `solve_batch`,
   `solve_many`, `steadystate`, `steadystate_batch` and
   `build_steadystate_problem` are in `quchip.dynamics.solve`, and the modules
   `quchip.engine.problem`, `sampling`, `monitoring`, `truncation` and
   `partitioned` are `quchip.dynamics.problem` and the others of the same name.
-  The root names, such as `quchip.simulate`, do not change. The solve calls
-  still load from `quchip.engine` with a `DeprecationWarning`, and quchip 0.7.0
-  removes these old paths. The other old module paths are gone, apart from
-  `quchip.engine.truncation`, which keeps the truncation plan of a saved result
-  loadable until 0.7.0. A sequence or a result that quchip 0.5 saved with
-  `pickle` loads with a `DeprecationWarning`. (#PR)
+  The root names, such as `quchip.simulate`, do not change. (#PR)
 - The steady-state, VNA and measurement code moved to `quchip.dynamics`. The
   modules `quchip.engine.steady_state`, `sector_stationary`,
   `conditional_response`, `field_statistics` and `input_output` are
@@ -184,11 +229,7 @@ This file records notable user-visible changes to quchip.
   `StateStorage`, `SteadyStateProblem` and `CoherenceResponseProblem` are in
   `quchip.dynamics.problems`, and `LinearResponseProblem` stays in
   `quchip.engine.ir`. The root names, such as `quchip.VNA`, do not change.
-  `quchip.analysis.VNA` and `quchip.analysis.PortTone`, and the solve
-  requests at `quchip.engine.ir` and `quchip.engine`, still load with a
-  `DeprecationWarning`, and quchip 0.7.0 removes these old paths. The other
-  old module paths are gone. A resonance result or a solve problem that quchip
-  0.5 saved with `pickle` still loads. (#PR)
+  (#PR)
 
 #### New features
 
