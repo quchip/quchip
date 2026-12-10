@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import pickle
 from types import MappingProxyType
 
@@ -136,3 +137,17 @@ def test_frozen_mappings_and_deferred_values_pickle_by_value() -> None:
     deferred = DeferredValue(lambda: calls.append(1) or 4.5)
     loaded = _round_trip(deferred)
     assert loaded() == 4.5 and calls == [1]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("module, old, new", [
+    ("quchip.control.sequence", "_PulseEntry", "PulseEntry"),
+    ("quchip.control.sequence", "_FrameShiftEntry", "FrameShiftEntry"),
+    ("quchip.results.input_output", "_LazyDiagnostics", "LazyDiagnostics"),
+])
+def test_pickle_that_names_a_class_of_quchip_0_5_loads(module, old, new) -> None:
+    """A pickle of quchip 0.5 names these classes with a leading underscore, and loads them with a warning."""
+    data = f"c{module}\n{old}\n.".encode()
+    with pytest.warns(DeprecationWarning, match=rf"{module}\.{old} is deprecated; use {module}\.{new}\..*0\.7\.0"):
+        loaded = pickle.loads(data)
+    assert loaded is getattr(importlib.import_module(module), new)
