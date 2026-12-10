@@ -30,18 +30,11 @@ _DRESSED_KIND_ALIASES = {
 class TargetSpec:
     """A single optimization target.
 
-    Attributes
-    ----------
-    kind
-        Observable kind. One of ``"freq"``, ``"anharmonicity"``,
-        ``"cross_kerr"``, ``"exchange_rate"``, ``"coupling_strength"``.
-    label
-        Device label, ``(label_a, label_b)`` tuple, or coupling label
-        that locates this target on the chip.
-    target
-        Desired value in GHz.
-    source
-        Origin: ``"component default"`` or ``"explicit"``.
+    ``kind`` is one of ``"freq"``, ``"anharmonicity"``, ``"cross_kerr"``,
+    ``"exchange_rate"`` and ``"coupling_strength"``. ``label`` locates the target
+    on the chip: a device label, a ``(label_a, label_b)`` tuple or a coupling
+    label. ``target`` is in GHz. ``source`` is ``"component default"`` or
+    ``"explicit"``.
     """
 
     kind: str
@@ -76,16 +69,10 @@ def build_dressed_target_specs(
     """Compile the numbers that a desired chip defines into dressed constraints.
 
     Compilation never calls a dressed-analysis method on ``chip``. Devices and couplings supply
-    their component-owned defaults. Explicit constraints extend those defaults, replace the same
-    ``(kind, locator)`` entry, or remove it with ``None``.
-
-    Parameters
-    ----------
-    chip
-        Numerical desired-chip specification.
-    constraints
-        Optional ``{component_or_pair: {observable: value_or_none}}`` mapping.
-        Pair locators do not have to agree with a direct coupling edge.
+    their component-owned defaults. Explicit constraints, a
+    ``{component_or_pair: {observable: value_or_none}}`` mapping, extend those defaults, replace
+    the same ``(kind, locator)`` entry, or remove it with ``None``. Pair locators do not have to
+    agree with a direct coupling edge.
     """
     keyed: dict[tuple[str, Any], TargetSpec] = {}
 
