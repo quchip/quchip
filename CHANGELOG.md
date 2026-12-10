@@ -82,6 +82,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.DispersiveReadoutResult` and `quchip.analysis.DispersiveReadoutResult` removed, with `analyze_dispersive_readout()`
 - `quchip.declarative.parameters.build_declared_signature()` takes the arguments `leading` and `middle` before `trailing`, so a second positional argument is now `leading`
 - `quchip.devices.base.BaseDevice.set_tunable_param()` removed: each tunable name is a `parameter()` field, so set it as an attribute or with `set_parameter_values()`
+- `quchip.devices.base.BaseDevice.set_parameter_value()` sets `parameter()` fields only, so a device that lists in `tunable_param_names` a name that is no field raises `TypeError` in `chip.with_params()`, in a `SpectrumSweep` over that name and in `fit_a_dress()`: define the name in the class body as `name: Scalar = parameter()`
 - `quchip.devices.base.energy_basis_dissipation()` removed: `dissipation()` of `quchip.devices.energy_basis.EnergyBasisRelaxation` builds the channels of `Fluxonium`, `ChargeBasisTransmon` and `EigenbasisDevice`
 - `quchip.devices.base.validate_relaxation()` removed
 - `quchip.engine.bands.decompose_two_body_canonical_bands()` removed
@@ -374,6 +375,13 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- A write of `coupling_channel` or `collapse_rate_threshold` on a
+  `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
+  checks of the constructor. Before, an `EigenbasisDevice` took any
+  `coupling_channel` and each device took a negative threshold.
+- A time coefficient leaves out of `to_dict()` a parameter defined with
+  `serialize=False`, as the devices, couplings, drives and envelopes do,
+  and loads it at its default.
 - `get_default_backend()` returns the shared QuTiP backend that
   `backend="qutip"` names. Before, the default was a second instance with its
   own operator cache. ([#258](https://github.com/quchip/quchip/pull/258))
