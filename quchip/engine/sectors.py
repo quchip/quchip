@@ -32,6 +32,7 @@ from quchip.engine.dressing import (
 )
 from quchip.declarative.dissipation import CollapseContribution
 from quchip.declarative.expr import materialize_expr
+from quchip.engine.basis import apply_local_maps
 from quchip.engine.assembly import (
     energy_operator,
     resolved_energy_interactions,
@@ -404,10 +405,7 @@ class SectorModel:
         transforms = [self.bases[device.label].energy_to_solver() for device in self.chip.devices]
         xp = concrete_array_module(vector, transforms)
         tensor = scatter(xp.zeros(dimension, dtype=complex), rows, vector).reshape(self.dims)
-        for axis, transform in enumerate(transforms):
-            if transform is not None:
-                tensor = xp.moveaxis(xp.tensordot(xp.asarray(transform), tensor, axes=([1], [axis])), 0, axis)
-        return tensor.reshape(-1)
+        return apply_local_maps(xp, tensor, transforms).reshape(-1)
 
     def labeled_subspace(self, labels: Sequence[tuple[int, ...]]) -> tuple[Any, Any, list[int], Any]:
         """Return the eigenpairs of the blocks that ``labels`` occupy and the labels' positions.

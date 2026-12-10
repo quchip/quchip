@@ -123,7 +123,7 @@ def test_product_operators_with_numbers_are_csr_and_traced_ones_are_jax() -> Non
 def test_canonical_round_trip_keeps_values_dims_and_layout(kernel: ArrayAlgebra, layout: str) -> None:
     """A canonical operator in each layout converts to a kernel operator and back with its values and dims."""
     banded = (np.diag(np.arange(1.0, 7.0)) + np.diag(np.arange(1.0, 5.0) * 1j, 2)).astype(complex)
-    common = {"dims": (2, 3), "basis": "fock", "subsystem_labels": ("0", "1")}
+    common = {"dims": (2, 3), "subsystem_labels": ("0", "1")}
     if layout == "dense":
         canonical = CanonicalOperator.from_dense(banded, **common)
     elif layout == "csr":

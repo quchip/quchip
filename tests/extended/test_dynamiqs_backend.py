@@ -53,7 +53,6 @@ def test_irregular_csr_uses_dense_when_dia_storage_would_be_larger(
         indptr=np.array([0, 4, 5, 6, 7]),
         shape=(4, 4),
         dims=(4,),
-        basis="fock",
         subsystem_labels=("q",),
     )
 
@@ -76,7 +75,6 @@ def test_prepare_windowed_scalar_modulation_supports_traced_stop_time() -> None:
     op = CanonicalOperator.from_dense(
         np.eye(2, dtype=complex),
         dims=(2,),
-        basis="fock",
         subsystem_labels=("q",),
     )
 
