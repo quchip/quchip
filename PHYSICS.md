@@ -275,7 +275,9 @@ H/h = f * n
 If you set `internal_quality_factor`, the resonator contributes unobserved
 photon loss with the device's own operator `a` and the rate
 `2π * f / Q_internal` in `1/ns`. Conversion to backend operators forms the Lindblad
-operator `sqrt(2π * f / Q_internal) * a`.
+operator `sqrt(2π * f / Q_internal) * a`. The 2π belongs to the definition of Q,
+`κ = ω/Q = 2π f/Q`, and is not the conversion from ordinary to angular units:
+`Q/(2π)` is the number of cycles at `f` per e-folding of the energy.
 
 ### 3.2.1 Other built-in models
 

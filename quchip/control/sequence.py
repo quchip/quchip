@@ -1,35 +1,8 @@
-"""Declarative pulse programming for a :class:`~quchip.chip.chip.Chip`.
+"""Pulse scheduling on a :class:`~quchip.chip.chip.Chip` through :class:`QuantumSequence`.
 
-:class:`QuantumSequence` is the user-facing scheduling API. It tracks
-per-endpoint timing cursors, per-device virtual-Z phase frames, and
-cross-device barriers, then builds classical :class:`~quchip.control.ops.DriveOp`
-and field :class:`~quchip.control.ops.CoherentOp` records from the schedule for
-the engine.
-
-Conventions
------------
-- Times are in ns. Frequencies are in GHz (ordinary, not angular).
-- Each carrier pulse follows the virtual-Z frame of one device, by default
-  the device that its line drives. Virtual-Z shifts accumulate into
-  later carrier pulses in that frame on any line, but not into baseband flux
-  pulses. This matches the lab-frame semantics of software-Z (McKay et al.,
-  PRA 96, 022330 (2017)).
-- All sweep axes stay JAX-traceable. Pulse parameters, delays, and envelope
-  fields go into ``SolveProblem`` without Python-side concretization.
-
-Examples
---------
->>> from quchip import (
-...     DuffingTransmon, ChargeDrive, Chip, QuantumSequence, Gaussian
-... )
->>> q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3)
->>> drive = ChargeDrive(target=q)
->>> chip = Chip([q])
->>> _ = chip.wire(drive)
->>> seq = QuantumSequence(chip)
->>> _ = seq.schedule(q, envelope=Gaussian(duration=20.0, amplitude=0.05), freq=chip.freq(q))
->>> seq.total_duration
-20.0
+Times are in ns and frequencies in ordinary GHz. Section 5.3 of ``PHYSICS.md``
+gives the virtual-Z frames: a shift applies to the later carrier pulses of the
+frame on any line, and not to baseband flux pulses.
 """
 
 from __future__ import annotations
