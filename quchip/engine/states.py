@@ -181,7 +181,7 @@ def label_state(chip: "Chip", spec: Any, result: Any, start: Any) -> State:
     state
         Native backend ket in the coordinates of the solve.
     """
-    from quchip.engine.assembly import _may_raise_ground
+    from quchip.engine.assembly import may_raise_ground
     from quchip.engine.frames import FrameMap
     from quchip.utils.constants import TWO_PI
 
@@ -193,7 +193,7 @@ def label_state(chip: "Chip", spec: Any, result: Any, start: Any) -> State:
     vector = None
     # A ground that no retained term can move is the bare vacuum, without an eigensystem. Every other label
     # takes its assigned eigenvector, because a residual test cannot prove an eigenstate near a degeneracy.
-    if any(levels) or space is not None or result.slh.has_network_hamiltonian or _may_raise_ground(
+    if any(levels) or space is not None or result.slh.has_network_hamiltonian or may_raise_ground(
             chip, result.approximation, result.bases):
         vector = targets.dressed(levels, space)
     if vector is None:

@@ -1264,7 +1264,7 @@ def resolved_energy_interactions(chip: "Chip", resolution: _SystemResolution, ap
         yield operator, support
 
 
-def _may_raise_ground(chip: "Chip", approximation: Approximation, bases: Mapping[str, BasisRecord]) -> bool:
+def may_raise_ground(chip: "Chip", approximation: Approximation, bases: Mapping[str, BasisRecord]) -> bool:
     """Return whether a retained interaction band can move the bare ground product.
 
     Band weights are energy-basis column minus row on each endpoint, so a band
