@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from typing import Any, Literal, TypeAlias
 
 import numpy as np
@@ -39,6 +39,11 @@ class CanonicalOperator:
     support: Any | None = None
 
     def __post_init__(self) -> None:
+        self._validate()
+        for name in ("values", "indices", "indptr", "offsets"):
+            object.__setattr__(self, name, capture_solve_input(getattr(self, name)))
+
+    def _validate(self) -> None:
         if self.shape[0] != self.shape[1]:
             raise ValueError(f"CanonicalOperator data must be square, got shape {self.shape}")
         expected_dim = 1
@@ -53,8 +58,14 @@ class CanonicalOperator:
         self._validate_payload()
         if self.support is not None and (self.layout != "dia" or self.support.shape != self.values.shape):
             raise ValueError("support belongs to a dia CanonicalOperator and has the shape of its values")
-        for name in ("values", "indices", "indptr", "offsets"):
-            object.__setattr__(self, name, capture_solve_input(getattr(self, name)))
+
+    def _sharing(self, **changes: Any) -> "CanonicalOperator":
+        """Return a validated copy with ``changes`` that shares every other buffer, which this operator owns."""
+        shared = object.__new__(type(self))
+        for item in fields(self):
+            object.__setattr__(shared, item.name, changes.get(item.name, getattr(self, item.name)))
+        shared._validate()
+        return shared
 
     def _validate_payload(self) -> None:
         if self.layout == "dense":
@@ -174,21 +185,22 @@ class CanonicalOperator:
         subsystem_labels: tuple[str, ...] | None = None,
         tag: str | None = None,
     ) -> "CanonicalOperator":
-        """Return a metadata-adjusted copy with unchanged values."""
-        return replace(
-            self,
+        """Return a metadata-adjusted copy that shares the values."""
+        return self._sharing(
             dims=self.dims if dims is None else dims,
             subsystem_labels=self.subsystem_labels if subsystem_labels is None else subsystem_labels,
             tag=self.tag if tag is None else tag,
         )
 
     def scaled(self, factor: Any, *, tag: str | None = None) -> "CanonicalOperator":
-        """Return a scalar multiple without changing the operator layout."""
-        return replace(
-            self,
-            values=self.values * factor,
-            tag=self.tag if tag is None else tag,
-        )
+        """Return a scalar multiple in the same layout, which shares the sparse structure."""
+        values = self.values * factor
+        if type(values) is np.ndarray and values.base is None:
+            # The product is a new array that nothing else holds, so it needs no copy.
+            values.flags.writeable = False
+        else:
+            values = capture_solve_input(values)
+        return self._sharing(values=values, tag=self.tag if tag is None else tag)
 
     def _csr_rows(self, xp: Any) -> Any:
         """Expand row pointers while keeping the nonzero count static under JAX."""
