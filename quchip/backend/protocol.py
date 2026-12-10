@@ -4,20 +4,8 @@ quchip keeps the *physics description* separate from the *solver conversion*.
 The engine (``quchip.engine``) emits structured IR (``EngineResult``,
 ``SolveProblem`` and ``SolveBatch``). This IR carries ordinary-GHz frequencies
 and backend-free operator matrices (``CanonicalOperator``), which each backend
-translates into the native form best suited to its solver. This module sets
-only the rules that every backend follows (see :class:`Backend`), not the storage.
-
-Unit convention
----------------
-All frequencies that cross the backend boundary are ordinary (not angular)
-GHz, with time in ns. The single ``2π`` conversion occurs at the engine
-boundary (``assembly.py``), and backends never rescale.
-
-Aliases
--------
-``Operator`` and ``State`` are both ``typing.Any``. Concrete backends bind
-them to their native type: ``qutip.Qobj`` for :class:`QuTiPBackend`,
-``dynamiqs.QArray`` for :class:`DynamiqsBackend`.
+translates into the native form best suited to its solver. The single ``2π``
+conversion occurs at the engine boundary, and backends never rescale.
 
 References
 ----------
