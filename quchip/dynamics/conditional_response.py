@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from quchip.engine.assembly import angular
 from quchip.engine.ir import LinearResponseProblem
 from quchip.dynamics.problems import CoherenceResponseProblem
 from quchip.engine.linear_response import (
     UnsupportedLinearModel, _build_vacuum_response_problem, reference_transfers, sector_response_model,
 )
-from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import contains_tracer, select_array_module, squared_magnitude
 
 
@@ -68,7 +68,7 @@ def build_conditional_response(
     block_entries += sum(sizes[n] * sizes[n - 1] for n in range(1, len(sizes))) * (channel_count + len(labels))
     require_memory(dense_bytes(block_entries, copies=2), task="Conditional VNA sector operators",
                    remedy="Reduce the model or its local level counts.")
-    hamiltonians = tuple(TWO_PI * (xp.asarray(sectors.hamiltonian(n)) - energy * xp.eye(size))
+    hamiltonians = tuple(angular(xp.asarray(sectors.hamiltonian(n)) - energy * xp.eye(size))
                          for n, size in enumerate(sizes))
     count = len(model.channels)
     lowering = (xp.zeros((count, 0, sizes[0]), dtype=complex),) + tuple(
