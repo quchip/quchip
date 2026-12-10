@@ -26,7 +26,7 @@ from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar, selec
 from quchip.utils.labeling import resolve_label
 
 if TYPE_CHECKING:
-    from quchip.chip.port_network import SLHComponent, TerminalKey
+    from quchip.chip.port_network import PortNetwork, SLHComponent, TerminalKey
     from quchip.engine.ir import ResolvedSLH
 
 
@@ -75,13 +75,15 @@ class _AffineField:
     support: list[bool]
 
 
-def resolve(
-    self, base: "ResolvedSLH", *, _compiled: CompiledNetwork | None = None, _generated: Any = None,
+def composed_slh(
+    network: PortNetwork, base: "ResolvedSLH", *, _compiled: CompiledNetwork | None = None, _generated: Any = None,
 ) -> "ResolvedSLH":
-    """Compose this boundary onto an input-free SLH value.
+    """Return a port network composed onto an input-free SLH value.
 
     Parameters
     ----------
+    network : PortNetwork
+        Network to compose.
     base : ResolvedSLH
         Resolved quantum-port channels to compose with the network.
     """
@@ -93,17 +95,17 @@ def resolve(
         StaticTerm,
     )
 
-    if not self._ports:
+    if not network._ports:
         raise ValueError("PortNetwork requires at least one quantum coupling port.")
     port_channels = {channel.collapse.label: channel for channel in base.external_channels}
-    expected = [port.label for port in self._ports]
+    expected = [port.label for port in network._ports]
     assert set(port_channels) == set(expected) and len(port_channels) == len(expected)
 
-    compiled = _compile(self) if _compiled is None else _compiled
+    compiled = compiled_network(network) if _compiled is None else _compiled
     operators = {label: port_channels[label].coupling for label in expected}
-    port_devices = {port.label: tuple(resolve_label(target) for target in port._targets) for port in self._ports}
+    port_devices = {port.label: tuple(resolve_label(target) for target in port._targets) for port in network._ports}
     channels: list[SLHChannel] = []
-    for entry, field_channel in zip(compiled.channels, _field_channels(self, compiled), strict=True):
+    for entry, field_channel in zip(compiled.channels, field_channels(network, compiled), strict=True):
         exposure, mapping = entry.exposure, entry.coupling
         input_occupation = field_channel.input_occupation
         frame_frequency = _common_frame_frequency(
@@ -145,7 +147,7 @@ def resolve(
 
     # A compact caller supplies the generated Hamiltonian, formed on each pair's joint support before
     # projection, because composing projected ports drops exchanges through labels outside its space.
-    generated = _materialize_generated_hamiltonian(self, compiled.generated_pairs, operators, _generated)
+    generated = generated_hamiltonian(network, compiled.generated_pairs, operators, _generated)
     static_terms = base.H.static_terms
     if generated is not None:
         static_terms = (*static_terms, StaticTerm(operator=generated, origin="network"))
@@ -169,14 +171,14 @@ def resolve(
     )
 
 
-def _field_channels(self, compiled: CompiledNetwork) -> tuple[FieldChannel, ...]:
+def field_channels(network: PortNetwork, compiled: CompiledNetwork) -> tuple[FieldChannel, ...]:
     """Resolve source states once for both operator and compact mode solvers."""
     xp = select_array_module(contains_tracer(compiled.scattering))
     scattering = xp.asarray(compiled.scattering)
     fields = []
     for index, entry in enumerate(compiled.channels):
         exposure = entry.exposure
-        occupation = (thermal_occupation_value(self._components[exposure._input_key[0]]._parameters)
+        occupation = (thermal_occupation_value(network._components[exposure._input_key[0]]._parameters)
                       if exposure._hidden else None)
         inbound = entry.reference.inbound
         if has_colored_noise(inbound):
@@ -195,8 +197,8 @@ def _field_channels(self, compiled: CompiledNetwork) -> tuple[FieldChannel, ...]
     return tuple(fields)
 
 
-def dynamical_supports(
-    self, chip: Any, *, _compiled: CompiledNetwork | None = None,
+def cascade_supports(
+    network: PortNetwork, chip: Any, *, _compiled: CompiledNetwork | None = None,
 ) -> tuple[tuple[str, ...], ...]:
     """Return device groups coupled by cascade-generated Hamiltonian terms.
 
@@ -207,15 +209,17 @@ def dynamical_supports(
 
     Parameters
     ----------
+    network : PortNetwork
+        Network whose cascade pairs are read.
     chip : Chip
         Chip used to resolve port target supports.
     """
     supports = {
         port.label: port.resolve_targets(chip)
-        for port in self._ports
+        for port in network._ports
     }
     groups: list[tuple[str, ...]] = []
-    compiled = _compile(self) if _compiled is None else _compiled
+    compiled = compiled_network(network) if _compiled is None else _compiled
     for downstream, upstream, _coefficient in _active_pairs(compiled.generated_pairs):
         touched = set(supports[downstream] + supports[upstream])
         members = tuple(device.label for device in chip.devices if device.label in touched)
@@ -225,7 +229,7 @@ def dynamical_supports(
 
 
 def fed_ports(
-    self, chip: Any, exposure: str, *, _compiled: CompiledNetwork | None = None,
+    network: PortNetwork, chip: Any, exposure: str, *, _compiled: CompiledNetwork | None = None,
 ) -> list[tuple[Any, Any]]:
     """Return ``(port, coefficient)`` pairs reached from ``exposure``.
 
@@ -235,12 +239,14 @@ def fed_ports(
 
     Parameters
     ----------
+    network : PortNetwork
+        Network that carries the input.
     chip : Chip
         Chip used to resolve the network boundary.
     exposure : str
         External input reference-plane label.
     """
-    compiled = _compile(self) if _compiled is None else _compiled
+    compiled = compiled_network(network) if _compiled is None else _compiled
     labels = [item.exposure.label for item in compiled.channels]
     if exposure not in labels:
         raise ValueError(f"Unknown resolved port {exposure!r}.")
@@ -256,7 +262,7 @@ def fed_ports(
     return fed
 
 
-def _responses_by_output(self, *, recorded: bool = False) -> dict[str, tuple[str, ...]]:
+def responses_by_output(network: PortNetwork, *, recorded: bool = False) -> dict[str, tuple[str, ...]]:
     """Return the retained mode responses whose ports emit into each output channel.
 
     The keys are the exposure labels of the affected channels. A channel
@@ -265,15 +271,15 @@ def _responses_by_output(self, *, recorded: bool = False) -> dict[str, tuple[str
     records, whose kept response its Markov field lacks.
     """
     owners: dict[str, set[str]] = {}
-    for mode in self._mode_responses:
+    for mode in network._mode_responses:
         for label in mode.ports:
             owners.setdefault(label, set()).add(mode.label)
-    for port in self._ports if recorded else ():
+    for port in network._ports if recorded else ():
         if port._omitted_responses:
             owners.setdefault(port.label, set()).update(port._omitted_responses)
     if not owners:
         return {}
-    compiled = _compile(self)
+    compiled = compiled_network(network)
     reached: dict[str, tuple[str, ...]] = {}
     for channel in compiled.channels:
         labels = sorted({label for source in _active_mapping_sources(channel.coupling)
@@ -294,19 +300,19 @@ def _active_pairs(
     )
 
 
-def _active_generated_pairs(self) -> tuple[tuple[str, str, Any], ...]:
+def active_generated_pairs(network: PortNetwork) -> tuple[tuple[str, str, Any], ...]:
     """Return quantum-port pairs that generate a series Hamiltonian."""
-    return _active_pairs(_compile(self).generated_pairs)
+    return _active_pairs(compiled_network(network).generated_pairs)
 
 
-def _line_exposure(self, port_label: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+def line_exposure(network: PortNetwork, port_label: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     """Return the plane and the ports upstream and downstream of a port.
 
     The port must couple to one visible channel without channel mixing.
     Every other port on that channel must pass it strictly in series.
     Generated pairs determine the order without reading their coefficients.
     """
-    compiled = _compile(self)
+    compiled = compiled_network(network)
     rows = [index for index, channel in enumerate(compiled.channels)
             if port_label in _active_mapping_sources(channel.coupling)]
     support = np.asarray(compiled.support, dtype=bool)
@@ -340,25 +346,25 @@ def _line_exposure(self, port_label: str) -> tuple[str, tuple[str, ...], tuple[s
     )
 
 
-def _compile(
-    self, *, _embedded: Mapping[TerminalKey, ReferenceElement] | None = None,
+def compiled_network(
+    network: PortNetwork, *, _embedded: Mapping[TerminalKey, ReferenceElement] | None = None,
     _retained: Mapping[str, ReferencePlane] | None = None,
 ) -> CompiledNetwork:
-    exposures = self._effective_exposures()
+    exposures = network._effective_exposures()
     traversals: set[TerminalKey] = set()
-    peeled = [self._peel(exposure, traversals=traversals) for exposure in exposures]
+    peeled = [network._peel(exposure, traversals=traversals) for exposure in exposures]
     planes = [(_retained or {}).get(exposure.label, plane)
               for exposure, (_, _, plane) in zip(exposures, peeled, strict=True)]
     def active_sides(label: str) -> tuple[str, ...]:
         return tuple(side for side in ("1", "2") if (label, side) in traversals
-                     or (label, side) in self._used_outputs
-                     or (label, "2" if side == "1" else "1") in self._connections)
+                     or (label, side) in network._used_outputs
+                     or (label, "2" if side == "1" else "1") in network._connections)
 
-    unused = [label for label in self._components if self._is_reference(label) and not active_sides(label)]
+    unused = [label for label in network._components if network._is_reference(label) and not active_sides(label)]
     if unused:
         raise ValueError(f"Reference components {unused} must connect to an exposed run "
                          "or downstream output graph.")
-    internal = [label for label in self._components if self._is_reference(label)
+    internal = [label for label in network._components if network._is_reference(label)
                 and any((label, side) not in traversals for side in active_sides(label))]
     if internal:
         if _embedded is not None:
@@ -366,20 +372,20 @@ def _compile(
         # A component can have an exposed inbound leg and a branched outbound
         # leg. Preserve each traversal separately when forming the unitary core.
         from copy import copy
-        bypassed = copy(self)
-        bypassed._components = dict(self._components)
+        bypassed = copy(network)
+        bypassed._components = dict(network._components)
         embedded: dict[TerminalKey, ReferenceElement] = {}
         for label in internal:
-            component = self._components[label]
+            component = network._components[label]
             sides = active_sides(label)
             for side in sides:
                 if ((label, side) in traversals
                         or (component._kind in {"amplifier", "mode_transmission"} and side == "1")):
                     continue
                 if component._kind in {"isolator", "attenuator"}:
-                    element = self._reference_element(label, output_side=side)
+                    element = network._reference_element(label, output_side=side)
                 else:
-                    element = self._reference_element(label)
+                    element = network._reference_element(label)
                 embedded[(label, side)] = element
             bypassed._components[label] = replace(
                 component, _kind="through", _parameters={}, _transfer=None,
@@ -387,14 +393,14 @@ def _compile(
                 scattering=np.eye(len(sides), dtype=complex), _row_inputs=tuple((i,) for i in range(len(sides))),
                 _local_ports=(None,)*len(sides), _hidden_pairs=(), sides=())
         retained = {exposure.label: plane for exposure, plane in zip(exposures, planes, strict=True)}
-        return _compile(bypassed, _embedded=embedded, _retained=retained)
-    core = [component for component in self.components if not self._is_reference(component.label)]
+        return compiled_network(bypassed, _embedded=embedded, _retained=retained)
+    core = [component for component in network.components if not network._is_reference(component.label)]
     covered_inputs = {boundary_input for boundary_input, _, _ in peeled}
     covered_outputs = {boundary_output for _, boundary_output, _ in peeled}
     all_inputs = {(component.label, name) for component in core for name in component.input_names}
     all_outputs = {(component.label, name) for component in core for name in component.output_names}
-    free_inputs = all_inputs - set(self._connections) - covered_inputs
-    free_outputs = all_outputs - set(self._used_outputs) - covered_outputs
+    free_inputs = all_inputs - set(network._connections) - covered_inputs
+    free_outputs = all_outputs - set(network._used_outputs) - covered_outputs
     if free_inputs or free_outputs:
         raise ValueError(
             (f"Reference components {list(_embedded)} must be outside a feedback loop with all terminals covered. "
@@ -417,7 +423,7 @@ def _compile(
         for component in core
         for row, name in enumerate(component.output_names)
     }
-    matrices = {component.label: _component_matrix(self, component) for component in core}
+    matrices = {component.label: _component_matrix(network, component) for component in core}
 
     def _feeders(terminal: TerminalKey) -> list[_Feeder]:
         """Return ``(coefficient, boundary_input, upstream_output)`` per structurally fed column."""
@@ -432,7 +438,7 @@ def _compile(
             if key in input_fields:
                 result.append((coefficient, key, None))
             else:
-                result.append((coefficient, None, self._connections[key]))
+                result.append((coefficient, None, network._connections[key]))
         return result
 
     feeds = {terminal: _feeders(terminal) for terminal in nodes}
@@ -442,9 +448,9 @@ def _compile(
         cyclic = len(members) > 1 or any(up == members[0] for _, _, up in feeds[members[0]])
         groups.append((members, cyclic))
         if cyclic:
-            solved = _solve_loop(self, members, nodes, feeds, input_fields, output_fields, size)
+            solved = _solve_loop(network, members, nodes, feeds, input_fields, output_fields, size)
         else:
-            solved = {members[0]: _propagate(self, members[0], nodes, feeds, input_fields, output_fields, size)}
+            solved = {members[0]: _propagate(network, members[0], nodes, feeds, input_fields, output_fields, size)}
         for terminal, solved_field in solved.items():
             component, row = nodes[terminal]
             local_port = component._local_ports[row]
@@ -466,7 +472,7 @@ def _compile(
     coupling_maps = [row.coupling for row in rows]
 
     external_count = sum(not exposure._hidden for exposure in exposures)
-    boundary = _boundary_scattering(self, tuple(exposure.label for exposure in exposures[:external_count]))
+    boundary = _boundary_scattering(network, tuple(exposure.label for exposure in exposures[:external_count]))
     if boundary is not None:
         boundary_xp = select_array_module(contains_tracer((scattering, boundary)))
         boundary = boundary_xp.asarray(boundary, dtype=complex)
@@ -562,7 +568,7 @@ def _incoming(
 
 
 def _propagate(
-    self,
+    network: PortNetwork,
     terminal: TerminalKey,
     nodes: Mapping[TerminalKey, tuple[SLHComponent, int]],
     feeds: Mapping[TerminalKey, list[_Feeder]],
@@ -589,7 +595,7 @@ def _propagate(
 
 
 def _solve_loop(
-    self,
+    network: PortNetwork,
     members: list[TerminalKey],
     nodes: Mapping[TerminalKey, tuple[SLHComponent, int]],
     feeds: Mapping[TerminalKey, list[_Feeder]],
@@ -656,8 +662,8 @@ def _solve_loop(
     return fields
 
 
-def _boundary_scattering(self, labels: tuple[str, ...]) -> Any | None:
-    authored = self._authored_scattering
+def _boundary_scattering(network: PortNetwork, labels: tuple[str, ...]) -> Any | None:
+    authored = network._authored_scattering
     if authored is None:
         return None
     if callable(authored):
@@ -767,8 +773,8 @@ def _materialize_coupling(
     )
 
 
-def _materialize_generated_hamiltonian(
-    self,
+def generated_hamiltonian(
+    network: PortNetwork,
     pairs: Sequence[tuple[str, str, Any]],
     operators: dict[str, Any],
     values: Any = None,
@@ -799,18 +805,18 @@ def _materialize_generated_hamiltonian(
             dims=first.dims,
             basis=first.basis,
             subsystem_labels=first.subsystem_labels,
-            tag=f"slh-network:{self.label}",
+            tag=f"slh-network:{network.label}",
         )
     return CanonicalOperator.from_dense(
         values,
         dims=first.dims,
         basis=first.basis,
         subsystem_labels=first.subsystem_labels,
-        tag=f"slh-network:{self.label}",
+        tag=f"slh-network:{network.label}",
     )
 
 
-def _component_matrix(self, component: SLHComponent) -> Any:
+def _component_matrix(network: PortNetwork, component: SLHComponent) -> Any:
     kind = component._kind
     parameters = component._parameters
     if kind == "phase_shift":
@@ -818,9 +824,9 @@ def _component_matrix(self, component: SLHComponent) -> Any:
         xp = select_array_module(contains_tracer(phase))
         matrix = xp.asarray([[xp.exp(1j * xp.asarray(phase))]])
     elif kind == "beam_splitter":
-        matrix = self._transmission_matrix(parameters["eta"])
+        matrix = network._transmission_matrix(parameters["eta"])
     elif kind == "attenuator":
-        matrix = self._attenuator_matrix(attenuation_value(parameters))
+        matrix = network._attenuator_matrix(attenuation_value(parameters))
     else:
         matrix = component.scattering
     xp = select_array_module(contains_tracer(matrix))

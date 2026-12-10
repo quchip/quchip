@@ -17,7 +17,7 @@ from quchip.devices.base import BaseDevice
 from quchip.devices.spaces import FockSpace
 from quchip.engine.assembly import _apply_2pi_scalar
 from quchip.engine.ir import LinearResponseProblem
-from quchip.engine.network import _compile, _field_channels
+from quchip.engine.network import compiled_network, field_channels
 from quchip.engine.output_network import pad_mixing
 from quchip.engine.reference import ReferencePlane, cw_transfer
 from quchip.utils.constants import TWO_PI
@@ -427,7 +427,7 @@ def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorRe
         raise UnsupportedLinearModel("An output network mixes the outputs.")
     if network is not None and any(
             field.input_occupation is not None and maybe_concrete_scalar(field.input_occupation) != 0.0
-            for field in _field_channels(network, compiled)):
+            for field in field_channels(network, compiled)):
         raise UnsupportedLinearModel("An input carries thermal noise.")
     if entries:
         ports = sectors.port_couplings()
@@ -497,7 +497,7 @@ def _build_linear_response_problem(
     for port in network.ports:
         raw_ports[port.label] = _port_coupling_vector(port, chip, mode_index, backend)
 
-    compiled = _compile(network)
+    compiled = compiled_network(network)
     if compiled.output_network is not None:
         raise UnsupportedLinearModel
     exposure_couplings = xp.stack(
@@ -553,7 +553,7 @@ def _build_linear_response_problem(
         plane_indices=plane_indices,
         inbound_transfer=inbound_transfer,
         outbound_transfer=outbound_transfer,
-        field_channels=_field_channels(network, compiled),
+        field_channels=field_channels(network, compiled),
     )
 
 
