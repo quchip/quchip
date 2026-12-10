@@ -27,7 +27,6 @@ from quchip.engine.linear_response import UnsupportedLinearModel, sector_respons
 from quchip.engine.reference import FieldChannel, cw_transfer
 from quchip.engine.excitation import sector_levels, sector_size
 from quchip.engine.sectors import level_pairs
-from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.memory import dense_bytes, fits_memory
 
@@ -99,7 +98,7 @@ class SectorProbeModel:
         if cutoff in self._operators:
             return self._operators[cutoff]
         from quchip.engine.observables import prepare_local_op
-        from quchip.engine.assembly import energy_operator
+        from quchip.engine.assembly import angular, energy_operator
 
         sectors, levels = self.sectors, self._levels(cutoff)
         size = len(levels)
@@ -120,7 +119,7 @@ class SectorProbeModel:
             local = [energy_operator(prepare_local_op(device, spec, sectors.bases[label], backend), (label,),
                                       sectors.bases, backend) for spec in ("a", "n")]
             modes.append(tuple(self._sparse(levels, matrix, (index,)) for matrix in local))
-        self._operators[cutoff] = (TWO_PI * hamiltonian.tocsr(), channels, tuple(modes))
+        self._operators[cutoff] = (angular(hamiltonian.tocsr()), channels, tuple(modes))
         return self._operators[cutoff]
 
     def generator(self, cutoff: int) -> Any:

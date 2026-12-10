@@ -234,7 +234,7 @@ def _template(slh: ResolvedSLH) -> CanonicalOperator:
 
 def _require_common_space(*systems: ResolvedSLH) -> None:
     layouts = {
-        (template.shape, template.dims, template.basis, template.subsystem_labels)
+        (template.shape, template.dims, template.subsystem_labels)
         for template in (_template(system) for system in systems)
     }
     if len(layouts) != 1:
@@ -292,7 +292,7 @@ def _correction_term(cross: Any, template: CanonicalOperator, xp: Any, *, tag: s
     if not contains_tracer(values) and np.allclose(np.asarray(values), 0.0):
         return None
     operator = CanonicalOperator.from_dense(
-        values, dims=template.dims, basis=template.basis, subsystem_labels=template.subsystem_labels, tag=tag
+        values, dims=template.dims, subsystem_labels=template.subsystem_labels, tag=tag
     )
     return StaticTerm(operator=operator, origin="network", metadata={"operation": tag})
 
@@ -309,7 +309,6 @@ def _channel(source: SLHChannel, values: Any, template: CanonicalOperator, *, re
     coupling = CanonicalOperator.from_dense(
         values,
         dims=template.dims,
-        basis=template.basis,
         subsystem_labels=template.subsystem_labels,
         tag=f"slh:{source.key}",
     )

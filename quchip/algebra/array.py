@@ -513,10 +513,10 @@ class ArrayAlgebra(OperatorAlgebra):
                 csr = csr.copy()
                 csr.sum_duplicates()
             return CanonicalOperator.from_csr(
-                csr.data, csr.indices, csr.indptr, shape=native.shape, dims=native.dims, basis="fock",
+                csr.data, csr.indices, csr.indptr, shape=native.shape, dims=native.dims,
                 subsystem_labels=labels,
             )
-        return CanonicalOperator.from_dense(data, dims=native.dims, basis="fock", subsystem_labels=labels)
+        return CanonicalOperator.from_dense(data, dims=native.dims, subsystem_labels=labels)
 
     def from_canonical_operator(self, canonical: CanonicalOperator) -> Operator:
         dims = tuple(canonical.dims)

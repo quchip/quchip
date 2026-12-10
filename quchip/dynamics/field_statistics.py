@@ -12,7 +12,7 @@ from quchip.engine.reference import (
 
 def canonical(values: Any, template: CanonicalOperator, *, tag: str) -> CanonicalOperator:
     """Keep the resolved operator's physical basis for a regression source."""
-    return CanonicalOperator.from_dense(values, dims=template.dims, basis=template.basis,
+    return CanonicalOperator.from_dense(values, dims=template.dims,
                                        subsystem_labels=template.subsystem_labels, tag=tag)
 
 

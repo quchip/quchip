@@ -41,7 +41,7 @@ def _problem(backend, amplitude=5.0, width=0.1, start=150.17):
         Window,
     )
     operator = CanonicalOperator.from_dense(np.array([[0, 1], [1, 0]], dtype=complex),
-                                           dims=(2,), basis="fock", subsystem_labels=("q",))
+                                           dims=(2,), subsystem_labels=("q",))
     signal = Shift(Window(Constant(amplitude), start=0.0, stop=width), delta_t=start)
     engine = EngineResult(slh=ResolvedSLH.from_terms(static_terms=(), collapse_terms=(), dynamic_terms=(
         DynamicTerm(operator=operator, time_dependence=ScalarModulation(signal), origin="drive"),
@@ -164,7 +164,7 @@ def test_native_batch_can_mix_absent_and_dense_static_terms():
     first = _problem(backend)
     detuning = 0.3
     operator = CanonicalOperator.from_dense(np.diag([0.0, detuning]).astype(complex),
-                                           dims=(2,), basis="fock", subsystem_labels=("q",))
+                                           dims=(2,), subsystem_labels=("q",))
     second = replace(first, engine_result=replace(first.engine_result, slh=ResolvedSLH.from_terms(
         static_terms=(StaticTerm(operator=operator, coefficient=1.0),),
         dynamic_terms=first.engine_result.dynamic_terms, collapse_terms=(),

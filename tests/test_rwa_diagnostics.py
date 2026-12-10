@@ -231,7 +231,7 @@ def test_zero_entries_at_resonance_do_not_produce_nan_or_false_warnings():
 
     def diagnostics(value):
         operator = CanonicalOperator.from_dense(
-            jnp.zeros((4, 4)).at[1, 2].set(value), dims=(2, 2), basis="fock", subsystem_labels=("a", "b"),
+            jnp.zeros((4, 4)).at[1, 2].set(value), dims=(2, 2), subsystem_labels=("a", "b"),
         )
         return _band_diagnostics(*canonical_to_coo(operator), (2, 2), (jnp.array([0, 5]), jnp.array([0, 5])))
 
