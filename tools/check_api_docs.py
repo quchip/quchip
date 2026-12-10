@@ -66,7 +66,6 @@ LINKED_NAMES = (
     "quchip.backend.containers.SolverResult",
     "quchip.backend.protocol.Backend",
     "quchip.chip.effective.OperatorProjection",
-    "quchip.chip.states.normalize_device_state_mapping",
     "quchip.control.batch.axis_metadata",
     "quchip.control.field.ControlEndpoint",
     "quchip.control.ops.CoherentOp",
