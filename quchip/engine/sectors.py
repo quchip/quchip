@@ -85,18 +85,8 @@ def level_pairs(dims: Sequence[int], support: tuple[int, ...], row_levels: np.nd
                  column_levels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Return the rows and columns that an operator on ``support`` connects.
 
-    Two product states connect when their levels agree outside the support.
-    The result holds the rows, the columns, and the matching row and column
-    indices of the local matrix. An empty support denotes the whole chip.
-
-    Parameters
-    ----------
-    dims : sequence of int
-        Dimension of each device.
-    support : tuple[int, ...]
-        Device indices of the operator in tensor order.
-    row_levels, column_levels : numpy.ndarray
-        Level index of each device for every row state and every column state.
+    The result holds the rows, the columns, and the matching row and column indices of the local
+    matrix. An empty support denotes the whole chip.
     """
     if len(row_levels) == 0 or len(column_levels) == 0:
         empty = np.zeros(0, dtype=np.int64)

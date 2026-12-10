@@ -683,13 +683,7 @@ def _resolve_callable_arguments(
 
 
 def walk_expr(expr: PhysicsExpr) -> Iterator[PhysicsExpr]:
-    """Yield an expression tree in preorder.
-
-    Parameters
-    ----------
-    expr : PhysicsExpr
-        Root of the tree.
-    """
+    """Yield an expression tree in preorder."""
     yield expr
     for arg in expr.args:
         if isinstance(arg, PhysicsExpr):
@@ -767,15 +761,7 @@ def scalar_signal_program(expr: PhysicsExpr) -> Any:
 
 
 def bound_values(expr: PhysicsExpr, bindings: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Return the parameter values bound in an expression tree, updated with ``bindings``.
-
-    Parameters
-    ----------
-    expr : PhysicsExpr
-        Expression to read.
-    bindings : mapping or None, default=None
-        Values that replace or extend the bound ones, by parameter path.
-    """
+    """Return the parameter values bound in an expression tree, updated with ``bindings``."""
     values: dict[str, Any] = {}
     for node in walk_expr(expr):
         values.update(node._bindings)
@@ -831,11 +817,6 @@ def authored_entry_support(expr: Any) -> np.ndarray | None:
     """Return a bound on the nonzero entries of the operator algebra as defined, or ``None``.
 
     Scalar coefficients do not change the bound, so it also holds for traced values.
-
-    Parameters
-    ----------
-    expr : expression or array_like
-        Operator expression or matrix.
     """
     import jax
 

@@ -74,23 +74,7 @@ def _masked_connection(values: Any, vectors: Any, dmatrix: Any, energies: Any, c
 def differentiable_eigenvector(matrix: Any, energy: Any, values: Any, vectors: Any, vector: Any) -> Any:
     """Return ``vector``, the eigenvector of ``matrix`` at ``energy`` in ``(values, vectors)``.
 
-    The derivative applies the masked rule of :func:`_differentiable_eigenpairs`
-    to this column and depends on ``dH`` alone. It reuses the forward
-    eigensystem, so unrelated eigenvalue ties leave the derivative finite
-    instead of invoking JAX's full ``eigh`` derivative.
-
-    Parameters
-    ----------
-    matrix : array_like
-        Hermitian matrix.
-    energy : scalar
-        Eigenvalue of ``vector``.
-    values : array_like
-        Eigenvalues of ``matrix``.
-    vectors : array_like
-        Eigenvectors of ``matrix``, as columns.
-    vector : array_like
-        Eigenvector to return.
+    The derivative depends on ``dH`` alone, and unrelated eigenvalue ties leave it finite.
     """
     del matrix, energy, values, vectors
     return vector
@@ -104,21 +88,7 @@ def _eigenvector_jvp(primals: tuple[Any, ...], tangents: tuple[Any, ...]) -> tup
 
 
 def lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
-    """Return the lowest ``levels`` eigenpairs without staging a constant matrix.
-
-    A traced matrix uses :func:`_differentiable_eigenpairs`, which supports
-    forward- and reverse-mode differentiation through device parameters. A
-    constant matrix is solved and returned with NumPy, so it is never staged
-    inside ``jit`` and compiles no device program. A custom-derivative call
-    would always be staged.
-
-    Parameters
-    ----------
-    matrix : array_like
-        Hermitian matrix.
-    levels : int
-        Number of eigenpairs to keep.
-    """
+    """Return the lowest ``levels`` eigenpairs without staging a constant matrix."""
     if contains_tracer(matrix):
         values, vectors = _differentiable_eigenpairs(matrix, levels)
         xp: Any = jnp

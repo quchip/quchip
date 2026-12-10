@@ -16,13 +16,7 @@ from quchip.utils.labeling import resolve_label
 
 
 class LazyDiagnostics(Mapping[str, Any]):
-    """Read-only diagnostic values with explicitly deferred calculations.
-
-    Parameters
-    ----------
-    values : mapping
-        Diagnostic values by name. A callable value is computed on each read.
-    """
+    """Read-only diagnostic values with explicitly deferred calculations."""
 
     def __init__(self, values: Mapping[str, Any]):
         self._values = MappingProxyType(dict(values))

@@ -136,15 +136,7 @@ class _SystemResolution:
 
 
 def support_semantic_transform(labels: Sequence[str], bases: Mapping[str, BasisRecord]) -> Any | None:
-    """Return the energy-to-solver map of the devices ``labels`` in tensor order, or None for the identity.
-
-    Parameters
-    ----------
-    labels : sequence of str
-        Device labels in tensor order.
-    bases : mapping
-        Resolved basis record of each device, by label.
-    """
+    """Return the energy-to-solver map of the devices ``labels`` in tensor order, or None for the identity."""
     transforms = [bases[label].energy_to_solver() for label in labels]
     if all(transform is None for transform in transforms):
         return None
@@ -154,15 +146,7 @@ def support_semantic_transform(labels: Sequence[str], bases: Mapping[str, BasisR
 
 
 def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
-    """Resolve each device's local basis and Hamiltonian, and the chip's retained space and port network.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip to resolve.
-    backend : OperatorAlgebra
-        Backend that builds the local operators.
-    """
+    """Resolve each device's local basis and Hamiltonian, and the chip's retained space and port network."""
     bases: dict[str, BasisRecord] = {}
     hamiltonians: list[Operator] = []
     dims: list[int] = []
@@ -220,20 +204,7 @@ def prepare_engine_assembly(
     *,
     resolution: _SystemResolution | None = None,
 ) -> tuple[_SystemResolution, ResolvedFrame]:
-    """Resolve local bases once, then use that static resolution to resolve the frame.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip to resolve.
-    frame_spec : FrameSpec
-        Frame as the chip or the call defines it.
-    approximation : Approximation or None, default=None
-        Approximation of the solve, or ``None`` for the chip's own.
-    resolution : object or None, default=None
-        Result of an earlier :func:`resolve_system` call on the same chip, or ``None`` to resolve
-        the chip here.
-    """
+    """Resolve local bases once, then use that static resolution to resolve the frame."""
     from quchip.engine.frames import resolve_frame, resolve_reference_frequencies
 
     resolution = resolve_system(chip, chip.backend) if resolution is None else resolution
@@ -283,26 +254,7 @@ def project_on_support(
 ) -> Operator:
     """Build and project a local operator into the resolved support basis.
 
-    An empty ``support`` means the operator spans the full chip as defined. A
-    multi-device operator that is a sum of scalar-weighted single-device
-    products projects factor by factor (see :func:`_project_products`) when
-    that route needs less memory than the dense projection. Any other
-    multi-device operator is projected on its dense native product space.
-    Each route raises :class:`MemoryError` before an estimated peak that
-    cannot fit (see :func:`_projection_peaks`).
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip that holds the devices.
-    operator : expression or backend operator
-        Local operator as its component defines it.
-    support : tuple[int, ...]
-        Device indices in the operator's tensor order. An empty support denotes the whole chip.
-    bases : mapping
-        Resolved basis record of each device, by label.
-    backend : OperatorAlgebra
-        Backend that builds and projects the operator.
+    An empty ``support`` denotes the whole chip.
     """
     if len(support) == 1:
         local = materialize_expr(operator, backend, local_bases=bases)
@@ -1145,15 +1097,7 @@ def _authored_interaction(coupling: Any, backend: OperatorAlgebra) -> Any:
 
 
 def interaction_contributions(chip: "Chip", effective_terms: Sequence[EffectiveTerms] | None = None):
-    """Yield the static interaction of each coupling, then each retained effective contribution.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip that holds the couplings.
-    effective_terms : sequence of EffectiveTerms or None, default=None
-        Retained contributions to yield, or ``None`` for all of the chip's.
-    """
+    """Yield the static interaction of each coupling, then each retained effective contribution."""
     for coupling in chip.couplings:
         yield _Interaction(coupling.label, (coupling.device_a_label, coupling.device_b_label),
                            partial(_authored_interaction, coupling, chip.backend))
@@ -1182,19 +1126,7 @@ def _resolved_interactions(chip: "Chip", resolution: _SystemResolution, backend:
 def energy_operator(
     operator: Any, labels: Sequence[str], bases: Mapping[str, BasisRecord], backend: OperatorAlgebra
 ) -> Any:
-    """Express a projected operator on the devices ``labels``, in tensor order, in isolated energy coordinates.
-
-    Parameters
-    ----------
-    operator : backend operator
-        Projected operator on the devices ``labels``.
-    labels : sequence of str
-        Device labels in tensor order.
-    bases : mapping
-        Resolved basis record of each device, by label.
-    backend : OperatorAlgebra
-        Backend that converts the operator to an array.
-    """
+    """Express a projected operator on the devices ``labels``, in tensor order, in isolated energy coordinates."""
     matrix = backend.to_array(operator)
     transform = support_semantic_transform(labels, bases)
     if transform is not None:
@@ -1207,24 +1139,7 @@ def energy_operator(
 def resolved_energy_interactions(chip: "Chip", resolution: _SystemResolution, approximation: Approximation,
                                   advisories: list[str] | None = None,
                                   effective_terms: Sequence[EffectiveTerms] | None = None):
-    """Yield kept static operators on their local supports in energy coordinates, in GHz.
-
-    ``effective_terms`` selects the retained contributions. ``None`` reads all of the chip's.
-    Approximation advisories go to ``advisories`` when it is given, and to ``warnings.warn`` otherwise.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip that holds the interactions.
-    resolution : object
-        Result of :func:`resolve_system` for ``chip``.
-    approximation : Approximation
-        Approximation that filters the terms of the couplings.
-    advisories : list of str or None, default=None
-        List that receives the approximation advisories.
-    effective_terms : sequence of EffectiveTerms or None, default=None
-        Retained contributions to read.
-    """
+    """Yield kept static operators on their local supports in energy coordinates, in GHz."""
     for resolved in _resolved_interactions(chip, resolution, chip.backend, effective_terms):
         contribution, support = resolved.contribution, resolved.support
         operator = energy_operator(resolved.operator, contribution.labels, resolution.bases, chip.backend)
@@ -1268,9 +1183,8 @@ def resolved_energy_interactions(chip: "Chip", resolution: _SystemResolution, ap
 def may_raise_ground(chip: "Chip", approximation: Approximation, bases: Mapping[str, BasisRecord]) -> bool:
     """Return whether a retained interaction band can move the bare ground product.
 
-    Band weights are energy-basis column minus row on each endpoint, so a band
-    reaches that product only when every weight is nonpositive and at least
-    one is negative. Retained contributions bypass the approximation filter.
+    Band weights are energy-basis column minus row on each endpoint, so a band reaches that
+    product only when every weight is nonpositive and at least one is negative.
     """
     for contribution in interaction_contributions(chip):
         if contribution.retained:
@@ -2562,22 +2476,7 @@ def build_static_analysis_result(
     _local_resolution: _SystemResolution | None = None,
     _advisories: list[str] | None = None,
 ) -> EngineResult:
-    """Resolve the chip in the lab frame and retain only its static model.
-
-    The model holds the static Hamiltonian terms and no collapse channel. Of
-    the loss rates it reads only those of the ports that a cascade or a
-    feedback loop of the port network connects, because those connections
-    generate a Hamiltonian term. Inside
-    ``algebra_context(array_kernel())``, the model is built on the array
-    kernel.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip to resolve.
-    approximation : Approximation
-        Approximation that filters the static terms.
-    """
+    """Resolve the chip in the lab frame and retain only its static model."""
     labels = [device.label for device in chip.devices]
     frame = ResolvedFrame(
         frequencies={label: 0.0 for label in labels},
@@ -2607,20 +2506,7 @@ def build_static_analysis_result(
 
 
 def analysis_matrix_ghz(result: EngineResult, *, include_network: bool = True) -> Any:
-    """Return the resolved static solver Hamiltonian in ordinary GHz.
-
-    This internal path reads canonical arrays directly so JAX tracers never
-    cross through a non-JAX inspection backend. Time-dependent terms are not
-    part of a static dressed-state calculation. Set ``include_network=False``
-    when a reduction regenerates network terms from transformed ports.
-
-    Parameters
-    ----------
-    result : EngineResult
-        Resolved model with at least one static Hamiltonian term.
-    include_network : bool, default=True
-        Whether the sum includes the terms that the port network generates.
-    """
+    """Return the resolved static solver Hamiltonian in ordinary GHz."""
     if not result.static_terms:
         raise ValueError("EngineResult contains no static Hamiltonian terms.")
     pairs = [(term.coefficient, term.operator.to_dense()) for term in result.static_terms

@@ -57,24 +57,12 @@ def _serialize_declared_params(obj: Any, data: dict[str, Any]) -> dict[str, Any]
 
 
 def symbolic_parameters(obj: Any) -> ParameterNamespace:
-    """Return symbolic leaves for an object's defined parameters.
-
-    Parameters
-    ----------
-    obj : object
-        Model instance with a label and defined parameter fields.
-    """
+    """Return symbolic leaves for an object's defined parameters."""
     return ParameterNamespace(obj.label, type(obj).__quchip_param_fields__)
 
 
 def parameter_bindings(obj: Any) -> dict[str, Any]:
-    """Return the object's available defined-parameter values.
-
-    Parameters
-    ----------
-    obj : object
-        Model instance with a label and defined parameter fields.
-    """
+    """Return the object's available defined-parameter values."""
     return {
         f"{obj.label}.{name}": value
         for name in type(obj).__quchip_param_fields__

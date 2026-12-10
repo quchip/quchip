@@ -469,13 +469,7 @@ class ChipAnalysis:
             raise ValueError(_CUTOFF_SPECTRUM_ERROR.format(max_total=policy.max_total))
 
     def sector_model(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> SectorModel | None:
-        """Return the chip's block model, or ``None`` when it needs the full static eigensystem.
-
-        Labeled dressed energies of a conserving chip come from the sector of
-        each label. Under an active excitation cutoff, every chip uses the
-        cutoff classes of :class:`~quchip.engine.sectors.SectorModel`. Results
-        cache like the full eigensystem.
-        """
+        """Return the chip's block model, or ``None`` when it needs the full static eigensystem."""
         from quchip.engine.assembly import resolution_on, resolve_system
         from quchip.engine.excitation import excitation_structure, round_off_advisory
         from quchip.engine.routes import static_route
@@ -755,23 +749,10 @@ class ChipAnalysis:
     def label_ket(self, label: tuple[int, ...], approximation: "Approximation") -> Any | None:
         """Return the lab-frame eigenstate assigned to ``label`` for ``approximation``.
 
-        The ket uses solver coordinates and has real, nonnegative overlap on
-        the bare product of ``label``. A block model takes the ket from the
-        block of the label's total. Without a cutoff, such a model conserves
-        the total energy-level index, so the all-ground label needs no
-        eigensystem: its bare product is the only state with total level 0,
-        and ``None`` means that bare product. Results cache against
-        the analysis signature, ``approximation`` and ``label``; traced ones only
-        inside their trace. A traced ket is differentiated by first-order
-        perturbation theory over the same eigensystem, masking gaps at the
-        tolerance of :func:`~quchip.engine.basis._differentiable_eigenpairs`.
-
-        Parameters
-        ----------
-        label : tuple[int, ...]
-            Energy-level index of each device, in chip order.
-        approximation : Approximation
-            Approximation of the static Hamiltonian.
+        The ket uses solver coordinates and has real, nonnegative overlap on the bare product of
+        ``label``. A traced ket is differentiated by first-order perturbation theory over the
+        same eigensystem, masking gaps at the tolerance of
+        :func:`~quchip.engine.basis._differentiable_eigenpairs`.
         """
         from quchip.cutoff import active_cutoff
         from quchip.engine.assembly import analysis_matrix_ghz, build_static_analysis_result
@@ -829,15 +810,7 @@ class ChipAnalysis:
         return numbers_for(algebra, column)
 
     def label_energy(self, label: tuple[int, ...], approximation: "Approximation") -> Any:
-        """Return the energy in GHz of the eigenstate that :meth:`label_ket` assigns to ``label``.
-
-        Parameters
-        ----------
-        label : tuple[int, ...]
-            Energy-level index of each device, in chip order.
-        approximation : Approximation
-            Approximation of the static Hamiltonian.
-        """
+        """Return the energy in GHz of the eigenstate that :meth:`label_ket` assigns to ``label``."""
         from quchip.engine.assembly import build_static_analysis_result
         from quchip.engine.states import block_model
 
@@ -970,11 +943,7 @@ class ChipAnalysis:
         return entry[1]
 
     def ensure_dressed(self) -> DressedResult:
-        """Return the cached dressed result, and compute it when the chip changed.
-
-        A call inside a JAX trace raises ``RuntimeError``, because the result
-        needs concrete labels.
-        """
+        """Return the cached dressed result, and compute it when the chip changed."""
         _, _, kernel_labeling = self._compute_array_labeled()
         if not self._array_labeled_concrete(kernel_labeling):
             raise RuntimeError(DRESS_TRACING_ERROR)
@@ -1077,11 +1046,7 @@ class ChipAnalysis:
         return frequencies
 
     def unreliable_references(self, *, _local_resolution: Any | None = None) -> list[tuple[str, str]]:
-        """Name each dressed ``0 -> 1`` reference whose label assignment is unreliable, with its overlap and margin.
-
-        A device with an explicit ``reference_freq`` needs no assignment. The
-        ground state comes first when its own assignment is unreliable.
-        """
+        """Name each dressed ``0 -> 1`` reference whose label assignment is unreliable, with its overlap and margin."""
         devices = self._chip.devices
         if all(device.reference_freq is not None for device in devices):
             return []

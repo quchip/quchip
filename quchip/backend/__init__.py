@@ -93,13 +93,7 @@ _class_instances: dict[type, Backend] = {}
 
 
 def coerce_backend(backend: str | Backend) -> Backend:
-    """Resolve a backend name to its shared per-class instance, or pass an instance through.
-
-    Parameters
-    ----------
-    backend : {"qutip", "dynamiqs"} or Backend
-        Backend name or instance.
-    """
+    """Resolve a backend name to its shared per-class instance, or pass an instance through."""
     if isinstance(backend, str):
         cls = _resolve_backend_class(backend)
         instance = _class_instances.get(cls)

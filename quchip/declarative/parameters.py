@@ -269,19 +269,7 @@ def synthesize_init(
     *,
     doc: str | None = None,
 ) -> Any:
-    """Bind a defined signature before delegating to its owning initializer.
-
-    The returned ``__init__`` takes its qualified name from the class ``cls``.
-
-    Parameters
-    ----------
-    signature : inspect.Signature
-        Signature that the initializer binds and reports.
-    initializer : callable
-        Function that receives the bound arguments.
-    doc : str or None, default=None
-        Docstring of the initializer.
-    """
+    """Bind a defined signature before delegating to its owning initializer."""
     def __init__(self: Any, *args: Any, **kwargs: Any) -> None:
         bound = signature.bind(self, *args, **kwargs)
         bound.apply_defaults()

@@ -163,13 +163,7 @@ def _check_unique_axis_names(axes: Sequence[Sweep | ZippedSweep]) -> None:
 def iter_axis_points(
     axes: Sequence[Sweep | ZippedSweep],
 ) -> tuple[tuple[int, ...], list[tuple[tuple[int, ...], dict[str, Any]]]]:
-    """Yield every (N-D coordinate, param dict) pair on the sweep grid.
-
-    Parameters
-    ----------
-    axes : sequence of Sweep or ZippedSweep
-        Sweep axes with unique names.
-    """
+    """Yield every (N-D coordinate, param dict) pair on the sweep grid."""
     _check_unique_axis_names(axes)
     return expand_axis_groups(_axis_groups(axes))
 
@@ -177,15 +171,7 @@ def axis_metadata(
     axes: Sequence[Sweep | ZippedSweep],
     rename: Callable[[str], str] = str,
 ) -> tuple[tuple[str, Any], ...]:
-    """Return named grid metadata for ordinary and zipped sweep axes.
-
-    Parameters
-    ----------
-    axes : sequence of Sweep or ZippedSweep
-        Sweep axes.
-    rename : callable, default=str
-        Map from a sweep name to the name in the metadata.
-    """
+    """Return named grid metadata for ordinary and zipped sweep axes."""
     metadata: list[tuple[str, Any]] = []
     for axis in axes:
         if isinstance(axis, ZippedSweep):

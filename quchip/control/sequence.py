@@ -65,28 +65,7 @@ if TYPE_CHECKING:
 class PulseEntry:
     """One scheduled pulse of a sequence.
 
-    Parameters
-    ----------
-    target_label : str
-        Label of the driven device or coupling.
-    drive_label : str
-        Label of the control line.
-    envelope : Envelope
-        Pulse envelope.
-    freq : float or None
-        Carrier frequency in GHz, or ``None`` for the line's default.
-    requested_start_time : float or None
-        Start time in ns, or ``None`` to schedule the pulse after the earlier entries.
-    phase : float
-        Carrier phase in rad.
-    coherent_input : CoherentInput or None, default=None
-        Coherent field that the pulse sends into a port.
-    frame : str or None, default=None
-        Label of the frame that the carrier follows.
-    detuning : float or None, default=None
-        Offset of the carrier from the frame frequency in GHz.
-    frame_harmonic : int, default=1
-        Multiple of the frame's virtual-Z phase that the carrier takes.
+    Times are in ns, frequencies in GHz and phases in rad.
     """
     target_label: str
     drive_label: str
@@ -117,12 +96,7 @@ class _BarrierEntry:
 class FrameShiftEntry:
     """One virtual-Z frame shift of a sequence.
 
-    Parameters
-    ----------
-    device_label : str
-        Label of the device whose frame shifts.
-    angle : float
-        Shift angle in rad.
+    The angle is in rad.
     """
     device_label: str
     angle: Any
