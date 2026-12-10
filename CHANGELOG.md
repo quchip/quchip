@@ -331,6 +331,10 @@ This file records notable user-visible changes to quchip.
   `quchip.dynamics.states`, and the batch metadata to
   `quchip.dynamics.problems`. `quchip.engine` keeps the resolution of a chip.
   ([#259](https://github.com/quchip/quchip/pull/259))
+- The API reference shows what a user calls: the root names, the exports of
+  the user packages, the types that they return, and the names that their
+  docstrings link to. The modules and the helpers that only quchip reads have
+  no page, and `help()` still gives their docstrings.
 
 #### New features
 
