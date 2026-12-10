@@ -22,7 +22,6 @@ core-imports-extra module quchip -> quchip.results.measurement
 core-imports-extra module quchip -> quchip.results.receiver
 core-imports-extra module quchip -> quchip.results.terminal
 core-imports-extra module quchip -> quchip.results.trajectories
-core-imports-extra module quchip.control.sequence -> quchip.dynamics.sampling
 extra-imports-extra module quchip.viz._common -> quchip.backend.protocol
 extra-imports-extra module quchip.viz.device -> quchip.backend
 lower-imports-upper function quchip.chip.port_network -> quchip.engine.frames
