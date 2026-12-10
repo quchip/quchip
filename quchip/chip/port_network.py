@@ -11,17 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from quchip.chip.ports import Port
-from quchip.engine.field_noise import amplifier_values, attenuation_value, noise_parameters, thermal_occupation_value
-from quchip.engine.slh import ModeResponse
-from quchip.engine.reference import (
-    ReferenceAmplifier,
-    ReferenceDelay,
-    ReferenceElement,
-    ReferenceFilter,
-    ReferencePlane,
-    ReferenceLoss,
-)
-from quchip.utils.jax_utils import contains_tracer, select_array_module
+from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar, select_array_module
 from quchip.utils.labeling import auto_label, resolve_label
 from quchip.utils.values import copy_value
 
@@ -32,6 +22,183 @@ if TYPE_CHECKING:
 
 TerminalDirection = Literal["input", "output"]
 TerminalKey = tuple[str, str]
+
+
+def _choice(parameters: Mapping[str, Any], names: tuple[str, ...]) -> tuple[str, Any]:
+    """Select one explicit numerical convention, retaining traced values."""
+    values = [(name, parameters[name]) for name in names if parameters.get(name) is not None]
+    if len(values) != 1:
+        raise ValueError(f"Specify exactly one of {', '.join(names)}.")
+    name, value = values[0]
+    if not contains_tracer(value):
+        number = np.asarray(value)
+        if number.ndim or not np.isrealobj(number) or not np.isfinite(number):
+            raise ValueError(f"{name} must be a finite real scalar.")
+    return name, value
+
+
+def attenuation_value(parameters: Mapping[str, Any]) -> Any:
+    """Convert a defined power transmission or positive dB loss to transmission."""
+    name, value = _choice(parameters, ("eta", "loss_db"))
+    eta = value if name == "eta" else 10 ** (-value / 10)
+    if not contains_tracer(eta) and not 0 <= eta <= 1:
+        raise ValueError("Attenuator eta must lie in [0, 1]; loss_db must be non-negative.")
+    return eta
+
+
+def amplifier_values(parameters: Mapping[str, Any]) -> tuple[Any, Any]:
+    """Resolve power gain and input-referred symmetrized added quanta."""
+    name, value = _choice(parameters, ("gain", "gain_db"))
+    gain = value if name == "gain" else 10 ** (value / 10)
+    _, noise = _choice(parameters, ("added_noise",))
+    return gain, noise
+
+
+def noise_parameters(thermal_occupation: Any = None) -> dict[str, Any]:
+    """Validate a constant thermal population in quanta, where None means implicit vacuum."""
+    values = {} if thermal_occupation is None else {"thermal_occupation": thermal_occupation}
+    thermal_occupation_value(values)
+    return values
+
+
+def thermal_occupation_value(parameters: Mapping[str, Any]) -> Any | None:
+    """Return the defined thermal quanta, preserving an explicit zero."""
+    if parameters.get("thermal_occupation") is None:
+        return None
+    _, value = _choice(parameters, ("thermal_occupation",))
+    if not contains_tracer(value) and value < 0:
+        raise ValueError("thermal_occupation must be non-negative.")
+    return value
+
+
+@dataclass(frozen=True)
+class ReferenceDelay:
+    """One reference section with propagation duration ``duration`` ns."""
+
+    label: str
+    duration: Any
+
+    def __post_init__(self) -> None:
+        concrete = maybe_concrete_scalar(self.duration)
+        if concrete is not None and concrete < 0:
+            raise ValueError(f"Delay {self.label!r} duration must be non-negative, got {self.duration}.")
+
+    @property
+    def tracked_values(self) -> tuple[Any, ...]:
+        """Return the values that can carry JAX tracers."""
+        return (self.duration,)
+
+
+@dataclass(frozen=True)
+class ReferenceFilter:
+    """One passive filter reference section and its tracked parameters.
+
+    ``transfer(frequency, **parameters)`` accepts a scalar or array frequency in
+    GHz and returns a complex amplitude transfer.
+    """
+
+    label: str
+    transfer: Callable[..., Any]
+    parameters: Mapping[str, Any]
+    loss_occupation: Any = None
+
+    @property
+    def tracked_values(self) -> tuple[Any, ...]:
+        """Return the values that can carry JAX tracers."""
+        return (*self.parameters.values(), self.loss_occupation)
+
+    def __call__(self, frequency: Any) -> Any:
+        """Evaluate the complex transfer at ``frequency`` in GHz.
+
+        ``frequency`` can be scalar or array-valued. Reject a concrete result whose
+        magnitude is more than one. Do not concretize traced results for this
+        check.
+        """
+        value = self.transfer(frequency, **self.parameters)
+        if not contains_tracer(value) and np.any(np.abs(np.asarray(value)) > 1.0 + 1e-12):
+            raise ValueError(
+                f"Filter {self.label!r} must be passive, but its evaluated transfer has |H| > 1. "
+                "Gain requires an amplifier section."
+            )
+        return value
+
+
+@dataclass(frozen=True)
+class ReferenceAmplifier:
+    """A phase-preserving output-line amplifier.
+
+    ``gain`` is the power gain ``G``. ``added_noise`` is the input-referred
+    symmetrized noise ``n_add`` in quanta, with the quantum floor
+    ``(1 - 1/G) / 2``.
+    """
+
+    label: str
+    gain: Any
+    added_noise: Any
+
+    def __post_init__(self) -> None:
+        gain = maybe_concrete_scalar(self.gain)
+        noise = maybe_concrete_scalar(self.added_noise)
+        if gain is not None and gain < 1.0:
+            raise ValueError(f"Amplifier {self.label!r} power gain must be at least 1; got {self.gain}.")
+        if gain is not None and noise is not None:
+            floor = (1.0 - 1.0 / gain) / 2.0
+            if noise < floor - 1e-12:
+                raise ValueError(
+                    f"Amplifier {self.label!r} added_noise={self.added_noise} is below the "
+                    f"phase-preserving quantum limit {floor} input-referred symmetrized quanta "
+                    f"for gain={self.gain}."
+                )
+
+    @property
+    def tracked_values(self) -> tuple[Any, ...]:
+        """Return the values that can carry JAX tracers."""
+        return (self.gain, self.added_noise)
+
+    @property
+    def added_noise_density(self) -> Any:
+        """Return the output-referred normally ordered added noise density.
+
+        For power gain ``G`` and input-referred noise ``n_add``, the density is
+        ``G n_add + (G - 1) / 2``.
+        """
+        return self.gain * self.added_noise + (self.gain - 1.0) / 2.0
+
+
+@dataclass(frozen=True)
+class ReferenceLoss:
+    """One directed traversal of a matched passive output-line component."""
+
+    label: str
+    eta: Any
+    occupation: Any = None
+
+    @property
+    def tracked_values(self) -> tuple[Any, ...]:
+        """Return numerical source and transmission parameters."""
+        return (self.eta, self.occupation)
+
+
+ReferenceElement = ReferenceDelay | ReferenceFilter | ReferenceAmplifier | ReferenceLoss
+
+
+@dataclass(frozen=True)
+class ReferencePlane:
+    """Inbound and outbound reference runs for one exposure, in propagation order."""
+
+    inbound: tuple[ReferenceElement, ...] = ()
+    outbound: tuple[ReferenceElement, ...] = ()
+
+
+@dataclass(frozen=True)
+class ModeResponse:
+    """A removed harmonic pole attached to its original quantum-port locations."""
+
+    label: str
+    ports: tuple[str, ...]
+    freq: Any
+    weight: Any
+    internal_rate: Any
 
 
 @dataclass(frozen=True)

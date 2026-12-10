@@ -10,14 +10,17 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy import sparse
 
-from quchip.engine.field_noise import attenuation_value, thermal_occupation_value
+from quchip.chip.port_network import (
+    ReferenceElement,
+    ReferenceFilter,
+    ReferencePlane,
+    attenuation_value,
+    thermal_occupation_value,
+)
 from quchip.engine.output_network import pad_mixing
 from quchip.engine.slh import CompiledChannel, CompiledNetwork, same_carrier, cascade_hamiltonian
 from quchip.engine.reference import (
     FieldChannel,
-    ReferenceElement,
-    ReferenceFilter,
-    ReferencePlane,
     noise_density,
     has_colored_noise,
     source_occupation,

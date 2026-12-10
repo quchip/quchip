@@ -32,7 +32,8 @@ import jax.tree_util as jtu
 import numpy as np
 
 from quchip.declarative.signals import ScalarModulation as _ScalarModulation
-from quchip.engine.reference import FieldChannel, ReferencePlane
+from quchip.chip.port_network import ReferencePlane
+from quchip.engine.reference import FieldChannel
 from quchip.utils.jax_utils import (
     array_namespace,
     contains_tracer,

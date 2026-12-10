@@ -19,7 +19,8 @@ from quchip.engine.assembly import _apply_2pi_scalar
 from quchip.engine.ir import LinearResponseProblem
 from quchip.engine.network import compiled_network, field_channels
 from quchip.engine.output_network import pad_mixing
-from quchip.engine.reference import ReferencePlane, cw_transfer
+from quchip.chip.port_network import ReferencePlane
+from quchip.engine.reference import cw_transfer
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import (
     concrete_array_module, contains_tracer, maybe_concrete_scalar, raise_if, select_array_module, squared_magnitude,
