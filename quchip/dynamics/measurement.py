@@ -8,9 +8,9 @@ from typing import Any
 import numpy as np
 
 from quchip.dynamics.field_statistics import propagate_noise, proper_spectrum, quadrature_spectrum
-from quchip.engine.routes import (
-    WORKFLOWS, SolveRoute, array_name, automatic_cutoff, largest_change, plan_sectors,
-    sector_diagnostics, warn_cutoff,
+from quchip.engine.routes import WORKFLOWS, SolveRoute, array_name
+from quchip.dynamics.routes import (
+    automatic_cutoff, largest_change, plan_sectors, sector_diagnostics, warn_cutoff,
 )
 from quchip.utils.memory import fits_memory
 from quchip.cutoff import active_cutoff
