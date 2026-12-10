@@ -26,18 +26,11 @@ from quchip.utils.jax_utils import contains_tracer
 class ComputationalBlock:
     """A propagator restricted to dressed computational states.
 
-    Attributes
-    ----------
-    matrix : array
-        ``(2^n, k)`` amplitudes ``<b| V |input>`` in the computational frame, with
-        the first qubit most significant. For a full propagator, ``k = 2^n``.
-    leaked : array
-        ``(d, k)`` amplitudes of each output outside the computational states,
-        in solver coordinates and the lab frame.
-    leakage : array
-        Population of each output outside the computational states.
-    qubits : tuple of str
-        Qubit labels in matrix order.
+    ``matrix`` holds the ``(2^n, k)`` amplitudes ``<b| V |input>`` in the
+    computational frame, with the first qubit most significant, and ``k = 2^n``
+    for a full propagator. ``leaked`` holds the ``(d, k)`` amplitudes of each
+    output outside the computational states, in solver coordinates and the lab
+    frame, and ``leakage`` their population. ``qubits`` are in matrix order.
     """
 
     matrix: Any
