@@ -178,7 +178,7 @@ def plan_sectors(
     """
     from quchip.cutoff import active_cutoff
     from quchip.engine.frames import same_frequency
-    from quchip.engine.sector_stationary import sector_probe_model
+    from quchip.dynamics.sector_stationary import sector_probe_model
 
     policy = active_cutoff(chip)
     space = "the product space" if policy is None else f"the labels with N <= {policy.max_total}"

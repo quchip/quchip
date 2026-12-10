@@ -11,7 +11,7 @@
 # The kind is module (runs at import), function (runs on a call) or typing (under
 # TYPE_CHECKING). The packages are those of the planned layout, by the table in the test.
 core-imports-extra function quchip.engine.ir -> quchip.dynamics.truncation
-core-imports-extra function quchip.engine.routes -> quchip.engine.sector_stationary
+core-imports-extra function quchip.engine.routes -> quchip.dynamics.sector_stationary
 core-imports-extra module quchip -> quchip.backend
 core-imports-extra module quchip -> quchip.dynamics.monitoring
 core-imports-extra module quchip -> quchip.dynamics.solve
@@ -59,6 +59,6 @@ private-name module quchip.analysis.measurement -> quchip.backend._sector_statio
 private-name module quchip.chip.transformations.active_patch -> quchip.chip.partition._line_device_labels
 private-name module quchip.chip.transformations.eliminate_device -> quchip.chip.sw._exact_eigensystem
 private-name module quchip.chip.transformations.methods -> quchip.chip.sw._exact_eigensystem
-private-name module quchip.engine.conditional_response -> quchip.engine.linear_response._build_vacuum_response_problem
+private-name module quchip.dynamics.conditional_response -> quchip.engine.linear_response._build_vacuum_response_problem
 private-name module quchip.interop.qutip_qip.processor -> quchip.gateset.gateset._chip_fingerprint
 private-name module quchip.interop.qutip_qip.processor -> quchip.results.propagator._frame_phases

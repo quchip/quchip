@@ -167,7 +167,7 @@ class ReadoutWiring:
     def iq_readout(self, output: Any, *, means: Any, frequency: Any, receiver: Any,
                    noise_frequencies: Any = None) -> Any:
         """Propagate conditional coherent boundary templates and downstream noise."""
-        from quchip.engine.field_statistics import propagate_noise
+        from quchip.dynamics.field_statistics import propagate_noise
         from quchip.engine.output_network import pad_mixing
         from quchip.engine.reference import cw_transfer
         from quchip.results.receiver import engineering_iq, integrate_noise, noise_grid

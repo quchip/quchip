@@ -2558,7 +2558,7 @@ class Chip:
         approximation : Approximation or None, default=None
             Solve approximation, or ``None`` to use the chip default.
         """
-        from quchip.engine.steady_state import steadystate
+        from quchip.dynamics.steady_state import steadystate
 
         return steadystate(
             self,
@@ -2594,7 +2594,7 @@ class Chip:
         progress : bool, default=True
             Show backend progress where supported.
         """
-        from quchip.engine.steady_state import steadystate_batch
+        from quchip.dynamics.steady_state import steadystate_batch
 
         return steadystate_batch(
             self,

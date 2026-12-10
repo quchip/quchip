@@ -231,7 +231,7 @@ class SectorProbeModel:
                             offsets: Any, starts: Any = None) -> tuple[np.ndarray, dict[str, Any], list[Any] | None]:
         """Return the normally ordered excess IQ spectrum of the selected ports, and its resolvent solutions.
 
-        It follows :func:`quchip.engine.field_statistics.quadrature_spectrum`
+        It follows :func:`quchip.dynamics.field_statistics.quadrature_spectrum`
         for vacuum inputs. The source of output ``p`` is ``(L_p - <L_p>) rho``.
         The adjoint source at ``f`` needs the resolvent at ``-f``, so the solve
         covers every offset and its negative. Only an exact negative reuses a
