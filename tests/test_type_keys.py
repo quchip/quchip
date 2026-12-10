@@ -93,7 +93,8 @@ def test_registries_hold_the_keys_of_the_release() -> None:
         for root, keys in writer.type_keys().items()
     }
     release = json.loads((DATA / "v0.5.0" / "type_keys.json").read_text())
-    assert shipped == {root: {key: MOVED.get(name, name) for key, name in keys.items()} for root, keys in release.items()}
+    expected = {root: {key: MOVED.get(name, name) for key, name in keys.items()} for root, keys in release.items()}
+    assert shipped == expected
 
 
 def test_every_shipped_class_fixes_its_type_key() -> None:
