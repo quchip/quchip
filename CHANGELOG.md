@@ -67,7 +67,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.DispersiveReadoutResult` and `quchip.analysis.DispersiveReadoutResult` removed, with `analyze_dispersive_readout()`
 - `quchip.engine.build_engine_result()` to `quchip.engine.assembly.build_engine_result()`
 - `quchip.engine.build_problem()` to `quchip.dynamics.solve.build_problem()`
-- `quchip.engine.build_steadystate_problem()` to `quchip.dynamics.solve.build_steadystate_problem()`
+- `quchip.engine.build_steadystate_problem()` to `quchip.dynamics.steady_state.build_steadystate_problem()`
 - `quchip.engine.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.engine.Carrier` to `quchip.declarative.signals.Carrier`
 - `quchip.engine.dressing.assign_argmax()` removed
@@ -143,8 +143,8 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.SolveProblem` to `quchip.dynamics.problems.SolveProblem`
 - `quchip.engine.states.label_state()` to `quchip.dynamics.states.label_state()`
 - `quchip.engine.states.LabelTargets` to `quchip.dynamics.states.LabelTargets`, so a result that quchip 0.5 pickled does not load
-- `quchip.engine.steadystate()` to `quchip.dynamics.solve.steadystate()`
-- `quchip.engine.steadystate_batch()` to `quchip.dynamics.solve.steadystate_batch()`
+- `quchip.engine.steadystate()` to `quchip.dynamics.steady_state.steadystate()`
+- `quchip.engine.steadystate_batch()` to `quchip.dynamics.steady_state.steadystate_batch()`
 - `quchip.engine.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
 - `quchip.engine.truncation` to `quchip.dynamics.truncation`
 - `quchip.interop.base.registered_mappings()` removed
