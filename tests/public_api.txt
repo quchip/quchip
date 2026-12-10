@@ -304,7 +304,6 @@ TruncationBoundary
 
 [quchip.engine]
 BasisRecord
-build_engine_result
 CollapseTerm
 concatenate
 DroppedTerm

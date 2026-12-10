@@ -94,7 +94,7 @@ def signal_feature_times(signal: Any) -> list[np.ndarray]:
 
 def _problem_scales(problem: Any) -> tuple[float, list[tuple[float, Any]], list[np.ndarray]]:
     """Return a persistent sample rate and carrier-free dynamic band bounds."""
-    from quchip.engine.observables import BandMeta, OutputMeta
+    from quchip.dynamics.observables import BandMeta, OutputMeta
     from quchip.engine.reference import time_shift
     from quchip.dynamics.truncation import boundary_sampling_frequency
 

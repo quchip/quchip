@@ -6,7 +6,7 @@ from __future__ import annotations
 import numpy as np
 
 from quchip.engine.bands import decompose_bands
-from quchip.engine.observables import BandMeta
+from quchip.dynamics.observables import BandMeta
 from quchip.dynamics.observables import recombine_expect
 def test_decompose_bands_completeness() -> None:
     """Sum of all bands reconstructs the original matrix."""

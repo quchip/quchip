@@ -11,7 +11,7 @@ import numpy as np
 from quchip.algebra.context import on_solver
 from quchip.backend.containers import PreparedStationary
 from quchip.dynamics.problems import SteadyStateProblem
-from quchip.engine.observables import decompose_eops, require_eops_mapping
+from quchip.dynamics.observables import decompose_eops, require_eops_mapping
 from quchip.dynamics.routes import liouvillian_route, plan_sectors, sector_route
 from quchip.engine.routes import WORKFLOWS, require_workflow
 from quchip.results.steady_state import (
