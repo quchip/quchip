@@ -124,15 +124,9 @@ def generated_products(ports: dict[str, tuple[Any, tuple[int, ...]]], pairs: Seq
     ``P H_gen P`` exactly. A support whose elements are all below the
     round-off threshold of their products contributes no term.
 
-    Parameters
-    ----------
-    ports : dict
-        Each port's coupling matrix and support, keyed by port label. All
-        couplings use the same local coordinates.
-    pairs : sequence of tuple
-        ``(downstream, upstream, coefficient)`` of each generated pair.
-    dims : sequence of int
-        Level count of each device.
+    ``ports`` maps each port label to its coupling matrix and support, all in
+    the same local coordinates, and ``pairs`` holds
+    ``(downstream, upstream, coefficient)`` for each generated pair.
     """
     everything = tuple(range(len(dims)))
     products: dict[tuple[int, ...], list[tuple[Any, Any, Any]]] = {}
@@ -174,15 +168,8 @@ def _key(totals: int | Sequence[int]) -> tuple[int, ...]:
 class SectorSpace:
     """Product energy states whose levels sum to one of a set of totals.
 
-    Attributes
-    ----------
-    dims : tuple[int, ...]
-        Level count of each device, in chip order.
-    totals : tuple[int, ...]
-        Total energy-level indices of the states, in increasing order.
-    levels : numpy.ndarray
-        Levels with shape ``(size, len(dims))``, one state per row, ordered by
-        total and then in C order.
+    ``dims`` is in chip order, and ``totals`` increase. ``levels`` has shape
+    ``(size, len(dims))``, one state per row, ordered by total and then in C order.
     """
 
     dims: tuple[int, ...]
@@ -206,10 +193,7 @@ class SectorSpace:
     def row(self, label: tuple[int, ...]) -> int:
         """Return the row of a bare label in this space.
 
-        Parameters
-        ----------
-        label : tuple[int, ...]
-            Level of each device, in chip order.
+        The label gives the level of each device, in chip order.
         """
         return self._rows[tuple(label)]
 
@@ -218,18 +202,10 @@ class SectorSpace:
 class SectorEigensystem:
     """Labeled eigenpairs of one sector or cutoff class.
 
-    Attributes
-    ----------
-    space : SectorSpace
-        Product states of the block.
-    eigenvalues : array_like
-        Ascending eigenvalues in GHz.
-    eigenvectors : array_like
-        Eigenvectors as columns in the block's product energy basis. Each
-        column has a real, nonnegative amplitude on its assigned label, as
-        :func:`~quchip.engine.dressing.gauge_phases` sets.
-    labeling : Labeling
-        Assignment of each bare label in ``space`` to one eigenvector.
+    ``eigenvalues`` ascend, in GHz. ``eigenvectors`` are columns in the block's
+    product energy basis. Each column has a real, nonnegative amplitude on its
+    assigned label, as :func:`~quchip.engine.dressing.gauge_phases` sets.
+    ``labeling`` assigns each bare label in ``space`` one eigenvector.
     """
 
     space: SectorSpace
@@ -238,13 +214,7 @@ class SectorEigensystem:
     labeling: Labeling
 
     def energy(self, label: tuple[int, ...]) -> Any:
-        """Return the dressed energy assigned to a bare label, in GHz.
-
-        Parameters
-        ----------
-        label : tuple[int, ...]
-            Bare label in this block.
-        """
+        """Return the dressed energy assigned to a bare label, in GHz."""
         index = self.labeling.indices[self.space.row(label)]
         values = self.eigenvalues
         if contains_tracer(index) and not contains_tracer(values):

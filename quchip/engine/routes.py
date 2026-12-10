@@ -94,15 +94,7 @@ WORKFLOWS: Mapping[str, Workflow] = MappingProxyType({workflow.name: workflow fo
 
 
 def require_workflow(chip: Any, name: str) -> Workflow:
-    """Return a workflow's capabilities, and raise when the chip's excitation cutoff is outside them.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose excitation cutoff is checked.
-    name : str
-        Key of the workflow in :data:`WORKFLOWS`.
-    """
+    """Return a workflow's capabilities, and raise when the chip's excitation cutoff is outside them."""
     from quchip.cutoff import active_cutoff
 
     workflow = WORKFLOWS[name]
@@ -134,15 +126,7 @@ def weak_probe_reason(chip: Any, labels: tuple[str, ...]) -> str:
 
 
 def static_route(chip: Any, structure: Any) -> SolveRoute:
-    """Return how static dressed calculations diagonalize a chip.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose static model is diagonalized.
-    structure : ExcitationStructure
-        Excitation structure of that static model.
-    """
+    """Return how static dressed calculations diagonalize a chip."""
     arrays = array_name(chip.backend)
     if structure.cutoff is not None:
         return SolveRoute("sector_eigensystem", f"The excitation cutoff keeps N <= {structure.cutoff}, so a dressed "

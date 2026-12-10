@@ -12,11 +12,6 @@ defines two families of immutable, JAX-pytree-friendly types:
 2. The passive-linear response request :class:`LinearResponseProblem`, which
    the linear model of the engine builds and the statics read without a solve.
 
-The signal programs are in :mod:`quchip.declarative.signals`, the control
-operations in :mod:`quchip.control.ops`, and the other solve requests, such
-as :class:`~quchip.dynamics.problems.SolveProblem`, in
-:mod:`quchip.dynamics.problems`.
-
 A note on 2π: engine assembly scales every operator here by 2π. Carrier
 frequencies are stored in angular units (rad/ns). IR consumers (backends,
 analyses) must not re-apply 2π.
@@ -879,36 +874,19 @@ class ResolvedFrame:
 class LinearResponseProblem:
     """Passive-linear input-output request handed to a backend.
 
-    ``hamiltonian`` is the number-conserving mode matrix in angular units. For a
+    ``hamiltonian`` is the number-conserving mode matrix in angular units (rad/ns). For a
     weak probe of an excitation-conserving chip, it is the chip's one-excitation
     block, which can carry a non-Hermitian part from number-conserving channels.
-    ``couplings`` stacks the channel rows of ``L = C a``. ``scattering`` is the
+    ``couplings`` stacks the channel rows of ``L = C a``, in ``1/sqrt(ns)``. ``scattering`` is the
     complete instantaneous SLH matrix, including hidden vacuum and loss
-    channels. Frequencies remain ordinary GHz at the public boundary.
+    channels. Frequencies remain ordinary GHz at the public boundary, and
+    ``frequencies`` holds the probe frequencies in GHz. ``mode_labels`` lists, in
+    matrix order, the linear Fock modes or the devices whose first excited levels
+    span the one-excitation states.
     ``plane_indices`` selects the external channels used as matrix rows and
     columns. ``inbound_transfer`` and ``outbound_transfer`` contain the
     per-frequency reference factors for each external channel. Backends return
     the undecorated Markov response, and the engine applies both factors.
-
-    Attributes
-    ----------
-    frequencies : array_like
-        Probe frequencies in GHz.
-    mode_labels : tuple of str
-        Linear Fock modes, or the devices whose first excited levels span the
-        one-excitation states, in matrix order.
-    hamiltonian : array_like
-        Number-conserving mode matrix in rad/ns.
-    couplings : array_like
-        Channel-to-mode coupling matrix in ``1/sqrt(ns)``.
-    scattering : array_like
-        Instantaneous SLH scattering matrix.
-    plane_indices : tuple of int
-        External channel indices used for result rows and columns.
-    inbound_transfer, outbound_transfer : array_like
-        Frequency-dependent external reference factors.
-    field_channels : tuple of FieldChannel
-        Captured input field states.
     """
 
     frequencies: Any
