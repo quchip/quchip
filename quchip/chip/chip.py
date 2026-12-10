@@ -669,37 +669,6 @@ class Chip:
             )
         return out
 
-    def collapse_contributions(
-        self,
-        bases: Mapping[str, Any] | None = None,
-    ) -> list[tuple[Operator, Any, tuple[int, ...], str, str, tuple[str, ...]]]:
-        """Return every Lindblad collapse operator on the chip, with its support.
-
-        Returns ``(operator, rate, support, source, channel, parameter_paths)``
-        tuples. An operator local to a device or a drive line has one device
-        index, and a coupling's two-body operator has two. Rates are in
-        1/ns and are ready for the Lindblad equation. Each component owns its
-        rate physics, including any intrinsic 2π (for example, κ = 2π·f/Q for a
-        resonator).
-
-        Every returned operator is defined locally, and the engine transforms
-        it into the same fixed local solver bases as the Hamiltonian. This is
-        the standard local-Lindblad approximation (Breuer & Petruccione, *The
-        Theory of Open Quantum Systems*, Oxford, 2002, Ch. 3). It is not a
-        dressed-basis (polaron-frame) master equation. It applies to the full
-        chip, independent of which components have noise. See the ``"chip"``
-        entry of :meth:`physics_notes`.
-
-        Parameters
-        ----------
-        bases : mapping or None, default=None
-            Captured basis records, or ``None`` to resolve them.
-        """
-        return [
-            (c.operator, c.rate, c.support, c.source_label, c.channel_name, c.parameter_paths)
-            for c in self.collapse_records(bases)
-        ]
-
     def collapse_records(
         self,
         bases: Mapping[str, Any] | None = None,
@@ -710,8 +679,19 @@ class Chip:
         Each :class:`~quchip.declarative.dissipation.CollapseContribution`
         holds the operator, the rate in 1/ns, the support, the owner's label,
         the channel name, the parameter paths and the component that defines
-        the channel. :meth:`collapse_contributions` returns the same channels
-        as tuples without the owner.
+        the channel. An operator local to a device or a drive line has one
+        device index in its support, and a coupling's two-body operator has
+        two. A rate is ready for the Lindblad equation: each component owns
+        its rate physics, including any intrinsic 2π (for example,
+        κ = 2π·f/Q for a resonator).
+
+        Every operator is defined locally, and the engine transforms it into
+        the same fixed local solver bases as the Hamiltonian. This is the
+        standard local-Lindblad approximation (Breuer & Petruccione, *The
+        Theory of Open Quantum Systems*, Oxford, 2002, Ch. 3). It is not a
+        dressed-basis (polaron-frame) master equation. It applies to the full
+        chip, independent of which components have noise. See the ``"chip"``
+        entry of :meth:`physics_notes`.
 
         Parameters
         ----------
@@ -1566,7 +1546,7 @@ class Chip:
 
         The chip-level ``"chip"`` entry states the local-Lindblad
         approximation, under which this chip builds every collapse operator
-        (see :meth:`collapse_contributions`). The entry is always present,
+        (see :meth:`collapse_records`). The entry is always present,
         because the approximation always applies. The dict is for inspection and audit,
         not for runtime dispatch.
         """
