@@ -33,7 +33,7 @@ from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import concrete_array_module
 from quchip.declarative.parameters import (
     KeywordOnlyDeclarativeMeta, parameter, setting, parameter_fields, saved_field_names,
-    resolve_declared_params, resolve_declared_settings, validate_sign, UNBOUND,
+    resolve_declared_fields, validate_sign, UNBOUND,
 )
 from quchip.utils.values import copy_value
 from quchip.utils.labeling import resolve_label
@@ -263,9 +263,7 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
                 cls._registry.pop(key, None)
 
     def __init__(self, **values: Any) -> None:
-        settings = resolve_declared_settings(type(self), values)
-        parameters = resolve_declared_params(type(self), values)
-        for name, value in {**settings, **parameters}.items():
+        for name, value in resolve_declared_fields(type(self), values).items():
             if value is UNBOUND:
                 raise TypeError(f"Missing required transform field: {name}")
             setattr(self, name, copy_value(value))

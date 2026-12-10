@@ -26,10 +26,11 @@ from quchip.declarative.parameters import (
     synthesize_init,
     KeywordOnlyDeclarativeMeta,
     Parameter,
+    build_declared_signature,
     constructor_field,
+    field_arguments,
     parameter_fields,
-    resolve_declared_params,
-    resolve_declared_settings,
+    resolve_declared_fields,
     saved_field_names,
     saved_fields,
     setting_fields,
@@ -53,32 +54,13 @@ def _in_phase_term(drive: Any, device: Any, signal: AnalyticSignal, protocol: An
 
 def _synthesize_drive_init(cls: type["BaseDrive"]) -> Any:
     """Build a constructor from a target and the drive fields that the class defines."""
-    trailing = tuple(
-        inspect.Parameter(
-            name,
-            inspect.Parameter.KEYWORD_ONLY,
-            default=inspect.Parameter.empty if spec.required else spec.default,
-        )
-        for name, spec in parameter_fields(cls).items()
-    ) + tuple(
-        inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY,
-                          default=inspect.Parameter.empty if spec.required else spec.default)
-        for name, spec in setting_fields(cls).items()
-    ) + (
-        inspect.Parameter("label", inspect.Parameter.KEYWORD_ONLY, default=None),
+    signature = build_declared_signature(
+        {}, leading=(inspect.Parameter("target", inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None),),
+        trailing=(*field_arguments(parameter_fields(cls)), *field_arguments(setting_fields(cls)),
+                  inspect.Parameter("label", inspect.Parameter.KEYWORD_ONLY, default=None)),
     )
-    signature = inspect.Signature(
-        (
-            inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD),
-            inspect.Parameter("target", inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None),
-            *trailing,
-        )
-    )
-
-    return synthesize_init(
-        cls, signature, BaseDrive.__init__,
-        doc=f"Initialize {cls.__name__} from its target and fields.",
-    )
+    return synthesize_init(cls, signature, BaseDrive.__init__,
+                           doc=f"Initialize {cls.__name__} from its target and fields.")
 
 
 class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativeMeta):
@@ -142,15 +124,9 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
         label: str | None = None,
         **params: Any,
     ) -> None:
-        params = dict(params)
-        settings = resolve_declared_settings(type(self), params)
-        values = resolve_declared_params(
-            type(self), params, fields=type(self).__quchip_param_fields__
-        )
+        values = resolve_declared_fields(type(self), dict(params), fields=type(self).__quchip_param_fields__)
         self.label = label if label is not None else auto_label(type(self)._type_prefix)
         self._target: Any | str | None = None
-        for name, value in settings.items():
-            setattr(self, name, value)
         for name, value in values.items():
             setattr(self, name, value)
         if target is not None:

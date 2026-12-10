@@ -27,20 +27,6 @@ from quchip.utils.constants import TWO_PI
 from quchip.utils.registry import Registrable
 
 
-def _synthesize_coefficient_init(
-    cls: type,
-    fields: dict[str, Parameter],
-) -> Any:
-    """Build a constructor from a coefficient's defined fields."""
-    signature = build_declared_signature(fields)
-
-    def initialize(self: Any, **arguments: Any) -> None:
-        for name, value in resolve_declared_params(cls, arguments, fields=fields).items():
-            setattr(self, name, value)
-
-    return synthesize_init(cls, signature, initialize)
-
-
 class TimeCoefficient(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
     """Scalar coefficient of a component's time-dependent Hamiltonian term.
 
@@ -65,10 +51,12 @@ class TimeCoefficient(Registrable, ABC, registry_root=True, metaclass=Declarativ
 
         jtu.register_pytree_node(cls, _flatten, _unflatten)
         if "__init__" not in cls.__dict__:
-            cls.__init__ = _synthesize_coefficient_init(  # type: ignore[method-assign]
-                cls,
-                fields,
-            )
+            def initialize(self: Any, **arguments: Any) -> None:
+                for name, value in resolve_declared_params(cls, arguments, fields=fields).items():
+                    setattr(self, name, value)
+
+            cls.__init__ = synthesize_init(  # type: ignore[method-assign]
+                cls, build_declared_signature(fields), initialize)
 
     @abstractmethod
     def value(self, t: Any) -> Any:
