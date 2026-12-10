@@ -28,11 +28,11 @@ class _MarkedSteppedEnvelope(_SteppedEnvelope):
 
 def _problem(backend, amplitude=5.0, width=0.1, start=150.17):
     from quchip.engine.ir import (
-        CanonicalOperator,
         DynamicTerm,
         EngineResult,
         ResolvedSLH,
     )
+    from quchip.algebra.canonical import CanonicalOperator
     from quchip.dynamics.problems import SolveProblem
     from quchip.declarative.signals import (
         Constant,
@@ -156,7 +156,8 @@ def test_jax_pulse_signal_matches_numpy_and_its_gradients_match_central_differen
 def test_native_batch_can_mix_absent_and_dense_static_terms():
     from dataclasses import replace
     from quchip.backend.dynamiqs import DynamiqsBackend
-    from quchip.engine.ir import CanonicalOperator, ResolvedSLH, StaticTerm
+    from quchip.engine.ir import ResolvedSLH, StaticTerm
+    from quchip.algebra.canonical import CanonicalOperator
     from quchip.dynamics.problems import SolveBatch
 
     backend = DynamiqsBackend()

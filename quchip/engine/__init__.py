@@ -37,7 +37,6 @@ from __future__ import annotations
 from typing import Any
 
 from quchip.engine.ir import (
-    CanonicalOperator,
     CollapseTerm,
     DroppedTerm,
     DynamicTerm,
@@ -58,7 +57,6 @@ __all__ = [
     "FrameTone",
     "plan_frame",
     "build_engine_result",
-    "CanonicalOperator",
     "CollapseTerm",
     "DroppedTerm",
     "DynamicTerm",

@@ -54,7 +54,6 @@ from quchip.declarative.expr import (
 from quchip.engine.ir import HamiltonianTemplate
 from quchip.engine.ir import (
     BoundCoherentInput,
-    CanonicalOperator,
     CollapseTerm,
     DroppedTerm,
     DynamicTerm,
@@ -67,6 +66,7 @@ from quchip.engine.ir import (
     TermOrigin,
     _as_time_coefficient,
 )
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.declarative.signals import (
     Carrier,
     Conjugate,

@@ -230,7 +230,7 @@ class TestRelativeBandPruning:
 
     def test_operator_entirely_below_absolute_floor_still_yields_its_band(self):
         """A DIA operator whose entries are all below the absolute 1e-15 floor still yields its band."""
-        from quchip.engine.ir import CanonicalOperator
+        from quchip.algebra.canonical import CanonicalOperator
         from quchip.engine.bands import decompose_canonical_bands
 
         # Entry extraction must drop only exact zeros; an absolute cutoff erases this operator before band pruning.
@@ -254,7 +254,8 @@ class TestSolverHintsMaxStep:
     """_solver_hint_metadata exposes max_step_ns from the narrowest concrete Window."""
 
     def _term_with_window(self, start, stop):
-        from quchip.engine.ir import CanonicalOperator, DynamicTerm
+        from quchip.engine.ir import DynamicTerm
+        from quchip.algebra.canonical import CanonicalOperator
         from quchip.declarative.signals import Constant, ScalarModulation, Window
 
         op = CanonicalOperator.from_dense(np.eye(2, dtype=complex), dims=(2,), basis="fock", subsystem_labels=("q0",))

@@ -21,11 +21,11 @@ from quchip.control import ChargeDrive  # noqa: E402
 from quchip.control.sequence import QuantumSequence  # noqa: E402
 from quchip.control.envelopes import Square  # noqa: E402
 from quchip.engine.ir import (  # noqa: E402
-    CanonicalOperator,
     DynamicTerm,
     EngineResult,
     ResolvedSLH,
 )
+from quchip.algebra.canonical import CanonicalOperator  # noqa: E402
 from quchip.declarative.signals import Constant, ScalarModulation, Window  # noqa: E402
 
 

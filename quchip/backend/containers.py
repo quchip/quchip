@@ -20,7 +20,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, TypeAlias
 
-from quchip.algebra.containers import EigensystemData as EigensystemData
 from quchip.utils.values import DeferredValue
 
 

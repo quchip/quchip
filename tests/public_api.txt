@@ -213,23 +213,16 @@ RWA
 [quchip.backend]
 Backend
 BatchSolveError
-compute_two_body_permutation
-default_solver_steps
 DeferredBatch
 EagerBatch
-EigensystemData
 get_default_backend
-normalize_dims_from_list
-Operator
 PreparedBatch
 PreparedHamiltonian
 QuTiPBackend  first-use
 reset_default_backend
 set_default_backend
 SolverResult
-State
 SteadyStateSolverResult
-validate_two_body_indices
 VmappedBatch
 
 [quchip.chip]
@@ -323,7 +316,6 @@ TruncationBoundary
 [quchip.engine]
 BasisRecord
 build_engine_result
-CanonicalOperator
 CollapseTerm
 concatenate
 DroppedTerm

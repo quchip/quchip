@@ -7,9 +7,9 @@ import pytest
 
 from quchip.engine import HamiltonianProgram, ResolvedSLH, SLHChannel
 from quchip.engine.ir import (
-    CanonicalOperator,
     CollapseTerm,
 )
+from quchip.algebra.canonical import CanonicalOperator
 
 
 pytestmark = pytest.mark.unit

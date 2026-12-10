@@ -3,7 +3,7 @@
 from typing import Any
 
 from quchip.engine.field_noise import input_noise_matrix
-from quchip.engine.ir import CanonicalOperator
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.output_network import pad_mixing
 from quchip.engine.reference import (
     FieldChannel, ReferenceFilter, cw_transfer, noise_colors, noise_contributions, source_occupation, time_shift,

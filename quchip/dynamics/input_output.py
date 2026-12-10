@@ -11,7 +11,8 @@ from __future__ import annotations
 from typing import Any
 
 from quchip.engine.frames import FrameConflict, plan_frame, planning_resolution, same_frequency, stationary_tones
-from quchip.engine.ir import CanonicalOperator, EngineResult, StaticTerm
+from quchip.engine.ir import EngineResult, StaticTerm
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.reference import cw_transfer
 
 

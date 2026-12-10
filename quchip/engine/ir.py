@@ -31,7 +31,6 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 import jax.tree_util as jtu
 import numpy as np
 
-from quchip.algebra.canonical import CanonicalOperator
 from quchip.declarative.signals import ScalarModulation as _ScalarModulation
 from quchip.engine.reference import FieldChannel, ReferencePlane
 from quchip.utils.jax_utils import (
@@ -45,6 +44,7 @@ from quchip.utils.constants import TWO_PI
 from quchip.utils.values import capture_solve_input
 
 if TYPE_CHECKING:
+    from quchip.algebra.canonical import CanonicalOperator
     from quchip.engine.dressing import BareProductReference
     from quchip.control.signal import SignalKey
     from quchip.engine.frames import FramePlan
@@ -54,7 +54,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BoundCoherentInput",
-    "CanonicalOperator",
     "ChannelAccess",
     "CollapseTerm",
     "DroppedTerm",
@@ -450,6 +449,8 @@ class ResolvedSLH:
                    if channel.input_occupation is not None]
         if not thermal:
             return tuple(terms)
+        from quchip.algebra.canonical import CanonicalOperator
+
         xp = select_array_module(contains_tracer((self.S, *(c.input_occupation for _, c in thermal),
                                                   *(operator.values for operator in self.L))))
         operators = xp.stack([xp.asarray(operator.to_dense()) for operator in self.L])

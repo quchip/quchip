@@ -25,14 +25,7 @@ import importlib
 import importlib.util
 import sys
 
-from quchip.algebra.containers import EigensystemData
 from quchip.algebra.context import scoped_algebra
-from quchip.algebra.dims import (
-    compute_two_body_permutation,
-    default_solver_steps,
-    normalize_dims_from_list,
-    validate_two_body_indices,
-)
 from quchip.backend.containers import (
     BatchSolveError,
     DeferredBatch,
@@ -43,13 +36,11 @@ from quchip.backend.containers import (
     SteadyStateSolverResult,
     VmappedBatch,
 )
-from quchip.backend.protocol import Backend, Operator, State
+from quchip.backend.protocol import Backend
 from quchip.utils.optional import import_optional
 
 __all__ = [
     "Backend",
-    "Operator",
-    "State",
     "SolverResult",
     "BatchSolveError",
     "SteadyStateSolverResult",
@@ -58,11 +49,6 @@ __all__ = [
     "EagerBatch",
     "VmappedBatch",
     "DeferredBatch",
-    "EigensystemData",
-    "compute_two_body_permutation",
-    "default_solver_steps",
-    "normalize_dims_from_list",
-    "validate_two_body_indices",
     "QuTiPBackend",
     "get_default_backend",
     "set_default_backend",

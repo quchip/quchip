@@ -18,7 +18,7 @@ from quchip.control.envelopes import Gaussian
 from quchip.control.sequence import QuantumSequence
 from quchip.devices.resonator import Resonator
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.engine.ir import CanonicalOperator
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.frames import resolve_frame
 
 
