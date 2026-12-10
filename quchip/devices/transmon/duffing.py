@@ -1,67 +1,10 @@
-"""Duffing-approximation transmon qubit.
+r"""Duffing transmon: a weakly anharmonic oscillator with ``H/h = f n + (alpha/2) n (n - 1)``.
 
-Hamiltonian:
-
-.. math::
-
-    H = \\omega \\, \\hat{n} + \\tfrac{\\alpha}{2} \\, \\hat{n}\\,(\\hat{n} - \\mathbb{1})
-
-where :math:`\\hat{n} = a^\\dagger a`, :math:`\\omega` is the bare
-``0 -> 1`` transition frequency and :math:`\\alpha` is the
-anharmonicity (conventionally negative for a transmon,
-:math:`\\alpha \\sim -200\\ \\text{MHz}`).
-
-Approximation & regime of validity
-----------------------------------
-The Kerr / Duffing expansion of the transmon's cosine Josephson potential
-truncated at quartic order:
-
-.. math:: H_{\\text{full}} = 4 E_C (\\hat{n} - n_g)^2 - E_J \\cos \\hat{\\phi}
-
-expanded to :math:`\\hat{\\phi}^4` after rotating-frame normal
-ordering. Validity conditions (Koch et al. 2007):
-
-* Transmon regime, :math:`E_J / E_C \\gtrsim 50`. The charge-dispersion of the
-  lowest levels becomes exponentially small in :math:`\\sqrt{8 E_J / E_C}`, so
-  offset-charge noise is suppressed and a weakly anharmonic oscillator is a
-  good approximation of the qubit.
-* Low-lying levels only. Higher levels probe more of the cosine nonlinearity
-  and deviate from the quartic truncation.
-* Anharmonicity :math:`\\alpha \\approx -E_C`, with
-  :math:`\\omega_{01} \\approx \\sqrt{8 E_J E_C} - E_C`.
-
-Not captured: full charge-basis spectrum, higher-order nonlinearities
-(:math:`\\hat{\\phi}^6` and beyond), flux-tunability, two-qubit dispersive
-shifts beyond what couplings/drives supply.
-
-References
-----------
-* Koch, Yu, Gambetta, Houck, Schuster, Majer, Blais, Devoret, Girvin
-  & Schoelkopf, *Charge-insensitive qubit design derived from the
-  Cooper pair box*, *Physical Review A* **76**, 042319 (2007), Eq.
-  2.6 (Duffing form); Eqs. 2.11–2.12 (regime of validity).
-* Didier, Sete, da Silva & Rigetti, *Analytical modeling of
-  parametrically modulated transmon qubits*, *Physical Review A*
-  **97**, 022330 (2018): anharmonic-oscillator sector used in
-  pulse-level modelling.
-* Krantz, Kjaergaard, Yan, Orlando, Gustavsson & Oliver, *A quantum
-  engineer's guide to superconducting qubits*, *Applied Physics
-  Reviews* **6**, 021318 (2019): §III.B for the Duffing form, §V for
-  the ``T1`` / ``T2`` / thermal channels that the base class attaches.
-
-Noise hooks inherited from :class:`~quchip.devices.base.BaseDevice`
-(``T1``, ``T2``, ``thermal_occupation``) produce the standard
-Lindblad channels described in that base class.
-
-Example
--------
->>> from quchip.chip import Chip
->>> from quchip.devices import DuffingTransmon, Resonator
->>> q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
->>> r = Resonator(freq=7.0, levels=6, label="r")
->>> chip = Chip(devices=[q, r])
->>> q.computational, q.freq, q.anharmonicity
-(True, 5.0, -0.25)
+The model expands the cosine potential of the transmon to quartic order (Koch et
+al. 2007, Eq. 2.6). It holds in the transmon regime, :math:`E_J / E_C \gtrsim 50`,
+for the low-lying levels, with :math:`\alpha \approx -E_C` and
+:math:`\omega_{01} \approx \sqrt{8 E_J E_C} - E_C` (Eqs. 2.11 and 2.12). It has
+no charge dispersion, no term above quartic order and no flux tuning.
 """
 
 from __future__ import annotations

@@ -1,36 +1,8 @@
-"""KerrCavity: Kerr-nonlinear resonator model.
+"""Kerr cavity: a Kerr-nonlinear resonator with ``H/h = f n - K n (n - 1)``.
 
-Hamiltonian:
-
-.. math::
-
-   H = \\omega \\, \\hat{n} - K \\, \\hat{n}(\\hat{n} - I)
-
-where :math:`\\omega` is the cavity frequency (GHz, ordinary) and :math:`K`
-is the Kerr nonlinearity (GHz, non-negative). Eigenvalues are:
-
-.. math::
-
-   E_n = \\omega n - K n(n-1)
-
-The Kerr term shifts the level with :math:`n` photons down by
-:math:`K n(n-1)`, which gives the anharmonic energy ladder. Together with a
-two-photon parametric drive, this ladder stabilises cat states.
-
-Approximation
--------------
-This is an effective single-mode model after adiabatic elimination of the SNAIL
-or STS-SQUID that supplies the nonlinearity. The Kerr coefficient :math:`K`
-captures the leading-order nonlinearity, and higher-order corrections are
-ignored. The Hilbert space is truncated at ``levels`` Fock states. To prevent
-truncation artefacts, choose ``levels >= 4 * (eps2 / K) + 10``.
-
-References
-----------
-.. [1] Grimm et al., *Stabilization and operation of a Kerr-cat qubit*,
-       Nature 584, 205 (2020). arXiv:1907.12131.
-.. [2] Hajr et al., *High-Coherence Kerr-Cat Qubit in 2D Architecture*,
-       PRX Quantum 5, 020347 (2024). arXiv:2404.16697.
+The model is an effective single mode after the adiabatic elimination of the
+SNAIL or STS-SQUID that supplies the nonlinearity. It keeps the leading Kerr
+term and ignores higher orders.
 """
 
 from __future__ import annotations
