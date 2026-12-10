@@ -491,7 +491,7 @@ quchip warnings are `QuchipWarning`s in two groups. `AutoChoiceWarning` tells
 you which frame, carrier, cutoff or fallback quchip chose for you. Pass the
 setting explicitly to remove it. `AccuracyWarning` tells you that a result can
 be inaccurate, for example because of a truncation, an approximation or a weak
-fit. Renamed APIs keep `DeprecationWarning`.
+fit.
 
 ```python
 import warnings
