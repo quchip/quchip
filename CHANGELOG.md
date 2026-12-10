@@ -28,14 +28,14 @@ This file records notable user-visible changes to quchip.
 - `quchip.backend.validate_two_body_indices` to `quchip.algebra.validate_two_body_indices`
 - `quchip.control.sequence._FrameShiftEntry` to `quchip.control.sequence.FrameShiftEntry`, so a sequence that quchip 0.5 pickled does not load
 - `quchip.control.sequence._PulseEntry` to `quchip.control.sequence.PulseEntry`, so a sequence that quchip 0.5 pickled does not load
-- `quchip.engine.build_engine_result()` to `quchip.engine.assembly.build_engine_result()` (#PR)
+- `quchip.engine.build_engine_result()` to `quchip.engine.assembly.build_engine_result()`
 - `quchip.engine.build_problem()` to `quchip.dynamics.solve.build_problem()`
 - `quchip.engine.build_steadystate_problem()` to `quchip.dynamics.solve.build_steadystate_problem()`
 - `quchip.engine.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.engine.Carrier` to `quchip.declarative.signals.Carrier`
 - `quchip.engine.dressing.assign_argmax()` removed
 - `quchip.engine.ir.Add` to `quchip.declarative.signals.Add`
-- `quchip.engine.ir.aggregate_batch_metadata()` to `quchip.dynamics.problems.aggregate_batch_metadata()` (#PR)
+- `quchip.engine.ir.aggregate_batch_metadata()` to `quchip.dynamics.problems.aggregate_batch_metadata()`
 - `quchip.engine.ir.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.engine.ir.Carrier` to `quchip.declarative.signals.Carrier`
 - `quchip.engine.ir.CarrierBand` to `quchip.declarative.signals.CarrierBand`
@@ -47,8 +47,8 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.ir.ControlOp` to `quchip.control.ops.ControlOp`
 - `quchip.engine.ir.decompose_carrier_bands()` to `quchip.declarative.signals.decompose_carrier_bands()`
 - `quchip.engine.ir.DriveOp` to `quchip.control.ops.DriveOp`
-- `quchip.engine.ir.EngineResult.port_terms` removed (#PR)
-- `quchip.engine.ir.EngineResult.with_applied_hamiltonian_terms()` to `quchip.dynamics.input_output.with_applied_hamiltonian_terms()` (#PR)
+- `quchip.engine.ir.EngineResult.port_terms` removed
+- `quchip.engine.ir.EngineResult.with_applied_hamiltonian_terms()` to `quchip.dynamics.input_output.with_applied_hamiltonian_terms()`
 - `quchip.engine.ir.EnvelopeRef` to `quchip.declarative.signals.EnvelopeRef`
 - `quchip.engine.ir.evaluate_signal_program()` to `quchip.declarative.signals.evaluate_signal_program()`
 - `quchip.engine.ir.ImagPart` to `quchip.declarative.signals.ImagPart`
@@ -69,14 +69,14 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.ir.StateStorage` to `quchip.dynamics.problems.StateStorage`
 - `quchip.engine.ir.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
 - `quchip.engine.ir.Window` to `quchip.declarative.signals.Window`
-- `quchip.engine.observables.BandMeta` to `quchip.dynamics.observables.BandMeta` (#PR)
-- `quchip.engine.observables.BandWeight` to `quchip.dynamics.observables.BandWeight` (#PR)
-- `quchip.engine.observables.collapse_number_operator()` to `quchip.dynamics.observables.collapse_number_operator()` (#PR)
-- `quchip.engine.observables.decompose_eops()` to `quchip.dynamics.observables.decompose_eops()` (#PR)
-- `quchip.engine.observables.DeviceLabels` to `quchip.dynamics.observables.DeviceLabels` (#PR)
-- `quchip.engine.observables.EOpKey` to `quchip.dynamics.observables.EOpKey` (#PR)
-- `quchip.engine.observables.OutputMeta` to `quchip.dynamics.observables.OutputMeta` (#PR)
-- `quchip.engine.observables.require_eops_mapping()` to `quchip.dynamics.observables.require_eops_mapping()` (#PR)
+- `quchip.engine.observables.BandMeta` to `quchip.dynamics.observables.BandMeta`
+- `quchip.engine.observables.BandWeight` to `quchip.dynamics.observables.BandWeight`
+- `quchip.engine.observables.collapse_number_operator()` to `quchip.dynamics.observables.collapse_number_operator()`
+- `quchip.engine.observables.decompose_eops()` to `quchip.dynamics.observables.decompose_eops()`
+- `quchip.engine.observables.DeviceLabels` to `quchip.dynamics.observables.DeviceLabels`
+- `quchip.engine.observables.EOpKey` to `quchip.dynamics.observables.EOpKey`
+- `quchip.engine.observables.OutputMeta` to `quchip.dynamics.observables.OutputMeta`
+- `quchip.engine.observables.require_eops_mapping()` to `quchip.dynamics.observables.require_eops_mapping()`
 - `quchip.engine.ScalarModulation` to `quchip.declarative.signals.ScalarModulation`
 - `quchip.engine.simulate()` to `quchip.dynamics.solve.simulate()`
 - `quchip.engine.solve_batch()` to `quchip.dynamics.solve.solve_batch()`
@@ -84,8 +84,8 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.solve_problem()` to `quchip.dynamics.solve.solve_problem()`
 - `quchip.engine.SolveBatch` to `quchip.dynamics.problems.SolveBatch`
 - `quchip.engine.SolveProblem` to `quchip.dynamics.problems.SolveProblem`
-- `quchip.engine.states.label_state()` to `quchip.dynamics.states.label_state()` (#PR)
-- `quchip.engine.states.LabelTargets` to `quchip.dynamics.states.LabelTargets`, so a result that quchip 0.5 pickled does not load (#PR)
+- `quchip.engine.states.label_state()` to `quchip.dynamics.states.label_state()`
+- `quchip.engine.states.LabelTargets` to `quchip.dynamics.states.LabelTargets`, so a result that quchip 0.5 pickled does not load
 - `quchip.engine.steadystate()` to `quchip.dynamics.solve.steadystate()`
 - `quchip.engine.steadystate_batch()` to `quchip.dynamics.solve.steadystate_batch()`
 - `quchip.engine.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
@@ -224,14 +224,14 @@ This file records notable user-visible changes to quchip.
   nodes, `ScalarModulation`, `CarrierBand`, `decompose_carrier_bands()` and
   the other signal functions) are in `quchip.declarative.signals`. The control
   operations `DriveOp`, `CoherentOp` and `ControlOp` are in
-  `quchip.control.ops`. (#PR)
+  `quchip.control.ops`. ([#259](https://github.com/quchip/quchip/pull/259))
 - The time-domain solves moved to the new package `quchip.dynamics`. The solve
   calls `simulate`, `build_problem`, `solve_problem`, `solve_batch`,
   `solve_many`, `steadystate`, `steadystate_batch` and
   `build_steadystate_problem` are in `quchip.dynamics.solve`, and the modules
   `quchip.engine.problem`, `sampling`, `monitoring`, `truncation` and
   `partitioned` are `quchip.dynamics.problem` and the others of the same name.
-  The root names, such as `quchip.simulate`, do not change. (#PR)
+  The root names, such as `quchip.simulate`, do not change. ([#259](https://github.com/quchip/quchip/pull/259))
 - The steady-state, VNA and measurement code moved to `quchip.dynamics`. The
   modules `quchip.engine.steady_state`, `sector_stationary`,
   `conditional_response`, `field_statistics` and `input_output` are
@@ -243,13 +243,13 @@ This file records notable user-visible changes to quchip.
   `StateStorage`, `SteadyStateProblem` and `CoherenceResponseProblem` are in
   `quchip.dynamics.problems`, and `LinearResponseProblem` stays in
   `quchip.engine.ir`. The root names, such as `quchip.VNA`, do not change.
-  (#PR)
+  ([#259](https://github.com/quchip/quchip/pull/259))
 - The rest of the code that only a solve reads moved from `quchip.engine` to
   `quchip.dynamics`: the decomposition of `e_ops` and the output observables
   to `quchip.dynamics.observables`, the label states of a solve to
   `quchip.dynamics.states`, and the batch metadata to
   `quchip.dynamics.problems`. `quchip.engine` keeps the resolution of a chip.
-  (#PR)
+  ([#259](https://github.com/quchip/quchip/pull/259))
 
 #### New features
 
