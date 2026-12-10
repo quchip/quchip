@@ -1,8 +1,8 @@
 """State preparation in the solver basis.
 
 Product states from energy labels or user-defined local kets, user-defined
-states of the full chip, the dressed initial state of a label, and reusable
-states in captured excitation coordinates. The chip's state methods and the
+states of the full chip, and reusable states in captured excitation
+coordinates. The chip's state methods and the
 solve problems call these functions.
 """
 
@@ -20,7 +20,7 @@ import numpy as np
 
 from quchip.algebra import State
 from quchip.engine.pulse_space import PulseSpace
-from quchip.utils.jax_utils import array_namespace, concrete_array_module, maybe_concrete_scalar
+from quchip.utils.jax_utils import concrete_array_module, maybe_concrete_scalar
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AccuracyWarning
 
@@ -154,62 +154,6 @@ def label_levels(chip: "Chip", spec: Any, dims: Any, *, role: str = "An initial 
     return levels
 
 
-def label_state(chip: "Chip", spec: Any, result: Any, start: Any) -> State:
-    """Return the dressed state of a label at the start of a solve, in the solve's coordinates and frame.
-
-    The state is the eigenstate ``|d_k⟩`` assigned to label k of the undriven
-    static lab-frame model that ``result.approximation`` keeps, with real,
-    nonnegative overlap on the bare product ``|k⟩``, as ``chip.state()``
-    assigns it. Under an excitation cutoff the model is the truncated ``P H P``.
-    The frame map places the state at ``start`` as the label target of
-    ``overlap()``: ``U(start)†|d_k⟩ exp(−i 2π start Σᵢ fᵢ kᵢ)``. The labels of
-    an uncoupled chip start in ``|k⟩`` in every frame.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose static model defines the state.
-    spec : mapping, str, or None
-        Level label. None is the all-ground label.
-    result : EngineResult
-        Engine result of the solve, with the frame, approximation, bases, and excitation space.
-    start : scalar
-        Start time of the solve, in ns.
-
-    Returns
-    -------
-    state
-        Native backend ket in the coordinates of the solve.
-    """
-    from quchip.engine.assembly import _may_raise_ground
-    from quchip.engine.frames import FrameMap
-    from quchip.utils.constants import TWO_PI
-
-    space = result.excitation_space
-    # A compact solve has one coordinate axis, and its space keeps the device dimensions.
-    dims = result.dims if space is None else space.dims
-    levels = (0,) * len(chip.devices) if spec is None else label_levels(chip, spec, dims)
-    targets = LabelTargets(chip, result.approximation)
-    vector = None
-    # A ground that no retained term can move is the bare vacuum, without an eigensystem. Every other label
-    # takes its assigned eigenvector, because a residual test cannot prove an eigenstate near a degeneracy.
-    if any(levels) or space is not None or result.slh.has_network_hamiltonian or _may_raise_ground(
-            chip, result.approximation, result.bases):
-        vector = targets.dressed(levels, space)
-    if vector is None:
-        vector = targets.bare(levels, result.bases, space)
-    else:
-        labels = tuple(device.label for device in chip.devices)
-        bases = result.bases if space is None else space.bases
-        xp = array_namespace(vector)
-        frame_map = FrameMap.create(result.resolved_frame, labels, bases, xp, space=space)
-        vector = frame_map.kets(vector, start) * xp.exp(-1j * TWO_PI * start * frame_map.label_energy(levels))
-    if space is not None:
-        return chip.backend.from_array(vector.reshape(-1, 1), dims=[[space.size], [1]])
-    dims = list(result.dims)
-    return chip.backend.from_array(vector.reshape(-1, 1), dims=[dims, [1] * len(dims)])
-
-
 def materialize_state_spec(
     chip: "Chip",
     state_spec: Any,
@@ -217,7 +161,8 @@ def materialize_state_spec(
 ) -> State:
     """Build one user-defined state specification in the engine's solver basis.
 
-    Labels and an omitted state are dressed states, which :func:`label_state` prepares from the solve's engine result.
+    Labels and an omitted state are dressed states, which
+    :func:`~quchip.dynamics.states.label_state` prepares from the solve's engine result.
     """
     if isinstance(state_spec, (Mapping, str)):
         raise TypeError("A level label is a dressed state of a solve. Use chip.bare_state(...) for a product state.")
@@ -527,107 +472,6 @@ def sector_label_ket(chip, model, space, levels):
     indices = np.asarray([space.rows[system.space.labels[i]] for i in kept], dtype=int)
     vector = xp.zeros(space.size, dtype=complex)
     return vector.at[indices].set(column[kept]) if xp is jnp else _scatter(vector, indices, column[kept])
-
-
-@dataclass(frozen=True, eq=False)
-class LabelTargets:
-    """Prepare the label targets of one solve from a snapshot of its chip.
-
-    :meth:`capture` takes an isolated clone when the solve finishes, so later
-    changes to the source chip do not change the targets. The clone runs its
-    dressed analysis only when a dressed target is requested.
-
-    Parameters
-    ----------
-    chip : Chip
-        Isolated clone of the solve's chip.
-    approximation : Approximation
-        Approximation of the solve's static model.
-    """
-
-    chip: Any
-    approximation: Any
-
-    @classmethod
-    def capture(cls, chip, approximation):
-        """Record an isolated clone of a chip.
-
-        Parameters
-        ----------
-        chip : Chip
-            Source chip of the solve.
-        approximation : Approximation
-            Approximation of the solve's static model.
-        """
-        return cls(chip.clone(), approximation)
-
-    def levels(self, spec, dims):
-        """Return the product label of a mapping or state shorthand, in device order.
-
-        Parameters
-        ----------
-        spec : mapping or str
-            Local energy level of each named device. Devices without a level are in level 0.
-        dims : sequence of int
-            Level count of each device.
-        """
-        return label_levels(self.chip, spec, dims, role="A label target")
-
-    def bare(self, levels, bases, space=None):
-        """Return the bare product state of a label, in solver coordinates or in the rows of ``space``.
-
-        Parameters
-        ----------
-        levels : tuple of int
-            Product label of local energy levels.
-        bases : mapping
-            Resolved basis record of each device.
-        space : PulseSpace or None, optional
-            Excitation space of the solve. A label outside it gives a zero vector.
-        """
-        backend = self.chip.backend
-        if space is not None:
-            return backend.array_module.asarray(np.arange(space.size) == space.rows.get(levels, -1), dtype=complex)
-        labels = tuple(device.label for device in self.chip.devices)
-        return backend.to_array(bare_state_from_bases(self.chip, dict(zip(labels, levels)), bases)).reshape(-1)
-
-    def dressed(self, levels, space=None):
-        """Return the lab-frame dressed eigenstate assigned to a label, as :meth:`bare` places it.
-
-        The static model is the one that the solve's approximation keeps.
-        None means the all-ground label of a conserving model, whose bare
-        product is the only state with total level 0.
-
-        Parameters
-        ----------
-        levels : tuple of int
-            Product label of local energy levels.
-        space : PulseSpace or None, optional
-            Excitation space of the solve.
-        """
-        backend = self.chip.backend
-        if space is not None:
-            model = block_model(self.chip, self.approximation)
-            if model is not None:
-                return sector_label_ket(self.chip, model, space, levels)
-        ket = self.chip.analysis.label_ket(levels, self.approximation)
-        if ket is None:
-            return None
-        if space is not None:
-            dims = list(space.dims)
-            native = backend.from_array(ket.reshape(-1, 1), dims=[dims, [1] * len(dims)])
-            ket = backend.to_array(space.project(native, backend)).reshape(-1)
-        return ket
-
-    def energy(self, levels):
-        """Return the energy in GHz of the dressed eigenstate that :meth:`dressed` assigns to a label.
-
-        Parameters
-        ----------
-        levels : tuple of int
-            Product label of local energy levels.
-        """
-        return self.chip.analysis.label_energy(tuple(levels), self.approximation)
 
 
 def _scatter(vector, indices, values):

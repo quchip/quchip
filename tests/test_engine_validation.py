@@ -294,7 +294,7 @@ class TestBatchMetadataAggregation:
 
     def test_max_step_ns_aggregates_by_minimum(self):
         """max_step_ns takes the minimum across batch elements."""
-        from quchip.engine.ir import aggregate_batch_metadata
+        from quchip.dynamics.problems import aggregate_batch_metadata
 
         wide = _empty_engine_result(metadata={"max_step_ns": 10.0})
         narrow = _empty_engine_result(metadata={"max_step_ns": 2.5})
@@ -303,7 +303,7 @@ class TestBatchMetadataAggregation:
 
     def test_max_step_ns_omitted_when_any_element_lacks_it(self):
         """A single element missing max_step_ns (e.g. from tracing) omits it for the whole batch."""
-        from quchip.engine.ir import aggregate_batch_metadata
+        from quchip.dynamics.problems import aggregate_batch_metadata
 
         has_hint = _empty_engine_result(metadata={"max_step_ns": 10.0})
         missing_hint = _empty_engine_result(metadata={})
@@ -312,7 +312,7 @@ class TestBatchMetadataAggregation:
 
     def test_carrier_and_spectral_bounds_aggregate_by_maximum(self):
         """max_carrier_freq_ghz and spectral_bound_ghz take the maximum across batch elements."""
-        from quchip.engine.ir import aggregate_batch_metadata
+        from quchip.dynamics.problems import aggregate_batch_metadata
 
         a = _empty_engine_result(
             metadata={"max_carrier_freq_ghz": 5.0, "spectral_bound_ghz": 1.0},

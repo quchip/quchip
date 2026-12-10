@@ -67,7 +67,7 @@ from quchip.algebra.containers import EigensystemData  # noqa: E402
 from quchip.algebra.protocol import is_unit  # noqa: E402
 from quchip.backend.protocol import Backend  # noqa: E402
 from quchip.algebra.protocol import Operator, State  # noqa: E402
-from quchip.engine.ir import aggregate_batch_metadata  # noqa: E402
+from quchip.dynamics.problems import aggregate_batch_metadata  # noqa: E402
 from quchip.declarative.signals import (  # noqa: E402
     Add,
     ScalarModulation,

@@ -68,7 +68,6 @@ __all__ = [
     "ScalarLike",
     "StaticTerm",
     "TermOrigin",
-    "aggregate_batch_metadata",
 ]
 
 
@@ -672,36 +671,6 @@ class EngineResult:
             labeling=labeling,
         )
 
-    def with_applied_hamiltonian_terms(
-        self,
-        *,
-        static_terms: tuple[StaticTerm, ...] | None = None,
-        dynamic_terms: tuple[DynamicTerm, ...] | None = None,
-    ) -> "EngineResult":
-        """Return a copy with solve-bound Hamiltonian terms replaced.
-
-        Parameters
-        ----------
-        static_terms : tuple of StaticTerm or None, optional
-            Replacement static terms. ``None`` keeps them.
-        dynamic_terms : tuple of DynamicTerm or None, optional
-            Replacement dynamic terms. ``None`` keeps them.
-        """
-        applied = replace(
-            self.applied_hamiltonian,
-            static_terms=(
-                self.applied_hamiltonian.static_terms
-                if static_terms is None
-                else tuple(static_terms)
-            ),
-            dynamic_terms=(
-                self.applied_hamiltonian.dynamic_terms
-                if dynamic_terms is None
-                else tuple(dynamic_terms)
-            ),
-        )
-        return replace(self, applied_hamiltonian=applied)
-
     def _contains_tracer(self) -> bool:
         """Return whether any value-bearing field belongs to a JAX trace.
 
@@ -756,13 +725,6 @@ class EngineResult:
                 self.metadata,
             )
         )
-
-    @property
-    def port_terms(self) -> tuple[CollapseTerm, ...]:
-        """Return active collapse channels that cross an accessible port boundary."""
-        if not self.dissipation:
-            return ()
-        return tuple(channel.collapse_term for channel in self.slh.external_channels)
 
     def hamiltonian(self) -> PhysicsExpr:
         """Return the exact canonical Hamiltonian as an inspectable expression.
@@ -833,30 +795,6 @@ class EngineResult:
             detail = f"{term.reason}; {', '.join(extras)}" if extras else term.reason
             lines.append(f"  [{term.source}] {term.operator}  ({detail})")
         return "\n".join(lines)
-
-
-def aggregate_batch_metadata(engine_results: list[EngineResult]) -> dict[str, Any]:
-    """Conservatively combine advisory solver hints across batch points.
-
-    Parameters
-    ----------
-    engine_results : list of EngineResult
-        Resolved models of the batch points, with at least one entry.
-    """
-    metadata = dict(engine_results[0].metadata)
-    for key in ("max_carrier_freq_ghz", "spectral_bound_ghz", "max_step_ns"):
-        metadata.pop(key, None)
-
-    for key in ("max_carrier_freq_ghz", "spectral_bound_ghz"):
-        values = [result.metadata[key] for result in engine_results if key in result.metadata]
-        if values:
-            metadata[key] = max(values)
-
-    step_values = [result.metadata.get("max_step_ns") for result in engine_results]
-    non_none = [value for value in step_values if value is not None]
-    if len(non_none) == len(step_values) and non_none:
-        metadata["max_step_ns"] = min(non_none)
-    return metadata
 
 
 # ── Compiled Sweep Templates ────────────────────────────────────────

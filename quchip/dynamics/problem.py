@@ -29,12 +29,11 @@ from quchip.algebra.context import on_solver
 from quchip.backend import BatchSolveError
 from quchip.engine.states import (
     CompactState,
-    label_state,
     materialize_state_spec,
 )
-from quchip.dynamics.states import compatible_values, materialize_compact
-from quchip.engine.ir import EngineResult, aggregate_batch_metadata
-from quchip.dynamics.problems import SolveBatch, SolveProblem, StateStorage
+from quchip.dynamics.states import compatible_values, label_state, materialize_compact
+from quchip.engine.ir import EngineResult
+from quchip.dynamics.problems import SolveBatch, SolveProblem, StateStorage, aggregate_batch_metadata
 from quchip.declarative.signals import ScalarModulation
 from quchip.control.ops import ControlOp
 from quchip.engine.assembly import build_engine_result
@@ -45,7 +44,7 @@ from quchip.engine.frames import (
     choose_default_frame,
     resolve_for_operations,
 )
-from quchip.engine.observables import decompose_eops, require_eops_mapping
+from quchip.dynamics.observables import decompose_eops, require_eops_mapping
 from quchip.dynamics.sampling import AutomaticTimeGrid, sample_problems
 from quchip.utils.jax_utils import array_namespace, contains_tracer, maybe_concrete_scalar
 from quchip.utils.stack import user_stacklevel
