@@ -50,7 +50,7 @@ def test_sweep_builds_only_the_requested_kets(monkeypatch: pytest.MonkeyPatch) -
 
 
 def _thermal_multiport(occupations: tuple[float | None, ...]) -> tuple[ResolvedSLH, list[np.ndarray]]:
-    """Three channels of one mode behind a complex scattering matrix, with a thermal input where an occupation is set."""
+    """Three channels of one mode behind a complex scattering matrix, thermal where an occupation is set."""
     lowering = np.diag(np.sqrt(np.arange(1, 4)), 1).astype(complex)
     matrices = [lowering, lowering @ lowering, lowering.conj().T @ lowering]
     mix = 0.7
@@ -224,7 +224,7 @@ def test_shared_operator_buffers_stay_owned_and_validated() -> None:
 @pytest.mark.unit
 @pytest.mark.parametrize("levels", [50, 100])
 def test_total_number_mask_needs_no_table_of_weight_rows(levels: int) -> None:
-    """The mask of RWA() on a local dimension D peaks under three D by D matrices, and a custom rule gives its operator."""
+    """The mask of RWA() on a local dimension D peaks under three D by D matrices, and a custom rule agrees."""
     charge = np.diag(np.sqrt(np.arange(1.0, levels)), 1)
     charge[0, 2] = 1.0
     charge = charge + charge.T

@@ -440,6 +440,11 @@ This file records notable user-visible changes to quchip.
   whose entries are all zero. `ArrayOperator.data` of such an operator is a
   `quchip.algebra.diagonals.Diagonals`, and `CanonicalOperator` has the new
   field `support` for the entries of a traced DIA operator.
+- One call repeats less work. `SpectrumSweep` with `store_eigenstates=True`
+  builds a ket only for each stored state. `RWA()` filters a coupling by the
+  total level of each state, with a third of the memory. The band
+  decomposition sorts the entries of an operator once, and an operator that
+  gets a new tag or a scalar factor shares its buffers.
 
 #### Development
 
