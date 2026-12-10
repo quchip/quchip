@@ -118,6 +118,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.ir.StateStorage` to `quchip.dynamics.problems.StateStorage`
 - `quchip.engine.ir.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
 - `quchip.engine.ir.Window` to `quchip.declarative.signals.Window`
+- `quchip.engine.linear_response.response_drift(problem)` to `problem.drift()` of `quchip.engine.ir.LinearResponseProblem`
 - `quchip.engine.linear_response.try_build_weak_probe_problem(conserving=...)` removed: the vacuum route always keeps the broadening of the channels that conserve the excitation number
 - `quchip.engine.observables.BandMeta` to `quchip.dynamics.observables.BandMeta`
 - `quchip.engine.observables.BandWeight` to `quchip.dynamics.observables.BandWeight`
@@ -153,6 +154,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.plot_wavefunction()`, `quchip.viz.plot_wavefunction()` and `BaseDevice.plot_wavefunction()` removed: plot the eigenvectors of the device with Matplotlib
 - `quchip.plot_wigner()`, `quchip.viz.plot_wigner()` and `SimulationResult.plot_wigner()` removed: `qutip.plot_wigner()` plots a state of a result
 - `quchip.results.input_output._LazyDiagnostics` to `quchip.results.input_output.LazyDiagnostics`, so a result that quchip 0.5 pickled does not load
+- `quchip.SimulationResult.expect_values()` and `quchip.PartitionedSimulationResult.expect_values()` removed: use `expect()`, which they named a second time
 - `quchip.StaticZZResult` and `quchip.analysis.StaticZZResult` removed, with `analyze_static_zz()`
 - `quchip.viz.device` removed
 - `quchip.viz.plot_sparameters()` removed: plot `result.s(output, input)` with Matplotlib

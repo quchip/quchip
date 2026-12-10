@@ -147,8 +147,6 @@ class PartitionedSimulationResult:
         """
         return self.expect(key, index)[-1]
 
-    expect_values = expect
-
     def _owner_result(self, device: Any) -> Any:
         return self._results[self._partition.owner_of(device)]
 
