@@ -1,4 +1,4 @@
-"""Tests for the model-reduction transform ``eliminate()`` and the ``ChipTransform`` protocol."""
+"""Tests for the model-reduction transform ``eliminate()``."""
 
 import numpy as np
 import pytest

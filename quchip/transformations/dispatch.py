@@ -2,10 +2,7 @@
 
 A transformation consumes a chip and produces a new one, so transformations
 compose through ``Chip`` (for example
-``eliminate(fit_a_dress(chip).chip, "r").chip``). :class:`ChipTransform` is a
-thin structural protocol that captures only the ``.chip`` output that every
-transformation result exposes.
-:class:`~quchip.inverse_design.types.FitADressResult` already satisfies it.
+``eliminate(fit_a_dress(chip).chip, "r").chip``).
 
 ``eliminate`` removes a mode or edge, or diagonalizes effective terms, and
 keeps its calculated correction in ``EffectiveTerms``. The surviving

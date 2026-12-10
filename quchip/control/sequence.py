@@ -714,49 +714,6 @@ class QuantumSequence:
         drive = self._find_coupling_drive(label)
         return self._schedule_on_drive(drive, envelope=envelope, freq=freq, start_time=start_time, phase=phase)
 
-    def flux_to(
-        self,
-        target: str | BaseDevice,
-        *,
-        target_freq: Any,
-        envelope: Envelope,
-    ) -> PulseHandle:
-        """Schedule a flux-drive frequency-shift pulse to ``target_freq``.
-
-        This is not an inverse-SQUID flux calibration: it calculates
-        ``δω = target_freq − chip.freq(device)`` and schedules a
-        :class:`FluxDrive` pulse whose envelope amplitude is that frequency
-        shift in GHz. The resulting Hamiltonian contribution is the linear
-        detuning term ``δω(t) n̂``. Pass ``envelope`` with ``amplitude=None``
-        (or any placeholder). This method replaces the amplitude with the
-        calculated δω.
-
-        ``target_freq`` can be a JAX tracer (for example ``chip.freq(other_device)``).
-
-        Parameters
-        ----------
-        target : str | BaseDevice
-            Device to flux-pulse.
-        target_freq : float
-            Target ``0 → 1`` frequency in GHz.
-        envelope : Envelope
-            Envelope template with all timing parameters set. Its ``amplitude``
-            is replaced by the calculated δω, so any passed value is ignored.
-
-        Returns
-        -------
-        PulseHandle
-            Handle to the scheduled entry, usable with ``.vary()``.
-        """
-        label = resolve_label(target)
-        self._validate_target(label)
-        device = self._chip.device_map[label]
-        current_freq = self._chip.freq(device)
-        delta_omega = target_freq - current_freq
-        pulse = envelope.with_params({"amplitude": delta_omega})
-        drive = self._find_drive_by_type(label, FluxDrive)
-        return self._schedule_on_drive(drive, envelope=pulse, freq=None)
-
     def vz(self, target: str | BaseDevice, angle: float) -> None:
         """Apply a virtual-Z frame shift of *angle* rad on *target*.
 
