@@ -27,7 +27,7 @@ import numpy as np
 import scipy.linalg
 
 from quchip.chip.sw import (
-    _exact_eigensystem,
+    exact_eigensystem,
     bare_index,
     degeneracy_error,
     exact_mode_subspace,
@@ -113,7 +113,7 @@ class DeviceReductionContext:
     @cached_property
     def eigensystem(self) -> Any:
         """Diagonalize and label the captured Hamiltonian once per reduction."""
-        return _exact_eigensystem(self.h, self.dims, self.sectors)
+        return exact_eigensystem(self.h, self.dims, self.sectors)
 
     @cached_property
     def exact(self) -> Any:

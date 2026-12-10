@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from quchip.algebra.context import kernel_scope
-from quchip.chip.partition import _line_device_labels
+from quchip.chip.partition import line_device_labels
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.labeling import resolve_label
 from quchip.utils.stack import user_stacklevel
@@ -484,7 +484,7 @@ def _strip_dead_control_lines(chip: "Chip", sequence: "QuantumSequence", doomed:
     unused = sorted(
         ln.label for ln in equipment.lines
         if ln.label not in scheduled_drives
-        and any(lbl in doomed for lbl in _line_device_labels(chip, ln))
+        and any(lbl in doomed for lbl in line_device_labels(chip, ln))
     )
     if not unused:
         return chip, []

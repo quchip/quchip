@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from quchip.chip.effective import EffectiveTerms
-from quchip.chip.sw import _exact_eigensystem
+from quchip.chip.sw import exact_eigensystem
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.expr import declared_excitation_changes
 from quchip.engine.bands import _decompose_product_canonical_bands
@@ -29,7 +29,7 @@ def test_sector_eigensystem_matches_full_diagonalization_with_exact_zeros_betwee
     """Sector-wise diagonalization reproduces the full spectrum with eigenvectors confined to one sector."""
     dims = (3, 3, 2)
     h, sectors = _conserving_hamiltonian(dims)
-    values, vectors, _ = _exact_eigensystem(h, dims, sectors)
+    values, vectors, _ = exact_eigensystem(h, dims, sectors)
     values, vectors = np.asarray(values), np.asarray(vectors)
 
     np.testing.assert_allclose(values, np.linalg.eigvalsh(h), atol=1e-12)

@@ -155,10 +155,10 @@ def superposition(
     ...     (np.sqrt(0.7), {qb: 1, cr: 1}),
     ... )
     """
-    return _combine(chip, components, chip.state)
+    return normalized_superposition(chip, components, chip.state)
 
 
-def _combine(chip: "Chip", components: tuple[Any, ...], prepare: Any) -> State:
+def normalized_superposition(chip: "Chip", components: tuple[Any, ...], prepare: Any) -> State:
     """Return the normalized sum of the states that ``prepare`` gives for each component."""
     if not components:
         raise ValueError("A superposition requires at least one component.")
@@ -236,4 +236,4 @@ def bare_state(
     with jax.ensure_compile_time_eval():
         if len(components) <= 1 and not weighted:
             return product(components[0] if components else None, device_state_kwargs)
-        return _combine(chip, components, product)
+        return normalized_superposition(chip, components, product)
