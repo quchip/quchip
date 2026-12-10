@@ -679,7 +679,8 @@ class ChipAnalysis:
         """
         from quchip.declarative.expr import is_energy_diagonal
         from quchip.engine.assembly import interaction_contributions
-        from quchip.engine.excitation import authored_excitation_changes, keeps_zero_total_only
+        from quchip.declarative.excitation import authored_excitation_changes
+        from quchip.engine.excitation import keeps_zero_total_only
 
         chip = self._chip
         position = {name: index for index, name in enumerate(self._device_labels())}

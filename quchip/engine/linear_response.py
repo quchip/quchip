@@ -384,7 +384,8 @@ def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorRe
     plane_labels : tuple[str, ...]
         Labels of the exposed reference planes.
     """
-    from quchip.engine.excitation import authored_excitation_changes, lowers_by_one
+    from quchip.declarative.excitation import authored_excitation_changes
+    from quchip.engine.excitation import lowers_by_one
 
     network = chip.port_network
     if network is None and plane_labels:

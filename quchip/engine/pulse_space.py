@@ -261,8 +261,9 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
     from quchip.chip.ports import Port
     from quchip.cutoff import active_cutoff
     from quchip.engine.assembly import _build_delivered_signals, _component_authored_terms
+    from quchip.declarative.excitation import authored_excitation_changes
     from quchip.engine.excitation import (
-        authored_excitation_changes, drive_excitation_changes, excitation_structure, keeps_zero_total_only, sector_size,
+        drive_excitation_changes, excitation_structure, keeps_zero_total_only, sector_size,
     )
     from quchip.control.ops import CoherentOp
     from quchip.engine.states import label_levels
