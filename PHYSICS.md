@@ -905,6 +905,29 @@ priority. Frame planning removes no Hamiltonian terms.
 accepted tones, pins and residuals. Traced JAX tone frequencies pass through
 the plan without conversion to Python scalars.
 
+The planner reads the bands of each operator. A band of a traced operator
+follows from the structure of the operator and never from a traced value
+(§13), so a traced call plans the frame of the same call with numbers wherever
+the structure is known. The frames can differ in two cases, in which the call
+with numbers reads a value that a traced call does not read:
+
+- A callback hands over a matrix whose entries are all traced, such as
+  `bk.from_array(z * M)` in a generic `Coupling` with a traced `z`. The
+  matrix has no known structure, counts as full, and keeps every candidate
+  band. `z * bk.from_array(M)` keeps the entries of `M`. For two two-level
+  resonators at 5 and 6 GHz with these reference frequencies, `Exact()` and
+  `M = 1 ⊗ X`, the call with numbers and the traced `z * bk.from_array(M)`
+  plan the frames (5, 6) GHz with 2 time-dependent terms. The traced
+  `bk.from_array(z * M)` plans (5, 5) GHz with 6 terms, of which four are
+  zero.
+- A call with numbers drops a band whose Frobenius norm is at or below 1e-12
+  of the norm of its operator. A traced call keeps every band of the
+  structure, also one whose value is zero while its derivative is not.
+
+The lab-frame Hamiltonian is the same in each case. The frame, the stored
+states of the integration frame and the terms of `chip.resolve()` differ
+(§4.1).
+
 Stationary analyses such as VNA sweeps and steady states use a strict order:
 mandatory cascade constraints first, then exchange coupling bands with nonzero
 charge vectors that sum to zero, and tones last. A conflicting tone raises the

@@ -428,6 +428,25 @@ This file records notable user-visible changes to quchip.
   0.235 at 2 levels for alpha = 1. Only a custom backend that inherits
   `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
 
+- A call with traced parameters and `frame="auto"` plans the frame of the
+  same call with numbers when the structure of its operators is known.
+  `frame="auto"` is also the frame of a solve on a chip with no frame whose
+  rotating frame does not fit it. An operator with a traced factor now keeps
+  the entries of its factors with numbers, so the traced model has the bands
+  of the model with numbers. Before, it carried further bands whose entries
+  were all zero, and the planner counted them. Take two two-level resonators
+  at 5 and 6 GHz with these reference frequencies under `Exact()`, and a
+  `Coupling` whose callback returns `z * bk.from_array(M)` with
+  `M = 1 ⊗ X`. With numbers, the frames are (5, 6) GHz and the model has 2
+  time-dependent terms. Under `jax.jit`, 0.5.0 gave (5, 5) GHz and 6 terms,
+  of which four were zero, and the frames are now (5, 6) GHz with 2 terms.
+  `result.frame`, the stored states of the integration frame and the terms
+  of `chip.resolve()` follow the frame. Energies, expectation values and
+  lab-frame states do not change (`PHYSICS.md` §4.1). A callback that returns
+  `bk.from_array(z * M)` hands over a matrix whose entries are all traced.
+  It has no known structure, so it keeps every candidate band and the frames
+  (5, 5) GHz, as before (`PHYSICS.md` §4.4).
+
 #### Performance
 
 - A chip with traced parameters keeps its operators sparse on the array
@@ -435,9 +454,9 @@ This file records notable user-visible changes to quchip.
   traced term as diagonals with fixed offsets, where they built a dense JAX
   matrix. For a chain of five 4-level transmons (dimension 1,024) the traced
   static term holds 0.15 MB where it held 16.8 MB, and one gradient of it
-  takes 0.19 s where it took 0.85 s. A traced model also holds the
-  time-dependent bands of the model with numbers: it no longer adds a band
-  whose entries are all zero. `ArrayOperator.data` of such an operator is a
+  takes 0.19 s where it took 0.85 s. A traced model whose operators have a
+  known structure has the bands of the model with numbers (see Fixes).
+  `ArrayOperator.data` of such an operator is a
   `quchip.algebra.diagonals.Diagonals`, and `CanonicalOperator` has the new
   field `support` for the entries of a traced DIA operator.
 
