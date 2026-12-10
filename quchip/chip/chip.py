@@ -1915,9 +1915,22 @@ class Chip:
         >>> chip.set_state_order(qb, tc, cr)
         >>> _ = chip.bare_state("eg1")  # {qb: 1, tc: 0, cr: 1}
         """
-        from quchip.chip.states import set_state_order
-
-        set_state_order(self, *devices, levels=levels)
+        order = tuple(resolve_label(d) for d in devices)
+        available = list(self._device_map.keys())
+        unknown = [lbl for lbl in order if lbl not in self._device_map]
+        if unknown:
+            raise ValueError(f"Unknown device(s) in state order: {unknown}. Available: {available}")
+        if len(set(order)) != len(order):
+            raise ValueError(f"Duplicate device in state order: {order}")
+        missing = sorted(set(available) - set(order))
+        if missing:
+            raise ValueError(
+                f"set_state_order must name every device; missing {missing}. "
+                f"Available: {available}"
+            )
+        self._state_order = order
+        if levels is not None:
+            self._level_symbols = dict(levels)
 
     def superposition(
         self,
@@ -1950,9 +1963,9 @@ class Chip:
         ...     (np.sqrt(0.7), {qb: 1, cr: 1}),
         ... )
         """
-        from quchip.chip.states import superposition
+        from quchip.chip.states import normalized_superposition
 
-        return superposition(self, *components)
+        return normalized_superposition(self, components, self.state)
 
     def state(
         self,
