@@ -179,9 +179,10 @@ def to_dense(matrix: Diagonals) -> Any:
     """Return the dense matrix."""
     size = matrix.shape[0]
     columns = np.broadcast_to(np.arange(size), (len(matrix.offsets), size))
-    rows = np.clip(columns - np.asarray(matrix.offsets, dtype=np.int64).reshape(-1, 1), 0, size - 1)
-    # A position outside the matrix holds zero, so it adds nothing to the row that it is clipped to.
-    return jnp.zeros((size, size), dtype=jnp.complex128).at[rows, columns].add(matrix.values)
+    rows = columns - np.asarray(matrix.offsets, dtype=np.int64).reshape(-1, 1)
+    # A position outside the matrix gets a row past the last one, which the scatter drops with its derivative.
+    rows = np.where((rows >= 0) & (rows < size), rows, size)
+    return jnp.zeros((size, size), dtype=jnp.complex128).at[rows, columns].add(matrix.values, mode="drop")
 
 
 def trace(matrix: Diagonals) -> Any:
@@ -243,7 +244,12 @@ def kron(left: Diagonals, right: Diagonals) -> Diagonals:
     offsets, rows = np.unique(candidates, return_inverse=True)
     rows = rows.reshape(-1)
     left_entries, right_entries = _support(left), _support(right)
-    values = sum_rows(rows, jnp.kron(left.values, right.values), offsets.size)
+    right_values = right.values
+    if not right_entries.all():
+        # A position of the right factor outside its support lands inside the product matrix, on a
+        # diagonal that another pair of offsets fills, so it must add nothing there, also as a derivative.
+        right_values = jnp.where(right_entries, right_values, 0.0)
+    values = sum_rows(rows, jnp.kron(left.values, right_values), offsets.size)
     return Diagonals(offsets, values, _merged_support(rows, np.kron(left_entries, right_entries), offsets.size))
 
 
