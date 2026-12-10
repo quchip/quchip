@@ -128,6 +128,14 @@ This file records notable user-visible changes to quchip.
   that parameter. A chip
   under `Exact()` with `T1=UNBOUND` on a device now returns its dressed
   frequencies, where it raised a `TypeError`. ([#258](https://github.com/quchip/quchip/pull/258))
+- Two vocabularies of `quchip.engine.ir` moved to the packages that own
+  them. The signal programs (`SignalNode`, `Constant` and the other signal
+  nodes, `ScalarModulation`, `CarrierBand`, `decompose_carrier_bands()` and
+  the other signal functions) are in `quchip.declarative.signals`. The control
+  operations `DriveOp`, `CoherentOp` and `ControlOp` are in
+  `quchip.control.ops`. Their old paths in `quchip.engine.ir` still work,
+  warn with a `DeprecationWarning`, and quchip 0.7.0 removes them.
+  `quchip.engine` exports the same names as before. (#PR)
 
 #### New features
 
