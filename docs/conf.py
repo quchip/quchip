@@ -6,6 +6,9 @@ import sys
 import quchip
 
 sys.path.insert(0, os.path.abspath("_ext"))
+sys.path.insert(0, os.path.abspath("../tools"))
+
+from check_api_docs import reference_modules, reference_names  # noqa: E402
 
 project = "quchip"
 author = "Ibraheem AlYousef"
@@ -32,6 +35,10 @@ exclude_patterns = ["_build"]
 # -- Autodoc / autosummary ---------------------------------------------------
 
 autosummary_generate = True
+# The reference shows what a user calls: tools/check_api_docs.py lists the
+# names, and a module or a module-level name that only quchip reads has no page.
+REFERENCE_NAMES = reference_names()
+autosummary_context = {"reference_modules": reference_modules(REFERENCE_NAMES)}
 autodoc_default_options = {
     "members": True,
     "undoc-members": False,
@@ -127,3 +134,16 @@ html_theme_options = {
 }
 html_copy_source = False
 html_show_sphinx = False
+
+
+def skip_internal_member(app, what, name, obj, skip, options):
+    """Leave out a module-level name that only quchip reads from a module that the reference shows."""
+    names = REFERENCE_NAMES.get(getattr(obj, "__module__", None))
+    if names is not None and getattr(obj, "__qualname__", None) == name and name not in names:
+        return True
+    return None
+
+
+def setup(app):
+    """Connect the filter of module members."""
+    app.connect("autodoc-skip-member", skip_internal_member)
