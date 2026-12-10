@@ -1460,8 +1460,9 @@ class PulseGateSet:
             native = self._natives[key]
             calibration = self._calibrations[key]
             block_qubits = calibration.block_qubits or native.qubits
-            difference = _cutoff_change(self._cutoff_blocks(calibration.sequence, block_qubits, native.duration, None),
-                                        self._cutoff_blocks(calibration.sequence, block_qubits, native.duration, larger),
+            sequence, duration = calibration.sequence, native.duration
+            difference = _cutoff_change(self._cutoff_blocks(sequence, block_qubits, duration, None),
+                                        self._cutoff_blocks(sequence, block_qubits, duration, larger),
                                         calibration.ideal)
             calibration.cutoff_difference = difference
             if difference > self.cutoff_tolerance:
@@ -1482,7 +1483,7 @@ class PulseGateSet:
 
     def _cutoff_blocks(self, sequence: "QuantumSequence", block_qubits: Sequence[str], duration: float,
                        chip: "Chip | None") -> list[Any]:
-        """Return the blocks of a sequence on ``chip``, with the other gate-set qubits in level 0 and then all in level 1.
+        """Return the blocks of a sequence on ``chip``, with the other gate-set qubits in level 0 and then in level 1.
 
         The second context holds the most excitations of any register
         state, so it comes closest to the cutoff.
