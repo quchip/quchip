@@ -27,6 +27,22 @@ def reset_label_counters() -> None:
     _label_counters.clear()
 
 
+def observable_key(key: Any) -> Any:
+    """Return the label key of an observable: a label, or a tuple of labels for a joint observable."""
+    return tuple(resolve_label(item) for item in key) if isinstance(key, tuple) else resolve_label(key)
+
+
+def observable_entry(value: Any, key: Any, index: int | None, noun: str) -> Any:
+    """Return one entry of a list-valued observable by ``index``, or a single observable without one."""
+    if isinstance(value, (list, tuple)):
+        if index is None:
+            raise ValueError(f"expect[{key!r}] contains {len(value)} {noun}s; specify index=0..{len(value) - 1}")
+        return value[index]
+    if index is not None:
+        raise ValueError(f"expect[{key!r}] is a single {noun}; drop the index argument")
+    return value
+
+
 def resolve_label(obj: str | Any) -> str:
     r"""Return a string label from a string or a labeled component.
 
