@@ -33,7 +33,7 @@ def test_eliminate_resonator_retains_lamb_shift_and_purcell():
 
 def test_eliminate_bridge_preserves_non_foldable_direct_edge_without_double_counting():
     """A direct edge that owns its authored interaction is preserved unchanged; no double-counted exchange."""
-    from quchip.chip.sw import bare_hamiltonian, bare_index
+    from quchip.analysis.sw import bare_hamiltonian, bare_index
     from quchip.transformations import eliminate
     from quchip.declarative.models import CouplingModel
     from quchip.declarative.parameters import Scalar, parameter
@@ -82,7 +82,7 @@ def test_eliminate_bridge_direct_exchange_is_counted_once():
     """An authored direct exchange edge contributes once to the reduced fold."""
     import warnings
 
-    from quchip.chip.sw import bare_hamiltonian, bare_index
+    from quchip.analysis.sw import bare_hamiltonian, bare_index
     from quchip.transformations import eliminate
     from quchip.declarative.models import CouplingModel
     from quchip.declarative.parameters import Scalar, parameter
@@ -124,7 +124,7 @@ def test_eliminate_bridge_direct_exchange_is_counted_once():
 
 def test_eliminate_bridge_fold_target_and_preserved_edge_are_each_counted_exactly_once():
     """A foldable edge and a preserved edge between the same pair each contribute exactly once."""
-    from quchip.chip.sw import bare_hamiltonian, bare_index
+    from quchip.analysis.sw import bare_hamiltonian, bare_index
     from quchip.transformations import eliminate
     from quchip.declarative.models import CouplingModel
     from quchip.declarative.parameters import Scalar, parameter

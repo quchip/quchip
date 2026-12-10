@@ -1601,7 +1601,7 @@ class ChipAnalysis:
         basis : sequence of tuple of int
             Chip-ordered bare-level tuples that span the subspace.
         """
-        from quchip.chip.sw import exact_subspace
+        from quchip.analysis.sw import exact_subspace
 
         sectors = self.sector_model()
         if sectors is not None:

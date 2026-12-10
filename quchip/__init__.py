@@ -42,6 +42,7 @@ from quchip.analysis import (  # noqa: E402
     analyze_static_zz,
     effective_hamiltonian,
 )
+from quchip.analysis.chip_analysis import KerrMatrix  # noqa: E402
 from quchip.approximations import Approximation, Exact, RWA  # noqa: E402
 from quchip.cutoff import ExcitationCutoff  # noqa: E402
 from quchip.backend import get_default_backend, set_default_backend  # noqa: E402
@@ -56,7 +57,6 @@ from quchip.chip import (
     Coupling,
     CrossKerr,
     DressedResult,
-    KerrMatrix,
     TunableCapacitive,
 )
 from quchip.control import (

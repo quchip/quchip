@@ -12,7 +12,7 @@ from quchip.transformations.active_patch import (
     eliminate_spectators,
 )
 from quchip.transformations.dispatch import EliminationTarget, eliminate
-from quchip.chip.sw import EliminationError
+from quchip.analysis.sw import EliminationError
 from quchip.transformations.result import ChipTransform, EliminationResult, ReductionMap
 
 # Import handler modules for their registration side effects. Chip keeps device,
