@@ -11,6 +11,7 @@ from __future__ import annotations
 from math import prod
 from typing import Any, Iterable, Sequence
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -39,7 +40,8 @@ class Diagonals:
     is zero where that row lies outside the matrix. ``offsets`` is ascending.
     ``support`` marks the stored positions that are entries of the operator,
     and None marks every position inside the matrix. A position of the support
-    stays an entry when its traced value is zero.
+    stays an entry when its traced value is zero. The layout is a JAX pytree
+    with ``values`` as its leaf.
     """
 
     __slots__ = ("offsets", "values", "support")
@@ -54,6 +56,40 @@ class Diagonals:
         """Shape of the matrix."""
         size = int(self.values.shape[-1])
         return (size, size)
+
+
+class _Structure:
+    """The offsets and the support of a layout, as the hashable static part of its pytree."""
+
+    __slots__ = ("offsets", "support", "_key")
+
+    def __init__(self, offsets: tuple[int, ...], support: np.ndarray | None) -> None:
+        self.offsets, self.support = offsets, support
+        self._key: int | None = None
+
+    def __hash__(self) -> int:
+        if self._key is None:
+            self._key = hash((self.offsets, None if self.support is None else self.support.tobytes()))
+        return self._key
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, _Structure) or self.offsets != other.offsets:
+            return False
+        if self.support is None or other.support is None:
+            return self.support is other.support
+        return self.support is other.support or np.array_equal(self.support, other.support)
+
+
+def _from_values(structure: _Structure, leaves: Sequence[Any]) -> Diagonals:
+    new = object.__new__(Diagonals)
+    new.offsets, new.values, new.support = structure.offsets, leaves[0], structure.support
+    return new
+
+
+# The diagonals are the one leaf, so the JAX transformations and `contains_tracer` see the traced values,
+# and the offsets and the support stay numbers.
+jax.tree_util.register_pytree_node(
+    Diagonals, lambda matrix: ((matrix.values,), _Structure(matrix.offsets, matrix.support)), _from_values)
 
 
 def inside(offsets: Iterable[int], size: int) -> np.ndarray:
