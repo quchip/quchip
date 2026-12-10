@@ -41,7 +41,9 @@ class Diagonals:
     ``support`` marks the stored positions that are entries of the operator,
     and None marks every position inside the matrix. A position of the support
     stays an entry when its traced value is zero. The layout is a JAX pytree
-    with ``values`` as its leaf.
+    with ``values`` as its leaf. The offsets and the support are its
+    structure, which a compiled function is cached by, so the layout holds a
+    read-only copy of a support that the caller could change.
     """
 
     __slots__ = ("offsets", "values", "support")
@@ -49,7 +51,7 @@ class Diagonals:
     def __init__(self, offsets: Iterable[int], values: Any, support: np.ndarray | None = None) -> None:
         self.offsets = tuple(int(offset) for offset in offsets)
         self.values = values
-        self.support = support
+        self.support = None if support is None else _frozen(support)
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -92,6 +94,22 @@ jax.tree_util.register_pytree_node(
     Diagonals, lambda matrix: ((matrix.values,), _Structure(matrix.offsets, matrix.support)), _from_values)
 
 
+def _frozen(support: Any) -> np.ndarray:
+    """Return a support as a read-only array of its own: itself when it is one, and a copy otherwise."""
+    if isinstance(support, np.ndarray) and support.dtype == bool and support.flags.owndata:
+        if not support.flags.writeable:
+            return support
+    frozen = np.array(support, dtype=bool)
+    frozen.flags.writeable = False
+    return frozen
+
+
+def _locked(support: np.ndarray) -> np.ndarray:
+    """Make a support that a rule has just built read-only, without a copy."""
+    support.flags.writeable = False
+    return support
+
+
 def inside(offsets: Iterable[int], size: int) -> np.ndarray:
     """Return the stored positions of each diagonal that lie inside a matrix of ``size`` rows."""
     rows = np.arange(size) - np.asarray(offsets, dtype=np.int64).reshape(-1, 1)
@@ -116,6 +134,7 @@ def sum_rows(rows: np.ndarray, values: Any, count: int) -> Any:
 def _merged_support(rows: np.ndarray, support: np.ndarray, count: int) -> np.ndarray:
     merged = np.zeros((count, support.shape[-1]), dtype=bool)
     np.logical_or.at(merged, rows, support)
+    merged.flags.writeable = False
     return merged
 
 
@@ -129,6 +148,7 @@ def from_entries(rows: Any, columns: Any, values: Any, size: int) -> Diagonals:
     index = (diagonal.reshape(-1), columns)
     support = np.zeros((offsets.size, size), dtype=bool)
     support[index] = True
+    support.flags.writeable = False
     if isinstance(values, np.ndarray):
         stored: Any = np.zeros(support.shape, dtype=complex)
         np.add.at(stored, index, values)
@@ -176,8 +196,9 @@ def dagger(matrix: Diagonals) -> Diagonals:
     columns = np.arange(size) - np.asarray(offsets, dtype=np.int64).reshape(-1, 1)
     inside = (columns >= 0) & (columns < size)
     values = jnp.conj(matrix.values.at[source, np.where(inside, columns, size)].get(mode="fill", fill_value=0))
-    support = None if matrix.support is None else inside & matrix.support[source, np.clip(columns, 0, size - 1)]
-    return Diagonals(offsets, values, support)
+    if matrix.support is None:
+        return Diagonals(offsets, values)
+    return Diagonals(offsets, values, _locked(inside & matrix.support[source, np.clip(columns, 0, size - 1)]))
 
 
 def combination(terms: Sequence[tuple[Any, Diagonals]]) -> Diagonals:
@@ -280,7 +301,7 @@ def embedded(matrix: Diagonals, subsystems: Sequence[int], dims: Sequence[int]) 
     support = inside & _support(matrix)[source, local_column]
     values = matrix.values.at[np.where(support, source, local_offsets.size), local_column].get(
         mode="fill", fill_value=0)
-    return Diagonals(offsets, values, support)
+    return Diagonals(offsets, values, _locked(support))
 
 
 def apply(matrix: Diagonals, columns: Any) -> Any:

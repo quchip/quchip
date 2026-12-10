@@ -146,6 +146,23 @@ def test_structure_is_concrete_and_a_zero_value_keeps_its_diagonal() -> None:
     assert canonical.layout == "dia" and canonical.support is seen[0].support
 
 
+@pytest.mark.unit
+def test_layout_holds_its_own_read_only_support() -> None:
+    """A mask that the caller changes after a compilation changes neither the layout nor the compiled result."""
+    mask = np.array([[True, False]])
+    values = jnp.asarray([[0.0, 2.0]], dtype=complex)
+    compiled = jax.jit(lambda layout: diagonals.embedded(layout, (0,), (2,)).values)
+    first = Diagonals([0], values, mask)
+    assert first.offsets == (0,) and not first.support.flags.writeable and first.support is not mask
+    np.testing.assert_array_equal(np.asarray(compiled(first)), [[0.0, 0.0]])
+    mask[...] = [[False, True]]
+    np.testing.assert_array_equal(first.support, [[True, False]])
+    np.testing.assert_array_equal(np.asarray(compiled(first)), [[0.0, 0.0]])
+    np.testing.assert_array_equal(np.asarray(compiled(Diagonals((0,), values, mask))), [[0.0, 2.0]])
+    with pytest.raises(ValueError, match="read-only"):
+        first.support[0, 0] = False
+
+
 @pytest.mark.e2e
 def test_traced_exchange_operator_has_the_bands_of_the_eager_route() -> None:
     """|01><10| with a traced factor gives the one band (1, -1), as its numbers do, eagerly and under jit."""
@@ -300,7 +317,7 @@ def test_layout_passes_through_jit_grad_and_vmap_with_its_structure_as_numbers()
     assert batch.offsets == (0, 1, 2) and batch.values.shape == (3, 3, 3)
     np.testing.assert_allclose(np.asarray(batch.values[2]), 4.0 * np.asarray(result.values), atol=1e-13)
     slope = jax.grad(lambda matrix: jnp.real(diagonals.trace(doubled(matrix))))(layout)
-    assert slope.offsets == (0, 1) and slope.support is support
+    assert slope.offsets == (0, 1) and np.array_equal(slope.support, support)
     # An equal support reuses the compiled function, and another structure compiles again.
     assert compiled(Diagonals((0, 1), layout.values, None)).support is None and seen == [True] * 4
 
@@ -326,7 +343,8 @@ def test_operator_in_the_layout_passes_through_jit_grad_and_vmap_and_shows_its_t
     assert isinstance(batch.data, Diagonals) and batch.data.values.shape == (3, 3, 6)
     np.testing.assert_allclose(np.asarray(batch.data.values[2]), 4.0 * np.asarray(result.data.values), atol=1e-13)
     slope = jax.grad(lambda op: jnp.real(jnp.sum(doubled(op).to_array())))(operator)
-    assert isinstance(slope.data, Diagonals) and slope.data.support is support and slope.dims == (2, 3)
+    assert isinstance(slope.data, Diagonals) and np.array_equal(slope.data.support, support)
+    assert slope.dims == (2, 3)
     assert seen == [True] * 3 and _tracers(result) == []
 
 
