@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 
 from quchip.algebra.context import on_solver
-from quchip.utils.values import DeferredValue
+from quchip.utils.values import DeferredValue, value_fingerprint
 from quchip.backend.containers import PreparedStationary
 from quchip.dynamics.input_output import (
     add_port_inputs,
@@ -20,11 +20,15 @@ from quchip.dynamics.input_output import (
     same_frequency,
     stationary_frame_plan,
 )
-from quchip.engine.linear_response import response_poles, try_build_weak_probe_problem
+from quchip.engine.linear_response import (
+    plane_references, reference_transfers, response_poles, try_build_weak_probe_problem,
+)
 from quchip.dynamics.conditional_response import build_conditional_response
 from quchip.results.measurement import VNAMeasurement
 from quchip.engine.output_network import output_mixing
+from quchip.chip.chip import operator_cache_value
 from quchip.chip.port_network import ReferenceFilter, ReferenceLoss
+from quchip.declarative.parameters import component_fingerprint
 from quchip.engine.reference import cw_transfer, has_amplifier
 from quchip.engine.ir import EngineResult, LinearResponseProblem
 from quchip.algebra.canonical import CanonicalOperator
@@ -142,14 +146,44 @@ class _ToneAxis(Sweep):
         self.public_name = public_name
 
 
+def _weak_probe_key(chip: Any) -> Any:
+    """Return a key of what a weak-probe model reads from *chip*. A traced or opaque value gives no equal key."""
+    network = chip.port_network
+    try:
+        return (
+            chip.approximation, chip.basis, chip.space,
+            tuple(component_fingerprint(component) for component in (*chip.devices, *chip.couplings)),
+            tuple(terms.fingerprint() for terms in chip.effective_terms),
+            tuple((port.label, tuple(port.resolve_targets(chip)), operator_cache_value(port.operator),
+                   value_fingerprint(port.parameter_values())) for port in chip.ports),
+            None if network is None else network.fingerprint(),
+        )
+    except ValueError:
+        return None
+
+
 @dataclass(frozen=True)
 class PortTransfers:
-    """Reference-plane transfers of the selected ports at given probe frequencies."""
+    """Reference-plane transfers of the selected ports at given probe frequencies.
+
+    ``references`` holds the reference planes of the ports for the chip with the key ``key``. A chip that was
+    edited since then has another key, and its weak-probe model is built again.
+    """
 
     chip: Any
     labels: tuple[str, ...]
+    references: tuple[Any, ...] = ()
+    key: Any = None
+
+    @classmethod
+    def read(cls, chip: Any, labels: tuple[str, ...]) -> "PortTransfers":
+        """Read the reference planes of a chip whose weak-probe model exists."""
+        return cls(chip, labels, tuple(plane_references(chip, labels)), _weak_probe_key(chip))
 
     def __call__(self, frequencies: Any) -> tuple[Any, Any]:
+        if self.key is not None and self.key == _weak_probe_key(self.chip):
+            inbound, outbound = reference_transfers(list(self.references), frequencies)
+            return outbound, inbound
         # The route does not depend on the probe frequencies, so the rebuilt problem exists.
         rebuilt_problem = try_build_weak_probe_problem(self.chip, frequencies, plane_labels=self.labels)
         assert rebuilt_problem is not None
@@ -404,7 +438,7 @@ class VNA:
             route=route,
             _eigensystem=system,
             _problem=problem,
-            _transfers=PortTransfers(self.chip, labels),
+            _transfers=PortTransfers.read(self.chip, labels),
         )
 
     @on_solver("self", lambda vna: vna.chip)
