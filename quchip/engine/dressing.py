@@ -374,7 +374,7 @@ class DressedResult:
         assert self._eigensystem is not None, "DressedResult holds its eigensystem"
         return self._eigensystem.eigenstates
 
-    def leading_eigenstates(self, count: int) -> list[Any]:
+    def _leading_eigenstates(self, count: int) -> list[Any]:
         """Return the kets of the first ``count`` dressed states, and build no other ket."""
         assert self._eigensystem is not None, "DressedResult holds its eigensystem"
         return self._eigensystem.leading_eigenstates(count)
