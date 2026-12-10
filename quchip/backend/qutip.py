@@ -1594,42 +1594,6 @@ class QuTiPBackend(Backend):
             desc="Sweep (independent)",
         )
 
-    def batched_sesolve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        return self._batched_solve(problems, solver_fn="sesolve", n_jobs=n_jobs, progress=progress)
-
-    def batched_mesolve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        return self._batched_solve(problems, solver_fn="mesolve", n_jobs=n_jobs, progress=progress)
-
-    def _batched_solve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        solver_fn: str,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        """Dispatch each problem dict through :meth:`sesolve` / :meth:`mesolve` in parallel."""
-        solve = getattr(self, solver_fn)
-        return self._parallel_map(
-            task=lambda problem: solve(**problem),
-            items=problems,
-            max_workers=None if n_jobs in (-1, None) else n_jobs,
-            progress=progress,
-            desc=f"Sweep ({solver_fn})",
-        )
-
     # ------------------------------------------------------------------
     # Typed batched-IR surface
     # ------------------------------------------------------------------
