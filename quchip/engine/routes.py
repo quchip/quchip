@@ -154,5 +154,3 @@ def static_route(chip: Any, structure: Any) -> SolveRoute:
     return SolveRoute("full_eigensystem", "The static model does not conserve N, so dressed calculations diagonalize "
                       "the full static model. chip.excitation_structure() lists the terms that change N.",
                       prod(chip.dims), arrays)
-
-
