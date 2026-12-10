@@ -16,40 +16,31 @@ Example
 >>> backend = get_default_backend()  # QuTiPBackend by default
 >>> set_default_backend("dynamiqs")   # doctest: +SKIP
 """
-# Engine internals use the thread-safe `_backend_context` to scope a backend to
-# a single assembly pass. Every engine backend call is reentrant because the
-# override is a `ContextVar`.
+# Engine internals scope a backend to a single assembly pass with
+# `quchip.algebra.algebra_context`.
 
 from __future__ import annotations
 
 import importlib
-from contextlib import contextmanager
-from contextvars import ContextVar
-from typing import Iterator
+import importlib.util
+import sys
 
-from quchip.backend._dims import (
-    default_solver_steps,
-    normalize_dims_from_list,
-    validate_two_body_indices,
-)
+from quchip.algebra.context import scoped_algebra
 from quchip.backend.containers import (
     BatchSolveError,
     DeferredBatch,
     EagerBatch,
-    EigensystemData,
     PreparedBatch,
     PreparedHamiltonian,
     SolverResult,
     SteadyStateSolverResult,
     VmappedBatch,
 )
-from quchip.backend.protocol import Backend, Operator, State
+from quchip.backend.protocol import Backend
 from quchip.utils.optional import import_optional
 
 __all__ = [
     "Backend",
-    "Operator",
-    "State",
     "SolverResult",
     "BatchSolveError",
     "SteadyStateSolverResult",
@@ -58,10 +49,6 @@ __all__ = [
     "EagerBatch",
     "VmappedBatch",
     "DeferredBatch",
-    "EigensystemData",
-    "default_solver_steps",
-    "normalize_dims_from_list",
-    "validate_two_body_indices",
     "QuTiPBackend",
     "get_default_backend",
     "set_default_backend",
@@ -73,7 +60,6 @@ _LAZY_BACKENDS: dict[str, tuple[str, str]] = {
     "qutip": ("quchip.backend.qutip", "QuTiPBackend"),
     "dynamiqs": ("quchip.backend.dynamiqs", "DynamiqsBackend"),
 }
-_backend_override: ContextVar[Backend | None] = ContextVar("quchip_backend_override", default=None)
 _default_backend: Backend | None = None
 
 
@@ -100,13 +86,19 @@ def _resolve_backend_class(name: str) -> type[Backend]:
 # instance per ``backend="dynamiqs"`` call would recompile on every solve of
 # a gradient loop. Keying on the resolved class (not the name) keeps name
 # resolution lazy — a re-registered or patched backend class resolves fresh
-# — while repeated coercions of the same class share one instance,
-# mirroring the sharing ``get_default_backend`` already does.
+# — while repeated coercions of the same class share one instance. The
+# default of ``get_default_backend`` is the shared QuTiP instance.
 _class_instances: dict[type, Backend] = {}
 
 
-def _coerce_backend(backend: str | Backend) -> Backend:
-    """Resolve a backend name to its shared per-class instance, or pass an instance through."""
+def coerce_backend(backend: str | Backend) -> Backend:
+    """Resolve a backend name to its shared per-class instance, or pass an instance through.
+
+    Parameters
+    ----------
+    backend : {"qutip", "dynamiqs"} or Backend
+        Backend name or instance.
+    """
     if isinstance(backend, str):
         cls = _resolve_backend_class(backend)
         instance = _class_instances.get(cls)
@@ -119,35 +111,49 @@ def _coerce_backend(backend: str | Backend) -> Backend:
     raise TypeError(f"Expected str or Backend instance, got {type(backend).__name__}")
 
 
-@contextmanager
-def _backend_context(backend: Backend) -> Iterator[None]:
-    """Scope *backend* as the active default for the duration of the ``with`` block.
-
-    Thread/async-safe via :class:`contextvars.ContextVar`. Used by the engine
-    to stamp an assembly pass with the chip's own backend without mutating
-    the module-level default.
-    """
-    token = _backend_override.set(backend)
-    try:
-        yield
-    finally:
-        _backend_override.reset(token)
-
-
 def get_default_backend() -> Backend:
     """Return the active default backend.
 
-    Returns, in this order, the nearest :func:`_backend_context` override, the
-    user-set default from :func:`set_default_backend`, or a new
-    :class:`QuTiPBackend`, cached for later calls.
+    Returns, in this order, the backend of the nearest
+    :func:`~quchip.algebra.context.algebra_context`, the user-set default from
+    :func:`set_default_backend`, or the shared :class:`QuTiPBackend`, which
+    ``backend="qutip"`` also names.
     """
-    override = _backend_override.get()
-    if override is not None:
+    override = scoped_algebra()
+    if isinstance(override, Backend):
         return override
 
-    global _default_backend
     if _default_backend is None:
-        _default_backend = _resolve_backend_class("qutip")()
+        return coerce_backend("qutip")
+    return _default_backend
+
+
+def default_backend_if_installed() -> Backend | None:
+    """Return the default backend, or None on an install without QuTiP.
+
+    The default backend is the one that :func:`set_default_backend` selected,
+    or the shared :class:`QuTiPBackend`. Unlike :func:`get_default_backend`,
+    this function reads no scope and raises no ``ImportError``.
+    """
+    return qutip_if_installed() if _default_backend is None else _default_backend
+
+
+def qutip_installed() -> bool:
+    """Return if QuTiP is installed, without loading it."""
+    # A missing library is found without a new import attempt on every call.
+    return sys.modules.get("qutip") is not None or importlib.util.find_spec("qutip") is not None
+
+
+def qutip_if_installed() -> Backend | None:
+    """Return the shared :class:`QuTiPBackend`, or None on an install without QuTiP."""
+    return coerce_backend("qutip") if qutip_installed() else None
+
+
+def selected_default_backend() -> Backend | None:
+    """Return the backend that :func:`set_default_backend` selected, or None when it selected none.
+
+    Unlike :func:`get_default_backend`, this function loads no solver library.
+    """
     return _default_backend
 
 
@@ -169,11 +175,11 @@ def set_default_backend(backend: str | Backend) -> None:
         The value is neither a name nor a Backend instance.
     """
     global _default_backend
-    _default_backend = _coerce_backend(backend)
+    _default_backend = coerce_backend(backend)
 
 
 def reset_default_backend() -> None:
-    """Clear the cached default backend. The next :func:`get_default_backend` rebuilds it."""
+    """Clear the default backend. The next :func:`get_default_backend` returns the shared QuTiP backend."""
     global _default_backend
     _default_backend = None
 

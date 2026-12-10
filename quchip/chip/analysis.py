@@ -36,8 +36,10 @@ import jax.numpy as jnp
 import jax.tree_util as jtu
 import numpy as np
 
-from quchip.backend import Operator, State, _backend_context
+from quchip.algebra import Operator, OperatorAlgebra, State, algebra_context
+from quchip.algebra.array import array_kernel, numbers_for, takes_jax_numbers
 from quchip.engine.dressing import (
+    native_eigensystem,
     DRESS_TRACING_ERROR,
     DressedResult,
     Labeling,
@@ -50,7 +52,7 @@ from quchip.engine.dressing import (
 )
 from quchip.chip.states import normalize_device_state_mapping
 from quchip.devices.base import BaseDevice, validate_level_pair
-from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
+from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar
 from quchip.utils.values import TracedKey, scoped_entry, scoped_hit
 from quchip.utils.labeling import LabelKeyedDict, bare_label_from_mapping, resolve_label, top_components
 from quchip.utils.stack import user_stacklevel
@@ -196,11 +198,17 @@ class ChipAnalysis:
     static engine result through :meth:`engine_result` and keeps less-common
     analysis methods grouped.
 
-    Caching: :meth:`dress` keys its cache on a structural signature covering
-    the backend identity and the ``state_version`` of every device and
-    coupling. Any change that increments a version invalidates the cache on the
-    next access. The first calculation that uses a cached static model reports its
-    approximation advisories once.
+    The statics run on the array kernel (:class:`~quchip.algebra.ArrayAlgebra`),
+    for every backend of the chip. The backend of a call selects only the
+    array type of the numbers that the call returns and the type of its kets.
+
+    Caching: the chip has one statics cache, which holds numbers: the
+    eigenvalues, the eigenvector matrix and the labels. Its key is a structural
+    signature covering the ``state_version`` of every device and coupling. It
+    does not hold the backend, so the backends of one chip share one
+    diagonalization. Any change that increments a version invalidates the cache
+    on the next access. The first calculation that uses a cached static model
+    reports its approximation advisories once.
 
     Parameters
     ----------
@@ -212,11 +220,16 @@ class ChipAnalysis:
     def __init__(self, chip: "Chip") -> None:
         self._chip = chip
         self._weak_label_warned = False
-        self._dressed_result: DressedResult | None = None
-        self._dressed_signature: tuple[Any, ...] | None = None
+        # One dressed result for each backend that asked, as (signature, result, backend). All are
+        # views of the eigensystem in ``_array_cache``. The key None stands for the default backend.
+        self._dressed_results: dict[int | None, tuple[Any, DressedResult, Any]] = {}
         # Cache entries are (key, trace scope, value); see quchip.utils.values.scoped_entry.
         # Static model values pair the model with the advisories that no query has reported yet.
-        self._array_cache: tuple[Any, Any, tuple[Any, Any, Any, Labeling]] | None = None
+        self._array_cache: tuple[Any, Any, tuple[Any, Any, Labeling]] | None = None
+        # The eigensystem of ``_array_cache`` as JAX arrays, for a backend on JAX.
+        self._array_view: tuple[Any, Any, Labeling] | None = None
+        # The ports of the generated pairs of the port network, by the fingerprint of the network.
+        self._pair_ports: tuple[Any, frozenset[str]] | None = None
         self._sector_cache: tuple[Any, Any, tuple[SectorModel | None, list[str]]] | None = None
         self._engine_result_cache: tuple[Any, Any, tuple[EngineResult, list[str]]] | None = None
         self._label_cache: tuple[Any, Any, Any] | None = None
@@ -229,8 +242,15 @@ class ChipAnalysis:
     def _analysis_signature(self) -> tuple[Any, ...]:
         """Hashable fingerprint covering every structural input to dressing.
 
-        Retained effective terms, ports and the port network enter because they
-        add coherent terms to the dressed Hamiltonian. Traced values are keyed by identity, so their
+        Retained effective terms and the port network enter because they add
+        coherent terms to the dressed Hamiltonian. The backend does not enter,
+        because the statics run on the array kernel. Every parameter of a
+        device and of a coupling enters, also one defined with
+        ``parameter(noise=True)``, because a device model can use any of its
+        parameters in its Hamiltonian. An unbound parameter is keyed by a
+        marker. Of the port values, only those of the ports that the network
+        connects in a cascade or a feedback loop enter, since the static build
+        reads no other port. Traced values are keyed by identity, so their
         results are reused only inside the trace that produced them.
         """
         from quchip.chip.chip import operator_cache_value
@@ -259,8 +279,14 @@ class ChipAnalysis:
             network_key: Any = None if network is None else network.fingerprint()
         except ValueError:
             network_key = TracedKey(id(network))
+        paired: frozenset[str] = frozenset()
+        if network is not None:
+            if self._pair_ports is None or self._pair_ports[0] != network_key:
+                pairs = network._compile().generated_pairs
+                self._pair_ports = (network_key, frozenset(
+                    label for downstream, upstream, _ in pairs for label in (downstream, upstream)))
+            paired = self._pair_ports[1]
         return (
-            f"{type(chip.backend).__module__}.{type(chip.backend).__qualname__}",
             chip.basis,
             chip.approximation,
             chip.space,
@@ -279,7 +305,8 @@ class ChipAnalysis:
                 (
                     port.label,
                     tuple(port.resolve_targets(chip)),
-                    tuple((name, scalar(value)) for name, value in port.parameter_values().items()),
+                    tuple((name, scalar(value)) for name, value in port.parameter_values().items())
+                    if port.label in paired else (),
                     operator(port.operator),
                 )
                 for port in chip.ports
@@ -287,9 +314,22 @@ class ChipAnalysis:
             network_key,
         )
 
+    def _call_algebra(self) -> OperatorAlgebra | None:
+        """Return the backend that this call selects, or None for the default backend.
+
+        It sets the array type of the returned numbers and the type of the
+        kets. Asking for it loads no solver library.
+        """
+        from quchip.chip.chip import selected_algebra
+
+        return selected_algebra(self._chip)
+
     def engine_result(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> EngineResult:
-        """Return the resolved static lab-frame engine result used by analysis."""
-        from quchip.engine.assembly import build_static_analysis_result
+        """Return the resolved static lab-frame engine result used by analysis.
+
+        The array kernel builds the result, whatever the backend of the chip.
+        """
+        from quchip.engine.assembly import build_static_analysis_result, resolution_on
 
         self._require_full_space()
         signature = self._analysis_signature()
@@ -298,12 +338,14 @@ class ChipAnalysis:
             return _reported(cache[2], _advise)
 
         advisories: list[str] = []
-        result = build_static_analysis_result(
-            self._chip,
-            approximation=self._chip.approximation,
-            _local_resolution=_local_resolution,
-            _advisories=advisories,
-        )
+        kernel = array_kernel()
+        with algebra_context(kernel):
+            result = build_static_analysis_result(
+                self._chip,
+                approximation=self._chip.approximation,
+                _local_resolution=None if _local_resolution is None else resolution_on(_local_resolution, kernel),
+                _advisories=advisories,
+            )
         self._engine_result_cache = scoped_entry(signature, (result, advisories), traced=result._contains_tracer())
         return _reported((result, advisories), _advise)
 
@@ -378,28 +420,43 @@ class ChipAnalysis:
     def _compute_array_labeled(
         self,
         engine_result: EngineResult | None = None,
-    ) -> tuple[Any, Any, Any, Labeling]:
-        """Return the array eigensystem and labeling; traced results are reused only inside their trace."""
-        chip = self._chip
+    ) -> tuple[Any, Any, Labeling]:
+        """Return the eigenvalues, the eigenvector matrix and the labeling of the full static model.
+
+        The array kernel diagonalizes once for every backend of the chip. The
+        arrays take the type of the call's backend. Traced results are reused
+        only inside their trace.
+        """
         self._require_full_space()
         signature = self._analysis_signature()
         if scoped_hit(self._array_cache, signature):
-            return self._array_cache[2]
+            return self._array_numbers(self._array_cache[2])
 
         if engine_result is None:
             engine_result = self.engine_result()
         elif not scoped_hit(self._engine_result_cache, signature):
             self._engine_result_cache = scoped_entry(
                 signature, (engine_result, []), traced=engine_result._contains_tracer())
-        result = labeled_eigensystem(engine_result, chip.backend)
-        # The 3rd slot carries the EigensystemData (lazy eigenstates) rather than
-        # a materialized ket list — nothing on the hot path reads it. The cache
-        # tracer-check covers only slots (0, 1, 3); touching slot 2 would force
-        # the lazy ``eigenstates`` property and defeat the deferral.
-        eigenvalues, vectors, _, labeling = result
+        result = labeled_eigensystem(engine_result)
+        eigenvalues, vectors, labeling = result
         traced = contains_tracer((eigenvalues, vectors, labeling.indices, labeling.overlaps))
         self._array_cache = scoped_entry(signature, result, traced=traced)
-        return result
+        self._array_view = None
+        return self._array_numbers(result)
+
+    def _array_numbers(self, numbers: tuple[Any, Any, Labeling]) -> tuple[Any, Any, Labeling]:
+        """Return the cached eigensystem in the array type of the call's backend."""
+        algebra = self._call_algebra()
+        if not takes_jax_numbers(algebra):
+            return numbers
+        if self._array_view is not None:
+            return self._array_view
+        eigenvalues, vectors, labeling = numbers
+        view = (numbers_for(algebra, eigenvalues), numbers_for(algebra, vectors), labeling)
+        # A traced eigensystem belongs to its trace, so only numbers are kept.
+        if not contains_tracer((view[0], view[1], labeling.indices, labeling.overlaps)):
+            self._array_view = view
+        return view
 
     def _require_full_space(self) -> None:
         """Raise when an active excitation cutoff excludes full product-space analysis."""
@@ -417,7 +474,7 @@ class ChipAnalysis:
         cutoff classes of :class:`~quchip.engine.sectors.SectorModel`. Results
         cache like the full eigensystem.
         """
-        from quchip.engine.assembly import resolve_system
+        from quchip.engine.assembly import resolution_on, resolve_system
         from quchip.engine.excitation import excitation_structure, round_off_advisory
         from quchip.engine.routes import static_route
         from quchip.engine.sectors import SectorModel
@@ -426,14 +483,17 @@ class ChipAnalysis:
         if scoped_hit(self._sector_cache, signature):
             return _reported(self._sector_cache[2], _advise)
         chip = self._chip
-        resolution = resolve_system(chip, chip.backend) if _local_resolution is None else _local_resolution
+        kernel = array_kernel()
         advisories: list[str] = []
-        structure = excitation_structure(chip, chip.approximation, resolution=resolution)
         model = None
-        if static_route(chip, structure).name == "sector_eigensystem":
-            model = SectorModel(chip, resolution=resolution, advisories=advisories)
-        elif (advisory := round_off_advisory(structure)) is not None:
-            advisories.append(advisory)
+        with algebra_context(kernel):
+            resolution = (resolve_system(chip, kernel) if _local_resolution is None
+                          else resolution_on(_local_resolution, kernel))
+            structure = excitation_structure(chip, chip.approximation, resolution=resolution)
+            if static_route(chip, structure).name == "sector_eigensystem":
+                model = SectorModel(chip, resolution=resolution, advisories=advisories)
+            elif (advisory := round_off_advisory(structure)) is not None:
+                advisories.append(advisory)
         self._sector_cache = scoped_entry(signature, (model, advisories), traced=model is not None and model.traced)
         return _reported((model, advisories), _advise)
 
@@ -477,18 +537,21 @@ class ChipAnalysis:
         entry: Callable[[tuple[int, ...]], tuple[Any, Any, Any]]
         if model is not None:
             bases = model.bases
+            algebra = self._call_algebra()
 
             def sector_entry(label: tuple[int, ...]) -> tuple[Any, Any, Any]:
                 label = self._sector_label(label)
                 system = model.eigensystem(sum(label))
                 row = system.space.row(label)
-                return system.energy(label), system.labeling.overlaps[row], system.labeling.margins[row]
+                # The block holds numbers. The energy takes the array type of the call's backend.
+                energy = numbers_for(algebra, system.energy(label))
+                return energy, system.labeling.overlaps[row], system.labeling.margins[row]
 
             entry = sector_entry
         else:
             engine_result = self.engine_result(_local_resolution=_local_resolution, _advise=_advise)
             bases = engine_result.bases
-            eigenvalues, _, _, labeling = self._compute_array_labeled(engine_result)
+            eigenvalues, _, labeling = self._compute_array_labeled(engine_result)
 
             def full_entry(label: tuple[int, ...]) -> tuple[Any, Any, Any]:
                 row = self._bare_label_index(label)
@@ -558,7 +621,9 @@ class ChipAnalysis:
             if moves is None:
                 signature = self._analysis_signature()
                 if not scoped_hit(self._moves_cache, signature):
-                    self._moves_cache = scoped_entry(signature, self._excitation_moves(bases), traced=False)
+                    with algebra_context(array_kernel()):
+                        found = self._excitation_moves(bases)
+                    self._moves_cache = scoped_entry(signature, found, traced=False)
                 moves = self._moves_cache[2]
             return moves
 
@@ -712,34 +777,39 @@ class ChipAnalysis:
         from quchip.engine.states import block_model
 
         key = (self._analysis_signature(), approximation, label)
+        algebra = self._call_algebra()
+        # The cache holds numbers, and each call takes them in the array type of its backend.
         if scoped_hit(self._label_cache, key):
-            return self._label_cache[2]
+            cached = self._label_cache[2]
+            # None stands for the bare product of the all-ground label and passes unchanged.
+            return None if cached is None else numbers_for(algebra, cached)
         chip = self._chip
-        backend = chip.backend
+        kernel = array_kernel()
         # Reuse dressed analysis only when it describes the solve's approximation.
         # The solve's own snapshot reports the advisories of that approximation.
         same_approximation = approximation == chip.approximation
         model = None
-        if any(label) or active_cutoff(chip) is not None:
-            model = block_model(chip, approximation)
-        elif (self.sector_model(_advise=False) is not None if same_approximation
-              else excitation_structure(chip, approximation).conserves):
-            self._label_cache = scoped_entry(key, None, traced=False)
-            return None
-        if model is not None:
-            ket = backend.to_array(self._sector_state(model, label)).reshape(-1)
-            self._label_cache = scoped_entry(key, ket, traced=contains_tracer(ket))
-            return ket
-        static = (
-            self.engine_result(_advise=False) if same_approximation
-            else build_static_analysis_result(chip, approximation=approximation, _advisories=[])
-        )
-        # A residual test cannot prove that a bare product is an eigenstate near a degeneracy, so the label
-        # always takes its assigned eigenvector, as chip.state() does.
-        values, vectors, _, labeling = (
-            self._compute_array_labeled(static) if same_approximation else labeled_eigensystem(static, backend)
-        )
-        xp = backend.array_module
+        with algebra_context(kernel):
+            if any(label) or active_cutoff(chip) is not None:
+                model = block_model(chip, approximation)
+            elif (self.sector_model(_advise=False) is not None if same_approximation
+                  else excitation_structure(chip, approximation).conserves):
+                self._label_cache = scoped_entry(key, None, traced=False)
+                return None
+            if model is not None:
+                ket = self._sector_column(model, label)
+                self._label_cache = scoped_entry(key, ket, traced=contains_tracer(ket))
+                return numbers_for(algebra, ket)
+            static = (
+                self.engine_result(_advise=False) if same_approximation
+                else build_static_analysis_result(chip, approximation=approximation, _advisories=[])
+            )
+            # A residual test cannot prove that a bare product is an eigenstate near a degeneracy, so the label
+            # always takes its assigned eigenvector, as chip.state() does.
+            values, vectors, labeling = (
+                self._compute_array_labeled(static) if same_approximation else labeled_eigensystem(static)
+            )
+        xp = concrete_array_module(vectors, labeling.indices)
         position = self._bare_label_index(label)
         index = labeling.indices[position]
         warn_weak_assignment(self, label, labeling.overlaps[position])
@@ -753,7 +823,7 @@ class ChipAnalysis:
             amplitudes = jnp.roll(self._semantic_amplitudes(column[:, None], static), -position, axis=0)
             column = column * gauge_phases(amplitudes, jnp.zeros(1, dtype=int))[0]
         self._label_cache = scoped_entry(key, column, traced=contains_tracer(column))
-        return column
+        return numbers_for(algebra, column)
 
     def label_energy(self, label: tuple[int, ...], approximation: "Approximation") -> Any:
         """Return the energy in GHz of the eigenstate that :meth:`label_ket` assigns to ``label``.
@@ -769,15 +839,17 @@ class ChipAnalysis:
         from quchip.engine.states import block_model
 
         chip = self._chip
-        model = block_model(chip, approximation)
-        if model is not None:
-            return model.eigensystem(sum(label)).energy(tuple(label))
-        if approximation == chip.approximation:
-            values, _, _, labeling = self._compute_array_labeled(self.engine_result(_advise=False))
-        else:
-            static = build_static_analysis_result(chip, approximation=approximation, _advisories=[])
-            values, _, _, labeling = labeled_eigensystem(static, chip.backend)
-        return self._eigenvalue_of_label(label, precomputed=(values, labeling))
+        algebra = self._call_algebra()
+        with algebra_context(array_kernel()):
+            model = block_model(chip, approximation)
+            if model is not None:
+                return numbers_for(algebra, model.eigensystem(sum(label)).energy(tuple(label)))
+            if approximation == chip.approximation:
+                values, _, labeling = self._compute_array_labeled(self.engine_result(_advise=False))
+            else:
+                static = build_static_analysis_result(chip, approximation=approximation, _advisories=[])
+                values, _, labeling = labeled_eigensystem(static)
+        return numbers_for(algebra, self._eigenvalue_of_label(label, precomputed=(values, labeling)))
 
     def _bare_label_index(self, label: tuple[int, ...]) -> int:
         """Position of ``label`` in canonical bare-label order (Python int)."""
@@ -792,7 +864,7 @@ class ChipAnalysis:
 
     @staticmethod
     def _array_labeled_concrete(kernel_labeling: Labeling) -> bool:
-        """Check array labeling for tracers without computing lazy eigenstates."""
+        """Return if the labeling of the kernel holds no tracer."""
         return not contains_tracer((kernel_labeling.indices, kernel_labeling.overlaps))
 
     def _eigenvalue_of_label(
@@ -805,7 +877,7 @@ class ChipAnalysis:
         accept precomputed arrays to share one eigensolve."""
         bare_idx = self._bare_label_index(label)
         if precomputed is None:
-            eigenvalues, _, _, kernel_labeling = self._compute_array_labeled()
+            eigenvalues, _, kernel_labeling = self._compute_array_labeled()
         else:
             eigenvalues, kernel_labeling = precomputed
         index = kernel_labeling.indices[bare_idx]
@@ -861,29 +933,41 @@ class ChipAnalysis:
             raise ValueError(f"Unsupported labeling {labeling!r}. Only 'DE' is implemented.")
 
         signature = self._analysis_signature()
+        algebra = self._call_algebra()
+        cached = self._dressed_view(signature, algebra)
         if (
             not force
-            and self._dressed_result is not None
-            and self._dressed_signature == signature
-            and self._dressed_result.labeling == labeling
-            and self._dressed_result.overlap_threshold == float(overlap_threshold)
+            and cached is not None
+            and cached.labeling == labeling
+            and cached.overlap_threshold == float(overlap_threshold)
         ):
-            return self._dressed_result
+            return cached
 
-        eigenvalues, eigenvector_matrix, eigensystem, kernel_labeling = self._compute_array_labeled()
-
+        eigenvalues, eigenvector_matrix, kernel_labeling = self._compute_array_labeled()
+        # The numbers and the kets of the result are those of this call's backend, also when the kets are
+        # first read later. Another backend of the same chip gets its own result from the same diagonalization.
+        eigensystem = native_eigensystem(
+            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False).dims, algebra)
         result = materialize_dressed_result(
-            eigenvalues,
-            eigenvector_matrix,
+            eigensystem.eigenvalues,
+            eigensystem.eigenvector_matrix,
             eigensystem,
             kernel_labeling,
             overlap_threshold=float(overlap_threshold),
             labeling=labeling,
             warning_stacklevel=3,
         )
-        self._dressed_result = result
-        self._dressed_signature = signature
+        if any(entry[0] != signature for entry in self._dressed_results.values()):
+            self._dressed_results.clear()
+        self._dressed_results[None if algebra is None else id(algebra)] = (signature, result, algebra)
         return result
+
+    def _dressed_view(self, signature: Any, algebra: OperatorAlgebra | None) -> DressedResult | None:
+        """Return the dressed result that one backend holds for ``signature``, or None."""
+        entry = self._dressed_results.get(None if algebra is None else id(algebra))
+        if entry is None or entry[0] != signature or entry[2] is not algebra:
+            return None
+        return entry[1]
 
     def ensure_dressed(self) -> DressedResult:
         """Return the cached dressed result, and compute it when the chip changed.
@@ -891,18 +975,16 @@ class ChipAnalysis:
         A call inside a JAX trace raises ``RuntimeError``, because the result
         needs concrete labels.
         """
-        _, _, _, kernel_labeling = self._compute_array_labeled()
+        _, _, kernel_labeling = self._compute_array_labeled()
         if not self._array_labeled_concrete(kernel_labeling):
             raise RuntimeError(DRESS_TRACING_ERROR)
-        if self._dressed_result is None or self._dressed_signature != self._analysis_signature():
-            self.dress()
-        assert self._dressed_result is not None
-        return self._dressed_result
+        cached = self._dressed_view(self._analysis_signature(), self._call_algebra())
+        return self.dress() if cached is None else cached
 
     @property
     def is_dressed(self) -> bool:
-        """True if a cached dressed result is present and consistent."""
-        return self._dressed_result is not None
+        """True if the chip holds a cached dressed result."""
+        return bool(self._dressed_results)
 
     def energy(
         self,
@@ -944,7 +1026,7 @@ class ChipAnalysis:
         if model is not None:
             return self._sector_state(model, self._sector_label(label_t))
         engine = self.engine_result()
-        _, eigenvector_matrix, _, kernel_labeling = self._compute_array_labeled(engine)
+        _, eigenvector_matrix, kernel_labeling = self._compute_array_labeled(engine)
         if contains_tracer((eigenvector_matrix, kernel_labeling.indices)):
             bare_idx = self._bare_label_index(label_t)
             column = jnp.asarray(eigenvector_matrix)[:, kernel_labeling.indices[bare_idx]]
@@ -968,14 +1050,19 @@ class ChipAnalysis:
         Under an excitation cutoff, the ket is the assigned eigenvector of the
         truncated static model and is zero on every label outside the cutoff.
         """
+        algebra = self._chip.backend
+        column = numbers_for(algebra, self._sector_column(model, label))
+        dims = list(model.dims)
+        return algebra.from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
+
+    def _sector_column(self, model: SectorModel, label: tuple[int, ...]) -> Any:
+        """Return the amplitudes of the dressed state of ``label`` in solver coordinates, as numbers."""
         system = model.eigensystem(sum(label))
         row = system.space.row(label)
         warn_weak_assignment(self, label, system.labeling.overlaps[row])
         vectors = system.eigenvectors
         xp = jnp if contains_tracer((vectors, system.labeling.indices)) else np
-        column = model.embed(system.space.totals, xp.asarray(vectors)[:, system.labeling.indices[row]])
-        dims = list(model.dims)
-        return self._chip.backend.from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
+        return model.embed(system.space.totals, xp.asarray(vectors)[:, system.labeling.indices[row]])
 
     def dressed_frequencies(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> dict[str, Any]:
         """Per-device dressed 0 → 1 transition frequencies (GHz)."""
@@ -1053,7 +1140,10 @@ class ChipAnalysis:
 
         Computes ``U† O_embedded U``, where ``U`` is the dressed eigenvector
         matrix in solver coordinates. Each column has a real, nonnegative
-        amplitude on its assigned bare state, as in :meth:`state`. Optional
+        amplitude on its assigned bare state, as in :meth:`state`. Inside an
+        exactly degenerate eigenspace, the columns are the basis that LAPACK's
+        Hermitian solver returns, with those phases, for a chip on every
+        backend. That basis can depend on the LAPACK build. Optional
         truncation keeps the lowest ``truncate`` dressed levels.
 
         Parameters
@@ -1067,7 +1157,7 @@ class ChipAnalysis:
             Keep only the lowest ``truncate`` dressed levels of the result.
         """
         chip = self._chip
-        backend = chip.backend
+        backend = self._chip.backend
         dressed = self.ensure_dressed()
         from quchip.engine.observables import prepare_local_op
         from quchip.declarative.expr import materialize_expr
@@ -1182,23 +1272,31 @@ class ChipAnalysis:
         initial_label, final_label = self._transition_labels(transition)
 
         sectors = self.sector_model()
-        xp = self._chip.backend.array_module
+        algebra = self._call_algebra()
+        kernel = array_kernel()
+        # Unlike takes_jax_numbers, this test also counts the array kernel of a kernel scope.
+        jax_numbers = algebra is not None and algebra.array_module is jnp
+
+        def module(*values: Any) -> Any:
+            # Numbers stay on the host unless the call's backend is on JAX. Traced values use JAX.
+            return jnp if jax_numbers or contains_tracer(values) else np
+
         if sectors is None:
             engine = self.engine_result()
-            _, eigenvectors, _, labeling = self._compute_array_labeled(engine)
-            U = xp.asarray(eigenvectors, dtype=complex)
+            _, eigenvectors, labeling = self._compute_array_labeled(engine)
+            U = module(eigenvectors).asarray(eigenvectors, dtype=complex)
 
         def phase_fixed_state(label: tuple[int, ...]) -> Any:
             if sectors is not None:
                 system = sectors.eigensystem(sum(self._sector_label(label)))
-                return xp.asarray(system.eigenvectors)[:, system.labeling.indices[system.space.row(label)]]
+                index = system.labeling.indices[system.space.row(label)]
+                return module(system.eigenvectors, index).asarray(system.eigenvectors)[:, index]
             return U[:, labeling.indices[self._bare_label_index(label)]]
 
         initial = phase_fixed_state(initial_label)
         final = phase_fixed_state(final_label)
 
         elements = LabelKeyedDict()
-        backend = self._chip.backend
         for drive in selected:
             from quchip.control.drive import CouplingDrive
 
@@ -1210,40 +1308,41 @@ class ChipAnalysis:
             device_index, device = self._chip.resolve_device_index(drive.device_label)
             from quchip.control.signal import AnalyticSignal
             from quchip.engine.ir import Constant
+            from quchip.declarative.expr import split_dynamic_hamiltonian
+            from quchip.engine.assembly import project_on_support, retained_operator_on_support
 
-            with _backend_context(backend):
+            with algebra_context(kernel):
                 authored = drive.hamiltonian(
                     device,
                     AnalyticSignal(program=Constant(1.0 + 0.0j)),
                 )
-            from quchip.declarative.expr import split_dynamic_hamiltonian
-            from quchip.engine.assembly import project_on_support, retained_operator_on_support
+                channels = split_dynamic_hamiltonian(authored)
+                if len(channels) != 1:
+                    raise ValueError(
+                        f"Drive '{drive.label}' must expose exactly one local Hamiltonian channel; "
+                        f"got {len(channels)}."
+                    )
 
-            channels = split_dynamic_hamiltonian(authored)
-            if len(channels) != 1:
-                raise ValueError(
-                    f"Drive '{drive.label}' must expose exactly one local Hamiltonian channel; "
-                    f"got {len(channels)}."
+                bases = sectors.bases if sectors is not None else engine.bases
+                authored, support = retained_operator_on_support(
+                    self._chip, channels[0][1], (device_index,), kernel, f"drive:{drive.label}", bases=bases,
                 )
-
-            bases = sectors.bases if sectors is not None else engine.bases
-            authored, support = retained_operator_on_support(
-                self._chip, channels[0][1], (device_index,), backend, f"drive:{drive.label}", bases=bases,
-            )
-            if sectors is not None:
-                operator = sectors.local_operator(authored, support)
-                block = sectors.block(operator, support, sectors.class_of(sum(final_label)),
-                                      sectors.class_of(sum(initial_label)))
-                acted = xp.asarray(block) @ initial
-            else:
-                local_operator = project_on_support(self._chip, authored, support, bases, backend)
-                operator = xp.asarray(backend.to_array(local_operator), dtype=complex)
-                local_dims = tuple(engine.dims[index] for index in support)
-                operator = operator.reshape(local_dims + local_dims)
-                rank = len(support)
-                initial_tensor = initial.reshape(engine.dims)
-                acted = xp.tensordot(operator, initial_tensor, axes=(tuple(range(rank, 2 * rank)), support))
-                acted = xp.moveaxis(acted, tuple(range(rank)), support).reshape(-1)
+                if sectors is not None:
+                    operator = sectors.local_operator(authored, support)
+                    block = sectors.block(operator, support, sectors.class_of(sum(final_label)),
+                                          sectors.class_of(sum(initial_label)))
+                    xp = module(block, initial, final)
+                    acted = xp.asarray(block) @ initial
+                else:
+                    local_operator = kernel.to_array(project_on_support(self._chip, authored, support, bases, kernel))
+                    xp = module(local_operator, initial, final)
+                    operator = xp.asarray(local_operator, dtype=complex)
+                    local_dims = tuple(engine.dims[index] for index in support)
+                    operator = operator.reshape(local_dims + local_dims)
+                    rank = len(support)
+                    initial_tensor = initial.reshape(engine.dims)
+                    acted = xp.tensordot(operator, initial_tensor, axes=(tuple(range(rank, 2 * rank)), support))
+                    acted = xp.moveaxis(acted, tuple(range(rank)), support).reshape(-1)
             elements[drive.label] = xp.vdot(final, acted)
         return elements
 
@@ -1429,7 +1528,8 @@ class ChipAnalysis:
         """
         from quchip.engine.excitation import excitation_structure
 
-        return excitation_structure(self._chip, self._chip.approximation, complete=True)
+        with algebra_context(array_kernel()):
+            return excitation_structure(self._chip, self._chip.approximation, complete=True)
 
     def kerr_matrix(self) -> KerrMatrix:
         """Return the dressed self-Kerr and cross-Kerr matrix in GHz.
@@ -1516,7 +1616,7 @@ class ChipAnalysis:
             return exact_subspace(eigenvalues, evecs, kept, dressed_idx).hamiltonian
 
         engine = self.engine_result()
-        eigenvalues, evecs, _, labeling = self._compute_array_labeled(engine)
+        eigenvalues, evecs, labeling = self._compute_array_labeled(engine)
         evecs = self._semantic_amplitudes(evecs, engine)
 
         bare_idx_list = [int(np.ravel_multi_index(state, engine.dims)) for state in basis]

@@ -121,7 +121,10 @@ class TestCouplingChipIntegration:
     @pytest.mark.optional_backend
     @pytest.mark.parametrize("form", ["product", "callable"])
     def test_generic_coupling_reads_the_chip_backend(self, form):
-        """A generic coupling on a dynamiqs chip resolves, dresses and eliminates while QuTiP is the default."""
+        """A generic coupling on a dynamiqs chip resolves, dresses and eliminates while QuTiP is the default.
+
+        The statics build the coupling on the array kernel and the solver on the chip's backend, never on the default.
+        """
         pytest.importorskip("dynamiqs")
         received = set()
 
@@ -147,7 +150,7 @@ class TestCouplingChipIntegration:
         expected = results(chip_on("qutip"))
         received.clear()
         hamiltonian, excited, freq = results(chip_on("dynamiqs"))
-        assert received <= {"DynamiqsBackend"}
+        assert received <= {"DynamiqsBackend", "ArrayAlgebra"}
         np.testing.assert_allclose(hamiltonian, expected[0], rtol=0, atol=1e-12)
         assert abs(np.vdot(expected[1], excited)) == pytest.approx(1.0, abs=1e-12)
         assert freq == pytest.approx(expected[2], abs=1e-12)

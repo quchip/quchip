@@ -19,9 +19,9 @@ Blais, A., Grimsmo, A. L., Girvin, S. M., & Wallraff, A. Circuit quantum
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, ClassVar, cast
+from typing import Any, Callable, ClassVar, cast
 
-from quchip.backend.protocol import Operator
+from quchip.algebra import Operator, OperatorAlgebra, active_algebra
 from quchip.chip.coupling_base import BaseCoupling as _BaseCoupling
 from quchip.declarative.expr import PhysicsExpr
 from quchip.declarative.models import CouplingModel
@@ -29,18 +29,13 @@ from quchip.declarative.ops import EndpointOps
 from quchip.declarative.parameters import UNBOUND, Scalar, parameter
 from quchip.devices.base import BaseDevice
 
-if TYPE_CHECKING:
-    from quchip.backend.protocol import Backend
-
 
 __all__ = ["Capacitive", "Coupling", "CrossKerr", "TunableCapacitive"]
 
 
-def _get_backend() -> "Backend":
-    """Resolve the active default backend at call time (lazy import)."""
-    from quchip.backend import get_default_backend
-
-    return get_default_backend()
+def _get_backend() -> OperatorAlgebra:
+    """Return the algebra that is active at call time."""
+    return active_algebra()
 
 
 def _full(s: Any, a: EndpointOps, b: EndpointOps) -> PhysicsExpr:
@@ -401,7 +396,7 @@ class Coupling(_BaseCoupling, type_key="quchip.chip.couplings.Coupling"):
         *,
         op_a: Callable[[BaseDevice], Operator] | None = None,
         op_b: Callable[[BaseDevice], Operator] | None = None,
-        interaction: Callable[[BaseDevice, BaseDevice, "Backend"], Operator] | None = None,
+        interaction: Callable[[BaseDevice, BaseDevice, OperatorAlgebra], Operator] | None = None,
         label: str | None = None,
     ) -> None:
         """Initialize a user-defined product-form or callable interaction."""

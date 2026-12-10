@@ -25,6 +25,7 @@ from types import MappingProxyType
 import numpy as np
 
 from quchip.approximations import Approximation
+from quchip.algebra.context import on_solver
 from quchip.backend import BatchSolveError
 from quchip.engine.states import (
     CompactState,
@@ -186,6 +187,7 @@ def _validate_tlist(tlist: Any) -> None:
         raise ValueError("tlist must be strictly increasing.")
 
 
+@on_solver("chip")
 def prepare_solve_problem_context(
     chip: Chip,
     tlist: Any,
@@ -224,7 +226,9 @@ def prepare_solve_problem_context(
     """
     if not isinstance(dissipation, bool):
         raise TypeError("dissipation must be a boolean calculation choice.")
-    backend = chip.backend
+    from quchip.chip.chip import solver_backend
+
+    backend = solver_backend(chip)
     automatic = isinstance(tlist, AutomaticTimeGrid)
     tlist_arr = backend.array_module.asarray(tlist.bounds if automatic else tlist, dtype=float)
     _validate_tlist(tlist_arr)
@@ -308,10 +312,12 @@ def _prepare_context_eops(
     """Project raw observable specs once the engine basis maps are available."""
     if context.e_ops is None:
         return None, None
+    from quchip.chip.chip import solver_backend
+
     return decompose_eops(
         context.e_ops,
         context.chip,
-        context.chip.backend,
+        solver_backend(context.chip),
         engine_result.bases,
         engine_result=engine_result,
     )
@@ -382,6 +388,7 @@ def _validate_batch_skeleton(engine_results: list[EngineResult]) -> None:
                 )
 
 
+@on_solver("context", lambda context: context.chip)
 def build_solve_batch_from_results(
     context: SolveProblemContext,
     engine_results: list[EngineResult],
@@ -495,6 +502,7 @@ def _require_product_state(context, result):
                        remedy="Use a model and initial state with a smaller proven invariant space.")
 
 
+@on_solver("chip")
 def build_solve_problem(
     chip: Chip,
     drive_ops: list[ControlOp],
@@ -545,6 +553,7 @@ def build_solve_problem(
     return _problem_from_context(context, drive_ops, initial_state, state_frame=_initial_state_frame)
 
 
+@on_solver("context", lambda context: context.chip)
 def _problem_from_context(context, drive_ops, initial_state, *, state_frame=None):
     """Instantiate one solve request on a prepared context."""
     engine_result = build_engine_result(
@@ -600,6 +609,7 @@ def solve_problem_list(problems: list[SolveProblem], *, progress: bool = True,
     return SimulationBatchResult(ordered)
 
 
+@on_solver("backend")
 def _solve_backend_problems(
     problems: list[SolveProblem],
     backend: Any,

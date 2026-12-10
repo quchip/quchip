@@ -392,11 +392,16 @@ def component_fingerprint(component: Any, *, traced: bool = False) -> Any:
     """Track edits to defined buffers and ordinary versioned assignments.
 
     ``traced=True`` keys traced values by identity. See :func:`~quchip.utils.values.scoped_entry`.
+    An unbound value is keyed by a marker, so a calculation that does not read it can still be cached.
     """
     from quchip.utils.values import value_fingerprint
 
     try:
-        values = value_fingerprint(authored_component_values(component), traced=traced)
+        values = value_fingerprint(
+            {name: _Unbound if value is UNBOUND else value
+             for name, value in authored_component_values(component).items()},
+            traced=traced,
+        )
     except (ValueError, RecursionError):
         # A fresh key prevents reuse when the payload cannot be inspected.
         values = object()

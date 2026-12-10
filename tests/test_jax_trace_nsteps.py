@@ -84,7 +84,7 @@ def test_dynamiqs_default_max_steps_skips_traced_tlist_span():
     import jax
     import jax.numpy as jnp
 
-    from quchip.backend import default_solver_steps
+    from quchip.algebra.dims import default_solver_steps
 
     @jax.jit
     def traced_duration_pass_through(duration):

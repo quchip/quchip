@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from quchip.approximations import Approximation
-from quchip.backend import _backend_context
+from quchip.algebra import algebra_context
 from quchip.chip.ports import Port
 from quchip.declarative.expr import PhysicsExpr, bound_values, walk_expr, materialize_expr
 from quchip.devices.base import BaseDevice
@@ -42,7 +42,7 @@ def is_linear_mode(device: Any, backend: Any) -> bool:
     if not isinstance(device.local_space(), FockSpace) or device._time_terms():
         return False
     try:
-        with _backend_context(backend):
+        with algebra_context(backend):
             authored = device.unresolved_hamiltonian()
         _add_hamiltonian_expr(backend.array_module.zeros((1, 1), dtype=complex),
                               authored, Exact(), {device.label: 0}, backend, local=True)
@@ -59,7 +59,7 @@ def try_build_linear_response_problem(
 ) -> LinearResponseProblem | None:
     """Return a compact passive-linear problem, or ``None`` for fallback."""
     try:
-        with _backend_context(chip.backend):
+        with algebra_context(chip.backend):
             return _build_linear_response_problem(chip, frequencies, plane_labels=plane_labels)
     except UnsupportedLinearModel:
         return None
@@ -86,7 +86,7 @@ def try_build_weak_probe_problem(
     if problem is not None:
         return problem, "linear_response"
     try:
-        with _backend_context(chip.backend):
+        with algebra_context(chip.backend):
             return _build_vacuum_response_problem(chip, frequencies, plane_labels=plane_labels,
                                                   conserving=conserving), "vacuum_response"
     except UnsupportedLinearModel:
@@ -293,8 +293,9 @@ def _with_mode_responses(problem: LinearResponseProblem, model: Any, order: Any)
     count, added = len(problem.mode_labels), len(modes)
     size = count + added
     raw = {}
+    couplings = sectors.port_couplings()
     for port in network.ports:
-        matrix, support = sectors.port_couplings()[port.label]
+        matrix, support = couplings[port.label]
         kept = xp.asarray(sectors.block(matrix, support, 0, 1))[0, order]
         amplitude = xp.sqrt(xp.asarray(_scalar_value(port.rate_value(chip), backend))) * xp.exp(
             1j * xp.asarray(_scalar_value(port.phase, backend)))

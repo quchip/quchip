@@ -44,8 +44,9 @@ import numpy as np
 from scipy.optimize import brentq, least_squares
 
 from quchip.analysis.effective_hamiltonian import effective_hamiltonian_between_states
-from quchip.backend import _backend_context
+from quchip.algebra import algebra_context
 from quchip.chip import Chip
+from quchip.chip.chip import selected_algebra
 from quchip.chip.serialization import serialize_chip
 from quchip.cutoff import active_cutoff
 from quchip.declarative.models import CouplingModel, DeviceModel
@@ -96,8 +97,8 @@ def _estimate_bare_g(
 
     Require the target to be bracketed by seed_strength_bounds. Monotonicity
     is unnecessary for brentq. Preserve the coupling copy/rebind path, including
-    constructor-only state. Trials are concrete, so they run on NumPy-backed QuTiP
-    whatever the chip's backend. An unbracketed target raises, never saturates."""
+    constructor-only state. Trials are concrete and need no solver backend, because
+    the statics run on the array kernel. An unbracketed target raises, never saturates."""
     target_val = float(spec.target)
     if target_val == 0.0:
         return 0.0
@@ -111,7 +112,6 @@ def _estimate_bare_g(
         frame=chip.frame,
         approximation=chip.approximation,
         basis=chip.basis,
-        backend="qutip",
         space=chip.space,
     )
 
@@ -462,7 +462,7 @@ class _FitStructure:
 
     def __init__(self, chip: Chip) -> None:
         components: tuple[Any, ...] = (*chip.devices, *chip.couplings)
-        self.chip, self.backend, self.key = weakref.ref(chip), chip.backend, None
+        self.chip, self.backend, self.key = weakref.ref(chip), selected_algebra(chip), None
         self.values = {f"{c.label}.{name}": getattr(c, name) for c in components for name in parameter_fields(type(c))}
         if all(isinstance(component, (DeviceModel, CouplingModel)) for component in components):
             data = serialize_chip(chip)
@@ -483,7 +483,7 @@ def _fit_residuals(values, stored, targets, scales, structure, names, specs, eva
     for component in (*candidate.devices, *candidate.couplings):
         for name in parameter_fields(type(component)):
             object.__setattr__(component, name, stored[f"{component.label}.{name}"])
-    with _backend_context(structure.backend):
+    with algebra_context(structure.backend):
         candidate = candidate.with_params(dict(zip(names, values, strict=True)))
         observed = jnp.stack([jnp.asarray(_evaluate_checked_spec(candidate, spec, evaluator, max_hilbert_dim))
                               for spec in specs])
@@ -718,7 +718,10 @@ def fit_a_dress(
     jacobian_mode = "finite-difference"
     residuals = concrete_residuals
     jacobian: Any = "2-point"
-    if chip.backend.array_module is jnp:
+    # A chip whose backend is on JAX takes JAX derivatives. Any other chip takes finite differences.
+    selected = selected_algebra(chip)
+    # Unlike takes_jax_numbers, this test also counts the array kernel of a kernel scope.
+    if selected is not None and selected.array_module is jnp:
         structure = _FitStructure(chip)
         specs = tuple(TargetSpec(spec.kind, spec.label, 0.0) for spec in target_specs)
         arguments = (structure.values, targets_arr, scales, structure, tuple(names), specs, evaluator, max_hilbert_dim)

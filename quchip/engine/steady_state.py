@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from quchip.algebra.context import on_solver
 from quchip.backend.containers import PreparedStationary
 from quchip.engine.ir import SteadyStateProblem
 from quchip.engine.observables import decompose_eops, require_eops_mapping
@@ -24,6 +25,7 @@ _VACUUM = ("Without a drive the vacuum is stationary, and the lowering channels 
            "so the vacuum is the only stationary state.")
 
 
+@on_solver("chip")
 def build_steadystate_problem(
     chip: Any,
     *,
@@ -39,7 +41,11 @@ def build_steadystate_problem(
     """
     require_workflow(chip, "steadystate()")
     require_eops_mapping(e_ops)
-    engine_result = chip.resolve(frame=frame, approximation=approximation)
+    from quchip.chip.chip import solver_backend
+
+    backend = solver_backend(chip)
+    # The solver receives the model in the storage layout of its own backend.
+    engine_result = chip._resolve(frame=frame, approximation=approximation)
     if engine_result.dynamic_terms:
         raise ValueError(
             "steadystate() requires a static resolved Hamiltonian; "
@@ -53,7 +59,7 @@ def build_steadystate_problem(
     solver_e_ops = None
     e_ops_meta = None
     if e_ops is not None:
-        solver_e_ops, e_ops_meta = decompose_eops(e_ops, chip, chip.backend, engine_result.bases, engine_result)
+        solver_e_ops, e_ops_meta = decompose_eops(e_ops, chip, backend, engine_result.bases, engine_result)
     return SteadyStateProblem(
         chip=chip,
         engine_result=engine_result,
@@ -64,6 +70,7 @@ def build_steadystate_problem(
     )
 
 
+@on_solver("chip")
 def steadystate(
     chip: Any,
     *,
@@ -107,6 +114,7 @@ def steadystate(
     return solve_steadystate_problem(problem, reason=reason)
 
 
+@on_solver("problem", lambda problem: problem.backend)
 def solve_steadystate_problem(
     problem: SteadyStateProblem, *, prepared: PreparedStationary | None = None, guess: Any | None = None,
     reason: str = "The request names the backend's stationary Liouvillian.",

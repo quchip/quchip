@@ -2,7 +2,7 @@
 
 import pytest
 
-from quchip.backend._dims import normalize_dims_from_list
+from quchip.algebra.dims import normalize_dims_from_list
 
 
 pytestmark = pytest.mark.unit

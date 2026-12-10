@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
 
-from quchip.backend.protocol import Operator
+from quchip.algebra import Operator
 
 
 @runtime_checkable

@@ -15,7 +15,7 @@ from quchip.engine.bands import (
     decompose_canonical_bands,
     decompose_two_body_canonical_bands,
 )
-from quchip.engine.ir import CanonicalOperator
+from quchip.algebra.canonical import CanonicalOperator
 
 
 # ---------------------------------------------------------------------------

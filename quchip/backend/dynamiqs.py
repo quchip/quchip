@@ -48,15 +48,14 @@ from quchip.utils.memory import dense_bytes, require_memory
 from quchip.backend._response import coherence_response, linear_response, stationary_condition_number
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.values import DeferredValue
-from quchip.backend._dims import (  # noqa: E402
-    _embed_array,
+from quchip.algebra.dims import (  # noqa: E402
+    embed_array,
     default_solver_steps,
     normalize_dims_from_list,
     validate_two_body_indices,
 )
 from quchip.backend.containers import (  # noqa: E402
     DeferredBatch,
-    EigensystemData,
     PreparedHamiltonian,
     PreparedStationary,
     LinearResponseSolverResult,
@@ -64,7 +63,10 @@ from quchip.backend.containers import (  # noqa: E402
     SolverResult,
     SteadyStateSolverResult,
 )
-from quchip.backend.protocol import Backend, Operator, State, _is_unit  # noqa: E402
+from quchip.algebra.containers import EigensystemData  # noqa: E402
+from quchip.algebra.protocol import is_unit  # noqa: E402
+from quchip.backend.protocol import Backend  # noqa: E402
+from quchip.algebra.protocol import Operator, State  # noqa: E402
 from quchip.engine.ir import (  # noqa: E402
     Add,
     ScalarModulation,
@@ -220,9 +222,9 @@ def _dense_linear_combination(terms: Sequence[tuple[Any, Any]], dims: tuple[int,
     for raw, op in terms:
         coefficient, matrix = _concrete_coefficient(raw), _host_matrix(op)
         if coefficient is None or matrix is None:
-            traced = sum(term.to_jax() if _is_unit(scale) else scale * term.to_jax() for scale, term in terms)
+            traced = sum(term.to_jax() if is_unit(scale) else scale * term.to_jax() for scale, term in terms)
             return dq.asqarray(traced, dims=dims)
-        host_terms.append(matrix if _is_unit(raw) else coefficient * matrix)
+        host_terms.append(matrix if is_unit(raw) else coefficient * matrix)
     return dq.asqarray(jnp.asarray(sum(host_terms)), dims=dims)
 
 
@@ -545,7 +547,7 @@ class DynamiqsBackend(Backend):
         return dq.asqarray(array, dims=dims_tuple)
 
     def to_canonical_operator(self, op: Operator) -> Any:
-        from quchip.engine.ir import CanonicalOperator
+        from quchip.algebra.canonical import CanonicalOperator
 
         # getattr's default must stay lazy: to_array densifies a SparseDIA
         # operator (dim² allocation) just to read a shape that is discarded
@@ -696,11 +698,11 @@ class DynamiqsBackend(Backend):
             total = np.zeros(shape, dtype=complex)
             for (raw, _), coefficient, (term_offsets, term_diags) in zip(terms, coefficients, parts):
                 rows = [index[offset] for offset in term_offsets]
-                total[rows] += np.asarray(term_diags) if _is_unit(raw) else coefficient * np.asarray(term_diags)
+                total[rows] += np.asarray(term_diags) if is_unit(raw) else coefficient * np.asarray(term_diags)
         else:
             positions = np.asarray([index[offset] for term_offsets, _ in parts for offset in term_offsets],
                                    dtype=np.intp)
-            scaled = [diags if _is_unit(raw) else raw * diags for (raw, _), (_, diags) in zip(terms, parts)]
+            scaled = [diags if is_unit(raw) else raw * diags for (raw, _), (_, diags) in zip(terms, parts)]
             total = _sum_rows(positions, scaled[0] if len(scaled) == 1 else jnp.concatenate(scaled), shape[0])
         return _dia_qarray(dims.pop(), tuple(offsets), total)
 
@@ -760,7 +762,7 @@ class DynamiqsBackend(Backend):
                 f"Two-body operator dimension {canonical.shape[0]} does not match "
                 f"dims[{index_a}]*dims[{index_b}] = {expected_dim}"
             )
-        embedded = _embed_array(self.to_array(op_ab), (index_a, index_b), dims, jnp)
+        embedded = embed_array(self.to_array(op_ab), (index_a, index_b), dims, jnp)
         return dq.asqarray(embedded, dims=tuple(dims))
 
     def basis(self, n: int, k: int) -> State:

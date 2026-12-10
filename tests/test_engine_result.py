@@ -9,7 +9,6 @@ import pytest
 
 import quchip.engine.ir as ir
 from quchip.engine.ir import (
-    CanonicalOperator,
     Carrier,
     DynamicTerm,
     EngineResult,
@@ -18,6 +17,7 @@ from quchip.engine.ir import (
     SolveProblem,
     StaticTerm,
 )
+from quchip.algebra.canonical import CanonicalOperator
 
 
 @pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
