@@ -1,9 +1,4 @@
-"""Chip topology: the composite quantum system and its two-body couplings.
-
-A :class:`Chip` bundles devices, couplings, and (optionally) control equipment
-into one composite system, which the engine assembles into a solver-ready
-problem. Dressed-state analysis lives in :mod:`quchip.analysis.chip_analysis`.
-"""
+"""Chip topology: the composite quantum system and its two-body couplings."""
 # Every chip holds the dressed-state analysis as `chip.analysis` and exposes it
 # via the chip's public methods.
 
