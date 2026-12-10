@@ -28,7 +28,6 @@ import sys
 from quchip.algebra.containers import EigensystemData
 from quchip.algebra.context import scoped_algebra
 from quchip.algebra.dims import (
-    compute_two_body_permutation,
     default_solver_steps,
     normalize_dims_from_list,
     validate_two_body_indices,
@@ -59,7 +58,6 @@ __all__ = [
     "VmappedBatch",
     "DeferredBatch",
     "EigensystemData",
-    "compute_two_body_permutation",
     "default_solver_steps",
     "normalize_dims_from_list",
     "validate_two_body_indices",

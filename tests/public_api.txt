@@ -215,7 +215,6 @@ RWA
 [quchip.backend]
 Backend
 BatchSolveError
-compute_two_body_permutation
 default_solver_steps
 DeferredBatch
 EagerBatch

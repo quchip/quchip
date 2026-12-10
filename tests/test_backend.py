@@ -8,7 +8,6 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from quchip.backend import compute_two_body_permutation
 from quchip.backend.qutip import QuTiPBackend
 
 
@@ -114,39 +113,6 @@ class TestEmbedErrors:
         op = backend.tensor(backend.number(3), backend.number(5))
         with pytest.raises(ValueError, match="out of range"):
             backend.embed_two_body(op, 0, 3, [3, 5, 4])
-
-
-class TestDeprecatedNames:
-    """Names that quchip 0.7.0 removes warn and keep their results until then."""
-
-    def test_compute_two_body_permutation_warns_and_returns_the_permutations(self) -> None:
-        """compute_two_body_permutation warns with its removal release and returns (order, inverse)."""
-        with pytest.warns(DeprecationWarning, match=r"compute_two_body_permutation.*no replacement.*quchip 0\.7\.0"):
-            reorder, inverse = compute_two_body_permutation(1, 3, [2, 3, 4, 5])
-        assert reorder == [1, 3, 0, 2]
-        # inverse[old_pos] = new_pos: 0->2, 1->0, 2->3, 3->1
-        assert inverse == [2, 0, 3, 1]
-
-    def test_backend_eigenstates_warns_and_matches_eigensystem_data(self, backend: QuTiPBackend) -> None:
-        """Backend.eigenstates warns, names eigensystem_data, and returns that result's values and states."""
-        op = backend.number(3) + backend.destroy(3) + backend.create(3)
-        with pytest.warns(DeprecationWarning, match=r"Backend\.eigenstates\(\).*eigensystem_data\(\).*quchip 0\.7\.0"):
-            values, states = backend.eigenstates(op)
-        data = backend.eigensystem_data(op)
-        npt.assert_allclose(values, data.eigenvalues, atol=1e-14)
-        for state, reference in zip(states, data.eigenstates, strict=True):
-            npt.assert_allclose(backend.to_array(state), backend.to_array(reference), atol=1e-14)
-
-    def test_backend_ptrace_over_time_warns_and_matches_ptrace(self, backend: QuTiPBackend) -> None:
-        """Backend.ptrace_over_time warns, names ptrace, and returns the partial trace of each saved state."""
-        dims = [2, 3]
-        product = backend.tensor_states(backend.basis(2, 0), backend.basis(3, 1))
-        bell = (backend.tensor_states(backend.basis(2, 0), backend.basis(3, 0))
-                + backend.tensor_states(backend.basis(2, 1), backend.basis(3, 2))) / np.sqrt(2.0)
-        with pytest.warns(DeprecationWarning, match=r"ptrace_over_time\(\).*Backend\.ptrace\(\).*quchip 0\.7\.0"):
-            reduced = backend.ptrace_over_time(backend.stack_states([product, bell]), 1, dims)
-        for row, state in zip(reduced, (product, bell), strict=True):
-            npt.assert_allclose(row, backend.to_array(backend.ptrace(state, 1, dims)), atol=1e-14)
 
 
 class TestCoerceOperator:

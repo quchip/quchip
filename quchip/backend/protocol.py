@@ -53,7 +53,6 @@ from quchip.backend.containers import (
     SteadyStateSolverResult,
     VmappedBatch,
 )
-from quchip.utils.deprecation import warn_renamed
 
 if TYPE_CHECKING:
     from quchip.algebra.canonical import CanonicalOperator
@@ -90,25 +89,6 @@ class Backend(OperatorAlgebra):
     ordinary GHz. For operator and circuit-QED conventions, see Blais et al.,
     `Rev. Mod. Phys. 93, 025005 (2021) <https://doi.org/10.1103/RevModPhys.93.025005>`_.
     """
-
-    # ------------------------------------------------------------------
-    # Eigensystem
-    # ------------------------------------------------------------------
-
-    def eigenstates(self, op: Operator) -> tuple[Any, Any]:
-        r"""Return ``(eigenvalues, eigenstates)`` of a Hermitian operator, ascending.
-
-        Deprecated: quchip 0.7.0 removes this method. Call
-        :meth:`eigensystem_data`, whose result holds both.
-
-        Parameters
-        ----------
-        op : Operator
-            Hermitian operator to diagonalize.
-        """
-        warn_renamed("Backend.eigenstates()", "Backend.eigensystem_data()", removal="0.7.0")
-        data = self.eigensystem_data(op)
-        return data.eigenvalues, data.eigenstates
 
     # ------------------------------------------------------------------
     # Batched-over-time extraction
@@ -215,41 +195,6 @@ class Backend(OperatorAlgebra):
         if self._is_ket_stack(arr):
             return squared_magnitude(arr[..., 0])
         return xp.real(xp.diagonal(arr, axis1=1, axis2=2))
-
-    def ptrace_over_time(self, stacked_states: Any, keep: int | list[int], dims: list[int]) -> Any:
-        r"""Reduce onto subsystem(s) *keep* at every save point, and return a ``(T, k, k)`` DM stack.
-
-        Accepts a ket or DM trajectory and uses no per-point Python loop.
-
-        Deprecated: quchip 0.7.0 removes this method. Call :meth:`ptrace` on
-        each saved state.
-
-        Parameters
-        ----------
-        stacked_states : array_like
-            Backend-stacked saved states from stack_states.
-        keep : int or list of int
-            Subsystem positions to keep.
-        dims : list of int
-            Full tensor-product dimensions before tracing.
-        """
-        warn_renamed("Backend.ptrace_over_time()", "Backend.ptrace() on each saved state", removal="0.7.0")
-        if isinstance(keep, int):
-            keep = [keep]
-        rho = np.asarray(stacked_states, dtype=complex)
-        n = len(dims)
-        if self._is_ket_stack(rho):
-            psi = rho[..., 0]
-            rho = np.einsum("ti,tj->tij", psi, np.conj(psi))
-        t_count = rho.shape[0]
-        rho = rho.reshape([t_count] + list(dims) + list(dims))
-        offset = 1  # leading time axis
-        live = n
-        for idx in reversed(sorted(set(range(n)) - set(keep))):
-            rho = np.trace(rho, axis1=offset + idx, axis2=offset + idx + live)
-            live -= 1
-        kept_dim = int(np.prod([dims[k] for k in keep]))
-        return self.array_module.asarray(rho.reshape(t_count, kept_dim, kept_dim))
 
     # ------------------------------------------------------------------
     # State factories
