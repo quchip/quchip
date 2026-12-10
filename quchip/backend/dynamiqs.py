@@ -450,9 +450,6 @@ class DynamiqsBackend(Backend):
             return jnp.asarray(op.full(), dtype=jnp.complex128)
         return jnp.asarray(op, dtype=jnp.complex128)
 
-    def overlap(self, a: State, b: State) -> complex:
-        return dq.braket(a, b)
-
     def norm(self, state_or_op: State | Operator) -> Any:
         r"""Return the native dynamiqs norm with its default PSD assumption.
 
@@ -461,9 +458,6 @@ class DynamiqsBackend(Backend):
         Traced inputs keep their gradients.
         """
         return dq.norm(state_or_op)
-
-    def trace(self, op: Operator) -> complex:
-        return dq.trace(op)
 
     # ------------------------------------------------------------------
     # Operator / state factories

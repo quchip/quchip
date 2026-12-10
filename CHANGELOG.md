@@ -11,6 +11,10 @@ This file records notable user-visible changes to quchip.
 #### Breaking changes
 
 - `pip install quchip` installs the core without QuTiP, loky and Matplotlib. A solve needs `pip install "quchip[dynamics]"`, and a plot needs `pip install "quchip[viz]"`
+- `quchip.algebra.ArrayAlgebra.overlap()` removed
+- `quchip.algebra.ArrayAlgebra.trace()` removed
+- `quchip.algebra.OperatorAlgebra.overlap()` removed, with its QuTiP and dynamiqs overrides: `numpy.vdot(numpy.asarray(a), numpy.asarray(b))` gives the overlap of two kets, and `result.overlap(state)` the overlap with the states of a result
+- `quchip.algebra.OperatorAlgebra.trace()` removed, with its QuTiP and dynamiqs overrides: `numpy.trace(numpy.asarray(op))` gives the trace
 - `quchip.analysis.dispersive_readout` removed
 - `quchip.analysis.PortTone` to `quchip.dynamics.vna.PortTone`
 - `quchip.analysis.VNA` to `quchip.dynamics.vna.VNA`

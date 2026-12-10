@@ -150,10 +150,8 @@ WITHOUT_DYNAMIQS: dict[str, Callable[[OperatorAlgebra], Any]] = {
 # Each case returns a number, or a plain array.
 VALUE_CASES: dict[str, Callable[[OperatorAlgebra], Any]] = {
     "to_array": lambda k: k.to_array(_op(k, AB, DIMS2)),
-    "overlap": lambda k: k.overlap(_ket(k, KET6, DIMS2), _ket(k, KET6[::-1].copy(), DIMS2)),
     "norm ket": lambda k: k.norm(_ket(k, 3.0 * KET6, DIMS2)),
     "norm positive operator": lambda k: k.norm(_op(k, PSD, DIMS2)),
-    "trace": lambda k: k.trace(_op(k, AB, DIMS2)),
     "expect ket": lambda k: k.expect(_op(k, AB, DIMS2), _ket(k, KET6, DIMS2)),
     "expect density matrix": lambda k: k.expect(_op(k, AB, DIMS2), _op(k, PSD, DIMS2)),
     "eigenenergies": lambda k: k.eigenenergies(_op(k, HERMITIAN, DIMS2)),
