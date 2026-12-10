@@ -141,7 +141,11 @@ def sum_rows(rows: np.ndarray, values: Any, count: int) -> Any:
 
 def _merged_support(rows: np.ndarray, support: np.ndarray, count: int) -> np.ndarray:
     merged = np.zeros((count, support.shape[-1]), dtype=bool)
-    np.logical_or.at(merged, rows, support)
+    if rows.size == count:
+        # Every row of the result has one source.
+        merged[rows] = support
+    else:
+        np.logical_or.at(merged, rows, support)
     merged.flags.writeable = False
     return merged
 
@@ -248,7 +252,9 @@ def kron(left: Diagonals, right: Diagonals) -> Diagonals:
     if not right_entries.all():
         # A position of the right factor outside its support lands inside the product matrix, on a
         # diagonal that another pair of offsets fills, so it must add nothing there, also as a derivative.
-        right_values = jnp.where(right_entries, right_values, 0.0)
+        # Numbers are masked on the host, which adds no operation to a traced program.
+        where = np.where if isinstance(right_values, np.ndarray) else jnp.where
+        right_values = where(right_entries, right_values, 0.0)
     values = sum_rows(rows, jnp.kron(left.values, right_values), offsets.size)
     return Diagonals(offsets, values, _merged_support(rows, np.kron(left_entries, right_entries), offsets.size))
 
