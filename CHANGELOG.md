@@ -388,6 +388,19 @@ This file records notable user-visible changes to quchip.
   0.235 at 2 levels for alpha = 1. Only a custom backend that inherits
   `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
 
+#### Performance
+
+- A chip with traced parameters keeps its operators sparse on the array
+  kernel. `chip.resolve()`, `sequence.resolve()` and the statics build each
+  traced term as diagonals with fixed offsets, where they built a dense JAX
+  matrix. For a chain of five 4-level transmons (dimension 1,024) the traced
+  static term holds 0.15 MB where it held 16.8 MB, and one gradient of it
+  takes 0.19 s where it took 0.85 s. A traced model also holds the
+  time-dependent bands of the model with numbers: it no longer adds a band
+  whose entries are all zero. `ArrayOperator.data` of such an operator is a
+  `quchip.algebra.diagonals.Diagonals`, and `CanonicalOperator` has the new
+  field `support` for the entries of a traced DIA operator.
+
 #### Development
 
 - `tests/test_layering.py` checks the imports between the packages against
