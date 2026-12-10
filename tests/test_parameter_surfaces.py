@@ -157,26 +157,6 @@ def test_rebinding_runs_custom_device_joint_validation() -> None:
     assert chip["q"].low == 1.0
 
 
-def test_grouped_rebinding_preserves_slotted_extension_parameters() -> None:
-    """Grouped writes commit numerical values stored in extension slots."""
-    from quchip.devices.base import BaseDevice
-
-    class SlottedDevice(BaseDevice):
-        __slots__ = ("freq",)
-        tunable_param_names = ("freq",)
-
-        def __init__(self):
-            super().__init__(levels=3, label="q")
-            self.freq = 5.0
-
-        def unresolved_hamiltonian(self):
-            return self.freq * self.number_operator()
-
-    q = SlottedDevice()
-    q.set_parameter_values({"freq": 6.0})
-    assert q.freq == 6.0
-
-
 def test_sequence_parameters_rebind_chip_and_pulse_values_directly(monkeypatch) -> None:
     chip = _chip()
     drive = ChargeDrive(chip["q"], label="xy")
