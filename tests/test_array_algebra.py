@@ -56,7 +56,7 @@ def test_arithmetic_raises_where_the_solver_backends_disagree(kernel: ArrayAlgeb
         a + 1.0
     with pytest.raises(TypeError, match="scalar"):
         2.0 - a
-    with pytest.raises(TypeError, match="overlap"):
+    with pytest.raises(TypeError, match="numpy.vdot"):
         ket.dag() @ ket
     with pytest.raises(ValueError, match="dims"):
         kernel.identity(6) + kernel.tensor(kernel.identity(2), kernel.identity(3))
@@ -81,7 +81,7 @@ def test_states_keep_their_subsystem_dimensions(kernel: ArrayAlgebra) -> None:
     assert kernel.ptrace(pair, 1, [2, 3]).dims == (3,)
     assert kernel.permute_state(pair, (2, 3), (1, 0)).dims == (3, 2)
     assert kernel.from_array(amplitudes.reshape(-1)).shape == (6, 1)
-    assert kernel.overlap(pair, pair) == pytest.approx(1.0)
+    assert kernel.norm(pair) == pytest.approx(1.0)
     assert kernel.is_native_state(pair) and not kernel.is_native_state(amplitudes)
     with pytest.raises(ValueError, match="dims"):
         kernel.from_array(amplitudes, dims=[[2, 2], [1, 1]])
@@ -113,7 +113,7 @@ def test_product_operators_with_numbers_are_csr_and_traced_ones_are_jax() -> Non
                           jax.Array)
         state = kernel.coherent(3, x)
         assert isinstance(state.data, jax.Array)
-        return kernel.trace(scaled + embedded @ embedded.dag()).real + kernel.expect(x * a, state).real
+        return kernel.to_array(scaled + embedded @ embedded.dag()).trace().real + kernel.expect(x * a, state).real
 
     # Tracing alone runs the assertions on traced values, and compiles nothing.
     jax.make_jaxpr(traced_storage)(0.7)
@@ -123,7 +123,7 @@ def test_product_operators_with_numbers_are_csr_and_traced_ones_are_jax() -> Non
 def test_canonical_round_trip_keeps_values_dims_and_layout(kernel: ArrayAlgebra, layout: str) -> None:
     """A canonical operator in each layout converts to a kernel operator and back with its values and dims."""
     banded = (np.diag(np.arange(1.0, 7.0)) + np.diag(np.arange(1.0, 5.0) * 1j, 2)).astype(complex)
-    common = {"dims": (2, 3), "basis": "fock", "subsystem_labels": ("0", "1")}
+    common = {"dims": (2, 3), "subsystem_labels": ("0", "1")}
     if layout == "dense":
         canonical = CanonicalOperator.from_dense(banded, **common)
     elif layout == "csr":
@@ -193,6 +193,22 @@ def test_default_coherent_state_is_the_displaced_vacuum_of_the_kernel(kernel: Ar
     # The analytic series, cut at two levels, is exp(-1/2) (1, 1) for alpha = 1.
     two = np.asarray(OperatorAlgebra.coherent(kernel, 2, 1.0)).reshape(-1)
     np.testing.assert_allclose(two, [np.cos(1.0), np.sin(1.0)], rtol=0, atol=1e-14)
+
+
+def test_operator_is_a_pytree_whose_leaf_is_its_matrix(kernel: ArrayAlgebra) -> None:
+    """contains_tracer sees a traced operator, a tree map keeps the dims, and no scope means the shared kernel."""
+    from quchip.algebra.array import array_kernel
+    from quchip.utils.jax_utils import contains_tracer
+
+    ket = kernel.tensor_states(kernel.basis(2, 1), kernel.basis(3, 0))
+    doubled = jax.tree_util.tree_map(lambda matrix: 2 * matrix, ket)
+    assert isinstance(doubled, ArrayOperator) and (doubled.dims, doubled.column_dims) == ((2, 3), (1,))
+    np.testing.assert_array_equal(np.asarray(doubled), 2 * np.asarray(ket))
+    assert not contains_tracer(ket)
+    seen = []
+    jax.make_jaxpr(lambda x: seen.append(contains_tracer(x * ket)) or x)(0.5)
+    assert seen == [True]
+    assert active_algebra() is array_kernel()
 
 
 def test_algebra_context_scopes_the_active_algebra(kernel: ArrayAlgebra) -> None:

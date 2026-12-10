@@ -105,7 +105,7 @@ def decompose_eops(
     otherwise.
     """
     if bases is None:
-        bases = chip._resolve().bases
+        bases = chip.resolve().bases
 
     flat_ops: list[Any] = []
     meta: list[BandMeta | OutputMeta] = []
@@ -287,7 +287,6 @@ def collapse_number_operator(coupling: CanonicalOperator, backend: Backend, *, t
         CanonicalOperator.from_dense(
             number,
             dims=coupling.dims,
-            basis=coupling.basis,
             subsystem_labels=coupling.subsystem_labels,
             tag=tag,
         )

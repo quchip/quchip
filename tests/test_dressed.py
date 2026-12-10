@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 import warnings
 
+from quchip.algebra import active_algebra
 from quchip.chip import Chip
 from quchip.chip.couplings import Capacitive
 from quchip.control import ChargeDrive, ControlEquipment
@@ -78,7 +79,7 @@ def test_dressed_analysis_uses_local_energy_labels(backend, basis) -> None:
     if backend == "dynamiqs":
         import jax
 
-        state = jax.jit(lambda ej: chip.with_params({"q.E_J": ej}).state(q=1))(12.0)
+        state = jax.jit(lambda ej: chip.with_params({"q.E_J": ej}).state(q=1).to_array())(12.0)
         np.testing.assert_allclose(
             chip.backend.to_array(state), chip.backend.to_array(chip.state(q=1)), atol=1e-12,
         )
@@ -119,7 +120,7 @@ def test_dressed_states_follow_one_phase_convention_on_every_backend() -> None:
             np.testing.assert_allclose(states[1], states[0], atol=1e-10)
     number = [chip.backend.to_array(chip.operator_in_dressed_basis("q0", "n")) for chip in chips.values()]
     np.testing.assert_allclose(number[1], number[0], atol=1e-10)
-    traced = jax.jit(lambda g: chips["dynamiqs"].with_params({"c.g": g}).state(q0=1))(0.02)
+    traced = jax.jit(lambda g: chips["dynamiqs"].with_params({"c.g": g}).state(q0=1).to_array())(0.02)
     np.testing.assert_allclose(
         vector(chips["dynamiqs"], traced), vector(chips["qutip"], chips["qutip"].state(q0=1)), atol=1e-10,
     )
@@ -219,14 +220,15 @@ class TestDressedStates:
         chip = Chip([q, r], [Capacitive(q, r, g=0.05)])
         result = chip.dress()
 
-        backend = chip.backend
+        backend = active_algebra()
         bare_labels = list(result.bare_labels)
         overlaps: dict[tuple[tuple[int, ...], int], float] = {}
         for bare_label in bare_labels:
             basis_states = [backend.basis(dev.levels, k) for dev, k in zip(chip.devices, bare_label)]
             bare_state = backend.tensor_states(*basis_states)
             for dressed_idx, estate in enumerate(result.eigenstates):
-                overlaps[(bare_label, dressed_idx)] = float(abs(backend.overlap(bare_state, estate)) ** 2)
+                overlap = np.vdot(np.asarray(backend.to_array(bare_state)), np.asarray(backend.to_array(estate)))
+                overlaps[(bare_label, dressed_idx)] = float(abs(overlap) ** 2)
 
         assigned_bare: set[tuple[int, ...]] = set()
         assigned_dressed: set[int] = set()

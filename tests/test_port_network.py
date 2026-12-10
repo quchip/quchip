@@ -783,6 +783,26 @@ def test_restrict_rejects_subgraphs_spanning_other_ports() -> None:
         network.restrict(["missing"])
 
 
+def test_copy_is_independent_and_a_replaced_port_keeps_its_label() -> None:
+    """copy() gives an equal network with its own ports, and a rebuilt chip checks each replaced port."""
+    from quchip.transformations.plumbing import rebuild_chip
+
+    chip = _two_line_chip()
+    network = chip.port_network
+    assert network is not None
+
+    copied = network.copy()
+
+    assert copied.to_dict() == network.to_dict() and copied.fingerprint() == network.fingerprint()
+    assert all(new is not old for new, old in zip(copied.ports, network.ports, strict=True))
+    port = network.ports[0]
+    rebuilt = rebuild_chip(chip, devices=chip.devices, couplings=(), port_replacements={port.label: port.copy()})
+    assert rebuilt.port_network.to_dict() == network.to_dict()
+    for replacements, error in (({"missing": port}, KeyError), ({network.ports[1].label: port}, ValueError)):
+        with pytest.raises(error, match="unknown PortNetwork ports|must retain that label"):
+            rebuild_chip(chip, devices=chip.devices, couplings=(), port_replacements=replacements)
+
+
 def _readout_line() -> PortNetwork:
     """A reusable fridge output line: cold attenuator, isolator, cable, amplifier."""
     line = PortNetwork(label="readout_line")
@@ -1170,7 +1190,7 @@ def test_dense_network_operators_stop_at_the_memory_guard() -> None:
     dimension = 2**20
     entry = sparse.csr_array(([1.0 + 0j], ([0], [1])), shape=(dimension, dimension))
     operator = CanonicalOperator.from_csr(entry.data, entry.indices, entry.indptr, shape=(dimension, dimension),
-                                          dims=(dimension,), basis="fock", subsystem_labels=("big",))
+                                          dims=(dimension,), subsystem_labels=("big",))
     big = Resonator(freq=5.0, levels=2, label="big")
     network = PortNetwork(label="feedline")
     ports = [network.port(label, target=big, rate=0.01) for label in ("a", "b")]

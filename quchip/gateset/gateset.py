@@ -327,10 +327,10 @@ class CircuitRun:
 
 
 def _register_state(value: Any, n: int) -> np.ndarray:
-    """Return a register ket or density matrix from a bit string, an array, or a qutip Qobj."""
-    if hasattr(value, "isket") and hasattr(value, "full"):
-        # A qutip Qobj.
-        value = value.full().ravel() if value.isket else value.full()
+    """Return a register ket or density matrix from a bit string, an array, a kernel object or a qutip Qobj."""
+    if hasattr(value, "isket"):
+        matrix = np.asarray(value.full() if hasattr(value, "full") else value)
+        value = matrix.ravel() if value.isket else matrix
     if isinstance(value, (str, tuple, list)) and len(value) == n and all(str(b) in ("0", "1") for b in value):
         vector = np.zeros(2 ** n, dtype=complex)
         vector[int("".join(str(int(b)) for b in value), 2)] = 1.0

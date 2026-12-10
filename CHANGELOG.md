@@ -11,6 +11,29 @@ This file records notable user-visible changes to quchip.
 #### Breaking changes
 
 - `pip install quchip` installs the core without QuTiP, loky and Matplotlib. A solve needs `pip install "quchip[dynamics]"`, and a plot needs `pip install "quchip[viz]"`
+- The operators and states that a chip hands out are `quchip.algebra.ArrayOperator` objects on every install and for every backend: the operators of a device such as `q.lowering_operator()`, `chip.observable()`, `chip.state()`, `chip.bare_state()`, the kets of `chip.dress()` and what a reduction map returns. In 0.5.0 they were `Qobj` or dynamiqs objects, so `.full()`, `.norm()`, `.unit()`, `.overlap()`, `.ptrace()`, `qutip.expect()` and `qutip.fidelity()` on them raise. `numpy.asarray(x)` gives the matrix and `qutip.Qobj(x)` a `Qobj`, and a solve accepts them as they are
+- `Chip.freq()`, `Chip.energy()`, `Chip.dispersive_shift()`, the arrays of `Chip.dress()` and `PhysicsExpr.matrix()` with no `backend` argument are NumPy numbers for a chip on every backend, and JAX arrays only for traced values. In 0.5.0 a chip on dynamiqs returned JAX arrays
+- `chip.backend` is the solver of the chip: the backend of the call, of the chip, or the default. On an install without a solver library it raises `ImportError` with the install line
+- `jax.jit` of a function that returns `chip.state()` returns an `ArrayOperator`, which is a JAX pytree, where it returned a dynamiqs array
+- `quchip.algebra.array.numbers_for()`, `quchip.algebra.array.takes_jax_numbers()`, `quchip.algebra.context.caller_scoped_algebra()`, `quchip.algebra.context.kernel_scope()` and `quchip.algebra.context.selected_default_algebra()` removed
+- `quchip.backend.default_backend_if_installed()`, `quchip.backend.qutip_if_installed()` and `quchip.backend.qutip_installed()` removed
+- `quchip.chip.chip.selected_algebra()`, `selected_algebra_for()`, `unselected_solver()` and `result_algebra()` removed: `quchip.algebra.active_algebra()` is the kernel outside a solve
+- `quchip.chip.chip.solver_backend()` removed: `chip.backend` is the solver of the chip
+- `quchip.Chip.collapse_contributions()` removed: `Chip.collapse_records()` returns the same channels as records with named fields
+- `quchip.chip.states.set_state_order()` and `quchip.chip.states.superposition()` removed: `Chip.set_state_order()` and `Chip.superposition()` hold their code
+- `quchip.control.batch.axis_metadata()` and `quchip.sweep.axis_metadata()` to `quchip.utils.batching.axis_metadata()`, which takes all axes in one call
+- `quchip.control.batch.expand_axis_overrides()` and `quchip.utils.batching.expand_axis_groups()` to `quchip.utils.batching.expand_axes()`
+- `quchip.engine.dressing.native_eigensystem()` to `quchip.engine.dressing.eigensystem_with_kets()`
+- `quchip.engine.network.active_generated_pairs()` to `quchip.engine.network.active_pairs()` on the generated pairs of `compiled_network()`
+- `quchip.SpectrumSweepResult.state_components_at()` removed: `dressed_index()` gives the dressed state of a bare label at each point, and `eigenvector_matrices` its components when the sweep ran with `store_eigenstates=True`
+- `quchip.transformations.EliminationTarget` removed: `eliminate()` gives a device, a coupling or effective terms to its reduction directly
+- `quchip.transformations.methods.lookup_reduction_method()` and `reduction_method_names()` to the mapping `quchip.transformations.methods.REDUCTION_METHODS`, and `ReductionMethod.name` removed
+- `quchip.transformations.ReductionMap` has no `_backend` field
+- `quchip.algebra.ArrayAlgebra.overlap()` removed
+- `quchip.algebra.ArrayAlgebra.trace()` removed
+- `quchip.algebra.CanonicalOperator.basis` removed, with the `basis` argument of `CanonicalOperator()`, `from_dense()`, `from_csr()`, `from_dia()` and `with_metadata()`
+- `quchip.algebra.OperatorAlgebra.overlap()` removed, with its QuTiP and dynamiqs overrides: `numpy.vdot(backend.to_array(a), backend.to_array(b))` gives the overlap of two kets, and `result.overlap(state)` the overlap with the states of a result
+- `quchip.algebra.OperatorAlgebra.trace()` removed, with its QuTiP and dynamiqs overrides: `numpy.trace(backend.to_array(op))` gives the trace
 - `quchip.analysis.dispersive_readout` removed
 - `quchip.analysis.PortTone` to `quchip.dynamics.vna.PortTone`
 - `quchip.analysis.VNA` to `quchip.dynamics.vna.VNA`
@@ -18,18 +41,28 @@ This file records notable user-visible changes to quchip.
 - `quchip.analysis.vna._PortTransfers` to `quchip.dynamics.vna.PortTransfers`, so a resonance result that quchip 0.5 pickled does not load
 - `quchip.analyze_dispersive_readout()` and `quchip.analysis.analyze_dispersive_readout()` removed: `chip.dispersive_shift()` gives the pulls, and the VNA gives the linewidths and the conditional response
 - `quchip.analyze_static_zz()` and `quchip.analysis.analyze_static_zz()` removed: `chip.static_zz()` gives the static ZZ, and `pathways()` of an elimination result gives its virtual pathways
+- `quchip.backend.Backend.batched_mesolve()` and `quchip.backend.QuTiPBackend.batched_mesolve()` removed
+- `quchip.backend.Backend.batched_sesolve()` and `quchip.backend.QuTiPBackend.batched_sesolve()` removed
+- `quchip.backend.Backend.coerce_state()`, `quchip.backend.Backend.resolve_solver_options()` and `quchip.backend.Backend.stationary_bytes()` have no default, so a subclass of `Backend` that does not define them fails at construction
 - `quchip.backend.Backend.eigenstates()` to `quchip.backend.Backend.eigensystem_data()`
+- `quchip.backend.Backend.prepare_batch()` and `quchip.backend.Backend.solve_batch()` have no default, so a subclass of `Backend` that does not define them fails at construction
 - `quchip.backend.Backend.ptrace_over_time()` to `quchip.backend.Backend.ptrace()` on each saved state
+- `quchip.backend.Backend.sector_generator()` removed
+- `quchip.backend.Backend.sector_solve_bytes()` removed
+- `quchip.backend.Backend.sector_unique()` removed
 - `quchip.backend.compute_two_body_permutation()` removed
 - `quchip.backend.containers.EigensystemData` to `quchip.algebra.EigensystemData`
 - `quchip.backend.default_solver_steps` to `quchip.algebra.dims.default_solver_steps`
+- `quchip.backend.EagerBatch` removed
 - `quchip.backend.EigensystemData` to `quchip.algebra.EigensystemData`
 - `quchip.backend.normalize_dims_from_list` to `quchip.algebra.normalize_dims_from_list`
 - `quchip.backend.Operator` to `quchip.algebra.Operator`
+- `quchip.backend.PreparedBatch` removed: `prepare_batch()` returns a `DeferredBatch`
 - `quchip.backend.protocol.Operator` to `quchip.algebra.Operator`
 - `quchip.backend.protocol.State` to `quchip.algebra.State`
 - `quchip.backend.State` to `quchip.algebra.State`
 - `quchip.backend.validate_two_body_indices` to `quchip.algebra.validate_two_body_indices`
+- `quchip.backend.VmappedBatch` removed
 - `quchip.chip.active_patch()` to `quchip.transformations.active_patch()`
 - `quchip.chip.ActivePatchResult` to `quchip.transformations.ActivePatchResult`
 - `quchip.chip.analysis` to `quchip.analysis.chip_analysis`
@@ -65,9 +98,15 @@ This file records notable user-visible changes to quchip.
 - `quchip.control.sequence._PulseEntry` to `quchip.control.sequence.PulseEntry`, so a sequence that quchip 0.5 pickled does not load
 - `quchip.control.sequence.QuantumSequence.flux_to()` removed: schedule the flux pulse with `schedule()` and the amplitude `target_freq - chip.freq(device)`
 - `quchip.DispersiveReadoutResult` and `quchip.analysis.DispersiveReadoutResult` removed, with `analyze_dispersive_readout()`
+- `quchip.declarative.parameters.build_declared_signature()` takes the arguments `leading` and `middle` before `trailing`, so a second positional argument is now `leading`
+- `quchip.devices.base.BaseDevice.set_tunable_param()` removed: each tunable name is a `parameter()` field, so set it as an attribute or with `set_parameter_values()`
+- `quchip.devices.base.BaseDevice.set_parameter_value()` sets `parameter()` fields only, so a device that lists in `tunable_param_names` a name that is no field raises `TypeError` in `chip.with_params()`, in a `SpectrumSweep` over that name and in `fit_a_dress()`: define the name in the class body as `name: Scalar = parameter()`
+- `quchip.devices.base.energy_basis_dissipation()` removed: `dissipation()` of `quchip.devices.energy_basis.EnergyBasisRelaxation` builds the channels of `Fluxonium`, `ChargeBasisTransmon` and `EigenbasisDevice`
+- `quchip.devices.base.validate_relaxation()` removed
+- `quchip.engine.bands.decompose_two_body_canonical_bands()` removed
 - `quchip.engine.build_engine_result()` to `quchip.engine.assembly.build_engine_result()`
 - `quchip.engine.build_problem()` to `quchip.dynamics.solve.build_problem()`
-- `quchip.engine.build_steadystate_problem()` to `quchip.dynamics.solve.build_steadystate_problem()`
+- `quchip.engine.build_steadystate_problem()` to `quchip.dynamics.steady_state.build_steadystate_problem()`
 - `quchip.engine.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.engine.Carrier` to `quchip.declarative.signals.Carrier`
 - `quchip.engine.dressing.assign_argmax()` removed
@@ -118,6 +157,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.ir.StateStorage` to `quchip.dynamics.problems.StateStorage`
 - `quchip.engine.ir.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
 - `quchip.engine.ir.Window` to `quchip.declarative.signals.Window`
+- `quchip.engine.linear_response.response_drift(problem)` to `problem.drift()` of `quchip.engine.ir.LinearResponseProblem`
 - `quchip.engine.linear_response.try_build_weak_probe_problem(conserving=...)` removed: the vacuum route always keeps the broadening of the channels that conserve the excitation number
 - `quchip.engine.observables.BandMeta` to `quchip.dynamics.observables.BandMeta`
 - `quchip.engine.observables.BandWeight` to `quchip.dynamics.observables.BandWeight`
@@ -143,8 +183,8 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.SolveProblem` to `quchip.dynamics.problems.SolveProblem`
 - `quchip.engine.states.label_state()` to `quchip.dynamics.states.label_state()`
 - `quchip.engine.states.LabelTargets` to `quchip.dynamics.states.LabelTargets`, so a result that quchip 0.5 pickled does not load
-- `quchip.engine.steadystate()` to `quchip.dynamics.solve.steadystate()`
-- `quchip.engine.steadystate_batch()` to `quchip.dynamics.solve.steadystate_batch()`
+- `quchip.engine.steadystate()` to `quchip.dynamics.steady_state.steadystate()`
+- `quchip.engine.steadystate_batch()` to `quchip.dynamics.steady_state.steadystate_batch()`
 - `quchip.engine.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
 - `quchip.engine.truncation` to `quchip.dynamics.truncation`
 - `quchip.interop.base.registered_mappings()` removed
@@ -153,7 +193,9 @@ This file records notable user-visible changes to quchip.
 - `quchip.plot_wavefunction()`, `quchip.viz.plot_wavefunction()` and `BaseDevice.plot_wavefunction()` removed: plot the eigenvectors of the device with Matplotlib
 - `quchip.plot_wigner()`, `quchip.viz.plot_wigner()` and `SimulationResult.plot_wigner()` removed: `qutip.plot_wigner()` plots a state of a result
 - `quchip.results.input_output._LazyDiagnostics` to `quchip.results.input_output.LazyDiagnostics`, so a result that quchip 0.5 pickled does not load
+- `quchip.SimulationResult.expect_values()` and `quchip.PartitionedSimulationResult.expect_values()` removed: use `expect()`, which they named a second time
 - `quchip.StaticZZResult` and `quchip.analysis.StaticZZResult` removed, with `analyze_static_zz()`
+- `quchip.transformations.retarget.lookup_retarget_rule()` to `quchip.transformations.retarget.retarget_rule()`, which takes the line and the eliminated target
 - `quchip.viz.device` removed
 - `quchip.viz.plot_sparameters()` removed: plot `result.s(output, input)` with Matplotlib
 
@@ -189,10 +231,10 @@ This file records notable user-visible changes to quchip.
 - The dressed statics (`Chip.dress()`, `freq()`, `energy()`,
   `dispersive_shift()`, `kerr_matrix()` and the calculations built on them)
   need no solver library. `ArrayAlgebra` builds and diagonalizes the static
-  Hamiltonian with one eigensolver for a chip on every backend, and the
-  backend sets only the array type of the numbers and the type of the kets. A
-  chip with no backend loads QuTiP only when a call returns a ket or an
-  operator. A static calculation on a chip with `backend="qutip"` or with no
+  Hamiltonian with one eigensolver for a chip on every backend. The numbers
+  are NumPy numbers, or JAX arrays for traced values, and the kets are
+  `ArrayOperator` objects, so no static calculation loads a solver library.
+  A static calculation on a chip with `backend="qutip"` or with no
   backend now accepts JAX-traced parameters, where it raised before. ([#258](https://github.com/quchip/quchip/pull/258))
 - The numbers of a chip on QuTiP do not change, apart from two cases. The
   kernel keeps a static matrix element below `1e-14` GHz, which QuTiP's
@@ -247,8 +289,7 @@ This file records notable user-visible changes to quchip.
   `backend` argument, as in `chip.hamiltonian().matrix()`, builds on the
   kernel outside every `algebra_context`, where it read the default backend:
   it loads no solver library and accepts traced values. A matrix of numbers
-  has the array type of the selected default as before, a JAX array after
-  `set_default_backend("dynamiqs")` and a NumPy array otherwise. Inside a JAX
+  is a NumPy array under every default. Inside a JAX
   transformation, this call gives numbers for an expression that already
   holds numbers, at a time that is a number. In the other cases the matrix
   can hold numbers or traced values: a chip whose device has
@@ -268,19 +309,23 @@ This file records notable user-visible changes to quchip.
   reduction of a chip on QuTiP now keeps as the statics do: the exact
   elimination of the second resonator of the detuned pair above lifts the
   retained `|1>` to a state with 14.64% of its probability on the removed
-  resonator, where it gave zero. The reduction map of a result still returns
-  operators and states of the backend that the reduction selected, also
-  after `set_default_backend()` selects another one, and loads that backend
-  when it builds the first one. A coupling or a device whose operators come
+  resonator, where it gave zero. The reduction map of a result returns
+  `ArrayOperator` objects. A coupling or a device whose operators come
   from Python code receives the kernel in a reduction, as in the statics. ([#258](https://github.com/quchip/quchip/pull/258))
-- On an install without a solver library, `chip.backend` returns the array
-  kernel, an `ArrayAlgebra`, and the operator and state helpers of a device
-  and of the chip return its `ArrayOperator` objects. With QuTiP installed
-  they return the same backend and the same `Qobj` or dynamiqs objects as
-  before. `chip.backend` is, in this order, the backend of the call, the
-  backend of the chip, the default that `set_default_backend()` selected,
-  QuTiP when it is installed, and the kernel. A solve without QuTiP still
-  raises `ImportError`. ([#258](https://github.com/quchip/quchip/pull/258))
+- The operator and state helpers of a device and of the chip return
+  `ArrayOperator` objects of the array kernel on every install:
+  `q.lowering_operator()`, `chip.observable()`, `chip.state()`,
+  `chip.bare_state()` and the kets of `chip.dress()`, where 0.5.0 returned
+  `Qobj` or dynamiqs objects. An `ArrayOperator` adds, scales and multiplies
+  with `@`, and it has `.dag()`, `.dims` and `.shape`.
+  `numpy.asarray(x)` gives its matrix, and `qutip.Qobj(x)` a `Qobj` with
+  one subsystem. A solve accepts it as an initial state and as an observable
+  on both backends, and the results of a solve hold the types of the solver.
+  `result.overlap(state)` gives the overlap with a state of a result.
+  `chip.backend` names only the solver: the backend of the call, the backend
+  of the chip, then the default. On an install without a solver library it
+  raises `ImportError` with the install line, and the first
+  `chip.bare_state()` of a new process no longer imports QuTiP. ([#263](https://github.com/quchip/quchip/pull/263))
 - A Python callback that builds operators, such as the `interaction` of a
   `Coupling`, a custom `interaction_hamiltonian()` or the operator code of a
   custom device, receives `ArrayAlgebra` and its `ArrayOperator` objects
@@ -335,6 +380,17 @@ This file records notable user-visible changes to quchip.
   the user packages, the types that they return, and the names that their
   docstrings link to. The modules and the helpers that only quchip reads have
   no page, and `help()` still gives their docstrings. ([#262](https://github.com/quchip/quchip/pull/262))
+- `Backend` holds only what the QuTiP and dynamiqs backends use. The default
+  batch path, which solved the points of a batch one by one through
+  `batched_sesolve()` and `batched_mesolve()` with an `EagerBatch` or a
+  `VmappedBatch`, is removed, and each backend solves a batch with its own
+  `solve_batch()`. The sector solve of a steady state no longer goes through
+  the backend. A custom backend defines `prepare_batch()`, `solve_batch()`,
+  `coerce_state()`, `resolve_solver_options()` and `stationary_bytes()`. ([#263](https://github.com/quchip/quchip/pull/263))
+- A statics call builds the cache key of the chip once and passes it down,
+  where a call such as `chip.dress()` or `chip.freq()` built it up to four
+  times. On a cached chain of four transmons `chip.freq()` takes 0.14 ms,
+  from 0.36 ms. The numbers do not change. ([#263](https://github.com/quchip/quchip/pull/263))
 
 #### New features
 
@@ -347,6 +403,13 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- A write of `coupling_channel` or `collapse_rate_threshold` on a
+  `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
+  checks of the constructor. Before, an `EigenbasisDevice` took any
+  `coupling_channel` and each device took a negative threshold. ([#263](https://github.com/quchip/quchip/pull/263))
+- A time coefficient leaves out of `to_dict()` a parameter defined with
+  `serialize=False`, as the devices, couplings, drives and envelopes do,
+  and loads it at its default. ([#263](https://github.com/quchip/quchip/pull/263))
 - `get_default_backend()` returns the shared QuTiP backend that
   `backend="qutip"` names. Before, the default was a second instance with its
   own operator cache. ([#258](https://github.com/quchip/quchip/pull/258))

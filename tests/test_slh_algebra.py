@@ -17,7 +17,7 @@ _DIM = 3
 
 def _operator(matrix: np.ndarray, tag: str) -> CanonicalOperator:
     return CanonicalOperator.from_dense(
-        np.asarray(matrix, dtype=complex), dims=(_DIM,), basis="fock", subsystem_labels=("m",), tag=tag
+        np.asarray(matrix, dtype=complex), dims=(_DIM,), subsystem_labels=("m",), tag=tag
     )
 
 
@@ -40,7 +40,7 @@ def _system(
     for index, coupling in enumerate(couplings):
         key = f"{label}.{index}"
         operator = CanonicalOperator.from_dense(
-            np.asarray(coupling, dtype=complex), dims=dims, basis="fock", subsystem_labels=labels, tag=key
+            np.asarray(coupling, dtype=complex), dims=dims, subsystem_labels=labels, tag=key
         )
         collapse = CollapseTerm(operator=operator, rate=1.0, source=key, channel="port", frame_frequency=carrier)
         channels.append(

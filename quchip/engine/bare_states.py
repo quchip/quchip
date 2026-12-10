@@ -28,16 +28,16 @@ def bare_state(
 
     One mapping or string, keywords, or both give one product state. Several
     components, or ``(amplitude, specification)`` pairs, give the normalized
-    superposition of their products, as :func:`~quchip.chip.states.superposition` combines
+    superposition of their products, as :meth:`~quchip.Chip.superposition` combines
     dressed states. Accepts a string shorthand (for example ``"eg1"``) after
-    you call :func:`~quchip.chip.states.set_state_order`.
+    you call :meth:`~quchip.Chip.set_state_order`.
 
     Inside ``jax.jit``, a state that depends on no traced value stays a
     constant, so a solve can read its excitation support.
     """
     from quchip.engine.states import bare_state_from_bases
 
-    bases = chip._resolve().bases
+    bases = chip.resolve().bases
 
     def product(spec: Any, keywords: dict[str, Any] | None = None) -> State:
         resolved = normalize_device_state_mapping(chip, spec, keywords or {})

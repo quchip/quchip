@@ -10,12 +10,12 @@ import jax.numpy as jnp
 import numpy as np
 
 from quchip.approximations import Approximation
-from quchip.algebra import algebra_context
+from quchip.algebra import active_algebra, algebra_context
 from quchip.chip.ports import Port
 from quchip.declarative.expr import PhysicsExpr, bound_values, walk_expr, materialize_expr
 from quchip.devices.base import BaseDevice
 from quchip.devices.spaces import FockSpace
-from quchip.engine.assembly import _apply_2pi_scalar
+from quchip.engine.assembly import angular
 from quchip.engine.ir import LinearResponseProblem
 from quchip.engine.network import compiled_network, field_channels
 from quchip.engine.output_network import pad_mixing
@@ -58,8 +58,7 @@ def try_build_linear_response_problem(
 ) -> LinearResponseProblem | None:
     """Return a compact passive-linear problem, or ``None`` for fallback."""
     try:
-        with algebra_context(chip.backend):
-            return _build_linear_response_problem(chip, frequencies, plane_labels=plane_labels)
+        return _build_linear_response_problem(chip, frequencies, plane_labels=plane_labels)
     except UnsupportedLinearModel:
         return None
 
@@ -82,8 +81,7 @@ def try_build_weak_probe_problem(
     if problem is not None:
         return problem, "linear_response"
     try:
-        with algebra_context(chip.backend):
-            return _build_vacuum_response_problem(chip, frequencies, plane_labels=plane_labels), "vacuum_response"
+        return _build_vacuum_response_problem(chip, frequencies, plane_labels=plane_labels), "vacuum_response"
     except UnsupportedLinearModel:
         return None
 
@@ -112,7 +110,7 @@ def _build_vacuum_response_problem(
     excited = np.argmax(sectors.space(1).levels, axis=1)
     order = np.argsort(excited, kind="stable")
     identity = xp.eye(order.size, dtype=complex)
-    block = TWO_PI * (xp.asarray(sectors.hamiltonian(1)) - xp.asarray(sectors.hamiltonian(0))[0, 0] * identity)
+    block = angular(xp.asarray(sectors.hamiltonian(1)) - xp.asarray(sectors.hamiltonian(0))[0, 0] * identity)
     rows = []
     for index in range(len(model.channels)):
         # A lowering channel has zero diagonal blocks, so this adds only the conserving channels.
@@ -148,18 +146,7 @@ def vacuum_drift(chip: Any) -> tuple[tuple[str, ...], Any] | None:
         problem = _build_vacuum_response_problem(chip, np.zeros(1), plane_labels=())
     except UnsupportedLinearModel:
         return None
-    return problem.mode_labels, response_drift(problem)
-
-
-def response_drift(problem: LinearResponseProblem) -> Any:
-    """Return the drift ``A = -iH - C†C/2`` of a weak-probe problem, in rad/ns.
-
-    The backends solve ``S(f) = S_d + C (-i 2π f - A)^-1 (-C† S_d)`` with this
-    drift, so its eigenvalues are the poles of the response.
-    """
-    xp = concrete_array_module(problem.hamiltonian, problem.couplings)
-    couplings = xp.asarray(problem.couplings, dtype=complex)
-    return -1j * xp.asarray(problem.hamiltonian, dtype=complex) - 0.5 * couplings.conj().T @ couplings
+    return problem.mode_labels, problem.drift()
 
 
 @dataclass(frozen=True)
@@ -221,7 +208,7 @@ def response_poles(problem: LinearResponseProblem) -> ResponsePoles:
     resolve raise. This happens near an exceptional point, where two poles
     merge.
     """
-    drift = response_drift(problem)
+    drift = problem.drift()
     xp = concrete_array_module(drift)
     count = drift.shape[0]
     center = 1j * xp.imag(xp.trace(drift)) / count
@@ -273,7 +260,7 @@ def _with_mode_responses(problem: LinearResponseProblem, model: Any, order: Any)
     modes = () if network is None else network._mode_responses
     if not modes:
         return problem
-    backend = chip.backend
+    backend = active_algebra()
     xp = backend.array_module
     count, added = len(problem.mode_labels), len(modes)
     size = count + added
@@ -292,7 +279,7 @@ def _with_mode_responses(problem: LinearResponseProblem, model: Any, order: Any)
     internal_rates = xp.asarray([_scalar_value(mode.internal_rate, backend) for mode in modes])
     # Internal loss damps only the pole amplitude. The diagonal -i kappa_i/2
     # gives the drift of an unread loss channel and stays differentiable at zero loss.
-    h = h + xp.diag(xp.concatenate((xp.zeros(count), TWO_PI * frequencies - 0.5j * internal_rates)))
+    h = h + xp.diag(xp.concatenate((xp.zeros(count), angular(frequencies) - 0.5j * internal_rates)))
     # The retained block already contains the network Hamiltonian. Add only
     # the new rows and columns of each series-product term.
     for downstream, upstream, coefficient in compiled.generated_pairs:
@@ -364,7 +351,7 @@ def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorRe
     sectors = chip.analysis.sector_model()
     if sectors is None:
         raise UnsupportedLinearModel("The static model does not conserve the total excitation N.")
-    backend = chip.backend
+    backend = active_algebra()
     labels = tuple(device.label for device in chip.devices)
     channels: list[list[tuple[Any, Any, tuple[int, ...]]]] = []
     hidden_keys: list[str] = []
@@ -440,7 +427,7 @@ def _build_linear_response_problem(
     if any(device.thermal_occupation is not None for device in chip.devices):
         raise UnsupportedLinearModel
 
-    backend = chip.backend
+    backend = active_algebra()
     xp = backend.array_module
     hamiltonian = xp.zeros((len(labels), len(labels)), dtype=complex)
     for device in chip.devices:
@@ -556,7 +543,7 @@ def _add_hamiltonian_expr(
             matrix,
             mode_index[creators[0]],
             mode_index[annihilators[0]],
-            _apply_2pi_scalar(coefficient),
+            angular(coefficient),
         )
     return matrix
 

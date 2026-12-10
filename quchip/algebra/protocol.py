@@ -51,7 +51,7 @@ class OperatorAlgebra(ABC):
       :class:`~quchip.algebra.canonical.CanonicalOperator`, and the eigensystem
       of a Hermitian operator. A native operator supports ``+``, ``-``, ``@``
       and a scalar factor, so the algebra has no ``scale``/``add`` wrappers.
-    * State algebra: ``basis``/``coherent``, ``overlap``, ``ptrace``, ``expect``,
+    * State algebra: ``basis``/``coherent``, ``ptrace``, ``expect``,
       and the conversion between a ket and its density matrix.
 
     The NumPy-based defaults are correct for every algebra. A subclass
@@ -88,18 +88,6 @@ class OperatorAlgebra(ABC):
         """
         ...
 
-    def overlap(self, a: State, b: State) -> complex:
-        r"""Return the scalar inner product ⟨a|b⟩ for two kets.
-
-        Parameters
-        ----------
-        a, b : State
-            Kets in the same Hilbert space, where the first is conjugated.
-        """
-        a_arr = np.asarray(self.to_array(a), dtype=complex)
-        b_arr = np.asarray(self.to_array(b), dtype=complex)
-        return complex(np.conj(a_arr).T @ b_arr)
-
     def norm(self, state_or_op: State | Operator) -> Any:
         r"""Return the Frobenius / ℓ²-norm of a state or operator.
 
@@ -126,17 +114,6 @@ class OperatorAlgebra(ABC):
         """
         return False
 
-    def trace(self, op: Operator) -> complex:
-        r"""Return the scalar trace ``Tr(op)``.
-
-        Parameters
-        ----------
-        op : Operator
-            Backend-native operator.
-        """
-        arr = np.asarray(self.to_array(op), dtype=complex)
-        return complex(np.trace(arr))
-
     # ------------------------------------------------------------------
     # Single-mode operator factories, in the Fock basis by default
     # ------------------------------------------------------------------
@@ -149,7 +126,7 @@ class OperatorAlgebra(ABC):
         """
         n = data.shape[0]
         return self.from_canonical_operator(
-            CanonicalOperator.from_dense(data, dims=(n,), basis="fock", subsystem_labels=("0",))
+            CanonicalOperator.from_dense(data, dims=(n,), subsystem_labels=("0",))
         )
 
     def eager_operators(self) -> Any:
@@ -229,7 +206,7 @@ class OperatorAlgebra(ABC):
         dim_tuple = normalize_dims_from_list(dims, arr.shape[0])
         labels = tuple(str(i) for i in range(len(dim_tuple)))
         return self.from_canonical_operator(
-            CanonicalOperator.from_dense(arr, dims=dim_tuple, basis="fock", subsystem_labels=labels)
+            CanonicalOperator.from_dense(arr, dims=dim_tuple, subsystem_labels=labels)
         )
 
     def diag(self, values: Any, dims: list[list[int]] | None = None) -> Operator:
@@ -256,7 +233,6 @@ class OperatorAlgebra(ABC):
                 np.array([0], dtype=int),
                 shape=(arr.shape[0], arr.shape[0]),
                 dims=dim_tuple,
-                basis="fock",
                 subsystem_labels=labels,
             )
         )

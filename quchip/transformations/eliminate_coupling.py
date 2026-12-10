@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING, Any
 import jax.numpy as jnp
 from jax.scipy.linalg import expm
 
+from quchip.algebra import active_algebra
 from quchip.analysis.sw import bare_hamiltonian, degeneracy_error, interaction_generator
 from quchip.transformations.coordinate_change import (
     embed_on_labels, isolated_hamiltonian, labeled_eigenvectors, product_energies, retain_coordinate_change,
 )
-from quchip.transformations.dispatch import EliminationTarget, _register_elimination_target
 from quchip.transformations.plumbing import StrandedLine, plan_stranded_lines, reattach_equipment
 from quchip.transformations.result import EliminationResult
 from quchip.utils.labeling import LabelKeyedDict, resolve_label
@@ -77,12 +77,12 @@ def reduce_coupling(chip: "Chip", target: Any, method: str) -> EliminationResult
 
     if method == "exact":
         pair_rotation = labeled_eigenvectors(pair_h, pair_dims)
-        rotation = embed_on_labels(chip.backend, labels, dims, pair_rotation, pair_labels)
+        rotation = embed_on_labels(active_algebra(), labels, dims, pair_rotation, pair_labels)
         pair_after = pair_rotation.conj().T @ pair_h @ pair_rotation
         retained_h = rotation.conj().T @ h @ rotation
     else:
         pair_s = interaction_generator(pair_e, pair_h, error=degeneracy_error(pair_labels, pair_dims))
-        s = embed_on_labels(chip.backend, labels, dims, pair_s, pair_labels)
+        s = embed_on_labels(active_algebra(), labels, dims, pair_s, pair_labels)
         rotation = expm(-s)
         energies = product_energies(source.bases, labels)
 
@@ -125,10 +125,3 @@ def reduce_coupling(chip: "Chip", target: Any, method: str) -> EliminationResult
                        mode_label=coupling_label, result_kind=result_kind, edges={}, notes=notes)
     return EliminationResult(chip=final, effective_params=effective_params, validity=validity,
                              notes=notes, mapping=mapping)
-
-
-_register_elimination_target(EliminationTarget(
-    kind="coupling",
-    claims=lambda chip, target: resolve_label(target) in chip.coupling_map,
-    reduce=reduce_coupling,
-))

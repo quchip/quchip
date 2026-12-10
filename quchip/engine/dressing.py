@@ -20,7 +20,8 @@ import numpy as np
 from jax import lax
 
 from quchip.algebra import EigensystemData
-from quchip.algebra.array import ArrayAlgebra, array_kernel, numbers_for
+from quchip.algebra.array import array_kernel
+from quchip.engine.basis import apply_local_maps
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, squared_magnitude
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AccuracyWarning
@@ -82,11 +83,7 @@ def reference_amplitudes(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:
     """
     xp = concrete_array_module(evecs, reference.local_vectors)
     amplitudes = xp.asarray(evecs).reshape(*reference.dims, evecs.shape[-1])
-    for axis, vectors in enumerate(reference.local_vectors):
-        if vectors is not None:
-            amplitudes = xp.tensordot(xp.asarray(vectors).conj().T, amplitudes, axes=(1, axis))
-            amplitudes = xp.moveaxis(amplitudes, 0, axis)
-    return amplitudes.reshape(evecs.shape)
+    return apply_local_maps(xp, amplitudes, reference.local_vectors, adjoint=True).reshape(evecs.shape)
 
 
 def compute_overlaps(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:
@@ -464,14 +461,7 @@ def dress_engine_result(
         raise RuntimeError(DRESS_TRACING_ERROR)
     eigenvalues, eigenvector_matrix, kernel_labeling = _labeled_kernel_eigensystem(
         hamiltonian, result.dims, context.reference)
-    selected = backend
-    if isinstance(backend, ArrayAlgebra):
-        # A model of the kernel serves every backend of its chip, so the call selects the kets.
-        from quchip.chip.chip import selected_algebra_for
-
-        # The result keeps the selection of this call, also when its kets are first read later.
-        selected = selected_algebra_for(context.chip_backend)
-    eigensystem = native_eigensystem(eigenvalues, eigenvector_matrix, result.dims, selected)
+    eigensystem = eigensystem_with_kets(eigenvalues, eigenvector_matrix, result.dims, backend)
     if result.excitation_space is not None:
         from dataclasses import replace
         kernel_labeling = replace(kernel_labeling, keys=tuple(map(tuple, result.excitation_space.levels.tolist())))
@@ -505,29 +495,13 @@ def _labeled_kernel_eigensystem(matrix: Any, dims: Sequence[int], reference: Any
     return eigensystem.eigenvalues, xp.asarray(raw) * phases, labeling
 
 
-def native_eigensystem(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence[int],
-                       algebra: Any) -> EigensystemData:
-    """Return a kernel eigensystem as the record of one algebra, with that algebra's kets.
-
-    The numbers take the array type of the algebra
-    (:func:`~quchip.algebra.array.numbers_for`). The kets are built on first
-    use, one per column, so a calculation that reads only numbers loads no
-    solver library. The eigenvalues ascend, and the eigenvectors are columns with
-    their phases fixed. Without an algebra, the kets are those of
-    :func:`~quchip.chip.chip.unselected_solver`.
-    """
-    dims = list(dims)
-    eigenvalues = numbers_for(algebra, eigenvalues)
-    eigenvector_matrix = numbers_for(algebra, eigenvector_matrix)
+def eigensystem_with_kets(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence[int],
+                          algebra: Any) -> EigensystemData:
+    """Return a kernel eigensystem as a record whose kets *algebra* builds on first use, one per column."""
+    ket_dims = [list(dims), [1] * len(dims)]
 
     def build_states() -> list[Any]:
-        backend = algebra
-        if backend is None:
-            from quchip.chip.chip import unselected_solver
-
-            backend = unselected_solver()
-        ket_dims = [dims, [1] * len(dims)]
-        return [backend.from_array(eigenvector_matrix[:, index:index + 1], dims=ket_dims)
+        return [algebra.from_array(eigenvector_matrix[:, index:index + 1], dims=ket_dims)
                 for index in range(eigenvector_matrix.shape[1])]
 
     return EigensystemData(eigenvalues=eigenvalues, eigenvector_matrix=eigenvector_matrix,

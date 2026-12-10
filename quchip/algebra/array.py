@@ -134,11 +134,13 @@ class ArrayOperator:
       ``a * b`` with two operators raises: QuTiP reads it as the matrix
       product, and dynamiqs raises for it. Write ``a @ b``.
     * ``a @ b`` is the matrix product. A bra times a ket raises: QuTiP returns
-      a number and dynamiqs a 1 × 1 array. Call
-      :meth:`ArrayAlgebra.overlap`.
+      a number and dynamiqs a 1 × 1 array. Take ``numpy.vdot()`` of the
+      arrays of the two kets.
     * ``a.dag()`` is the Hermitian conjugate.
 
-    ``numpy.asarray(a)`` returns the dense matrix of an operator with numbers.
+    ``numpy.asarray(a)`` returns the dense matrix of an operator with numbers,
+    and ``a.to_array()`` also that of traced values. The operator is a JAX
+    pytree with its matrix as the one leaf.
 
     Parameters
     ----------
@@ -323,6 +325,16 @@ class ArrayOperator:
         return _matmul(ArrayOperator(other, rows, self.dims), self)
 
 
+def _from_leaf(dims: tuple[tuple[int, ...], tuple[int, ...]], leaves: Sequence[Any]) -> ArrayOperator:
+    new = object.__new__(ArrayOperator)
+    new.data, (new.dims, new.column_dims) = leaves[0], dims
+    return new
+
+
+# The matrix is the one leaf, so `contains_tracer` and the JAX transformations see a traced operator.
+jax.tree_util.register_pytree_node(ArrayOperator, lambda op: ((op.data,), (op.dims, op.column_dims)), _from_leaf)
+
+
 def _matmul(left: ArrayOperator, right: ArrayOperator) -> ArrayOperator:
     """Return the matrix product of two kernel operators."""
     if left.column_dims != right.dims:
@@ -330,7 +342,7 @@ def _matmul(left: ArrayOperator, right: ArrayOperator) -> ArrayOperator:
     if left.isbra and right.shape[1] == 1:
         raise TypeError(
             "The product of a bra and a ket is not defined for an ArrayOperator: QuTiP returns a number and "
-            "dynamiqs a 1 × 1 array. Call overlap(a, b) of the algebra."
+            "dynamiqs a 1 × 1 array. Take numpy.vdot() of the arrays of the two kets."
         )
     a, b = left.data, right.data
     if sparse.issparse(a) and contains_tracer(b):
@@ -392,7 +404,7 @@ class ArrayAlgebra(OperatorAlgebra):
             op = op.toarray()
         return concrete_array_module(op).asarray(op)
 
-    def overlap(self, a: State, b: State) -> Any:
+    def _overlap(self, a: State, b: State) -> Any:
         left, right = self.to_array(a), self.to_array(b)
         value = (left.conj().reshape(-1) * right.reshape(-1)).sum()
         return value if contains_tracer(value) else complex(value)
@@ -415,7 +427,7 @@ class ArrayAlgebra(OperatorAlgebra):
     def is_native_state(self, state: Any) -> bool:
         return isinstance(state, ArrayOperator)
 
-    def trace(self, op: Operator) -> Any:
+    def _trace(self, op: Operator) -> Any:
         data = self.coerce_operator(op).data
         if sparse.issparse(data):
             return complex(data.trace())
@@ -513,10 +525,10 @@ class ArrayAlgebra(OperatorAlgebra):
                 csr = csr.copy()
                 csr.sum_duplicates()
             return CanonicalOperator.from_csr(
-                csr.data, csr.indices, csr.indptr, shape=native.shape, dims=native.dims, basis="fock",
+                csr.data, csr.indices, csr.indptr, shape=native.shape, dims=native.dims,
                 subsystem_labels=labels,
             )
-        return CanonicalOperator.from_dense(data, dims=native.dims, basis="fock", subsystem_labels=labels)
+        return CanonicalOperator.from_dense(data, dims=native.dims, subsystem_labels=labels)
 
     def from_canonical_operator(self, canonical: CanonicalOperator) -> Operator:
         dims = tuple(canonical.dims)
@@ -587,7 +599,7 @@ class ArrayAlgebra(OperatorAlgebra):
     def expect(self, op: Operator, state: State) -> Any:
         operator, native = self.coerce_operator(op), self.coerce_operator(state)
         applied = _matmul(operator, native)
-        return self.overlap(native, applied) if native.shape[1] == 1 else self.trace(applied)
+        return self._overlap(native, applied) if native.shape[1] == 1 else self._trace(applied)
 
     def ptrace(self, state: State, keep: int | list[int], dims: list[int]) -> State:
         """Reduce a composite state onto subsystem(s) *keep* with a partial trace.
@@ -736,28 +748,6 @@ def array_kernel() -> ArrayAlgebra:
     """Return the shared array kernel, the algebra on which the statics run."""
     return _KERNEL
 
-
-def takes_jax_numbers(algebra: OperatorAlgebra | None) -> bool:
-    """Return if *algebra* is a solver backend on JAX, which receives kernel numbers as JAX arrays."""
-    return algebra is not None and not isinstance(algebra, ArrayAlgebra) and algebra.array_module is jnp
-
-
-def numbers_for(algebra: OperatorAlgebra | None, values: Any) -> Any:
-    r"""Return kernel numbers in the array type of *algebra*.
-
-    The kernel computes numbers as NumPy arrays and traced values as JAX
-    arrays. A solver backend on JAX receives its numbers as JAX arrays. Traced
-    values pass unchanged, and so do all values for the kernel, for a backend
-    on NumPy, and for None, which stands for the default backend.
-    """
-    if not takes_jax_numbers(algebra):
-        return values
-    if not isinstance(values, (np.ndarray, np.generic)) and contains_tracer(values):
-        return values
-    # Inside a JAX trace a plain conversion returns a traced constant, which a cache of the chip
-    # must never hold. Evaluated at compile time, the numbers stay numbers.
-    with jax.ensure_compile_time_eval():
-        return jnp.asarray(values)
 
 def _split_dims(dims: Any) -> tuple[tuple[int, ...] | None, tuple[int, ...] | None]:
     """Return the row and column dims of ``[[rows], [columns]]``, of a flat list, or of None."""

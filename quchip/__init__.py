@@ -134,15 +134,8 @@ from quchip.utils.warning_categories import AccuracyWarning, AutoChoiceWarning, 
 if TYPE_CHECKING:
     from quchip.backend import get_default_backend, set_default_backend
     from quchip.dynamics.monitoring import with_monitoring
-    from quchip.dynamics.solve import (
-        build_problem,
-        build_steadystate_problem,
-        simulate,
-        solve_many,
-        solve_problem,
-        steadystate,
-        steadystate_batch,
-    )
+    from quchip.dynamics.solve import build_problem, simulate, solve_many, solve_problem
+    from quchip.dynamics.steady_state import build_steadystate_problem, steadystate, steadystate_batch
     from quchip.dynamics.truncation import check_truncation, with_truncation
     from quchip.dynamics.vna import PortTone, VNA
     from quchip.gateset import GateCalibration, Knob, NativeGate, PulseGateSet, cross_resonance, drag_sx
@@ -180,15 +173,8 @@ if TYPE_CHECKING:
 _FIRST_USE: dict[str, tuple[str, tuple[str, ...]]] = {
     "quchip.backend": ("dynamics", ("get_default_backend", "set_default_backend")),
     "quchip.dynamics.monitoring": ("dynamics", ("with_monitoring",)),
-    "quchip.dynamics.solve": ("dynamics", (
-        "build_problem",
-        "build_steadystate_problem",
-        "simulate",
-        "solve_many",
-        "solve_problem",
-        "steadystate",
-        "steadystate_batch",
-    )),
+    "quchip.dynamics.solve": ("dynamics", ("build_problem", "simulate", "solve_many", "solve_problem")),
+    "quchip.dynamics.steady_state": ("dynamics", ("build_steadystate_problem", "steadystate", "steadystate_batch")),
     "quchip.dynamics.truncation": ("dynamics", ("check_truncation", "with_truncation")),
     "quchip.dynamics.vna": ("dynamics", ("PortTone", "VNA")),
     "quchip.gateset": ("dynamics", (

@@ -170,7 +170,7 @@ class TestSuperoperatorMemory:
         from quchip.algebra.canonical import CanonicalOperator
 
         def stored(values: np.ndarray) -> object:
-            canonical = CanonicalOperator.from_dense(values, dims=(4,), basis="fock", subsystem_labels=("0",))
+            canonical = CanonicalOperator.from_dense(values, dims=(4,), subsystem_labels=("0",))
             return QuTiPBackend._canonical_to_qobj(canonical)
 
         sparse_values = np.zeros((4, 4), dtype=complex)

@@ -18,7 +18,7 @@ from quchip.results.receiver import engineering_iq, noise_grid
 from quchip.engine.ir import LinearResponseProblem
 from quchip.devices.spaces import FockSpace
 from quchip.engine.linear_response import try_build_linear_response_problem
-from quchip.backend._sector_stationary import padded
+from quchip.dynamics._sector_stationary import padded
 from quchip.engine.reference import (
     FieldChannel, cw_transfer,
 )
@@ -172,9 +172,7 @@ def _acquire(
         linear = (try_build_linear_response_problem(chip, frequency_values, plane_labels=labels)
                   if noise and not vna._tones and options is None and cutoff is None else None)
         if linear is not None and not contains_tracer((linear.hamiltonian, linear.couplings)):
-            couplings = np.asarray(linear.couplings)
-            drift = -1j*np.asarray(linear.hamiltonian)-couplings.conj().T@couplings/2
-            if np.any(np.linalg.eigvals(drift).real >= 0):
+            if np.any(np.linalg.eigvals(linear.drift(np)).real >= 0):
                 raise ValueError("A stationary harmonic measurement requires all modes to decay.")
         sector, reason = None, _HARMONIC
         if linear is None:

@@ -6,6 +6,7 @@ to a 10-level Resonator (7.0 GHz).
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from quchip.chip.chip import Chip
@@ -23,8 +24,8 @@ R_LEVELS = 10
 
 
 def _squared_overlap(chip: Chip, left: object, right: object) -> float:
-    """Return |⟨left|right⟩|² through the active backend protocol."""
-    overlap = chip.backend.overlap(left, right)
+    """Return |⟨left|right⟩|² of two states that the chip hands out."""
+    overlap = np.vdot(np.asarray(left), np.asarray(right))
     return float(abs(overlap) ** 2)
 
 
