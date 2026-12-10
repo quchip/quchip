@@ -353,24 +353,49 @@ def _tracers(root: Any) -> list[str]:
     return found
 
 
-@pytest.mark.e2e
-def test_chip_holds_no_tracer_after_traced_calls() -> None:
-    """After grad and jit through the statics and the model, no cache of the chip holds a traced value."""
-    def exchange(chip: Chip, g: Any) -> Any:
-        resolved = chip.with_params({"g.g": g}).resolve(frame="rotating")
-        return jnp.real(jnp.sum(resolved.dynamic_terms[0].operator.to_dense()))
+def _model_sum(chip: Chip, frame: str) -> Any:
+    return jnp.sum(jnp.real(jnp.asarray(chip.resolve(frame=frame).static_terms[0].operator.to_dense())))
 
-    chip = references.two_transmons()
-    frequency = float(chip.freq("q1"))
-    static = np.asarray(chip.resolve(frame="rotating").static_terms[0].operator.to_dense())
-    assert float(jax.grad(lambda g: jnp.real(chip.with_params({"g.g": g}).freq("q1")))(0.01)) != 0.0
-    assert float(jax.jit(lambda g: exchange(chip, g))(0.01)) != 0.0
-    assert _tracers(chip) == []
-    # A chip that holds its numbers gives them inside a trace, and keeps them.
-    inside = jax.jit(lambda x: x * jnp.asarray(chip.resolve(frame="rotating").static_terms[0].operator.to_dense())
-                     + x * chip.freq("q1"))(1.0)
-    np.testing.assert_allclose(np.asarray(inside), static + frequency, rtol=0, atol=1e-12)
-    assert _tracers(chip) == []
+
+_CHIP_CALLS = {
+    "rotating": lambda chip: _model_sum(chip, "rotating"),
+    "lab": lambda chip: _model_sum(chip, "lab"),
+    "freq": lambda chip: jnp.real(chip.freq("q1")),
+    "dress": lambda chip: jnp.sum(jnp.real(jnp.asarray(chip.dress().eigenvalues))),
+}
+# These two compile the longest programs of the traced copy.
+_SLOW_CACHE_CASES = {("rotating", False), ("dress", False)}
+_TRANSFORMS = {
+    "jit": lambda function: jax.jit(function)(1.0),
+    "grad": lambda function: jax.value_and_grad(function)(1.0)[0],
+    "vmap": lambda function: jax.vmap(function)(jnp.ones(2))[0],
+}
+
+
+@pytest.mark.parametrize(("call", "warm"), [
+    pytest.param(call, warm, id=f"{'warm' if warm else 'cold'}-{call}",
+                 marks=pytest.mark.validation if (call, warm) in _SLOW_CACHE_CASES else pytest.mark.e2e)
+    for warm in (False, True) for call in _CHIP_CALLS
+])
+def test_chip_holds_no_tracer_after_traced_calls(call: str, warm: bool) -> None:
+    """After a call inside jit, grad or vmap, no cache of a chip with numbers holds a traced value."""
+    read = _CHIP_CALLS[call]
+    wanted = float(read(references.two_transmons()))
+    for name, transform in _TRANSFORMS.items():
+        chip = references.two_transmons()
+        if warm:
+            read(chip)
+        # The chip holds numbers, and the traced call gives them.
+        assert float(transform(lambda x: x * read(chip))) == pytest.approx(wanted, rel=1e-12, abs=1e-12), name
+        assert _tracers(chip) == [], name
+        # A traced copy leaves the chip as it was, also where dress() refuses the traced copy.
+        if call == "dress":
+            with pytest.raises(RuntimeError, match="not traceable"):
+                transform(lambda g: read(chip.with_params({"g.g": 0.01 * g})))
+        else:
+            assert np.isfinite(float(transform(lambda g: read(chip.with_params({"g.g": 0.01 * g}))))), name
+        assert _tracers(chip) == [], name
+        assert float(read(chip)) == pytest.approx(wanted, rel=1e-12, abs=1e-12), name
 
 
 @pytest.mark.e2e

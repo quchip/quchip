@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import warnings
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from typing import Any, Callable, TypeVar, cast
 
 import jax
@@ -17,8 +18,15 @@ from jax.tree_util import tree_leaves
 import jax.numpy as jnp
 import numpy as np
 
+try:
+    from jax.extend.core import get_opaque_trace_state
+except ImportError:  # JAX before 0.10 exports it only from jax.core.
+    from jax.core import get_opaque_trace_state  # type: ignore[attr-defined, no-redef, unused-ignore]
+
 
 T = TypeVar("T")
+# The trace state of the import, which is that of code outside every JAX transformation.
+_NO_TRACE = get_opaque_trace_state()
 
 
 def contains_tracer(pytree: Any) -> bool:
@@ -129,7 +137,8 @@ def maybe_concrete_scalar(value: Any) -> float | None:
 
 def staging() -> bool:
     """Return True inside ``jax.jit``, where JAX stages every operation, also on concrete values."""
-    return isinstance(jnp.zeros(()), Tracer)
+    # The comparison costs a hundredth of the array, and settles every call outside a transformation.
+    return get_opaque_trace_state() != _NO_TRACE and isinstance(jnp.zeros(()), Tracer)
 
 
 def outside_trace(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
@@ -160,7 +169,8 @@ def outside_trace(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
 
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        result, caught = pool.submit(call).result()
+        # The worker runs in the caller's context, so an open algebra scope holds in it.
+        result, caught = pool.submit(copy_context().run, call).result()
     finally:
         pool.shutdown(wait=False)
     for item in caught:
