@@ -204,10 +204,11 @@ class ChipAnalysis:
 
     Caching: the chip has one statics cache, which holds numbers: the
     eigenvalues, the eigenvector matrix and the labels. Its key is a structural
-    signature covering the ``state_version`` of every device and coupling. It
-    does not hold the backend, so the backends of one chip share one
-    diagonalization. Any change that increments a version invalidates the cache
-    on the next access. The first calculation that uses a cached static model
+    signature that holds the ``component_fingerprint`` of every device and
+    coupling, which covers each of their parameter values. It does not hold the
+    backend, so the backends of one chip share one diagonalization. A change of
+    a value that the key holds invalidates the cache on the next access, also a
+    write to a device that another chip shares. The first calculation that uses a cached static model
     reports its approximation advisories once.
 
     Parameters
