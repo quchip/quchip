@@ -434,6 +434,9 @@ This file records notable user-visible changes to quchip.
 - An instruction that no native gate and no rule of a `PulseGateSet` gives
   raises a `KeyError` whose message prints without quotes. The type of the
   error is the same.
+- A `PulseGateSet` accepts a chip whose signal chain holds a transform
+  without `serializable=True`, and notices a change of its parameters.
+  Before, the gate set raised `TypeError` for such a chip.
 
 #### Development
 

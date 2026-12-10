@@ -793,6 +793,40 @@ def test_an_instruction_that_no_native_or_rule_gives_raises_a_key_error_with_a_p
 
 
 @pytest.mark.e2e
+def test_a_gate_set_takes_a_signal_transform_without_a_saved_form_and_notices_its_change():
+    """A chip with a signal transform that cannot be saved gets a gate set, which notices a change of the transform."""
+
+    class Lag(SignalTransform):
+        linear_time_invariant = True
+        line: str = setting()
+        lag: float = parameter()
+
+        def __init__(self, line, lag):
+            object.__setattr__(self, "line", line)
+            object.__setattr__(self, "lag", lag)
+
+        def apply(self, signals):
+            return {k: s.shifted(self.lag) if k[0] == self.line else s for k, s in signals.items()}
+
+        def referenced_lines(self):
+            return (self.line,)
+
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q")
+    chip = Chip([qubit])
+    lag = Lag("xy", 0.0)
+    chip.wire(ChargeDrive(qubit, label="xy"), signal_chain=[lag])
+    gateset = PulseGateSet(chip, ["q"])
+    gateset.add(drag_sx(chip, "q", duration=20.0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        gateset.calibrate(max_nfev=0, progress=False)
+    assert gateset.calibration("SX", "q").status != "stale"
+    lag.lag = 0.5
+    with pytest.warns(UserWarning, match="chip changed"):
+        assert gateset.calibration("SX", "q").status == "stale"
+
+
+@pytest.mark.e2e
 def test_a_calibrated_gate_set_runs_a_circuit_after_pickle():
     """A calibrated standard gate set goes through pickle and runs a circuit with the result of the original."""
     chip = two_transmons()

@@ -2195,6 +2195,41 @@ def _parse_native_path(path: str) -> tuple[tuple[str, tuple[str, ...]], str]:
     return (name, tuple(qubits.split(","))), field
 
 
+class _ChipWithoutEquipment:
+    """The chip as its serialization reads it, without the control equipment."""
+
+    control_equipment = None
+
+    def __init__(self, chip: "Chip") -> None:
+        self._chip = chip
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._chip, name)
+
+
 def _chip_fingerprint(chip: "Chip") -> str:
-    """Return a digest of the chip's definition, so that an in-place change can be noticed."""
-    return hashlib.sha256(json.dumps(chip.to_dict(), sort_keys=True, default=repr).encode()).hexdigest()
+    """Return a digest of the chip's definition, so that an in-place change can be noticed.
+
+    A signal transform without a saved form enters as its type and its field values, since the digest only has to
+    change when the chip does.
+    """
+    equipment = chip.control_equipment
+    if equipment is None or all(transform._serializable for transform in equipment.signal_chain):
+        data = chip.to_dict()
+    else:
+        from quchip.chip.serialization import serialize_chip
+        from quchip.control.signal import _encode_field
+        from quchip.declarative.parameters import saved_field_names
+
+        data = serialize_chip(_ChipWithoutEquipment(chip))  # type: ignore[arg-type]
+        data["control_equipment"] = {
+            "lines": [line.to_dict() for line in equipment.lines],
+            "signal_chain": [
+                transform.to_dict() if transform._serializable else {
+                    "type": type(transform)._type_key(),
+                    **{name: _encode_field(getattr(transform, name)) for name in saved_field_names(type(transform))},
+                }
+                for transform in equipment.signal_chain
+            ],
+        }
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=repr).encode()).hexdigest()
