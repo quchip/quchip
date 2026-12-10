@@ -426,6 +426,9 @@ def _decompose_product_canonical_bands(
 
     ``total_changes`` gives the total level changes the operator can carry,
     and bands with any other total weight are skipped as structural zeros.
+    With numbers, a band whose Frobenius norm is at or below 1e-12 of the norm
+    of the operator is dropped. A traced operator keeps every band of its
+    structure, also one whose value is zero while its derivative is not.
     """
     if not dims or any(dim < 1 for dim in dims):
         raise ValueError(f"dims must contain positive subsystem dimensions, got {dims}")
