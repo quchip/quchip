@@ -126,13 +126,7 @@ def _require_carrier_spec(freq: Any) -> None:
 
 
 def _cursor_max(values: Collection[Any]) -> Any:
-    """Return the maximum of cursor *values*, tracing-safe under ``jax.jit``.
-
-    Python's ``max()`` branches on the result of ``>``/``<``, which raises
-    under a JAX trace once any operand is a tracer. Folds with
-    ``jnp.maximum`` instead whenever any value is a JAX array. *values*
-    must be non-empty.
-    """
+    """Return the maximum of cursor *values*, tracing-safe under ``jax.jit``."""
     xp = _select_array_module(any(_is_traced(v) for v in values))
     return functools.reduce(xp.maximum, values)
 
