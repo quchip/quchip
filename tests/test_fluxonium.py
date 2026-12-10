@@ -9,6 +9,7 @@ import numpy as np
 
 from quchip import Chip
 from quchip.devices.fluxonium import Fluxonium
+from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
 
 
 def test_computational_property():
@@ -68,3 +69,18 @@ def test_charge_and_flux_channels_give_different_rates_at_sweet_spot():
     assert np.isclose(R_flux[0, 1], 1.0 / 30_000.0, rtol=1e-10)
     # Off-anchor rates differ: φ̂ and n̂ have different parity structure at the sweet spot.
     assert not np.allclose(R_charge, R_flux, atol=1e-10)
+
+
+@pytest.mark.parametrize(
+    "device",
+    [Fluxonium(E_C=1.0, E_J=4.0, E_L=1.0, phi_ext=0.4, levels=3, num_basis=41, basis="eigen"),
+     ChargeBasisTransmon(E_C=0.25, E_J=12.0, n_g=0.1, levels=3, num_basis=21, basis="eigen")],
+)
+def test_energy_basis_keeps_dimensions_and_vector_phases(device):
+    """A circuit device keeps num_basis states natively and levels in the energy basis, with real positive pivots."""
+    vectors = np.asarray(device.eigenvectors())
+    assert device.local_space().dimension == device.num_basis
+    assert device.resolved_dimension() == 3 and vectors.shape == (device.num_basis, 3)
+    pivots = vectors[np.argmax(np.abs(vectors), axis=0), np.arange(3)]
+    np.testing.assert_allclose(pivots.imag, 0.0, atol=1e-14)
+    assert np.all(pivots.real > 0)

@@ -33,7 +33,7 @@ import jax.numpy as jnp
 from quchip.algebra import Operator, State, active_algebra
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.parameters import parameter
-from quchip.utils.jax_utils import maybe_concrete_scalar, squared_magnitude
+from quchip.utils.jax_utils import maybe_concrete_scalar
 from quchip.utils.labeling import auto_label
 from quchip.utils.registry import Registrable
 from quchip.utils.state_versioning import StateVersioned
@@ -70,62 +70,6 @@ def validate_level_pair(lower: Any, upper: Any, dimension: int) -> None:
         raise ValueError(
             f"Transition levels must satisfy lower < upper, got {lower} and {upper}."
         )
-
-
-def energy_basis_dissipation(device: Any, p: Any) -> tuple[CollapseChannel, ...]:
-    """Build relaxation and dephasing from one retained energy basis."""
-    from quchip.engine.basis import resolve_device_basis
-
-    ladder = device.collapse_model == "ladder"
-    relaxation = device.T1 is not None or (ladder and device.thermal_occupation is not None)
-    dephasing = BaseDevice._dephasing_rate(device.T1, device.T2) is not None
-    if not relaxation and not dephasing:
-        return ()
-    record = resolve_device_basis(
-        device, basis="eigen", levels=device.projection_levels or device.local_space().dimension,
-    )
-    vectors = record.energy_vectors
-    transitions: list[tuple[Any, Any]] = []
-    if relaxation and ladder:
-        lower = jnp.diag(jnp.sqrt(jnp.arange(1, record.resolved_dim)), 1).astype(jnp.complex128)
-        transitions.append((vectors @ lower @ vectors.conj().T, 1.0 / p.T1 if device.T1 is not None else 1.0))
-    elif relaxation:
-        physical = (
-            device.phase_coupling_operator()
-            if device.coupling_channel == "flux"
-            else device.charge_coupling_operator()
-        )
-        matrix_elements = vectors.conj().T @ physical @ vectors
-        normalization = squared_magnitude(matrix_elements[0, 1])
-        norm_concrete = maybe_concrete_scalar(normalization)
-        if norm_concrete is not None and norm_concrete < 1e-24:
-            raise ValueError("The selected coupling_channel has a dark 0-to-1 transition.")
-        for upper in range(1, record.resolved_dim):
-            for lower_index in range(upper):
-                rate_ratio = squared_magnitude(matrix_elements[lower_index, upper]) / normalization
-                ratio_concrete = maybe_concrete_scalar(rate_ratio)
-                if ratio_concrete is not None and ratio_concrete < device.collapse_rate_threshold:
-                    continue
-                down = jnp.outer(vectors[:, lower_index], vectors[:, upper].conj())
-                transitions.append((down, rate_ratio / p.T1))
-    occupation = None
-    if device.thermal_occupation is not None:
-        # A concrete zero stays exact, so the absorption rate is an exact zero.
-        occupation = 0.0 if maybe_concrete_scalar(device.thermal_occupation) == 0.0 else p.thermal_occupation
-    channels = [
-        channel
-        for down, rate in transitions
-        for channel in BaseDevice._emission_channels(
-            rate, occupation, down, down.conj().T,
-            emission_name="matrix_element_emission", absorption_name="matrix_element_absorption",
-        )
-    ]
-    if dephasing:
-        rate = 1.0 / p.T2
-        if device.T1 is not None:
-            rate = rate - 1.0 / (2.0 * p.T1)
-        channels.append(CollapseChannel(record.authored_level_operator(), 2.0 * rate, "pure_dephasing"))
-    return tuple(channels)
 
 
 #: Self-type for fluent helpers (e.g. ``_restore_reference_freq``) so a
@@ -284,10 +228,6 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
             candidate = {field: getattr(self, field, None) for field in NOISE_FIELDS}
             candidate[name] = value
             _validate_noise_params(**candidate)
-        if name in ("T1", "collapse_model", "coupling_channel") and hasattr(self, "collapse_model"):
-            current = {"T1": self.T1, "collapse_model": self.collapse_model,
-                       "coupling_channel": getattr(self, "coupling_channel", None), name: value}
-            validate_relaxation(current["collapse_model"], current["coupling_channel"], current["T1"])
 
     # -- Bare-parameter introspection (inverse design / autodiff) ------------
 
@@ -1180,21 +1120,6 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
             f"{type(self).__name__}(label={self.label!r}, "
             f"freq={getattr(self, 'freq', None)!r}, levels={self.levels})"
         )
-
-
-def validate_relaxation(
-    collapse_model: Any, coupling_channel: Any, T1: Any, collapse_rate_threshold: Any = 0.0,
-    channels: tuple[str, ...] | None = None,
-) -> None:
-    """Check the relaxation options of an energy-basis device. ``channels=None`` skips the channel names."""
-    if collapse_model not in ("fermi_golden", "ladder"):
-        raise ValueError(f"collapse_model must be 'fermi_golden' or 'ladder', got {collapse_model!r}.")
-    if channels is not None and coupling_channel not in (None, *channels):
-        raise ValueError(f"coupling_channel must be one of {channels} or None, got {coupling_channel!r}.")
-    if collapse_model == "fermi_golden" and T1 is not None and coupling_channel is None:
-        raise ValueError("coupling_channel is required when T1 uses matrix-element relaxation.")
-    if collapse_rate_threshold < 0:
-        raise ValueError("collapse_rate_threshold must be non-negative.")
 
 
 def _validate_noise_params(
