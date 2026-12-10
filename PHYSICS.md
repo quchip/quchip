@@ -3391,7 +3391,7 @@ matrix elements, so unit Fock charge elements give `A/2` directly. The default
 [Didier et al.][didier] treat frequency-modulated transmons. Their model gives
 parametric-gate context, not the conventions of quchip's coupling hooks.
 
-### 11.2 Retargeting stranded control (`chip/retarget.py`)
+### 11.2 Retargeting stranded control (`transformations/retarget.py`)
 
 `eliminate()` converts control lines whose target it removes through a registry
 keyed by `(drive type, target type, result kind)`. The registry follows each
