@@ -1,4 +1,4 @@
-"""Array conversion, basis labels, and subspace filtering for plots.
+"""Basis labels, partial traces, and subspace filtering for the population plots.
 
 Quantum operations delegate to the active backend.
 """
@@ -9,18 +9,11 @@ import itertools
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from matplotlib.axes import Axes
 
-from quchip.backend.protocol import Backend
 from quchip.devices.base import BaseDevice
 
 if TYPE_CHECKING:
     from quchip.results.results import SimulationResult
-
-
-def _to_dense_array(obj: Any, backend: Backend) -> np.ndarray:
-    """Convert a backend operator/state to a dense complex ``numpy`` array."""
-    return np.asarray(backend.to_array(obj), dtype=complex)
 
 
 def _basis_label(state: tuple[int, ...]) -> str:
@@ -161,78 +154,3 @@ def _reduce_result(
     filtered_states = _filtered_basis_states(reduced_dims, device_info, computational)
     filtered_populations = {state: populations[state] for state in filtered_states}
     return result.times, filtered_populations, keep_indices, device_info
-
-
-def _normalize_time_index(result: "SimulationResult", index: int) -> int:
-    """Validate and normalize a stored-time/state index for *result*.
-
-    Shared by :func:`~quchip.viz.results.plot_state` and
-    :func:`~quchip.viz.results.plot_wigner` so both accept and reject the
-    same range with the same message. Supports Python-style negative
-    indexing (``-1`` is the last stored time/state): any *index* with
-    ``-N <= index < N``, where ``N = len(result.times)``, is accepted and
-    returned as its equivalent non-negative index. Anything else raises
-    ``IndexError``.
-    """
-    n = len(result.times)
-    if not (-n <= index < n):
-        raise IndexError(f"State index {index} out of range for {n} stored times")
-    return index % n
-
-
-def _reduce_state(
-    result: Any,
-    index: int,
-    trace_out: str | BaseDevice | list[str | BaseDevice] | None,
-) -> tuple[Any, list[int], list[tuple[str, bool]]]:
-    """Partial-trace a single stored state at *index* to the kept subsystems."""
-    keep_indices = _keep_indices_after_trace(result, trace_out)
-    device_info = _device_info_for_indices(result, keep_indices)
-    state = result.states[index]
-    reduced = state if trace_out is None else _ptrace_to_keep(result, state, keep_indices)
-    return reduced, keep_indices, device_info
-
-
-def _project_density_matrix(
-    dense_dm: np.ndarray,
-    dims: list[int],
-    device_info: list[tuple[str, bool]],
-    computational: bool,
-) -> tuple[np.ndarray, list[tuple[int, ...]]]:
-    """Restrict a density matrix to the computational subspace when requested.
-
-    Performs a double pass over ``_basis_states(dims)``, an O(D^2 N) set
-    lookup where ``D = prod(dims)`` and ``N = len(plotted_states)``. This is
-    fine for the tiny dimensions that visualisation ever sees (a handful of
-    qubits with a few levels each). If this ever becomes a hot path, build a
-    state→index dict first.
-    """
-    all_states = _basis_states(dims)
-    plotted_states = _filtered_basis_states(dims, device_info, computational)
-    if len(plotted_states) == len(all_states):
-        return dense_dm, plotted_states
-
-    plotted_set = set(plotted_states)
-    keep_indices = [idx for idx, state in enumerate(all_states) if state in plotted_set]
-    return dense_dm[np.ix_(keep_indices, keep_indices)], plotted_states
-
-
-def _draw_energy_ladder(
-    axis: Axes,
-    entries: list[tuple[float, str]],
-    *,
-    color: Any,
-    linewidth: float,
-) -> None:
-    """Draw a horizontal energy-level ladder, with one ``hlines`` and label per entry.
-
-    *entries* is a list of ``(energy, label)`` pairs. The caller owns the
-    energy bookkeeping (bare eigenenergies, ground-shifted dressed levels,
-    ...). Only the shared level lines, right-hand represented-basis
-    labels, and the common ``x`` framing are rendered here.
-    """
-    for energy, label in entries:
-        axis.hlines(energy, 0.0, 1.0, color=color, linewidth=linewidth)
-        axis.text(1.03, energy, label, va="center")
-    axis.set_xlim(0.0, 1.25)
-    axis.set_xticks([])

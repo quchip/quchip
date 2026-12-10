@@ -10,16 +10,11 @@ from quchip.utils.optional import import_optional
 import_optional("matplotlib", caller="quchip.viz", extra="viz", library="Matplotlib")
 
 _LAZY_EXPORTS = {
-    "plot_energy_levels": ("quchip.viz.chip", "plot_energy_levels"),
     "plot_expectation": ("quchip.viz.results", "plot_expectation"),
     "plot_graph": ("quchip.viz.chip", "plot_graph"),
     "plot_populations": ("quchip.viz.results", "plot_populations"),
     "plot_port_network": ("quchip.viz.network", "plot_port_network"),
     "plot_sequence": ("quchip.viz.control", "plot_sequence"),
-    "plot_sparameters": ("quchip.viz.results", "plot_sparameters"),
-    "plot_state": ("quchip.viz.results", "plot_state"),
-    "plot_wavefunction": ("quchip.viz.device", "plot_wavefunction"),
-    "plot_wigner": ("quchip.viz.results", "plot_wigner"),
 }
 
 __all__ = list(_LAZY_EXPORTS)

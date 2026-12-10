@@ -811,36 +811,6 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         """
         return active_algebra().coherent(self.levels, alpha)
 
-    def plot_energy_levels(self, *, ax: Any = None, **kwargs: Any) -> Any:
-        """Plot the device's bare energy-level ladder.
-        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
-
-        Parameters
-        ----------
-        ax : matplotlib Axes or None, keyword-only
-            Existing axes, or ``None`` to create one.
-        **kwargs : Any
-            Plot styling forwarded to the visualization helper.
-        """
-        from quchip.viz.device import plot_energy_levels
-        return plot_energy_levels(self, ax=ax, **kwargs)
-
-    def plot_wavefunction(self, n: int, *, ax: Any = None, **kwargs: Any) -> Any:
-        """Plot an eigenstate wavefunction.
-        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
-
-        Parameters
-        ----------
-        n : int
-            Eigenstate index.
-        ax : matplotlib Axes or None, keyword-only
-            Existing axes, or ``None`` to create one.
-        **kwargs : Any
-            Plot styling forwarded to the visualization helper.
-        """
-        from quchip.viz.device import plot_wavefunction
-        return plot_wavefunction(self, n, ax=ax, **kwargs)
-
     # -- Pauli operators on the two lowest isolated energy states -----------
 
     def _eigen_basis(self, levels: int) -> BasisRecord:
