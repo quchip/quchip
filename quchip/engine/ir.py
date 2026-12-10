@@ -432,7 +432,7 @@ class ResolvedSLH:
             for name, matrix in (("emission", values), ("absorption", xp.conj(values.T))):
                 template = channel.coupling
                 operator = CanonicalOperator.from_dense(
-                    matrix, dims=template.dims, basis=template.basis,
+                    matrix, dims=template.dims,
                     subsystem_labels=template.subsystem_labels, tag=f"thermal:{channel.key}:{name}",
                 )
                 terms.append(CollapseTerm(operator=operator, rate=channel.input_occupation,

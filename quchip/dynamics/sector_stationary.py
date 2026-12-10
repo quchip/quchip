@@ -5,8 +5,8 @@ A coherent drive ``i(c* L - c L†)`` couples every total excitation ``N`` to
 product energy labels with ``N <= K`` and the projected model ``P H P`` and
 ``P L P`` on them. That model differs from the full model only by the drive
 elements from ``N = K`` to ``N = K + 1``. Every operator comes from the terms'
-local matrices on their supports, so the product space is never formed. The
-backend supplies the generator that solves on these labels.
+local matrices on their supports, so the product space is never formed. A
+matrix-free generator on host NumPy and SciPy arrays solves on these labels.
 """
 
 from __future__ import annotations
@@ -16,11 +16,17 @@ from typing import Any
 import numpy as np
 from scipy import sparse
 
+from quchip.dynamics._sector_stationary import (
+    _MINIMUM_RESTART,
+    _RESTART,
+    SectorGenerator,
+    has_dark_state,
+    sector_solve_bytes,
+)
 from quchip.engine.linear_response import UnsupportedLinearModel, sector_response_model
 from quchip.engine.reference import FieldChannel, cw_transfer
 from quchip.engine.excitation import sector_levels, sector_size
 from quchip.engine.sectors import level_pairs
-from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.memory import dense_bytes, fits_memory
 
@@ -61,11 +67,11 @@ class SectorProbeModel:
 
     def required_memory(self, cutoff: int) -> float:
         """Return the bytes that a solve on ``N <= cutoff`` needs at the shortest Krylov restart."""
-        return self.chip.backend.sector_solve_bytes(self.sector_sizes(cutoff), smallest=True)
+        return sector_solve_bytes(self.sector_sizes(cutoff), _MINIMUM_RESTART)
 
     def peak_bytes(self, cutoff: int) -> int:
         """Return the estimated peak bytes of a solve on ``N <= cutoff``."""
-        return self.chip.backend.sector_solve_bytes(self.sector_sizes(cutoff))
+        return sector_solve_bytes(self.sector_sizes(cutoff), _RESTART)
 
     def sector_sizes(self, cutoff: int) -> tuple[int, ...]:
         """Return the size of each sector ``N = 0..cutoff``."""
@@ -92,7 +98,7 @@ class SectorProbeModel:
         if cutoff in self._operators:
             return self._operators[cutoff]
         from quchip.engine.observables import prepare_local_op
-        from quchip.engine.assembly import energy_operator
+        from quchip.engine.assembly import angular, energy_operator
 
         sectors, levels = self.sectors, self._levels(cutoff)
         size = len(levels)
@@ -113,14 +119,14 @@ class SectorProbeModel:
             local = [energy_operator(prepare_local_op(device, spec, sectors.bases[label], backend), (label,),
                                       sectors.bases, backend) for spec in ("a", "n")]
             modes.append(tuple(self._sparse(levels, matrix, (index,)) for matrix in local))
-        self._operators[cutoff] = (TWO_PI * hamiltonian.tocsr(), channels, tuple(modes))
+        self._operators[cutoff] = (angular(hamiltonian.tocsr()), channels, tuple(modes))
         return self._operators[cutoff]
 
     def generator(self, cutoff: int) -> Any:
-        """Return the backend's truncated generator on ``N <= cutoff``."""
+        """Return the truncated generator on ``N <= cutoff``."""
         if cutoff not in self._generators:
             hamiltonian, channels, _ = self.operators(cutoff)
-            self._generators[cutoff] = self.chip.backend.sector_generator(
+            self._generators[cutoff] = SectorGenerator(
                 self.sector_sizes(cutoff), hamiltonian,
                 [channels[k] for k in self.lowering_indices], [channels[k] for k in self.conserving_indices])
         return self._generators[cutoff]
@@ -128,8 +134,7 @@ class SectorProbeModel:
     def unique(self, cutoff: int) -> bool:
         """Return whether the lowering channels prove one stationary state on ``N <= cutoff``."""
         _, channels, _ = self.operators(cutoff)
-        return self.chip.backend.sector_unique(self.sector_sizes(cutoff),
-                                               [channels[k] for k in self.lowering_indices])
+        return not has_dark_state(self.sector_sizes(cutoff), [channels[k] for k in self.lowering_indices])
 
     def steady_state(self, cutoff: int, solve: Any, frame: Any, diagnostics: Any) -> Any:
         """Return a solve on ``N <= cutoff`` as a steady-state result on those labels.

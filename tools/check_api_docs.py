@@ -62,7 +62,6 @@ LINKED_NAMES = (
     "quchip.algebra.protocol.OperatorAlgebra",
     "quchip.analysis.chip_analysis.kerr_entry",
     "quchip.backend.containers.CoherenceResponseSolverResult",
-    "quchip.backend.containers.EagerBatch",
     "quchip.backend.containers.SolverResult",
     "quchip.backend.protocol.Backend",
     "quchip.chip.effective.OperatorProjection",

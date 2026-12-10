@@ -28,7 +28,6 @@ def _collapse(
         operator = CanonicalOperator.from_dense(
             np.array([[0.0, 1.0], [0.0, 0.0]], dtype=complex),
             dims=(2,),
-            basis="native",
             subsystem_labels=(source,),
             tag=f"collapse:{source}:{channel}",
         )
@@ -111,7 +110,6 @@ def test_channel_coupling_applies_rate_and_phase_without_densifying() -> None:
         indptr=np.array([0, 1, 1]),
         shape=(2, 2),
         dims=(2,),
-        basis="native",
         subsystem_labels=("readout",),
         tag="lowering",
     )
@@ -218,7 +216,6 @@ def test_channel_coupling_rate_is_jittable_and_differentiable() -> None:
     operator = CanonicalOperator.from_dense(
         np.array([[0.0, 1.0], [0.0, 0.0]], dtype=complex),
         dims=(2,),
-        basis="native",
         subsystem_labels=("q",),
     )
 

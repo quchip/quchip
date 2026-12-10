@@ -15,7 +15,7 @@ from quchip.chip.ports import Port
 from quchip.declarative.expr import PhysicsExpr, bound_values, walk_expr, materialize_expr
 from quchip.devices.base import BaseDevice
 from quchip.devices.spaces import FockSpace
-from quchip.engine.assembly import _apply_2pi_scalar
+from quchip.engine.assembly import angular
 from quchip.engine.ir import LinearResponseProblem
 from quchip.engine.network import compiled_network, field_channels
 from quchip.engine.output_network import pad_mixing
@@ -112,7 +112,7 @@ def _build_vacuum_response_problem(
     excited = np.argmax(sectors.space(1).levels, axis=1)
     order = np.argsort(excited, kind="stable")
     identity = xp.eye(order.size, dtype=complex)
-    block = TWO_PI * (xp.asarray(sectors.hamiltonian(1)) - xp.asarray(sectors.hamiltonian(0))[0, 0] * identity)
+    block = angular(xp.asarray(sectors.hamiltonian(1)) - xp.asarray(sectors.hamiltonian(0))[0, 0] * identity)
     rows = []
     for index in range(len(model.channels)):
         # A lowering channel has zero diagonal blocks, so this adds only the conserving channels.
@@ -281,7 +281,7 @@ def _with_mode_responses(problem: LinearResponseProblem, model: Any, order: Any)
     internal_rates = xp.asarray([_scalar_value(mode.internal_rate, backend) for mode in modes])
     # Internal loss damps only the pole amplitude. The diagonal -i kappa_i/2
     # gives the drift of an unread loss channel and stays differentiable at zero loss.
-    h = h + xp.diag(xp.concatenate((xp.zeros(count), TWO_PI * frequencies - 0.5j * internal_rates)))
+    h = h + xp.diag(xp.concatenate((xp.zeros(count), angular(frequencies) - 0.5j * internal_rates)))
     # The retained block already contains the network Hamiltonian. Add only
     # the new rows and columns of each series-product term.
     for downstream, upstream, coefficient in compiled.generated_pairs:
@@ -545,7 +545,7 @@ def _add_hamiltonian_expr(
             matrix,
             mode_index[creators[0]],
             mode_index[annihilators[0]],
-            _apply_2pi_scalar(coefficient),
+            angular(coefficient),
         )
     return matrix
 

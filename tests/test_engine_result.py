@@ -159,7 +159,7 @@ class TestCanonicalOperator:
             dtype=complex,
         )
         if layout == "dense":
-            op = CanonicalOperator.from_dense(matrix, dims=(3,), basis="fock", subsystem_labels=("q",))
+            op = CanonicalOperator.from_dense(matrix, dims=(3,), subsystem_labels=("q",))
         elif layout == "csr":
             op = CanonicalOperator.from_csr(
                 values=np.array([1, 2, 3, 4, 5, 6, 7], dtype=complex),
@@ -167,7 +167,6 @@ class TestCanonicalOperator:
                 indptr=np.array([0, 2, 5, 7]),
                 shape=(3, 3),
                 dims=(3,),
-                basis="fock",
                 subsystem_labels=("q",),
             )
         else:
@@ -179,13 +178,32 @@ class TestCanonicalOperator:
                 offsets=np.array([1, 0, -1]),
                 shape=(3, 3),
                 dims=(3,),
-                basis="fock",
                 subsystem_labels=("q",),
             )
 
         monkeypatch.setattr(CanonicalOperator, "to_dense", lambda self: pytest.fail("densified"))
 
         np.testing.assert_allclose(op.diagonal(), np.diag(matrix))
+
+    def test_fingerprint_separates_values_layouts_dimensions_and_labels(self):
+        """Equal operators share a fingerprint, and a changed value, layout, dims or label gives another one."""
+        values = np.diag([1.0, 2.0, 3.0, 4.0]).astype(complex)
+        metadata = dict(dims=(2, 2), subsystem_labels=("a", "b"))
+        reference = CanonicalOperator.from_dense(values, **metadata)
+        changed = values.copy()
+        changed[3, 3] += 1e-15
+        sparse = CanonicalOperator.from_dia(np.diag(values)[None, :], np.array([0]), shape=(4, 4), **metadata)
+        others = [
+            CanonicalOperator.from_dense(changed, **metadata),
+            sparse,
+            CanonicalOperator.from_dense(values, dims=(4,), subsystem_labels=("a",)),
+            CanonicalOperator.from_dense(values, dims=(2, 2), subsystem_labels=("a", "c")),
+        ]
+
+        assert CanonicalOperator.from_dense(values.copy(), **metadata).fingerprint() == reference.fingerprint()
+        assert sparse.fingerprint() == sparse.with_metadata(tag="other").fingerprint()
+        assert len({reference.fingerprint(), *(other.fingerprint() for other in others)}) == 5
+
     @pytest.mark.parametrize(
         "shape,dims,labels,message",
         [
@@ -199,7 +217,7 @@ class TestCanonicalOperator:
         with pytest.raises(ValueError, match=message):
             CanonicalOperator(
                 layout="dense", values=np.ones(shape, dtype=complex), shape=shape,
-                dims=dims, basis="fock", subsystem_labels=labels,
+                dims=dims, subsystem_labels=labels,
             )
 
 
@@ -209,7 +227,6 @@ class TestTermTypes:
         op = CanonicalOperator.from_dense(
             np.eye(2, dtype=complex),
             dims=(2,),
-            basis="fock",
             subsystem_labels=("q",),
         )
         result = EngineResult(
