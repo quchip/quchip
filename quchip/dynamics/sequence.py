@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import warnings
 from collections.abc import Sequence
 from dataclasses import replace
@@ -9,15 +10,24 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from quchip.dynamics.problem import build_solve_problem
+from quchip.control.batch import ZippedBatchAxis, axis_metadata, expand_axis_overrides
+from quchip.dynamics.problem import (
+    build_default_frame_problems,
+    build_solve_batch_from_results,
+    build_solve_problem,
+    prepare_solve_problem_context,
+    warn_default_frame,
+)
+from quchip.dynamics.sampling import AutomaticTimeGrid, sample_problems
+from quchip.engine.assembly import compile_hamiltonian_template, instantiate_engine_result
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import QuchipWarning
 
 if TYPE_CHECKING:
     from quchip.approximations import Approximation
-    from quchip.control.batch import BatchAxis, ZippedBatchAxis
+    from quchip.control.batch import BatchAxis
     from quchip.devices.base import BaseDevice
-    from quchip.engine.ir import FrameSpec, SolveProblem, StateStorage
+    from quchip.engine.ir import FrameSpec, SolveBatch, SolveProblem, StateStorage
     from quchip.results.channel import SubspaceChannel
     from quchip.results.propagator import Propagator, SubspacePropagator
     from quchip.results.results import SimulationBatchResult, SimulationResult
@@ -53,6 +63,164 @@ def build_problem(
         states=states,
         dissipation=dissipation,
         frame=frame,
+    )
+
+
+def build_batch(
+    self,
+    *axes: BatchAxis | ZippedBatchAxis,
+    tlist: Any | None = None,
+    solver: str | None = None,
+    options: dict | None = None,
+    e_ops: dict | None = None,
+    initial_state: Any | None = None,
+    approximation: Approximation | None = None,
+    states: StateStorage | None = None,
+    dissipation: bool = True,
+    run_args: dict | None = None,
+    duration: Any | None = None,
+) -> "SolveBatch":
+    """Body of :meth:`quchip.control.sequence.QuantumSequence.build_batch`."""
+    self._validate_axes(axes)
+    shape, expanded = expand_axis_overrides(axes)
+    params_store = np.empty(shape if shape else (), dtype=object)
+
+    parameter_axes = any(
+        member.target_kind == "parameter"
+        for axis in axes
+        for member in (axis.axes if isinstance(axis, ZippedBatchAxis) else (axis,))
+    )
+    point_tlists = [
+        self._resolve_tlist(tlist, duration=duration, overrides=self._entry_overrides(overrides))
+        for _, overrides in expanded
+    ]
+    actual_tlist = point_tlists[0] if point_tlists else self._resolve_tlist(tlist, duration=duration)
+    different_intervals = tlist is None and any(
+        grid != actual_tlist for grid in point_tlists
+    )
+    per_point = parameter_axes or different_intervals or self._auto_frames_differ(
+        expanded, actual_tlist, approximation
+    )
+    if not per_point:
+        reference_drive_ops = self._materialize_drive_ops()
+        default_frame: list[Any] | None = [] if self._chip.frame is None else None
+        context = prepare_solve_problem_context(
+            self._chip,
+            actual_tlist,
+            solver=solver,
+            options=options, run_args=run_args,
+            e_ops=e_ops,
+            drive_ops=reference_drive_ops,
+            approximation=approximation,
+            states=states,
+            dissipation=dissipation,
+            initial_states=[overrides.get((None, "initial_state"), initial_state) for _, overrides in expanded],
+            _default_frame_notes=default_frame,
+        )
+        if default_frame:
+            (mode, _), = default_frame
+            # Whether the rotating frame fits does not depend on pulses, but the plan of "auto" and its fit do.
+            per_point = mode != "rotating" and self._auto_frames_differ(
+                expanded, actual_tlist, approximation, planned=True
+            )
+            if not per_point:
+                warn_default_frame(mode)
+    if per_point:
+        # Every point proves its exact space from the union of all initial states.
+        all_states = [overrides.get((None, "initial_state"), initial_state) for _, overrides in expanded]
+        builders: list[Any] = []
+        for (coord, overrides), point_tlist in zip(expanded, point_tlists):
+            parameter_bindings = {
+                field: value
+                for (index, field), value in overrides.items()
+                if index is None and field != "initial_state"
+            }
+            entry_overrides = self._entry_overrides(overrides)
+            axis_initial_state = overrides.get((None, "initial_state"))
+            if axis_initial_state is not None and initial_state is not None:
+                raise ValueError(
+                    "initial_state may be provided either as a shared scalar or as a batch axis, not both"
+                )
+
+            variant = self.with_params(parameter_bindings)
+            drive_ops = variant._materialize_drive_ops(entry_overrides)
+            builders.append(
+                functools.partial(
+                    build_solve_problem,
+                    variant._chip,
+                    drive_ops,
+                    point_tlist.bounds if isinstance(point_tlist, AutomaticTimeGrid) else point_tlist,
+                    solver=solver,
+                    options=options, run_args=run_args,
+                    e_ops=e_ops,
+                    initial_state=(axis_initial_state if axis_initial_state is not None else initial_state),
+                    approximation=approximation,
+                    states=states,
+                    dissipation=dissipation,
+                    _initial_states=all_states,
+                )
+            )
+            params_store[coord] = self._point_params(axes, coord)
+
+        if self._chip.frame is None:
+            problems, builders = build_default_frame_problems(builders)
+        else:
+            problems = [build() for build in builders]
+        if len({tuple(problem.engine_result.dims) for problem in problems}) > 1:
+            # The points proved different exact spaces. One product space keeps the batch homogeneous.
+            problems = [build(_product_space=True) for build in builders]
+
+        from quchip.engine.ir import SolveBatch
+
+        if tlist is None:
+            problems = sample_problems(problems)
+        from quchip.dynamics.problem import assign_point_noise
+
+        return SolveBatch(
+            chip=self._chip,
+            problems=tuple(assign_point_noise(problems, split_keys=True)),
+            params=params_store,
+            shape=shape,
+            axes=tuple(axis_metadata(axis) for axis in axes),
+        )
+
+    template = compile_hamiltonian_template(
+        self._chip,
+        reference_drive_ops,
+        resolved_frame=context.resolved_frame,
+        approximation=context.approximation,
+        _base_result=context._base_result,
+    )
+    reference_result = instantiate_engine_result(template, reference_drive_ops, self._chip)
+
+    engine_results: list[Any] = []
+    initial_states: list[Any] = []
+    for coord, overrides in expanded:
+        axis_initial_state = overrides.get((None, "initial_state"))
+        entry_overrides = self._entry_overrides(overrides)
+        if axis_initial_state is not None and initial_state is not None:
+            raise ValueError("initial_state may be provided either as a shared scalar or as a batch axis, not both")
+        engine_result = reference_result
+        if entry_overrides:
+            # Scalar-only entry overrides keep the skeleton; engine errors must propagate.
+            drive_ops = self._materialize_drive_ops(entry_overrides)
+            engine_result = instantiate_engine_result(template, drive_ops, self._chip)
+        engine_results.append(engine_result)
+        initial_states.append(axis_initial_state if axis_initial_state is not None else initial_state)
+
+        params_store[coord] = self._point_params(axes, coord)
+
+    batch = build_solve_batch_from_results(
+        context, engine_results, initial_states=initial_states
+    )
+    from quchip.dynamics.problem import assign_point_noise
+
+    return replace(
+        batch,
+        problems=tuple(assign_point_noise(list(batch.problems), split_keys=True)),
+        params=params_store,
+        shape=shape,
+        axes=tuple(axis_metadata(axis) for axis in axes),
     )
 
 

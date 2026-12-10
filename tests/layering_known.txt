@@ -26,7 +26,6 @@ core-imports-extra module quchip -> quchip.results.terminal
 core-imports-extra module quchip -> quchip.results.trajectories
 core-imports-extra module quchip.analysis -> quchip.analysis.vna
 core-imports-extra module quchip.analysis.dispersive_readout -> quchip.analysis.vna
-core-imports-extra module quchip.control.sequence -> quchip.dynamics.problem
 core-imports-extra module quchip.control.sequence -> quchip.dynamics.sampling
 core-imports-extra module quchip.engine.observables -> quchip.backend
 extra-imports-extra module quchip.viz._common -> quchip.backend.protocol
