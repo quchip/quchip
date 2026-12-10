@@ -128,7 +128,7 @@ class TestPermuteStateTraceability:
         import jax.numpy as jnp
 
         from quchip.backend.containers import SolverResult
-        from quchip.chip.partition import PartitionComponent, PartitionResult
+        from quchip.transformations.partition import PartitionComponent, PartitionResult
         from quchip.results.partitioned import PartitionedSimulationResult
         from quchip.results.results import SimulationResult
 

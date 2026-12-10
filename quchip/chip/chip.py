@@ -50,7 +50,7 @@ from quchip.utils.warning_categories import AccuracyWarning
 if TYPE_CHECKING:
     from quchip.algebra import OperatorAlgebra
     from quchip.backend.protocol import Backend
-    from quchip.chip.partition import PartitionResult
+    from quchip.transformations.partition import PartitionResult
     from quchip.engine.excitation import ExcitationStructure
     from quchip.engine.ir import EngineResult, FrameSpec
     from quchip.dynamics.problems import SolveProblem
@@ -1863,7 +1863,7 @@ class Chip:
         An active excitation cutoff couples every device through its global
         budget, so this method raises for it.
         """
-        from quchip.chip.partition import partition_chip
+        from quchip.transformations.partition import partition_chip
         from quchip.engine.routes import require_workflow
 
         require_workflow(self, "partition()")

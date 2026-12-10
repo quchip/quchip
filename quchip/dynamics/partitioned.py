@@ -72,7 +72,7 @@ def maybe_simulate_partitioned(
     # keep these requests on the ordinary joint path.
     if _uses_field_boundary(drive_ops, e_ops):
         return None
-    from quchip.chip.partition import partition_chip
+    from quchip.transformations.partition import partition_chip
 
     resolved = context._base_result
 
@@ -85,7 +85,7 @@ def maybe_simulate_partitioned(
     if part.is_trivial:
         return None
 
-    from quchip.chip.partition import split_drive_ops, split_e_ops, split_state_mapping
+    from quchip.dynamics.partition_split import split_drive_ops, split_e_ops, split_state_mapping
     from quchip.dynamics.solve import solve_problem
     from quchip.dynamics.problem import build_solve_problem
     from quchip.results.partitioned import PartitionedSimulationResult

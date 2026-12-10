@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from quchip import Capacitive, ChargeDrive, Chip, DuffingTransmon, Gaussian, check_truncation
-from quchip.chip.partition import (
+from quchip.dynamics.partition_split import (
     split_drive_ops,
     split_e_ops,
 )
@@ -150,7 +150,7 @@ def _solved_components():
 
 def test_partitioned_result_local_access():
     """A local e_ops key or population lookup returns exactly the owning component's values."""
-    from quchip.chip.partition import LocalEop
+    from quchip.dynamics.partition_split import LocalEop
     from quchip.results.partitioned import PartitionedSimulationResult
 
     part, results, tlist = _solved_components()
@@ -164,7 +164,7 @@ def test_partitioned_result_local_access():
 
 def test_partitioned_result_cross_product_and_states():
     """A correlator's expect() is the product of its two factors, and .states builds the joint states."""
-    from quchip.chip.partition import CrossEop, LocalEop
+    from quchip.dynamics.partition_split import CrossEop, LocalEop
     from quchip.results.partitioned import PartitionedSimulationResult
 
     part, results, tlist = _solved_components()
