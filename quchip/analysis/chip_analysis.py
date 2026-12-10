@@ -215,11 +215,6 @@ class ChipAnalysis:
     A method that a method of :class:`~quchip.chip.chip.Chip` with the same name
     calls states what that method does not, and the method of ``Chip`` documents
     the parameters.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose static lab-frame Hamiltonian is analyzed under its approximation.
     """
     # The chip stores its `ChipAnalysis` as `chip.analysis`.
 
@@ -1077,17 +1072,9 @@ class ChipAnalysis:
         exactly degenerate eigenspace, the columns are the basis that LAPACK's
         Hermitian solver returns, with those phases, for a chip on every
         backend. That basis can depend on the LAPACK build. Optional
-        truncation keeps the lowest ``truncate`` dressed levels.
-
-        Parameters
-        ----------
-        device : str or BaseDevice
-            Device whose local operator is embedded and transformed.
-        op : str or Operator
-            Operator name resolved from the device (e.g. ``"n"``, ``"a"``), or
-            an operator already built in the local solver basis.
-        truncate : int, optional
-            Keep only the lowest ``truncate`` dressed levels of the result.
+        truncation keeps the lowest ``truncate`` dressed levels. ``op`` is an
+        operator name resolved from the device (e.g. ``"n"``, ``"a"``), or an
+        operator already built in the local solver basis.
         """
         chip = self._chip
         backend = self._chip.backend
@@ -1464,9 +1451,7 @@ class ChipAnalysis:
         orthonormalized, the same des-Cloizeaux construction as
         :func:`quchip.analysis.effective_hamiltonian`. Hybridization with
         states *outside* the subspace therefore cannot leak absolute dressed
-        energies into the off-diagonal elements. The method connects full-chip
-        dressed physics to the low-dimensional effective models of dispersive
-        gate design and state-transfer analysis.
+        energies into the off-diagonal elements.
         """
         # Every label of a sector has an assignment, so the sector route needs no dressed view.
         state_map = None if self.sector_model() is not None else self.ensure_dressed().state_map
@@ -1485,11 +1470,7 @@ class ChipAnalysis:
         :func:`quchip.analysis.effective_hamiltonian_between_states` and
         :meth:`effective_subspace_hamiltonian`. See
         :class:`quchip.analysis.EffectiveHamiltonianResult` for the construction.
-
-        Parameters
-        ----------
-        basis : sequence of tuple of int
-            Chip-ordered bare-level tuples that span the subspace.
+        ``basis`` holds chip-ordered bare-level tuples.
         """
         from quchip.analysis.sw import exact_subspace
 
