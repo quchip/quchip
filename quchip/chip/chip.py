@@ -2310,16 +2310,19 @@ class Chip:
                     f"Drive target '{target_label}' is not on this chip. Available: {list(self._device_map.keys())}"
                 )
 
-        self._control_equipment = control_equipment
-
+        # A coupling can reject its line (e.g. a static coupling under a
+        # ParametricDrive), so couplings take their lines before the chip stores the equipment.
         for drive in control_equipment.lines:
             if isinstance(drive, CouplingDrive):
                 assert drive.target_label is not None
-                coupling = self._coupling_map[drive.target_label]
-                drive.connect(coupling)
-                continue
-            assert drive.target_label is not None
-            drive.connect(self._device_map[drive.target_label])
+                drive.connect(self._coupling_map[drive.target_label])
+
+        self._control_equipment = control_equipment
+
+        for drive in control_equipment.lines:
+            if not isinstance(drive, CouplingDrive):
+                assert drive.target_label is not None
+                drive.connect(self._device_map[drive.target_label])
 
     def disconnect(self) -> ControlEquipment:
         """Fully detach the control equipment (low-level API).

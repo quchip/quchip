@@ -427,6 +427,9 @@ This file records notable user-visible changes to quchip.
   at n levels and not normalized, which differs by 0.0217 at 5 levels and by
   0.235 at 2 levels for alpha = 1. Only a custom backend that inherits
   `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
+- A `chip.wire()` that a coupling rejects, such as a `ParametricDrive` on a
+  static `Capacitive`, leaves the chip with the control equipment that it
+  had. Before, the rejected line stayed attached.
 
 #### Development
 
