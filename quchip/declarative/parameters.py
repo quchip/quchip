@@ -217,7 +217,8 @@ def serializable_value(value: Any) -> Any:
 
 def saved_field_names(cls: type) -> tuple[str, ...]:
     """Return the serialized parameters of *cls* and then its serialized settings, in definition order."""
-    return tuple(name for name, spec in {**parameter_fields(cls), **setting_fields(cls)}.items() if spec.serialize)
+    fields: dict[str, Parameter | Setting] = {**parameter_fields(cls), **setting_fields(cls)}
+    return tuple(name for name, spec in fields.items() if spec.serialize)
 
 
 def saved_fields(component: Any, *, skip_unbound: bool = False) -> dict[str, Any]:

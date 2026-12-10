@@ -42,7 +42,7 @@ from quchip.utils.labeling import auto_label
 from quchip.utils.registry import Registrable
 
 
-def _in_phase_term(drive: Any, device: Any, signal: AnalyticSignal, protocol: type, hook: str, kind: str) -> Any:
+def _in_phase_term(drive: Any, device: Any, signal: AnalyticSignal, protocol: Any, hook: str, kind: str) -> Any:
     """Return the in-phase signal times the device operator that ``hook`` returns."""
     if not isinstance(device, protocol):
         raise TypeError(f"{type(drive).__name__} requires {type(device).__name__} to define {hook}().")
