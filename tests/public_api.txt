@@ -203,9 +203,9 @@ DispersiveReadoutResult
 effective_hamiltonian
 effective_hamiltonian_between_states
 EffectiveHamiltonianResult
-PortTone
+PortTone  first-use
 StaticZZResult
-VNA
+VNA  first-use
 
 [quchip.approximations]
 Approximation

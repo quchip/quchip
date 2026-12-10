@@ -17,7 +17,17 @@ effective_hamiltonian
     :func:`effective_hamiltonian_between_states`: the same construction
     specialized to exactly two explicit bare states (e.g. a static exchange
     rate between two single-excitation states).
+
+The continuous-wave response, :class:`~quchip.dynamics.vna.VNA` and
+:class:`~quchip.dynamics.vna.PortTone`, is in :mod:`quchip.dynamics.vna`. Its
+old path in this module gives it with a ``DeprecationWarning`` until quchip
+0.7.0.
 """
+
+from __future__ import annotations
+
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
 from quchip.analysis.cross_resonance import CRSusceptibilityResult, analyze_cr_susceptibility
 from quchip.analysis.dispersive_readout import (
@@ -31,7 +41,11 @@ from quchip.analysis.effective_hamiltonian import (
     effective_hamiltonian,
     effective_hamiltonian_between_states,
 )
-from quchip.analysis.vna import PortTone, VNA
+from quchip.utils.deprecation import warn_renamed
+
+if TYPE_CHECKING:
+    # The names that moved out of this module, for type checkers.
+    from quchip.dynamics.vna import PortTone, VNA
 
 __all__ = [
     "CRSusceptibilityResult",
@@ -46,3 +60,17 @@ __all__ = [
     "PortTone",
     "VNA",
 ]
+
+
+_MOVED_TO_DYNAMICS = frozenset({"PortTone", "VNA"})
+
+
+def __getattr__(name: str) -> Any:
+    """Return a name that moved to :mod:`quchip.dynamics.vna`, with a ``DeprecationWarning``."""
+    new: ModuleType
+    if name in _MOVED_TO_DYNAMICS:
+        import quchip.dynamics.vna as new
+    else:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    warn_renamed(f"{__name__}.{name}", f"{new.__name__}.{name}", removal="0.7.0")
+    return getattr(new, name)

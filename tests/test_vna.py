@@ -121,7 +121,7 @@ def test_coherent_port_input_leaves_resolved_slh_input_free() -> None:
 
 def test_output_field_uses_standard_slh_plus_sign() -> None:
     """The reported field is b_out = beta I + L at the reference plane."""
-    from quchip.analysis.vna import _output_field_matrix
+    from quchip.dynamics.vna import _output_field_matrix
     from quchip.dynamics.input_output import port_operators, resolve_stationary_engine
 
     _, input_port, _, chip = _linear_resonator(kappa_in=0.04)

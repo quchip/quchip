@@ -37,8 +37,6 @@ from quchip.analysis import (  # noqa: E402
     DispersiveReadoutResult,
     EffectiveHamiltonianResult,
     StaticZZResult,
-    PortTone,
-    VNA,
     analyze_cr_susceptibility,
     analyze_dispersive_readout,
     analyze_static_zz,
@@ -133,6 +131,7 @@ from quchip.dynamics.solve import (
     steadystate,
     steadystate_batch,
 )
+from quchip.dynamics.vna import PortTone, VNA
 from quchip.interop import EigenbasisDevice, ModelMapping
 from quchip.inverse_design import FitADressResult, FitParameterReport, ObservableReport, fit_a_dress
 from quchip.engine.states import CompactState
