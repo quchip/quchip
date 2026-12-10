@@ -547,12 +547,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         return {field: d.get(field) for field in NOISE_FIELDS}
 
     def _restore_reference_freq(self: _DeviceT, d: dict[str, Any]) -> _DeviceT:
-        """Restore a serialized ``reference_freq`` override (helper for from_dict).
-
-        Sets the override only when the key is present (an absent key keeps the
-        automatic default). Returns ``self`` (typed as the concrete
-        subclass) so ``from_dict`` can ``return cls(...)._restore_reference_freq(d)``.
-        """
+        """Restore a serialized ``reference_freq`` override (helper for from_dict)."""
         if "reference_freq" in d:
             self.reference_freq = d["reference_freq"]
         return self

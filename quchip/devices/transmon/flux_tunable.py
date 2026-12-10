@@ -154,12 +154,7 @@ class FluxTunableTransmon(FockDevice, type_key="quchip.devices.transmon.flux_tun
         _check_flux_bias_dispersion(self.flux_bias, self.asymmetry)
 
     def _validate_param_write(self, name: str, value: Any) -> None:
-        """Re-run the construction-time SQUID checks on relevant post-construction writes.
-
-        Mirrors :meth:`validate`, substituting *value* for the field being
-        written so e.g. ``q.anharmonicity = 0.0`` after construction fails
-        exactly as it would at construction.
-        """
+        """Re-run the construction-time SQUID checks on relevant post-construction writes."""
         super()._validate_param_write(name, value)
         if name == "anharmonicity":
             _check_anharmonicity(value)
