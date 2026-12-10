@@ -24,7 +24,7 @@ from quchip.engine.frames import resolve_frame
 
 def test_shift_phase_differentiates_with_respect_to_delay() -> None:
     """A concrete carrier frequency must not concretize a traced time shift."""
-    from quchip.engine.ir import _shift_phase
+    from quchip.declarative.signals import _shift_phase
 
     frequency = 1.7
     delay = jnp.asarray(0.4)
@@ -273,7 +273,7 @@ def test_resolve_frame_accepts_traced_frame_dict() -> None:
 def test_crosstalk_matrix_grad_flows_end_to_end() -> None:
     """``jax.grad`` flows from a traced beta matrix through ``set_crosstalk_matrix`` to a leaked-signal loss."""
     from quchip.control import ControlEquipment, Crosstalk
-    from quchip.engine.ir import Constant
+    from quchip.declarative.signals import Constant
 
     q1 = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, label="q1")
     q2 = DuffingTransmon(freq=5.5, anharmonicity=-0.2, levels=2, label="q2")

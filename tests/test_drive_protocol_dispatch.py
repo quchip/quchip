@@ -11,7 +11,7 @@ from quchip.control.drive import ChargeDrive, FluxDrive, PhaseDrive
 from quchip.control.signal import AnalyticSignal
 from quchip.declarative import DeviceModel, LocalOps, Scalar, parameter
 from quchip.devices import ChargeCoupled, DuffingTransmon, FluxCoupled, PhaseCoupled, Resonator
-from quchip.engine.ir import Constant
+from quchip.declarative.signals import Constant
 
 
 pytestmark = pytest.mark.unit

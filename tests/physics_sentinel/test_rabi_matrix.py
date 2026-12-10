@@ -10,7 +10,7 @@ import pytest
 
 from quchip import ChargeDrive, Chip, ControlEquipment, DuffingTransmon, Square
 from quchip.engine import simulate
-from quchip.engine.ir import DriveOp
+from quchip.control.ops import DriveOp
 
 
 def _run_rabi(*, frame: str, approximation) -> tuple[np.ndarray, np.ndarray]:

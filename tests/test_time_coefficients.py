@@ -15,12 +15,8 @@ from quchip import (
     parameter,
     qnp,
 )
-from quchip.engine.ir import (
-    Carrier,
-    SignalNode,
-    _as_time_coefficient,
-    evaluate_signal_program,
-)
+from quchip.engine.ir import _as_time_coefficient
+from quchip.declarative.signals import Carrier, SignalNode, evaluate_signal_program
 
 
 pytestmark = pytest.mark.unit

@@ -11,7 +11,7 @@ from quchip.control.drive import ChargeDrive
 from quchip.control.envelopes import Square
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.engine import simulate
-from quchip.engine.ir import DriveOp
+from quchip.control.ops import DriveOp
 
 
 class TestCrosstalkIntegration:

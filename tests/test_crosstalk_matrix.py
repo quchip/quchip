@@ -11,7 +11,8 @@ from quchip.control import ChargeDrive, ControlEquipment, Crosstalk
 from quchip.control.envelopes import Square
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.engine import simulate
-from quchip.engine.ir import Carrier, Constant, DriveOp, Multiply
+from quchip.declarative.signals import Carrier, Constant, Multiply
+from quchip.control.ops import DriveOp
 from quchip.utils.constants import TWO_PI
 
 
