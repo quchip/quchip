@@ -487,13 +487,7 @@ def _contains_carrier(node: SignalNode) -> bool:
 
 @dataclass(frozen=True)
 class ScalarModulation:
-    """Mark a :data:`SignalProgram` as a scalar modulation.
-
-    Attributes
-    ----------
-    signal : SignalProgram
-        Backend-neutral scalar time dependence.
-    """
+    """Mark a :data:`SignalProgram` as a scalar modulation."""
 
     signal: SignalProgram
 
@@ -630,11 +624,7 @@ class CarrierBand:
 
 
 def _shift_phase(freq: Any, delta_t: float) -> Any:
-    """Constant carrier phase ``exp(-i · freq · delta_t)`` from a time shift.
-
-    Stays JAX-traceable when either the band frequency or the time shift is
-    traced. NumPy is used only when both operands are concrete.
-    """
+    """Constant carrier phase ``exp(-i · freq · delta_t)`` from a time shift."""
     concrete_freq = maybe_concrete_scalar(freq)
     concrete_time = maybe_concrete_scalar(delta_t)
     if concrete_freq is not None and concrete_time is not None:

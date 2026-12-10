@@ -1,12 +1,4 @@
-"""Declarative base classes for device and coupling physics models.
-
-:class:`DeviceModel` and :class:`CouplingModel` let a subclass define its
-physics parameters as annotated class attributes with
-:func:`~quchip.declarative.parameters.parameter`. The subclass implements only
-the Hamiltonian expression. Both classes synthesize their own ``__init__``, JAX
-pytree registration (for :class:`DeviceModel`), and post-construction sign
-validation from the defined fields.
-"""
+"""Declarative base classes for device and coupling physics models."""
 
 from __future__ import annotations
 
@@ -105,15 +97,7 @@ _MISSING = object()
 def _validate_explicit_tunable_param_names(
     cls: type[DeviceModel], names: Any, param_fields: dict[str, Parameter]
 ) -> None:
-    """Validate an explicit ``tunable_param_names`` definition at class-definition time.
-
-    Must be a tuple of unique strings, each resolving to a defined
-    :func:`~quchip.declarative.parameters.parameter` field or a genuine class
-    attribute/property of *cls*, checked via :func:`inspect.getattr_static`
-    so a property is never invoked. Derived defaults (see
-    :func:`_resolve_tunable_param_names`) are valid by construction and never
-    reach this function.
-    """
+    """Validate an explicit ``tunable_param_names`` definition at class-definition time."""
     if not isinstance(names, tuple):
         raise TypeError(
             f"{cls.__name__}.tunable_param_names must be a tuple of parameter-name strings, got {names!r}."
@@ -402,12 +386,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
         # init wrapper once the outermost __init__ returns.
 
     def _validate_param_write(self, name: str, value: Any) -> None:
-        """Extend the base noise-field checks with the defined sign constraints.
-
-        The same :func:`validate_sign` the constructor's resolver runs, so
-        e.g. ``r.internal_quality_factor = -5_000.0`` fails after the fact exactly as
-        it would at construction (concrete scalars only, and tracers pass).
-        """
+        """Extend the base noise-field checks with the defined sign constraints."""
         super()._validate_param_write(name, value)
         spec = type(self).__quchip_param_fields__.get(name)
         if spec is not None:

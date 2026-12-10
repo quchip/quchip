@@ -1,12 +1,4 @@
-"""Metadata of defined parameters, synthesized ``__init__`` signatures, and validation.
-
-Concrete :class:`~quchip.declarative.models.DeviceModel`,
-:class:`~quchip.declarative.models.CouplingModel`, and
-:class:`~quchip.control.envelopes.Envelope` subclasses use :func:`parameter` to
-define fields. This module resolves those definitions into synthesized
-constructors and enforces their sign constraints at construction and on later
-writes.
-"""
+"""Metadata of defined parameters, synthesized ``__init__`` signatures, and validation."""
 
 from __future__ import annotations
 
@@ -288,15 +280,7 @@ def resolve_declared_params(
     *,
     fields: dict[str, Parameter] | None = None,
 ) -> dict[str, Any]:
-    """Resolve defined parameters into a {name: value} dict.
-
-    Walks ``parameter_fields(cls)``. For each defined field, it pops the
-    matching kwarg from *params* (or uses its default), runs the concrete-only
-    positivity check, and collects the result. Returns a dict of validated
-    parameter values, one entry for each defined field. Raises ``TypeError``
-    if a required field is missing or if *params* still contains unrecognized
-    keys after the loop.
-    """
+    """Resolve defined parameters into a {name: value} dict."""
     resolved_fields = parameter_fields(cls) if fields is None else fields
     values: dict[str, Any] = {}
     for name, spec in resolved_fields.items():
