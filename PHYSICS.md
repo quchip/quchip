@@ -2605,18 +2605,31 @@ The complete retained correction carries all remaining matrix elements,
 including any part of `M_ab` that the edge's real strength cannot carry.
 Sequential shifts and detunings use the incoming Hamiltonian's diagonal,
 including earlier retained corrections. With `J`, the bridge reduction records
-its linearization in the same edge units, from the resolved leg elements
-`L_s = <1_s|H|1_c>`:
+the coupler-frequency derivative of the exchange in the same edge units. It is
+the second-order derivative from the incoming Hamiltonian `H` in bare product
+coordinates, with `E_i = H_ii` (earlier retained corrections included), summed
+over the eliminated states `|m>` that hold `k_m >= 1` coupler quanta:
 
 ```text
-dJ/domega_c = Re(L_a conj(L_b) / u_ab) (1/Delta_a^2 + 1/Delta_b^2) / 2
+dJ/domega_c = Re(S_ab / u_ab)
+S_ab = (1/2) sum_m k_m <1_a|H|m><m|H|1_b> (1/(E_a - E_m)^2 + 1/(E_b - E_m)^2)
 ```
 
 The diagnostic name `omega_c` denotes the ordinary coupler frequency in GHz.
-The flux-drive retarget rule uses this weight (§11). It varies the coupler's
-first transition while holding the charge matrix elements fixed. Capacitive
-legs give `L_a conj(L_b) / u_ab = g_a g_b |<0|Q_c|1>|^2`, so a resonator or
-Duffing coupler gives `(g_a*g_b/2)(1/Delta_a^2 + 1/Delta_b^2)`.
+The derivative moves each coupler level `k` by `k domega_c`, a common shift of
+adjacent transition frequencies at fixed anharmonicities, and holds the matrix
+elements and the endpoint energies `E_a` and `E_b` fixed. Under `RWA()` only
+`|m> = |1_c>` contributes, which gives
+`Re(L_a conj(L_b) / u_ab) (1/Delta_a^2 + 1/Delta_b^2) / 2` with the resolved leg
+elements `L_s = <1_s|H|1_c>`. Capacitive legs give
+`L_a conj(L_b) / u_ab = g_a g_b |<0|Q_c|1>|^2`, so a resonator or Duffing coupler
+gives `(g_a*g_b/2)(1/Delta_a^2 + 1/Delta_b^2)`. Under `Exact()`,
+counter-rotating paths such as `|1_a 1_b 1_c>` also contribute. The value is
+the second-order derivative also with `method="exact"`, where `j_eff` is exact,
+so it is not the exact derivative of that `j_eff`. A path with a zero amplitude
+product contributes zero. A path with a nonzero product and a zero denominator
+makes the derivative undefined: the value is NaN, and a note of the result says
+so. The flux-drive retarget rule uses this weight (§11) and inherits its limits.
 
 The virtual-state attribution of a retained element `(i, j)` lists the
 contribution `(1/2) V_ik V_kj (1/(E_i−E_k) + 1/(E_j−E_k))` of each intermediate
@@ -3287,8 +3300,9 @@ The conversion is linear in coupler-frequency modulation and second order in
 the dispersive coupling, also when elimination uses `method="exact"`. It
 assumes modulation small compared with the detunings and holds the charge
 matrix elements fixed, so it is not the exact derivative of an exactly reduced
-edge. The survivors' second-order Lamb-shift modulation is omitted and
-recorded. [Yan et al.][yan] give tunable-coupler context.
+edge. Where the weight is undefined (NaN, §10.2), the conversion raises an
+`EliminationError`. The survivors' second-order Lamb-shift modulation is
+omitted and recorded. [Yan et al.][yan] give tunable-coupler context.
 
 ### 11.3 Schedule portability
 

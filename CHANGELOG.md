@@ -408,6 +408,14 @@ This file records notable user-visible changes to quchip.
   declares the level changes of its retained channels. The reduced chip now
   raises the frame error of its source chip, where it ran two bands with
   different phases as one static operator.
+- Under `Exact()`, `dJ_domega_c` of an eliminated coupler and the gain of a
+  retargeted flux drive include the counter-rotating paths, such as
+  `|1_a 1_b 1_c>`, and equal the derivative of `j_eff` in the coupler
+  frequency: 0.00149767 against 0.00145354 before on a pair of transmons
+  (3.0%), and 0.00212438 against 0.00209789 with a fluxonium. Values under
+  `RWA()` do not change. At a coupler that is degenerate with a survivor,
+  `method="exact"` reports NaN with a note, and a retargeted flux drive
+  raises `EliminationError`, where it reported inf.
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any

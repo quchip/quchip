@@ -14,8 +14,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+
+from quchip.analysis.sw import EliminationError
 from quchip.control.drive import FluxDrive
 from quchip.devices.base import BaseDevice
+from quchip.utils.jax_utils import contains_tracer
 
 
 @dataclass(frozen=True)
@@ -78,7 +82,8 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     The conversion is linear in frequency modulation and second order in
     dispersive coupling, including for exact elimination. It requires
     modulation small compared with detuning and holds charge elements fixed.
-    Survivor Lamb-shift modulation is omitted.
+    Survivor Lamb-shift modulation is omitted. An undefined gain, where an
+    eliminated state is degenerate with a survivor, raises an error.
     """
     from quchip.control.drive import ParametricDrive
     from quchip.control.signal import Crosstalk, Gain
@@ -90,11 +95,19 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     pump_labels: list[str] = []
     for position, ((label_a, label_b), entry) in enumerate(ctx.edges.items()):
         edge = ctx.reduced_chip.coupling(entry["coupling"])
+        gain = entry["dJ_domega_c"]
+        if not contains_tracer(gain) and not np.isfinite(complex(gain)):
+            raise EliminationError(
+                f"Flux line '{line.label}' cannot become a pump of edge '{entry['coupling']}': its gain "
+                f"dJ_domega_c is {complex(gain).real}, since an eliminated state that couples '{label_a}' to "
+                f"'{label_b}' is degenerate with one of them. Detune the coupler, or unwire the line first "
+                f"(chip.unwire('{line.label}'))."
+            )
         pump_label = line.label if position == 0 else f"{line.label}_{label_a}_{label_b}"
         if position > 0:
             copies.append(Crosstalk(line.label, pump_label, beta=1.0))
         lines.append(ParametricDrive(edge, label=pump_label))
-        gains.append(Gain(pump_label, entry["dJ_domega_c"]))
+        gains.append(Gain(pump_label, gain))
         pump_labels.append(f"'{entry['coupling']}'")
     note = (
         f"drive '{line.label}': FluxDrive('{ctx.mode_label}') → ParametricDrive on "

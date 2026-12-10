@@ -143,8 +143,13 @@ class EliminationResult:
         the emitted mediated edge. ``j_eff`` and ``dJ_domega_c`` are in the
         units of that edge. Its real strength carries the representable part
         of the mediated exchange, and the retained correction keeps the remainder.
-        The flux-retargeting derivative remains second-order even with exact
-        reduction. ``zz`` is available for the exact route and ``pathways``
+        ``dJ_domega_c`` is the second-order derivative of the exchange when
+        every coupler level ``k`` moves by ``k`` times a frequency shift, at
+        fixed matrix elements and fixed endpoint energies. It includes the
+        counter-rotating paths under ``Exact()``. It stays second order with
+        ``method="exact"``, so it is not the exact derivative of ``j_eff``
+        there. It is NaN where an eliminated state with a nonzero path is
+        degenerate with a survivor. ``zz`` is available for the exact route and ``pathways``
         for SW. ``pathways`` lists ``(occupation, amount)`` pairs: each
         occupation is an intermediate bare product state of the source chip
         in its device order, and the amounts in GHz sum to the second-order
