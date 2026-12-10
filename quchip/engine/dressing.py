@@ -147,7 +147,7 @@ def _top2_margins(overlaps: jnp.ndarray) -> jnp.ndarray:
     """``top1 - top2`` overlap per row, the shared assignment-confidence margin.
 
     Extracts the two largest per-row overlaps via :func:`jax.lax.top_k` and
-    returns their difference. All three assignment policies report this exact
+    returns their difference. Both assignment policies report this exact
     margin from the *unmasked* overlap matrix, so it is independent of the
     assignment order. For ``n_dressed == 1`` there is no runner-up, so the
     margin is the sole (max) overlap.
@@ -156,22 +156,6 @@ def _top2_margins(overlaps: jnp.ndarray) -> jnp.ndarray:
         top2 = lax.top_k(overlaps, 2)[0]  # (n_labels, 2), descending
         return top2[:, 0] - top2[:, 1]
     return overlaps[:, 0]
-
-
-def assign_argmax(
-    overlaps: jnp.ndarray,
-) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
-    """One-shot ``argmax`` per row. Allows duplicate dressed-index assignments.
-
-    Returns ``(indices, chosen, margins)``. This policy is cheap and
-    ``jit``-clean, and matches SuperGrad's default greedy mode. Use it in a
-    weak-coupling regime where each bare label has a clearly dominant dressed
-    eigenstate.
-    """
-    indices = jnp.argmax(overlaps, axis=1)
-    chosen = jnp.take_along_axis(overlaps, indices[:, None], axis=1).squeeze(-1)
-    margins = _top2_margins(overlaps)
-    return indices, chosen, margins
 
 
 def assign_global_greedy(
@@ -293,8 +277,8 @@ def _labeling_arrays(
 ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """JIT-compiled numeric core: ``overlaps -> (indices, chosen, margins, duplicates)``.
 
-    The assignment policy runs a ``lax.scan`` (global-greedy) or sort
-    (argmax). Without JIT, every primitive of that scan dispatches separately
+    Each assignment policy runs a ``lax.scan``. Without JIT, every primitive
+    of that scan dispatches separately
     through JAX, costing ~30 ms for a modest Hilbert space. Wrapping the core
     in :func:`jax.jit` fuses the whole scan into a single compiled XLA call
     (compiled once per ``(shape, policy)`` and cached for the session),
