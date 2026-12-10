@@ -1935,7 +1935,7 @@ class Chip:
         device : str, BaseDevice, or None, default=None
             Owner of the local operator. ``None`` treats ``data`` as full-space.
         """
-        from quchip.chip.observables import from_array
+        from quchip.engine.chip_observables import from_array
 
         return from_array(self, data, device)
 
@@ -1958,7 +1958,7 @@ class Chip:
         op : str or array-like
             Named or explicit local operator.
         """
-        from quchip.chip.observables import observable
+        from quchip.engine.chip_observables import observable
 
         return observable(self, device, op)
 
@@ -1998,7 +1998,7 @@ class Chip:
         ...     correlators={("q1", "q2"): ("Z", "Z")},
         ... )
         """
-        from quchip.chip.observables import e_ops
+        from quchip.engine.chip_observables import e_ops
 
         return e_ops(self, correlators=correlators, **specs)
 
@@ -2172,7 +2172,7 @@ class Chip:
         **device_state_kwargs : int or State
             Per-device levels or local kets keyed by label, for one product state.
         """
-        from quchip.chip.states import bare_state
+        from quchip.engine.bare_states import bare_state
 
         return bare_state(self, *components, **device_state_kwargs)
 

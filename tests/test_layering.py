@@ -124,13 +124,12 @@ PACKAGE_OF_MODULE = {
         "__init__ chip coupling_base couplings describe effective partition port_network ports serialization states"
         " layouts gates noise gate_level gate_table",
     ),
-    **_rows("quchip.chip", "engine", "observables"),
     **_rows(
         "quchip.engine",
         "engine",
         "__init__ approximations assembly bands basis dressing excitation field_noise frames output_network"
         " pulse_space reference sectors slh solver_hints ir linear_response port_response routes states observables"
-        " network local",
+        " network local chip_observables bare_states",
     ),
     **_rows(
         "quchip.engine",
