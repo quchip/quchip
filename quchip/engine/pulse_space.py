@@ -16,6 +16,7 @@ import numpy as np
 
 from quchip.utils.memory import dense_bytes, level_table_bytes, require_memory
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
+from quchip.engine.network import _field_channels
 
 
 # Largest relative weight of a supplied state outside an excitation cutoff that
@@ -352,7 +353,7 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
         # Mixed port channels put their cross products in H and L†L.
         changes.update(a - b for a in ports for b in ports)
         if dissipation and any(
-            field.input_occupation is not None for field in chip.port_network._field_channels(resolution.network)
+            field.input_occupation is not None for field in _field_channels(chip.port_network, resolution.network)
         ):
             changes.update(-n for n in ports)
     if coherent:
