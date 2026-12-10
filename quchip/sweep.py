@@ -400,7 +400,7 @@ class SpectrumSweep:
 
             if matrices_store is not None and states_store is not None:
                 matrices_store[coord] = np.asarray(dressed.eigenvector_matrix[:, : len(evals)])
-                states_store[coord] = dressed.leading_eigenstates(len(evals))
+                states_store[coord] = dressed._leading_eigenstates(len(evals))
 
         if shape:
             eigenvalues = np.asarray(eigenvalues_store, dtype=float).reshape(shape + (len(eigenvalues_store[0]),))
