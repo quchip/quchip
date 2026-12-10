@@ -11,7 +11,6 @@
 # The kind is module (runs at import), function (runs on a call) or typing (under
 # TYPE_CHECKING). The packages are those of the planned layout, by the table in the test.
 core-imports-extra function quchip.engine.ir -> quchip.dynamics.truncation
-core-imports-extra function quchip.engine.routes -> quchip.dynamics.sector_stationary
 core-imports-extra module quchip -> quchip.backend
 core-imports-extra module quchip -> quchip.dynamics.monitoring
 core-imports-extra module quchip -> quchip.dynamics.solve

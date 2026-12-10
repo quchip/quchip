@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from quchip import RWA, VNA, Capacitive, Chip, DuffingTransmon, Exact, ExcitationCutoff, PortNetwork, Resonator
-from quchip.engine.routes import CUTOFF_TOLERANCE, automatic_cutoff
+from quchip.dynamics.routes import CUTOFF_TOLERANCE, automatic_cutoff
 
 
 def readout_pairs(count, backend="qutip", approximation=None, frame=5.2):
