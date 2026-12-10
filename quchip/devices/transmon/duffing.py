@@ -19,8 +19,7 @@ from quchip.devices.fock import FockDevice
 
 
 def duffing_expr(op: LocalOps, freq: Scalar, anharmonicity: Scalar) -> PhysicsExpr:
-    """Shared Duffing local Hamiltonian ``H = omega n + (alpha/2) n (n - I)``.
-    """
+    """Shared Duffing local Hamiltonian ``H = omega n + (alpha/2) n (n - I)``."""
     # Both `DuffingTransmon` and `FluxTunableTransmon` build their static local
     # Hamiltonian from this single expression, so both produce the identical
     # declarative term.
