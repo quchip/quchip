@@ -143,8 +143,6 @@ def _as_time_coefficient(value: Any, *, owner: str) -> ScalarModulation:
     return _ScalarModulation(signal=value._signal_program())
 
 
-# ── Canonical Operator ──────────────────────────────────────────────
-
 # ── Hamiltonian Terms ───────────────────────────────────────────────
 
 TermOrigin: TypeAlias = Literal[
