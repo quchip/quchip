@@ -21,7 +21,9 @@ from quchip import (
     Square,
 )
 from quchip.control.envelopes import Envelope
+from quchip.control.ops import DriveOp
 from quchip.control.signal import AnalyticSignal, SignalTransform
+from quchip.declarative.signals import Constant
 from quchip.devices.spaces import CustomSpace
 from tests.extension_guide import (
     CableLoss,
@@ -90,7 +92,7 @@ def test_charge_phase_drive_maps_delivered_iq_to_two_observables():
     mode = DuffingTransmon(5.0, -0.25, levels=3, label="q")
     drive = ChargePhaseDrive(mode, label="iq")
     signal = AnalyticSignal.from_pulse(
-        quchip.engine.ir.DriveOp(
+        DriveOp(
             target_label="q",
             drive_label="iq",
             envelope=Square(duration=2.0, amplitude=0.02j),
@@ -104,7 +106,7 @@ def test_charge_phase_drive_maps_delivered_iq_to_two_observables():
 
 
 def test_cable_loss_is_ordered_serializable_and_differentiable():
-    raw = AnalyticSignal(quchip.engine.ir.Constant(1.0))
+    raw = AnalyticSignal(Constant(1.0))
     transform = CableLoss(line="xy", loss_db=6.0)
 
     delivered = transform.apply({("xy", 0): raw})[("xy", 0)]

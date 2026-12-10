@@ -6,7 +6,7 @@ builds on `JAX <https://github.com/google/jax>`_) to supply:
 * **Full JAX traceability.** Every operator, state, and signal program
   evaluates inside JAX, so gradients flow through frame resolution, carrier
   phases, envelope parameters, crosstalk mixing, and dissipator strengths.
-* **Native batched solves.** A typed :class:`~quchip.engine.ir.SolveBatch` is
+* **Native batched solves.** A typed :class:`~quchip.dynamics.problems.SolveBatch` is
   stacked along a batch axis and integrated with native Dynamiqs integrators
   under ``vmap`` in :meth:`solve_batch`. Structurally heterogeneous batches
   fail loudly, with no silent sequential fallback, so the caller can regroup

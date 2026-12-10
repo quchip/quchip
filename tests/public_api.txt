@@ -203,9 +203,7 @@ DispersiveReadoutResult
 effective_hamiltonian
 effective_hamiltonian_between_states
 EffectiveHamiltonianResult
-PortTone  first-use
 StaticZZResult
-VNA  first-use
 
 [quchip.approximations]
 Approximation
@@ -325,10 +323,7 @@ TruncationBoundary
 [quchip.engine]
 BasisRecord
 build_engine_result
-build_problem  first-use
-build_steadystate_problem  first-use
 CanonicalOperator
-Carrier
 CollapseTerm
 concatenate
 DroppedTerm
@@ -342,19 +337,9 @@ HamiltonianProgram
 LinearResponseProblem
 plan_frame
 ResolvedSLH
-ScalarModulation
 series_product
-simulate  first-use
 SLHChannel
-solve_batch  first-use
-solve_many  first-use
-solve_problem  first-use
-SolveBatch  first-use
-SolveProblem  first-use
 StaticTerm
-steadystate  first-use
-steadystate_batch  first-use
-SteadyStateProblem  first-use
 
 [quchip.gateset]
 CircuitRun
@@ -432,10 +417,10 @@ plot_wigner  first-use
 
 [deep paths]
 quchip.control.envelopes.Envelope  # tests/test_extension_references.py
+quchip.control.ops.DriveOp  # tests/test_extension_references.py
 quchip.control.signal.AnalyticSignal  # tests/test_extension_references.py
 quchip.control.signal.SignalTransform  # tests/test_extension_references.py
+quchip.declarative.signals.Constant  # tests/test_extension_references.py
 quchip.devices.spaces.CustomSpace  # tests/test_extension_references.py
-quchip.engine.ir.Constant  # tests/test_extension_references.py
-quchip.engine.ir.DriveOp  # tests/test_extension_references.py
-quchip.engine.ir.SolveProblem  # tests/typing/external_declarative_models.py
+quchip.dynamics.problems.SolveProblem  # tests/typing/external_declarative_models.py
 quchip.interop.scqubits.devices  extra=scqubits  # docs/guides/scqubits.md

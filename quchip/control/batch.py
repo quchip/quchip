@@ -1,6 +1,6 @@
 """Sweep axes and entry handles for scheduled sequences.
 
-Axes expand into per-point overrides for :class:`~quchip.engine.ir.SolveBatch`.
+Axes expand into per-point overrides for :class:`~quchip.dynamics.problems.SolveBatch`.
 Numerical pulse, delay, and envelope values remain JAX-traceable.
 """
 

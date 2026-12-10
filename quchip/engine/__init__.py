@@ -29,15 +29,12 @@ The solve calls (``simulate``, ``build_problem``, ``solve_problem``,
 ``solve_batch``, ``solve_many`` and the steady-state calls) are in
 :mod:`quchip.dynamics.solve`, and the solve requests ``SolveProblem``,
 ``SolveBatch`` and ``SteadyStateProblem`` in :mod:`quchip.dynamics.problems`.
-Their old paths in this module give them with a ``DeprecationWarning`` until
-quchip 0.7.0.
 """
 # The single 2π boundary lives in `quchip.engine.assembly` and nowhere else.
 
 from __future__ import annotations
 
-from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from quchip.engine.ir import (
     CanonicalOperator,
@@ -51,44 +48,25 @@ from quchip.engine.ir import (
     SLHChannel,
     StaticTerm,
 )
-from quchip.declarative.signals import Carrier, ScalarModulation
 from quchip.engine.basis import BasisRecord
 from quchip.engine.frames import FramePlan, FrameResidual, FrameTone, plan_frame
 from quchip.engine.slh import concatenate, feedback_reduce, series_product
-from quchip.utils.deprecation import warn_renamed
-
-if TYPE_CHECKING:
-    # The names that moved out of this module, for type checkers.
-    from quchip.dynamics.problems import SolveBatch, SolveProblem, SteadyStateProblem
 
 __all__ = [
     "FramePlan",
     "FrameResidual",
     "FrameTone",
     "plan_frame",
-    "simulate",
-    "steadystate",
-    "steadystate_batch",
-    "build_problem",
-    "build_steadystate_problem",
-    "solve_problem",
-    "solve_many",
-    "solve_batch",
     "build_engine_result",
     "CanonicalOperator",
     "CollapseTerm",
-    "Carrier",
     "DroppedTerm",
     "DynamicTerm",
     "EngineResult",
     "HamiltonianProgram",
     "LinearResponseProblem",
     "ResolvedSLH",
-    "ScalarModulation",
     "SLHChannel",
-    "SolveBatch",
-    "SolveProblem",
-    "SteadyStateProblem",
     "StaticTerm",
     "BasisRecord",
     "series_product",
@@ -129,23 +107,3 @@ def build_engine_result(chip: Any, drive_ops: list, **kwargs: Any) -> EngineResu
     from quchip.engine.assembly import build_engine_result as _build
 
     return _build(chip, drive_ops, **kwargs)
-
-
-_MOVED_TO_DYNAMICS = frozenset({
-    "build_problem", "build_steadystate_problem", "simulate", "solve_batch", "solve_many", "solve_problem",
-    "steadystate", "steadystate_batch",
-})
-_MOVED_TO_PROBLEMS = frozenset({"SolveBatch", "SolveProblem", "SteadyStateProblem"})
-
-
-def __getattr__(name: str) -> Any:
-    """Return a name that moved to :mod:`quchip.dynamics`, with a ``DeprecationWarning``."""
-    new: ModuleType
-    if name in _MOVED_TO_DYNAMICS:
-        import quchip.dynamics.solve as new
-    elif name in _MOVED_TO_PROBLEMS:
-        import quchip.dynamics.problems as new
-    else:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    warn_renamed(f"{__name__}.{name}", f"{new.__name__}.{name}", removal="0.7.0")
-    return getattr(new, name)
