@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from quchip.algebra.context import on_solver
-from quchip.engine.ir import SolveBatch, SolveProblem, SteadyStateProblem, StateStorage
+from quchip.dynamics.problems import SolveBatch, SolveProblem, SteadyStateProblem, StateStorage
 
 if TYPE_CHECKING:
     from quchip.results.results import SimulationBatchResult, SimulationResult

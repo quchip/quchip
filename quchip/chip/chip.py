@@ -52,7 +52,8 @@ if TYPE_CHECKING:
     from quchip.backend.protocol import Backend
     from quchip.chip.partition import PartitionResult
     from quchip.engine.excitation import ExcitationStructure
-    from quchip.engine.ir import EngineResult, FrameSpec, SolveProblem
+    from quchip.engine.ir import EngineResult, FrameSpec
+    from quchip.dynamics.problems import SolveProblem
     from quchip.results.results import SimulationBatchResult, SimulationResult
     from quchip.results.steady_state import SteadyStateResult
     from quchip.gateset import CircuitRun, PulseGateSet
@@ -2514,7 +2515,7 @@ class Chip:
         # `quchip.dynamics.solve.solve_many` owns the single SolveBatch / list
         # input-shape dispatch and the batching.
         from quchip.dynamics.solve import solve_many
-        from quchip.engine.ir import SolveBatch
+        from quchip.dynamics.problems import SolveBatch
 
         if isinstance(batch_or_problems, SolveBatch):
             if batch_or_problems.chip is not self:

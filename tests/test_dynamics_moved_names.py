@@ -7,7 +7,7 @@ import pytest
 
 import quchip.analysis as analysis
 import quchip.engine as engine
-from quchip.dynamics import solve, truncation, vna
+from quchip.dynamics import problems, solve, truncation, vna
 from quchip.engine.port_response import PortTransfers
 
 pytestmark = pytest.mark.unit
@@ -26,13 +26,23 @@ def test_old_path_warns_and_returns_the_moved_object(old, name):
     assert value is getattr(new, name)
 
 
+@pytest.mark.parametrize("name", sorted(engine._MOVED_TO_PROBLEMS))
+def test_old_engine_path_of_a_solve_request_warns_and_returns_the_moved_object(name):
+    """Each solve request read from quchip.engine warns with its path in quchip.dynamics.problems and is that class."""
+    message = rf"quchip\.engine\.{name} is deprecated; use quchip\.dynamics\.problems\.{name}\..*0\.7\.0"
+    with pytest.warns(DeprecationWarning, match=message):
+        value = getattr(engine, name)
+    assert value is getattr(problems, name)
+
+
 def test_star_import_of_the_engine_keeps_the_moved_names():
     """A star import of quchip.engine still gives the solve calls, as the objects of quchip.dynamics.solve."""
     namespace: dict = {}
     with pytest.warns(DeprecationWarning):
         exec("from quchip.engine import *", namespace)
+    moved = {**dict.fromkeys(engine._MOVED_TO_DYNAMICS, solve), **dict.fromkeys(engine._MOVED_TO_PROBLEMS, problems)}
     for name in engine.__all__:
-        module = solve if name in engine._MOVED_TO_DYNAMICS else engine
+        module = moved.get(name, engine)
         assert namespace[name] is getattr(module, name), name
 
 

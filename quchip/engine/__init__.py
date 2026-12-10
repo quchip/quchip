@@ -22,20 +22,22 @@ Responsibilities
   the lab/control frame.
 * :mod:`quchip.dynamics.problem` packages solve inputs
   (including collapse operators) into a frozen
-  :class:`~quchip.engine.ir.SolveProblem` or
-  :class:`~quchip.engine.ir.SolveBatch`.
+  :class:`~quchip.dynamics.problems.SolveProblem` or
+  :class:`~quchip.dynamics.problems.SolveBatch`.
 
 The solve calls (``simulate``, ``build_problem``, ``solve_problem``,
 ``solve_batch``, ``solve_many`` and the steady-state calls) are in
-:mod:`quchip.dynamics.solve`. Their old paths in this module give them with a
-``DeprecationWarning`` until quchip 0.7.0.
+:mod:`quchip.dynamics.solve`, and the solve requests ``SolveProblem``,
+``SolveBatch`` and ``SteadyStateProblem`` in :mod:`quchip.dynamics.problems`.
+Their old paths in this module give them with a ``DeprecationWarning`` until
+quchip 0.7.0.
 """
 # The single 2π boundary lives in `quchip.engine.assembly` and nowhere else.
 
 from __future__ import annotations
 
 from types import ModuleType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from quchip.engine.ir import (
     CanonicalOperator,
@@ -47,9 +49,6 @@ from quchip.engine.ir import (
     LinearResponseProblem,
     ResolvedSLH,
     SLHChannel,
-    SolveBatch,
-    SolveProblem,
-    SteadyStateProblem,
     StaticTerm,
 )
 from quchip.declarative.signals import Carrier, ScalarModulation
@@ -57,6 +56,10 @@ from quchip.engine.basis import BasisRecord
 from quchip.engine.frames import FramePlan, FrameResidual, FrameTone, plan_frame
 from quchip.engine.slh import concatenate, feedback_reduce, series_product
 from quchip.utils.deprecation import warn_renamed
+
+if TYPE_CHECKING:
+    # The names that moved out of this module, for type checkers.
+    from quchip.dynamics.problems import SolveBatch, SolveProblem, SteadyStateProblem
 
 __all__ = [
     "FramePlan",
@@ -132,13 +135,16 @@ _MOVED_TO_DYNAMICS = frozenset({
     "build_problem", "build_steadystate_problem", "simulate", "solve_batch", "solve_many", "solve_problem",
     "steadystate", "steadystate_batch",
 })
+_MOVED_TO_PROBLEMS = frozenset({"SolveBatch", "SolveProblem", "SteadyStateProblem"})
 
 
 def __getattr__(name: str) -> Any:
-    """Return a name that moved to :mod:`quchip.dynamics.solve`, with a ``DeprecationWarning``."""
+    """Return a name that moved to :mod:`quchip.dynamics`, with a ``DeprecationWarning``."""
     new: ModuleType
     if name in _MOVED_TO_DYNAMICS:
         import quchip.dynamics.solve as new
+    elif name in _MOVED_TO_PROBLEMS:
+        import quchip.dynamics.problems as new
     else:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     warn_renamed(f"{__name__}.{name}", f"{new.__name__}.{name}", removal="0.7.0")

@@ -8,12 +8,14 @@ import pytest
 import quchip.engine.ir as ir
 from quchip.control import ops
 from quchip.declarative import signals
+from quchip.dynamics import problems
 
 pytestmark = pytest.mark.unit
 
 MOVED = {
     **{name: signals for name in sorted(ir._MOVED_TO_SIGNALS)},
     **{name: ops for name in sorted(ir._MOVED_TO_CONTROL_OPS)},
+    **{name: problems for name in sorted(ir._MOVED_TO_PROBLEMS)},
 }
 
 
@@ -47,6 +49,18 @@ def test_pickle_that_names_the_old_path_loads(monkeypatch):
     with pytest.warns(DeprecationWarning):
         loaded = pickle.loads(data)
     assert type(loaded) is signals.Constant and loaded == signals.Constant(0.5)
+
+
+def test_pickle_of_a_solve_problem_that_names_the_old_path_loads():
+    """A solve problem that quchip 0.5 saved, which names quchip.engine.ir.SolveProblem, loads as the moved class."""
+    problem = problems.SolveProblem(chip=None, engine_result=None, initial_state=None, tlist=(0.0, 1.0))
+    # Protocol 0 writes the class path as text, so it can be set to the path of quchip 0.5.
+    new, old = b"cquchip.dynamics.problems\nSolveProblem\n", b"cquchip.engine.ir\nSolveProblem\n"
+    data = pickle.dumps(problem, protocol=0)
+    assert new in data
+    with pytest.warns(DeprecationWarning, match=r"quchip\.dynamics\.problems\.SolveProblem"):
+        loaded = pickle.loads(data.replace(new, old))
+    assert type(loaded) is problems.SolveProblem and loaded == problem
 
 
 def test_unknown_name_raises_attribute_error():

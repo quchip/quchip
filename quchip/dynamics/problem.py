@@ -33,13 +33,8 @@ from quchip.engine.states import (
     materialize_state_spec,
 )
 from quchip.dynamics.states import compatible_values, materialize_compact
-from quchip.engine.ir import (
-    EngineResult,
-    SolveBatch,
-    SolveProblem,
-    StateStorage,
-    aggregate_batch_metadata,
-)
+from quchip.engine.ir import EngineResult, aggregate_batch_metadata
+from quchip.dynamics.problems import SolveBatch, SolveProblem, StateStorage
 from quchip.declarative.signals import ScalarModulation
 from quchip.control.ops import ControlOp
 from quchip.engine.assembly import build_engine_result

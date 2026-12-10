@@ -13,9 +13,9 @@ from quchip.engine.ir import (
     DynamicTerm,
     EngineResult,
     ResolvedSLH,
-    SolveProblem,
     StaticTerm,
 )
+from quchip.dynamics.problems import SolveProblem
 from quchip.declarative.signals import Carrier, ScalarModulation
 
 

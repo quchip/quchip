@@ -168,7 +168,7 @@ def with_truncation(problem: Any) -> Any:
     SolveProblem or SolveBatch
         Request with additional diagnostic observables. No solve occurs.
     """
-    from quchip.engine.ir import SolveBatch
+    from quchip.dynamics.problems import SolveBatch
 
     if isinstance(problem, SolveBatch):
         return replace(problem, problems=tuple(with_truncation(p) for p in problem.problems))

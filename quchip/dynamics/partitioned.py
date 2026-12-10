@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
-from quchip.engine.ir import StateStorage
+from quchip.dynamics.problems import StateStorage
 from quchip.dynamics.sampling import AutomaticTimeGrid
 
 

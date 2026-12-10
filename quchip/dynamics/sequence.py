@@ -27,7 +27,8 @@ if TYPE_CHECKING:
     from quchip.approximations import Approximation
     from quchip.control.batch import BatchAxis
     from quchip.devices.base import BaseDevice
-    from quchip.engine.ir import FrameSpec, SolveBatch, SolveProblem, StateStorage
+    from quchip.engine.ir import FrameSpec
+    from quchip.dynamics.problems import SolveBatch, SolveProblem, StateStorage
     from quchip.results.channel import SubspaceChannel
     from quchip.results.propagator import Propagator, SubspacePropagator
     from quchip.results.results import SimulationBatchResult, SimulationResult
@@ -170,7 +171,7 @@ def build_batch(
             # The points proved different exact spaces. One product space keeps the batch homogeneous.
             problems = [build(_product_space=True) for build in builders]
 
-        from quchip.engine.ir import SolveBatch
+        from quchip.dynamics.problems import SolveBatch
 
         if tlist is None:
             problems = sample_problems(problems)
@@ -391,7 +392,7 @@ def subspace_channel(
     """Body of :meth:`quchip.control.sequence.QuantumSequence.subspace_channel`."""
     import itertools
 
-    from quchip.engine.ir import SolveBatch
+    from quchip.dynamics.problems import SolveBatch
     from quchip.results.channel import subspace_channel
     from quchip.results.propagator import FRAMES
 

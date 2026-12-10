@@ -328,7 +328,7 @@ class TestSolveBatchPointRetention:
     """SolveBatch keeps each point's complete problem snapshot."""
 
     def test_batch_rejects_structural_dimension_changes(self):
-        from quchip.engine.ir import SolveBatch, SolveProblem
+        from quchip.dynamics.problems import SolveBatch, SolveProblem
 
         first = SolveProblem(
             chip=None,
@@ -347,7 +347,8 @@ class TestSolveBatchPointRetention:
 
     def test_element_restores_dropped_terms(self):
         """dropped_terms set on a single-element batch reappear on the reconstructed element."""
-        from quchip.engine.ir import DroppedTerm, SolveBatch, SolveProblem
+        from quchip.engine.ir import DroppedTerm
+        from quchip.dynamics.problems import SolveBatch, SolveProblem
 
         record = DroppedTerm(source="d0", operator="drive band w=+0 on q0", reason="test", band_weights=(0,))
         problem = SolveProblem(
@@ -362,7 +363,8 @@ class TestSolveBatchPointRetention:
 
     def test_element_restores_its_own_frequency_not_another_elements(self):
         """Two elements with different dropped-term frequencies each restore their own, not the reference's."""
-        from quchip.engine.ir import DroppedTerm, SolveBatch, SolveProblem
+        from quchip.engine.ir import DroppedTerm
+        from quchip.dynamics.problems import SolveBatch, SolveProblem
 
         record_a = DroppedTerm(
             source="d0", operator="drive band w=+0 on q0", reason="test", band_weights=(0,),

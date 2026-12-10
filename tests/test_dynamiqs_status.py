@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from quchip import Chip, DuffingTransmon, QuantumSequence
-from quchip.engine.ir import SolveBatch
+from quchip.dynamics.problems import SolveBatch
 
 
 @pytest.mark.validation
