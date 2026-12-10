@@ -233,6 +233,64 @@ def test_estimate_bare_g_solves_correct_root_for_a_decreasing_observable(monkeyp
     assert seed == pytest.approx(0.2, abs=1e-8)
 
 
+def _negative_zz_pair(q2_freq: float) -> tuple[Chip, Capacitive]:
+    """Two transmons with direct coupling g = 0.01 GHz, whose cross-Kerr is negative at q2_freq = 5.4 GHz."""
+    q1 = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=4, label="q1")
+    q2 = DuffingTransmon(freq=q2_freq, anharmonicity=-0.3, levels=4, label="q2")
+    coupling = Capacitive(q1, q2, g=0.01, label="q1-q2")
+    return Chip([q1, q2], couplings=[coupling]), coupling
+
+
+def test_fit_a_dress_fits_a_negative_cross_kerr_that_the_bounds_do_not_bracket() -> None:
+    """A negative cross-Kerr that turns positive before the strong bound fits back to its bare g."""
+    chip, _ = _negative_zz_pair(5.4)
+    targets = {}
+    for label in ("q1", "q2"):
+        f01 = float(chip.freq(label))
+        targets[f"{label}.freq"] = f01
+        targets[f"{label}.anharmonicity"] = float(chip.transition_frequency(label, 1, 2)) - f01
+    targets["q1-q2.g"] = float(chip.static_zz("q1", "q2"))
+    assert targets["q1-q2.g"] < 0.0
+
+    result = fit_a_dress(chip.with_params(targets))
+
+    assert result.converged
+    assert float(result.chip.coupling("q1-q2").g) == pytest.approx(0.01, rel=1e-6)
+
+
+@pytest.mark.unit
+def test_estimate_bare_g_keeps_the_seed_of_a_bracketed_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A target that the bounds bracket gets the seed of 0.5.0 from the same 15 evaluations."""
+    chip, coupling = _negative_zz_pair(5.2)
+    target = float(chip.static_zz("q1", "q2"))
+    calls = []
+    static_zz = Chip.static_zz
+
+    def counted(self, *devices, **kwargs):
+        calls.append(devices)
+        return static_zz(self, *devices, **kwargs)
+
+    monkeypatch.setattr(Chip, "static_zz", counted)
+    seed = _estimate_bare_g(chip, coupling, TargetSpec("cross_kerr", coupling.label, target))
+
+    assert len(calls) == 15
+    assert seed == pytest.approx(0.009999999999868925, rel=1e-12)
+
+
+@pytest.mark.unit
+def test_estimate_bare_g_raises_the_bracket_message_when_no_strength_reaches_the_target() -> None:
+    """A target below the observable at every strength of the bounds raises the bracket message."""
+    chip, coupling = _negative_zz_pair(5.4)
+
+    with pytest.raises(ValueError) as exc_info:
+        _estimate_bare_g(chip, coupling, TargetSpec("cross_kerr", coupling.label, -0.5, "explicit"))
+
+    assert str(exc_info.value).startswith(
+        "Cannot seed a bare coupling strength for 'q1-q2''s target cross_kerr=-0.5: not bracketed by the "
+        "observable at seed_strength_bounds=(1e-06, 0.25) (observable(lo)="
+    )
+
+
 def test_dressed_target_compilation_never_evaluates_the_desired_chip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

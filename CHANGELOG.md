@@ -167,6 +167,13 @@ This file records notable user-visible changes to quchip.
   at n levels and not normalized, which differs by 0.0217 at 5 levels and by
   0.235 at 2 levels for alpha = 1. Only a custom backend that inherits
   `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
+- `fit_a_dress` fits a cross-Kerr target that the observable at the two ends
+  of `seed_strength_bounds` does not bracket, as the negative cross-Kerr of
+  two directly coupled transmons that turns positive at strong coupling.
+  Before, the seed raised "not bracketed" although a coupling strength in the
+  bounds reaches the target. The seed now solves on the first crossing of the
+  target from the weak end, and a fit that seeded before gets the same seed.
+  (#PR)
 
 #### Development
 
