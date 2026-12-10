@@ -82,7 +82,7 @@ class ZippedBatchAxis:
         return self.axes[0].size
 
 
-def _axis_metadata(axis: BatchAxis | ZippedBatchAxis) -> tuple[str, Any]:
+def axis_metadata(axis: BatchAxis | ZippedBatchAxis) -> tuple[str, Any]:
     """Return ``(name, values)`` for *axis*, joining zipped-axis names with ``"/"``."""
     if isinstance(axis, ZippedBatchAxis):
         names = tuple(member.name for member in axis.axes)
@@ -194,7 +194,7 @@ class DelayHandle(_BaseEntryHandle):
         return field
 
 
-def _expand_axis_overrides(
+def expand_axis_overrides(
     axes: Sequence[BatchAxis | ZippedBatchAxis],
 ) -> tuple[tuple[int, ...], list[tuple[tuple[int, ...], dict[tuple[int | None, str], Any]]]]:
     """Expand batch axes into ``(shape, [(coord, overrides)...])``.

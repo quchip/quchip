@@ -54,8 +54,8 @@ from quchip.control.batch import (
     PulseHandle,
     ZippedBatchAxis,
     PULSE_FIELDS,
-    _axis_metadata,
-    _expand_axis_overrides,
+    axis_metadata,
+    expand_axis_overrides,
 )
 from quchip.control.drive import (
     BaseDrive,
@@ -1297,7 +1297,7 @@ class QuantumSequence:
             Automatically sampled interval from zero, in ns.
         """
         self._validate_axes(axes)
-        shape, expanded = _expand_axis_overrides(axes)
+        shape, expanded = expand_axis_overrides(axes)
         params_store = np.empty(shape if shape else (), dtype=object)
 
         parameter_axes = any(
@@ -1396,7 +1396,7 @@ class QuantumSequence:
                 problems=tuple(assign_point_noise(problems, split_keys=True)),
                 params=params_store,
                 shape=shape,
-                axes=tuple(_axis_metadata(axis) for axis in axes),
+                axes=tuple(axis_metadata(axis) for axis in axes),
             )
 
         template = compile_hamiltonian_template(
@@ -1435,7 +1435,7 @@ class QuantumSequence:
             problems=tuple(assign_point_noise(list(batch.problems), split_keys=True)),
             params=params_store,
             shape=shape,
-            axes=tuple(_axis_metadata(axis) for axis in axes),
+            axes=tuple(axis_metadata(axis) for axis in axes),
         )
     def _auto_frames_differ(
         self, expanded: Any, tlist: Any, approximation: Approximation | None, *, planned: bool = False
