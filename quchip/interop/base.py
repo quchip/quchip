@@ -238,4 +238,3 @@ def export_object(device: Any, library: str, **opts: Any) -> Any:
         f"No ModelMapping registered to export {type(device).__qualname__!r} to library {library!r}. "
         f"Exportable types for {library!r}: {exportable}"
     )
-
