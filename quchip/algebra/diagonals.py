@@ -1,0 +1,258 @@
+"""The diagonal layout: a square matrix with traced values as concrete offsets and traced diagonals.
+
+Each rule computes the offsets and the support of its result on the host, from
+the offsets, the support and the dimensions of its operands. No rule reads a
+value to decide the structure, so one trace serves every value, and ``jit``,
+``grad`` and ``vmap`` see fixed shapes.
+"""
+
+from __future__ import annotations
+
+from math import prod
+from typing import Any, Sequence
+
+import jax.numpy as jnp
+import numpy as np
+
+__all__ = [
+    "Diagonals",
+    "apply",
+    "combination",
+    "dagger",
+    "embedded",
+    "from_dense",
+    "from_entries",
+    "inside",
+    "kron",
+    "matmul",
+    "scaled",
+    "sum_rows",
+    "to_dense",
+    "trace",
+]
+
+
+class Diagonals:
+    """A square matrix as its stored diagonals.
+
+    ``values[r, j]`` is the entry at row ``j - offsets[r]`` and column ``j``. It
+    is zero where that row lies outside the matrix. ``offsets`` is ascending.
+    ``support`` marks the stored positions that are entries of the operator,
+    and None marks every position inside the matrix. A position of the support
+    stays an entry when its traced value is zero.
+    """
+
+    __slots__ = ("offsets", "values", "support")
+
+    def __init__(self, offsets: Sequence[int], values: Any, support: np.ndarray | None = None) -> None:
+        self.offsets = tuple(int(offset) for offset in offsets)
+        self.values = values
+        self.support = support
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        """Shape of the matrix."""
+        size = int(self.values.shape[-1])
+        return (size, size)
+
+
+def inside(offsets: Sequence[int], size: int) -> np.ndarray:
+    """Return the stored positions of each diagonal that lie inside a matrix of ``size`` rows."""
+    rows = np.arange(size) - np.asarray(offsets, dtype=np.int64).reshape(-1, 1)
+    return (rows >= 0) & (rows < size)
+
+
+def _support(matrix: Diagonals) -> np.ndarray:
+    return inside(matrix.offsets, matrix.shape[0]) if matrix.support is None else matrix.support
+
+
+def sum_rows(rows: np.ndarray, values: Any, count: int) -> Any:
+    """Add ``values`` into ``count`` complex rows at host indices ``rows``, where distinct rows need no scatter."""
+    values = jnp.asarray(values, dtype=jnp.complex128)
+    if np.unique(rows).size < rows.size:
+        return jnp.zeros((count, values.shape[-1]), dtype=jnp.complex128).at[rows].add(values)
+    order = np.argsort(rows)
+    if rows.size == count and np.array_equal(rows[order], np.arange(count)):
+        return values if np.array_equal(order, np.arange(count)) else values[order]
+    return jnp.zeros((count, values.shape[-1]), dtype=jnp.complex128).at[rows].set(values)
+
+
+def _merged_support(rows: np.ndarray, support: np.ndarray, count: int) -> np.ndarray:
+    merged = np.zeros((count, support.shape[-1]), dtype=bool)
+    np.logical_or.at(merged, rows, support)
+    return merged
+
+
+def from_entries(rows: Any, columns: Any, values: Any, size: int) -> Diagonals:
+    """Build the layout from the entries of a matrix of ``size`` rows. Repeated entries add.
+
+    The entries are the support, so an entry stays one when its value is zero.
+    """
+    rows, columns = np.asarray(rows, dtype=np.int64), np.asarray(columns, dtype=np.int64)
+    offsets, diagonal = np.unique(columns - rows, return_inverse=True)
+    index = (diagonal.reshape(-1), columns)
+    support = np.zeros((offsets.size, size), dtype=bool)
+    support[index] = True
+    if isinstance(values, np.ndarray):
+        stored: Any = np.zeros(support.shape, dtype=complex)
+        np.add.at(stored, index, values)
+    else:
+        stored = jnp.zeros(support.shape, dtype=jnp.complex128).at[index].add(values)
+    return Diagonals(offsets, stored, support)
+
+
+def from_dense(matrix: Any) -> Diagonals:
+    """Build the layout of a traced dense matrix, which has no structure: every diagonal, and every position."""
+    size = int(matrix.shape[-1])
+    offsets = np.arange(1 - size, size)
+    rows = np.arange(size) - offsets[:, None]
+    # A row outside the matrix reads the fill value.
+    rows = np.where((rows >= 0) & (rows < size), rows, size)
+    return Diagonals(offsets, matrix.at[rows, np.arange(size)].get(mode="fill", fill_value=0))
+
+
+def to_dense(matrix: Diagonals) -> Any:
+    """Return the dense matrix."""
+    size = matrix.shape[0]
+    columns = np.broadcast_to(np.arange(size), (len(matrix.offsets), size))
+    rows = np.clip(columns - np.asarray(matrix.offsets, dtype=np.int64).reshape(-1, 1), 0, size - 1)
+    # A position outside the matrix holds zero, so it adds nothing to the row that it is clipped to.
+    return jnp.zeros((size, size), dtype=jnp.complex128).at[rows, columns].add(matrix.values)
+
+
+def trace(matrix: Diagonals) -> Any:
+    """Return the trace."""
+    if 0 not in matrix.offsets:
+        return 0j
+    return jnp.sum(matrix.values[matrix.offsets.index(0)])
+
+
+def scaled(matrix: Diagonals, factor: Any, *, divide: bool = False) -> Diagonals:
+    """Return the matrix times a scalar, or divided by it."""
+    return Diagonals(matrix.offsets, matrix.values / factor if divide else matrix.values * factor, matrix.support)
+
+
+def dagger(matrix: Diagonals) -> Diagonals:
+    """Return the Hermitian conjugate."""
+    size, count = matrix.shape[0], len(matrix.offsets)
+    offsets = [-offset for offset in reversed(matrix.offsets)]
+    source = np.arange(count - 1, -1, -1)[:, None]
+    columns = np.arange(size) - np.asarray(offsets, dtype=np.int64).reshape(-1, 1)
+    inside = (columns >= 0) & (columns < size)
+    values = jnp.conj(matrix.values.at[source, np.where(inside, columns, size)].get(mode="fill", fill_value=0))
+    support = None if matrix.support is None else inside & matrix.support[source, np.clip(columns, 0, size - 1)]
+    return Diagonals(offsets, values, support)
+
+
+def combination(terms: Sequence[tuple[Any, Diagonals]]) -> Diagonals:
+    """Return the sum of scalar multiples of matrices of one size, on the union of their offsets.
+
+    A coefficient of exactly 1 adds its matrix unscaled.
+    """
+    offsets = sorted({offset for _, matrix in terms for offset in matrix.offsets})
+    row = {offset: index for index, offset in enumerate(offsets)}
+    rows = np.asarray([row[offset] for _, matrix in terms for offset in matrix.offsets], dtype=np.intp)
+    parts = [matrix.values if _is_one(coefficient) else coefficient * matrix.values for coefficient, matrix in terms]
+    values = sum_rows(rows, parts[0] if len(parts) == 1 else jnp.concatenate(parts), len(offsets))
+    if all(matrix.support is None for _, matrix in terms):
+        return Diagonals(offsets, values)
+    support = _merged_support(rows, np.concatenate([_support(matrix) for _, matrix in terms]), len(offsets))
+    return Diagonals(offsets, values, support)
+
+
+def _is_one(coefficient: Any) -> bool:
+    return isinstance(coefficient, (int, float, complex)) and not isinstance(coefficient, bool) and coefficient == 1
+
+
+def kron(left: Diagonals, right: Diagonals) -> Diagonals:
+    """Return the Kronecker product. Diagonals of one offset add, and their supports are disjoint."""
+    size = right.shape[0]
+    candidates = (np.asarray(left.offsets, dtype=np.int64)[:, None] * size
+                  + np.asarray(right.offsets, dtype=np.int64)).reshape(-1)
+    offsets, rows = np.unique(candidates, return_inverse=True)
+    rows = rows.reshape(-1)
+    values = sum_rows(rows, jnp.kron(left.values, right.values), offsets.size)
+    if left.support is None and right.support is None:
+        return Diagonals(offsets, values)
+    return Diagonals(offsets, values, _merged_support(rows, np.kron(_support(left), _support(right)), offsets.size))
+
+
+def matmul(left: Diagonals, right: Diagonals) -> Diagonals:
+    """Return the matrix product.
+
+    Column ``j`` of the diagonal ``a + b`` of the product gathers
+    ``left[a][j - b] * right[b][j]`` for every pair of offsets, and a position
+    outside the matrix gives zero.
+    """
+    size = left.shape[0]
+    pairs = [(row, column, a + b) for row, a in enumerate(left.offsets)
+             for column, b in enumerate(right.offsets) if abs(a + b) < size]
+    if not pairs:
+        return Diagonals((), jnp.zeros((0, size), dtype=jnp.complex128), np.zeros((0, size), dtype=bool))
+    left_rows, right_rows, candidates = (np.asarray(part) for part in zip(*pairs))
+    offsets, rows = np.unique(candidates, return_inverse=True)
+    rows = rows.reshape(-1)
+    shifted = np.arange(size) - np.asarray(right.offsets, dtype=np.int64)[right_rows][:, None]
+    inside = (shifted >= 0) & (shifted < size)
+    shifted = np.clip(shifted, 0, size - 1)
+    products = jnp.where(inside, left.values[left_rows[:, None], shifted] * right.values[right_rows], 0.0)
+    values = jnp.zeros((offsets.size, size), dtype=jnp.complex128).at[rows].add(products)
+    if left.support is None and right.support is None:
+        return Diagonals(offsets, values)
+    entries = inside & _support(left)[left_rows[:, None], shifted] & _support(right)[right_rows]
+    return Diagonals(offsets, values, _merged_support(rows, entries, offsets.size))
+
+
+def embedded(matrix: Diagonals, subsystems: Sequence[int], dims: Sequence[int]) -> Diagonals:
+    """Return an operator on ``subsystems``, in their tensor order, as an operator on the space of ``dims``.
+
+    The operator acts as the identity on every other subsystem. An entry
+    changes the level of each subsystem that it acts on, and its offset in the
+    full space is the sum of those changes times the strides of the
+    subsystems. So one local offset can map to several offsets: on the first
+    and the last subsystem of ``(2, 3, 2)``, the local offset +1 holds the
+    changes (0, +1) and (+1, -1), which are the offsets +1 and +5.
+    """
+    dims = tuple(int(dim) for dim in dims)
+    subsystems = tuple(subsystems)
+    size, local_dims = prod(dims), tuple(dims[index] for index in subsystems)
+    strides = np.asarray([prod(dims[index + 1:]) for index in subsystems], dtype=np.int64)
+    local_offsets = np.asarray(matrix.offsets, dtype=np.int64)
+    if not local_offsets.size:
+        return Diagonals((), jnp.zeros((0, size), dtype=jnp.complex128), np.zeros((0, size), dtype=bool))
+    # The offsets of the full space, from the level changes of every entry of the local support.
+    diagonal, local_column = np.nonzero(_support(matrix))
+    local_row = local_column - local_offsets[diagonal]
+    changes = (np.stack(np.unravel_index(local_column, local_dims))
+               - np.stack(np.unravel_index(local_row, local_dims)))
+    offsets = np.unique(strides @ changes)
+    # Each position of the full space reads the local entry between the levels of its row and its column.
+    columns = np.arange(size)
+    rows = columns - offsets[:, None]
+    inside = (rows >= 0) & (rows < size)
+    column_levels = np.unravel_index(columns, dims)
+    row_levels = np.unravel_index(np.clip(rows, 0, size - 1), dims)
+    for index in range(len(dims)):
+        if index not in subsystems:
+            inside &= row_levels[index] == column_levels[index]
+    local_column = np.ravel_multi_index([column_levels[index] for index in subsystems], local_dims)
+    local_row = np.ravel_multi_index([row_levels[index] for index in subsystems], local_dims)
+    source = np.searchsorted(local_offsets, local_column - local_row)
+    source = np.minimum(source, local_offsets.size - 1)
+    inside &= local_offsets[source] == local_column - local_row
+    local_column = np.broadcast_to(local_column, inside.shape)
+    support = inside & _support(matrix)[source, local_column]
+    values = matrix.values.at[np.where(support, source, local_offsets.size), local_column].get(
+        mode="fill", fill_value=0)
+    return Diagonals(offsets, values, support)
+
+
+def apply(matrix: Diagonals, columns: Any) -> Any:
+    """Return the product of the matrix and a dense array of column vectors, without the dense matrix."""
+    size = matrix.shape[0]
+    source = np.arange(size) + np.asarray(matrix.offsets, dtype=np.int64).reshape(-1, 1)
+    source = np.where((source >= 0) & (source < size), source, size)
+    diagonal = np.arange(len(matrix.offsets))[:, None]
+    weights = matrix.values.at[diagonal, source].get(mode="fill", fill_value=0)
+    picked = jnp.asarray(columns).at[source].get(mode="fill", fill_value=0)
+    return jnp.einsum("rn,rnm->nm", weights, picked)

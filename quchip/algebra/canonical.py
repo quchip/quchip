@@ -21,6 +21,10 @@ class CanonicalOperator:
     nonzero value array paired with ``indices``/``indptr``. For ``dia``, it is
     a 2D ``(n_diags, n_cols)`` array paired with ``offsets``. ``dims`` must
     multiply to ``shape[0]`` and ``subsystem_labels`` names each subsystem.
+
+    ``support`` belongs to ``dia`` with traced values. It is a concrete boolean
+    array of the shape of ``values`` that marks the stored positions which are
+    entries of the operator. None marks every position inside the matrix.
     """
 
     layout: CanonicalLayout
@@ -32,6 +36,7 @@ class CanonicalOperator:
     indptr: Any | None = None
     offsets: Any | None = None
     tag: str | None = None
+    support: Any | None = None
 
     def __post_init__(self) -> None:
         if self.shape[0] != self.shape[1]:
@@ -46,6 +51,8 @@ class CanonicalOperator:
                 f"subsystem_labels length {len(self.subsystem_labels)} does not match dims length {len(self.dims)}"
             )
         self._validate_payload()
+        if self.support is not None and (self.layout != "dia" or self.support.shape != self.values.shape):
+            raise ValueError("support belongs to a dia CanonicalOperator and has the shape of its values")
         for name in ("values", "indices", "indptr", "offsets"):
             object.__setattr__(self, name, capture_solve_input(getattr(self, name)))
 
@@ -146,6 +153,7 @@ class CanonicalOperator:
         dims: tuple[int, ...],
         subsystem_labels: tuple[str, ...],
         tag: str | None = None,
+        support: Any | None = None,
     ) -> "CanonicalOperator":
         """Build a DIA canonical operator."""
         return cls(
@@ -156,6 +164,7 @@ class CanonicalOperator:
             dims=dims,
             subsystem_labels=subsystem_labels,
             tag=tag,
+            support=support,
         )
 
     def with_metadata(
