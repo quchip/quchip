@@ -1208,10 +1208,15 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             conserving=sectors is not None,
         )
     else:
+        # The step's channels cross every earlier map, so their level changes
+        # hold only when each of those maps declares that it conserves them.
+        lineage_conserves = sectors is not None and all(
+            t.excitation_changes is not None for t in chip.effective_terms if t.projection is not None
+        )
         terms = EffectiveTerms(tuple(numeric_survivors), tuple(numeric_final.authored_dims), correction,
                                tuple(inherited_channels), label=_unique_label(f"retained_{mode_label}", taken),
                                projection=projection, notes=(*inherited_notes(numeric), *notes),
-                               excitation_changes=None if sectors is None else channel_changes,
+                               excitation_changes=channel_changes if lineage_conserves else None,
                                omitted_responses=channel_responses)
         effective_terms = (terms,)
     final = rebuild_chip(chip, devices=reduced_devices, couplings=kept_couplings,

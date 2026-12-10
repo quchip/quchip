@@ -403,6 +403,11 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- A global `eliminate()` (`local=False`) after an earlier map that declares
+  no excitation changes, such as a user `OperatorProjection`, no longer
+  declares the level changes of its retained channels. The reduced chip now
+  raises the frame error of its source chip, where it ran two bands with
+  different phases as one static operator.
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any
