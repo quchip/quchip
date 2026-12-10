@@ -152,12 +152,15 @@ def default_backend_if_installed() -> Backend | None:
     return qutip_if_installed() if _default_backend is None else _default_backend
 
 
+def qutip_installed() -> bool:
+    """Return if QuTiP is installed, without loading it."""
+    # A missing library is found without a new import attempt on every call.
+    return sys.modules.get("qutip") is not None or importlib.util.find_spec("qutip") is not None
+
+
 def qutip_if_installed() -> Backend | None:
     """Return the shared :class:`QuTiPBackend`, or None on an install without QuTiP."""
-    # A missing library is found without a new import attempt on every call.
-    if sys.modules.get("qutip") is None and importlib.util.find_spec("qutip") is None:
-        return None
-    return coerce_backend("qutip")
+    return coerce_backend("qutip") if qutip_installed() else None
 
 
 def selected_default_backend() -> Backend | None:

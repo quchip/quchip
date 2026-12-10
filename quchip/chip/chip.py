@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, ove
 import numpy as np
 from jax.core import Tracer
 
-from quchip.algebra import Operator, State, algebra_context, scoped_algebra
+from quchip.algebra import Operator, State, active_algebra, algebra_context, scoped_algebra
 from quchip.algebra.array import ArrayAlgebra
 from quchip.algebra.context import kernel_scope
 from quchip.approximations import Approximation, RWA, require_approximation
@@ -218,7 +218,7 @@ def unselected_solver() -> "OperatorAlgebra":
     """Return the algebra of a result whose call selected no backend: QuTiP, or the array kernel without QuTiP.
 
     A result that builds its kets or operators later keeps the selection of
-    its call. Unlike :func:`default_solver`, this function does not read a
+    its call. Unlike :attr:`Chip.backend`, this function does not read a
     default that ``set_default_backend()`` selected after that call.
     """
     from quchip.algebra.array import array_kernel
@@ -249,30 +249,14 @@ def result_algebra(chip: "Chip") -> "OperatorAlgebra | None":
     return selected_default_backend() if chip._backend is None else chip._backend
 
 
-def default_solver_name() -> str:
-    """Return the class name of what :func:`default_solver` returns, without loading a solver library."""
-    import importlib.util
-    import sys
-
-    from quchip.backend import selected_default_backend
+def _default_solver_name() -> str:
+    """Return the class name of the default backend of :attr:`Chip.backend`, without loading a solver library."""
+    from quchip.backend import qutip_installed, selected_default_backend
 
     selected = selected_default_backend()
     if selected is not None:
         return type(selected).__name__
-    installed = sys.modules.get("qutip") is not None or importlib.util.find_spec("qutip") is not None
-    return "QuTiPBackend" if installed else "ArrayAlgebra"
-
-
-def default_solver() -> "OperatorAlgebra":
-    """Return the algebra of a call for which :func:`selected_algebra` returns None.
-
-    It is the QuTiP backend, or the array kernel on an install without QuTiP.
-    """
-    from quchip.algebra.array import array_kernel
-    from quchip.backend import default_backend_if_installed
-
-    backend = default_backend_if_installed()
-    return array_kernel() if backend is None else backend
+    return "QuTiPBackend" if qutip_installed() else "ArrayAlgebra"
 
 
 def solver_backend(chip: "Chip") -> "Backend":
@@ -982,7 +966,7 @@ class Chip:
         # `quchip.algebra.algebra_context` sets the scope of the per-call
         # backend override. The chip's own calls open it with the array kernel.
         selected = selected_algebra(self)
-        return default_solver() if selected is None else selected
+        return active_algebra() if selected is None else selected
 
     @property
     def frame(self) -> FrameSpec | None:
@@ -1818,7 +1802,7 @@ class Chip:
                 "frame": self._frame_spec,
                 "approximation": type(self._approximation).__name__,
                 "space": self._space,
-                "backend": default_solver_name() if selected is None else type(selected).__name__,
+                "backend": _default_solver_name() if selected is None else type(selected).__name__,
             }
         )
 

@@ -720,6 +720,7 @@ def fit_a_dress(
     jacobian: Any = "2-point"
     # A chip whose backend is on JAX takes JAX derivatives. Any other chip takes finite differences.
     selected = selected_algebra(chip)
+    # Unlike takes_jax_numbers, this test also counts the array kernel of a kernel scope.
     if selected is not None and selected.array_module is jnp:
         structure = _FitStructure(chip)
         specs = tuple(TargetSpec(spec.kind, spec.label, 0.0) for spec in target_specs)
