@@ -133,9 +133,10 @@ def _estimate_bare_g(
     obs_lo, obs_hi = obs_at_strength(lo), obs_at_strength(hi)
     if min(obs_lo, obs_hi) <= target_val <= max(obs_lo, obs_hi):
         return brentq(residual, lo, hi)
-    steps = math.ceil(math.log10(hi / lo)) if 0.0 < lo < hi else 1
+    # A logarithmic grid needs positive bounds. Without them only the two ends are tried.
+    grid = np.geomspace(lo, hi, math.ceil(math.log10(hi / lo)) + 1)[1:-1] if 0.0 < lo < hi else ()
     left, residual_left = lo, obs_lo - target_val
-    for right in np.geomspace(lo, hi, steps + 1)[1:-1]:
+    for right in grid:
         residual_right = residual(float(right))
         if residual_left * residual_right <= 0.0:
             return brentq(residual, left, float(right))

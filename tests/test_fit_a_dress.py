@@ -291,6 +291,15 @@ def test_estimate_bare_g_raises_the_bracket_message_when_no_strength_reaches_the
     )
 
 
+@pytest.mark.unit
+def test_estimate_bare_g_raises_the_bracket_message_for_a_zero_lower_bound() -> None:
+    """With a lower bound of zero, a target that the two ends do not bracket raises the bracket message."""
+    chip, coupling = _negative_zz_pair(5.4)
+
+    with pytest.raises(ValueError, match="^Cannot seed a bare coupling strength for 'q1-q2'"):
+        _estimate_bare_g(chip, coupling, TargetSpec("cross_kerr", coupling.label, -0.5, "explicit"), (0.0, 0.25))
+
+
 def test_dressed_target_compilation_never_evaluates_the_desired_chip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
