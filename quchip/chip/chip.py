@@ -188,18 +188,6 @@ def _require_unique_drive_labels(lines: Any) -> None:
         raise ValueError(f"Drive labels must be unique; {duplicates} repeat.")
 
 
-def solver_backend(chip: "Chip") -> "Backend":
-    """Return the solver backend of *chip*, as :attr:`Chip.backend` documents it."""
-    from quchip.backend import get_default_backend
-    from quchip.backend.protocol import Backend
-
-    override = scoped_algebra()
-    if isinstance(override, Backend):
-        return override
-    # A scope of the array kernel selects no solver.
-    return get_default_backend() if chip._backend is None else chip._backend
-
-
 def selects_jax_solver(chip: "Chip") -> bool:
     """Return if the call, the chip or ``set_default_backend()`` selects a solver on JAX, and load no solver."""
     import jax.numpy as jnp
@@ -843,7 +831,7 @@ class Chip:
         return self._coupling_map[label]
 
     @property
-    def backend(self) -> OperatorAlgebra:
+    def backend(self) -> Backend:
         """Solver backend of the chip: per-call override, then chip-specific backend, then process default.
 
         The per-call override is the ``backend=`` argument of
@@ -865,8 +853,15 @@ class Chip:
             The solver library is not installed. The message gives the
             install line of the ``dynamics`` extra.
         """
+        from quchip.backend import get_default_backend
+        from quchip.backend.protocol import Backend
+
         # `quchip.algebra.algebra_context` sets the scope of the per-call backend override.
-        return solver_backend(self)
+        override = scoped_algebra()
+        if isinstance(override, Backend):
+            return override
+        # A scope of the array kernel selects no solver.
+        return get_default_backend() if self._backend is None else self._backend
 
     @property
     def frame(self) -> FrameSpec | None:
