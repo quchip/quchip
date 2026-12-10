@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import warnings
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -15,6 +16,7 @@ from quchip.utils.warning_categories import AccuracyWarning, AutoChoiceWarning
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
+    from quchip.control.sequence import QuantumSequence
 
 
 def _charge_line(chip: "Chip", device: str, line: Any) -> str:
@@ -121,8 +123,9 @@ def drag_sx(
     else:
         ideal = np.cos(angle / 2) * np.eye(2) - 1j * np.sin(angle / 2) * np.array([[0, 1], [1, 0]])
     gate = NativeGate(name, (label,), sequence, knobs=knobs, ideal=ideal, free_z=(label,))
-    gate._declare = lambda changed: drag_sx(changed, label, line=line_label, duration=duration, sigmas=sigmas,
-                                             name=name, angle=angle, detuning=detuning)
+    # A partial of a module-level function, so that pickle can save the gate.
+    gate._declare = functools.partial(drag_sx, qubit=label, line=line_label, duration=duration, sigmas=sigmas,
+                                      name=name, angle=angle, detuning=detuning)
     return gate
 
 
@@ -561,31 +564,14 @@ def cross_resonance(
                                                "cancel_phase": float(np.angle(cancellation))},
                                               f"rotary {turns:.2f} turns {'along' if sign > 0 else 'against'} ZX",
                                               screen=True))
-    frequency = chip.freq(target_label)
-
-    def tones(sequence: QuantumSequence, sign: float) -> tuple[Any, Any]:
-        offset = 0.0 if sign > 0 else np.pi
-        cr = sequence.schedule(cr_line, envelope=shape.with_params({"amplitude": cr_amplitude}), freq=frequency,
-                               frame=target_label, phase=cr_phase + offset)
-        cancellation = None
-        if cancel:
-            assert target_line is not None
-            cancellation = sequence.schedule(
-                target_line, envelope=shape.with_params({"amplitude": cancel_amplitude}), freq=frequency,
-                frame=target_label, phase=cancel_phase + offset)
-        return cr, cancellation
-
-    def knobs_for(pairs: list[tuple[Any, Any]]) -> dict[str, Knob]:
-        knobs = {
-            "cr_amplitude": Knob([((cr, "amplitude"), 1.0) for cr, _ in pairs]),
-            "cr_phase": Knob([((cr, "phase"), 1.0) for cr, _ in pairs]),
-        }
-        if cancel:
-            knobs["cancel_amplitude"] = Knob([((c, "amplitude"), 1.0) for _, c in pairs], scale=max(
-                cancel_amplitude, 1e-3 * cr_amplitude), bounds=None if upper is None else (0.0, upper))
-            knobs["cancel_phase"] = Knob([((c, "phase"), 1.0) for _, c in pairs])
-        return knobs
-
+    # The tones, the knobs, the echo and the declaration on a changed chip are partials of module-level
+    # functions, so that pickle can save the gate.
+    cancel_tone = (cancel_amplitude, cancel_phase) if cancel else None
+    tones = functools.partial(_cr_tones, cr_line=cr_line, cancel_line=target_line, shape=shape,
+                              frequency=chip.freq(target_label), frame=target_label, cr=(cr_amplitude, cr_phase),
+                              cancellation=cancel_tone)
+    scale = max(cancel_amplitude, 1e-3 * cr_amplitude) if cancel else None
+    knobs_for = functools.partial(_cr_knobs, cancel_scale=scale, upper=upper)
     qubits = (control_label, target_label)
     if not echo:
         sequence = QuantumSequence(chip)
@@ -593,44 +579,90 @@ def cross_resonance(
         sequence.barrier(control_label, target_label)
         gate = NativeGate(name, qubits, sequence, knobs=knobs_for([pair]), ideal="ZX90", free_z=qubits)
     else:
-        def build(gateset: Any) -> tuple[QuantumSequence, dict[str, Knob]]:
-            sequence = QuantumSequence(chip)
-            plus = tones(sequence, +1.0)
-            sequence.extend(gateset.schedule([("X", control_label)]))
-            sequence.barrier(control_label, target_label)
-            minus = tones(sequence, -1.0)
-            sequence.extend(gateset.schedule([("X", control_label)]))
-            sequence.barrier(control_label, target_label)
-            return sequence, knobs_for([plus, minus])
-
+        build = functools.partial(_echoed_cr, chip=chip, control=control_label, target=target_label, tones=tones,
+                                  knobs_for=knobs_for)
         gate = NativeGate.composite(name, qubits, build, ideal="ZX90", free_z=qubits, seeds=seeds)
-    def declare(changed: "Chip") -> NativeGate:
-        # The gate keeps its duration when the chip changes in place, so a sweep keeps one gate length.
-        try:
-            native = cross_resonance(changed, control_label, target_label, duration=duration, line=cr_line,
-                                     cancel=cancel, cancel_line=target_line, echo=echo, edge=edge_request,
-                                     sigmas=sigmas, rotary=rotary, name=name)
-        except ValueError as error:
-            if duration_request is None:
-                error.add_note(f"{name} on {control_label}->{target_label} keeps the {duration:g} ns that "
-                               "cross_resonance chose for the chip before the change.")
-            raise
-        if duration_request is None:
-            # Each later change keeps this duration too, and compares it with the choice for that chip.
-            native._declare = declare
-            try:
-                now = _cr_plan(changed, control_label, target_label, cr_line, target_line, echo=echo,
-                               edge=edge_request, sigmas=sigmas, duration=None)
-            except ValueError:
-                # The choice refuses the changed chip, and the kept duration built with an AccuracyWarning.
-                return native
-            if now.duration != duration:
-                category = AccuracyWarning if now.duration > duration else AutoChoiceWarning
-                warnings.warn(f"{name} on {control_label}->{target_label} keeps duration={duration!r} after the "
-                              f"chip change. For the changed chip, cross_resonance would choose "
-                              f"{now.duration!r}, set by {now.reason}. Build the gate set again to use it.",
-                              category, stacklevel=user_stacklevel())
-        return native
-
-    gate._declare = declare
+    gate._declare = functools.partial(
+        _declare_cr, control=control_label, target=target_label, duration=duration, line=cr_line, cancel=cancel,
+        cancel_line=target_line, echo=echo, edge=edge_request, sigmas=sigmas, rotary=rotary, name=name,
+        duration_request=duration_request)
     return gate
+
+
+def _cr_tones(sequence: "QuantumSequence", sign: float, *, cr_line: str, cancel_line: str | None, shape: Any,
+              frequency: Any, frame: str, cr: tuple[float, float],
+              cancellation: tuple[float, float] | None) -> tuple[Any, Any]:
+    """Schedule the CR tone and the cancellation tone, each given as (amplitude, phase), turned by π for sign -1."""
+    offset = 0.0 if sign > 0 else np.pi
+    cr_pulse = sequence.schedule(cr_line, envelope=shape.with_params({"amplitude": cr[0]}), freq=frequency,
+                                 frame=frame, phase=cr[1] + offset)
+    cancel_pulse = None
+    if cancellation is not None:
+        assert cancel_line is not None
+        cancel_pulse = sequence.schedule(
+            cancel_line, envelope=shape.with_params({"amplitude": cancellation[0]}), freq=frequency,
+            frame=frame, phase=cancellation[1] + offset)
+    return cr_pulse, cancel_pulse
+
+
+def _cr_knobs(pairs: list[tuple[Any, Any]], *, cancel_scale: float | None, upper: float | None) -> dict[str, Knob]:
+    """Return the CR knobs on the tones of each half, with the cancellation knobs when a scale is given."""
+    knobs = {
+        "cr_amplitude": Knob([((cr, "amplitude"), 1.0) for cr, _ in pairs]),
+        "cr_phase": Knob([((cr, "phase"), 1.0) for cr, _ in pairs]),
+    }
+    if cancel_scale is not None:
+        knobs["cancel_amplitude"] = Knob([((c, "amplitude"), 1.0) for _, c in pairs], scale=cancel_scale,
+                                         bounds=None if upper is None else (0.0, upper))
+        knobs["cancel_phase"] = Knob([((c, "phase"), 1.0) for _, c in pairs])
+    return knobs
+
+
+def _echoed_cr(gateset: Any, *, chip: "Chip", control: str, target: str, tones: Any,
+               knobs_for: Any) -> tuple["QuantumSequence", dict[str, Knob]]:
+    """Return the echoed CR sequence, with an X on the control after each half, and its knobs."""
+    from quchip.control.sequence import QuantumSequence
+
+    sequence = QuantumSequence(chip)
+    plus = tones(sequence, +1.0)
+    sequence.extend(gateset.schedule([("X", control)]))
+    sequence.barrier(control, target)
+    minus = tones(sequence, -1.0)
+    sequence.extend(gateset.schedule([("X", control)]))
+    sequence.barrier(control, target)
+    return sequence, knobs_for([plus, minus])
+
+
+def _declare_cr(changed: "Chip", *, control: str, target: str, duration: float, line: str, cancel: bool,
+                cancel_line: str | None, echo: bool, edge: float | None, sigmas: float, rotary: bool, name: str,
+                duration_request: float | None) -> NativeGate:
+    """Return the CR native declared again on a changed chip, with the duration of the gate before the change."""
+    # The gate keeps its duration when the chip changes in place, so a sweep keeps one gate length.
+    try:
+        native = cross_resonance(changed, control, target, duration=duration, line=line, cancel=cancel,
+                                 cancel_line=cancel_line, echo=echo, edge=edge, sigmas=sigmas, rotary=rotary,
+                                 name=name)
+    except ValueError as error:
+        if duration_request is None:
+            error.add_note(f"{name} on {control}->{target} keeps the {duration:g} ns that "
+                           "cross_resonance chose for the chip before the change.")
+        raise
+    if duration_request is None:
+        # Each later change keeps this duration too, and compares it with the choice for that chip.
+        native._declare = functools.partial(
+            _declare_cr, control=control, target=target, duration=duration, line=line, cancel=cancel,
+            cancel_line=cancel_line, echo=echo, edge=edge, sigmas=sigmas, rotary=rotary, name=name,
+            duration_request=None)
+        try:
+            now = _cr_plan(changed, control, target, line, cancel_line, echo=echo, edge=edge, sigmas=sigmas,
+                           duration=None)
+        except ValueError:
+            # The choice refuses the changed chip, and the kept duration built with an AccuracyWarning.
+            return native
+        if now.duration != duration:
+            category = AccuracyWarning if now.duration > duration else AutoChoiceWarning
+            warnings.warn(f"{name} on {control}->{target} keeps duration={duration!r} after the "
+                          f"chip change. For the changed chip, cross_resonance would choose "
+                          f"{now.duration!r}, set by {now.reason}. Build the gate set again to use it.",
+                          category, stacklevel=user_stacklevel())
+    return native

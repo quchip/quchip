@@ -781,6 +781,20 @@ def test_chip_calibrate_keeps_the_standard_gate_set_and_calibrates_it_again():
     assert chip.pulse_gateset is single and single.qubits == ("q0",)
 
 
+@pytest.mark.e2e
+def test_a_calibrated_gate_set_runs_a_circuit_after_pickle():
+    """A calibrated standard gate set goes through pickle and runs a circuit with the result of the original."""
+    chip = two_transmons()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        gateset = PulseGateSet.standard(chip, pairs=[("q1", "q0")], cr_duration=390.0)
+        gateset.calibrate(("SX", "q0"), progress=False)
+        loaded = pickle.loads(pickle.dumps(gateset))
+        circuit = [("SX", "q0"), ("CX", ("q1", "q0")), ("X", "q1")]
+        assert np.abs(loaded.run(circuit).state - gateset.run(circuit).state).max() < 1e-12
+    assert loaded.calibration("SX", "q0").knobs == gateset.calibration("SX", "q0").knobs
+
+
 def test_auto_cutoff_keeps_the_gate_and_warns():
     """With two readout resonators (225 states), the gate set picks ExcitationCutoff(3) and warns."""
     q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q0")

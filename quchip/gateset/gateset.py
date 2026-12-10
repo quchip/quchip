@@ -469,6 +469,12 @@ class PulseGateSet:
         self._checked: set[tuple[str, tuple[str, ...]]] = set()
         self._chip_paths: frozenset[str] = frozenset()
 
+    def __getstate__(self) -> dict[str, Any]:
+        """Return the state without the lab model and the free evolution, which the gate set rebuilds on demand."""
+        state = self.__dict__.copy()
+        state.update(_lab=None, _idle=None)
+        return state
+
     # ------------------------------------------------------------------ setup
 
     @property

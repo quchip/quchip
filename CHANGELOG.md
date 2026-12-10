@@ -427,6 +427,10 @@ This file records notable user-visible changes to quchip.
   at n levels and not normalized, which differs by 0.0217 at 5 levels and by
   0.235 at 2 levels for alpha = 1. Only a custom backend that inherits
   `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
+- A `PulseGateSet` with the built-in `drag_sx` and `cross_resonance`
+  natives, calibrated or not, goes through `pickle`, so a script can save a
+  calibration and load it again. Before, `pickle` refused the local functions
+  that these natives kept.
 
 #### Development
 
