@@ -20,6 +20,11 @@ This file records notable user-visible changes to quchip.
 - `quchip.chip.chip.selected_algebra()`, `selected_algebra_for()`, `unselected_solver()` and `result_algebra()` removed: `quchip.algebra.active_algebra()` is the kernel outside a solve
 - `quchip.engine.dressing.native_eigensystem()` to `quchip.engine.dressing.eigensystem_with_kets()`
 - `quchip.transformations.ReductionMap` has no `_backend` field
+- `quchip.algebra.ArrayAlgebra.overlap()` removed
+- `quchip.algebra.ArrayAlgebra.trace()` removed
+- `quchip.algebra.CanonicalOperator.basis` removed, with the `basis` argument of `CanonicalOperator()`, `from_dense()`, `from_csr()`, `from_dia()` and `with_metadata()`
+- `quchip.algebra.OperatorAlgebra.overlap()` removed, with its QuTiP and dynamiqs overrides: `numpy.vdot(backend.to_array(a), backend.to_array(b))` gives the overlap of two kets, and `result.overlap(state)` the overlap with the states of a result
+- `quchip.algebra.OperatorAlgebra.trace()` removed, with its QuTiP and dynamiqs overrides: `numpy.trace(backend.to_array(op))` gives the trace
 - `quchip.analysis.dispersive_readout` removed
 - `quchip.analysis.PortTone` to `quchip.dynamics.vna.PortTone`
 - `quchip.analysis.VNA` to `quchip.dynamics.vna.VNA`
@@ -27,18 +32,28 @@ This file records notable user-visible changes to quchip.
 - `quchip.analysis.vna._PortTransfers` to `quchip.dynamics.vna.PortTransfers`, so a resonance result that quchip 0.5 pickled does not load
 - `quchip.analyze_dispersive_readout()` and `quchip.analysis.analyze_dispersive_readout()` removed: `chip.dispersive_shift()` gives the pulls, and the VNA gives the linewidths and the conditional response
 - `quchip.analyze_static_zz()` and `quchip.analysis.analyze_static_zz()` removed: `chip.static_zz()` gives the static ZZ, and `pathways()` of an elimination result gives its virtual pathways
+- `quchip.backend.Backend.batched_mesolve()` and `quchip.backend.QuTiPBackend.batched_mesolve()` removed
+- `quchip.backend.Backend.batched_sesolve()` and `quchip.backend.QuTiPBackend.batched_sesolve()` removed
+- `quchip.backend.Backend.coerce_state()`, `quchip.backend.Backend.resolve_solver_options()` and `quchip.backend.Backend.stationary_bytes()` have no default, so a subclass of `Backend` that does not define them fails at construction
 - `quchip.backend.Backend.eigenstates()` to `quchip.backend.Backend.eigensystem_data()`
+- `quchip.backend.Backend.prepare_batch()` and `quchip.backend.Backend.solve_batch()` have no default, so a subclass of `Backend` that does not define them fails at construction
 - `quchip.backend.Backend.ptrace_over_time()` to `quchip.backend.Backend.ptrace()` on each saved state
+- `quchip.backend.Backend.sector_generator()` removed
+- `quchip.backend.Backend.sector_solve_bytes()` removed
+- `quchip.backend.Backend.sector_unique()` removed
 - `quchip.backend.compute_two_body_permutation()` removed
 - `quchip.backend.containers.EigensystemData` to `quchip.algebra.EigensystemData`
 - `quchip.backend.default_solver_steps` to `quchip.algebra.dims.default_solver_steps`
+- `quchip.backend.EagerBatch` removed
 - `quchip.backend.EigensystemData` to `quchip.algebra.EigensystemData`
 - `quchip.backend.normalize_dims_from_list` to `quchip.algebra.normalize_dims_from_list`
 - `quchip.backend.Operator` to `quchip.algebra.Operator`
+- `quchip.backend.PreparedBatch` removed: `prepare_batch()` returns a `DeferredBatch`
 - `quchip.backend.protocol.Operator` to `quchip.algebra.Operator`
 - `quchip.backend.protocol.State` to `quchip.algebra.State`
 - `quchip.backend.State` to `quchip.algebra.State`
 - `quchip.backend.validate_two_body_indices` to `quchip.algebra.validate_two_body_indices`
+- `quchip.backend.VmappedBatch` removed
 - `quchip.chip.active_patch()` to `quchip.transformations.active_patch()`
 - `quchip.chip.ActivePatchResult` to `quchip.transformations.ActivePatchResult`
 - `quchip.chip.analysis` to `quchip.analysis.chip_analysis`
@@ -74,6 +89,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.control.sequence._PulseEntry` to `quchip.control.sequence.PulseEntry`, so a sequence that quchip 0.5 pickled does not load
 - `quchip.control.sequence.QuantumSequence.flux_to()` removed: schedule the flux pulse with `schedule()` and the amplitude `target_freq - chip.freq(device)`
 - `quchip.DispersiveReadoutResult` and `quchip.analysis.DispersiveReadoutResult` removed, with `analyze_dispersive_readout()`
+- `quchip.engine.bands.decompose_two_body_canonical_bands()` removed
 - `quchip.engine.build_engine_result()` to `quchip.engine.assembly.build_engine_result()`
 - `quchip.engine.build_problem()` to `quchip.dynamics.solve.build_problem()`
 - `quchip.engine.build_steadystate_problem()` to `quchip.dynamics.solve.build_steadystate_problem()`
@@ -346,7 +362,14 @@ This file records notable user-visible changes to quchip.
 - The API reference shows what a user calls: the root names, the exports of
   the user packages, the types that they return, and the names that their
   docstrings link to. The modules and the helpers that only quchip reads have
-  no page, and `help()` still gives their docstrings.
+  no page, and `help()` still gives their docstrings. ([#262](https://github.com/quchip/quchip/pull/262))
+- `Backend` holds only what the QuTiP and dynamiqs backends use. The default
+  batch path, which solved the points of a batch one by one through
+  `batched_sesolve()` and `batched_mesolve()` with an `EagerBatch` or a
+  `VmappedBatch`, is removed, and each backend solves a batch with its own
+  `solve_batch()`. The sector solve of a steady state no longer goes through
+  the backend. A custom backend defines `prepare_batch()`, `solve_batch()`,
+  `coerce_state()`, `resolve_solver_options()` and `stationary_bytes()`.
 
 #### New features
 

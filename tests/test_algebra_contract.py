@@ -81,13 +81,13 @@ def _canonical(layout: str) -> CanonicalOperator:
     banded = np.diag(np.arange(1.0, 7.0)) + np.diag(np.arange(1.0, 5.0) * 1j, 2) + np.diag(np.arange(2.0, 5.0), -3)
     labels = ("0", "1")
     if layout == "dense":
-        return CanonicalOperator.from_dense(banded.astype(complex), dims=DIMS2, basis="fock", subsystem_labels=labels)
+        return CanonicalOperator.from_dense(banded.astype(complex), dims=DIMS2, subsystem_labels=labels)
     if layout == "csr":
         csr = sparse.csr_array(banded.astype(complex))
-        return CanonicalOperator.from_csr(csr.data, csr.indices, csr.indptr, shape=(6, 6), dims=DIMS2, basis="fock",
+        return CanonicalOperator.from_csr(csr.data, csr.indices, csr.indptr, shape=(6, 6), dims=DIMS2,
                                           subsystem_labels=labels)
     dia = sparse.dia_array(banded.astype(complex))
-    return CanonicalOperator.from_dia(dia.data, dia.offsets, shape=(6, 6), dims=DIMS2, basis="fock",
+    return CanonicalOperator.from_dia(dia.data, dia.offsets, shape=(6, 6), dims=DIMS2,
                                       subsystem_labels=labels)
 
 
@@ -150,10 +150,8 @@ WITHOUT_DYNAMIQS: dict[str, Callable[[OperatorAlgebra], Any]] = {
 # Each case returns a number, or a plain array.
 VALUE_CASES: dict[str, Callable[[OperatorAlgebra], Any]] = {
     "to_array": lambda k: k.to_array(_op(k, AB, DIMS2)),
-    "overlap": lambda k: k.overlap(_ket(k, KET6, DIMS2), _ket(k, KET6[::-1].copy(), DIMS2)),
     "norm ket": lambda k: k.norm(_ket(k, 3.0 * KET6, DIMS2)),
     "norm positive operator": lambda k: k.norm(_op(k, PSD, DIMS2)),
-    "trace": lambda k: k.trace(_op(k, AB, DIMS2)),
     "expect ket": lambda k: k.expect(_op(k, AB, DIMS2), _ket(k, KET6, DIMS2)),
     "expect density matrix": lambda k: k.expect(_op(k, AB, DIMS2), _op(k, PSD, DIMS2)),
     "eigenenergies": lambda k: k.eigenenergies(_op(k, HERMITIAN, DIMS2)),

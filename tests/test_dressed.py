@@ -227,7 +227,8 @@ class TestDressedStates:
             basis_states = [backend.basis(dev.levels, k) for dev, k in zip(chip.devices, bare_label)]
             bare_state = backend.tensor_states(*basis_states)
             for dressed_idx, estate in enumerate(result.eigenstates):
-                overlaps[(bare_label, dressed_idx)] = float(abs(backend.overlap(bare_state, estate)) ** 2)
+                overlap = np.vdot(np.asarray(backend.to_array(bare_state)), np.asarray(backend.to_array(estate)))
+                overlaps[(bare_label, dressed_idx)] = float(abs(overlap) ** 2)
 
         assigned_bare: set[tuple[int, ...]] = set()
         assigned_dressed: set[int] = set()

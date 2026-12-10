@@ -25,7 +25,7 @@ from __future__ import annotations
 import itertools
 import warnings
 from dataclasses import dataclass, field, replace
-from functools import partial, reduce
+from functools import partial
 from math import prod
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence, cast
 
@@ -83,6 +83,7 @@ from quchip.engine.reference import carrier_transfer, has_filter, time_shift
 from quchip.engine.network import cascade_supports, compiled_network, composed_slh, fed_ports, generated_hamiltonian
 from quchip.engine.basis import (
     BasisRecord,
+    product_map,
     resolve_local_basis,
 )
 from quchip.engine.solver_hints import _solver_hint_metadata, static_spectral_span
@@ -140,9 +141,7 @@ def support_semantic_transform(labels: Sequence[str], bases: Mapping[str, BasisR
     transforms = [bases[label].energy_to_solver() for label in labels]
     if all(transform is None for transform in transforms):
         return None
-    xp = concrete_array_module(transforms)
-    return reduce(xp.kron, [xp.eye(bases[label].resolved_dim, dtype=complex) if transform is None else transform
-                            for label, transform in zip(labels, transforms, strict=True)])
+    return product_map(concrete_array_module(transforms), transforms, [bases[label].resolved_dim for label in labels])
 
 
 def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
@@ -542,7 +541,7 @@ def _project_dense(
         matrix = backend.to_array(operator)
     vectors = [bases[label].vectors for label in labels]
     xp = concrete_array_module(matrix, vectors)
-    transform = xp.asarray(reduce(xp.kron, vectors))
+    transform = product_map(xp, vectors)
     return transform.conj().T @ xp.asarray(matrix) @ transform
 
 
@@ -561,14 +560,14 @@ def _build_static_h0(
 
     where ``H_bare`` is the chip-level tensored sum of device and static
     coupling contributions (ordinary GHz), and ``ω^ref_i`` is the
-    per-device frame reference. This function is one of the
-    assembly paths where the 2π boundary is crossed.
+    per-device frame reference.
     """
     bare = [resolution.embed(backend, local, (idx,)) for idx, local in enumerate(resolution.hamiltonians)]
     bare += static_couplings
     if not bare:
         raise ValueError("A chip must contain at least one device.")
-    terms = [(TWO_PI, backend.linear_combination([(1, op) for op in bare]))]
+    # The sum and each frame term take the factor on their own: one factor on their total rounds entries differently.
+    terms = [(angular(1.0), backend.linear_combination([(1, op) for op in bare]))]
     for idx, dev in enumerate(chip.devices):
         omega_ref = resolved_frame.frequencies.get(dev.label, 0.0)
         concrete_omega = maybe_concrete_scalar(omega_ref)
@@ -578,7 +577,7 @@ def _build_static_h0(
             record = resolution.bases[dev.label]
             level_operator = _resolved_frame_operator(record, backend)
             n_emb = resolution.embed(backend, level_operator, (idx,))
-        terms.append((-(TWO_PI * omega_ref), n_emb))
+        terms.append((-angular(omega_ref), n_emb))
     return backend.linear_combination(terms)
 
 
@@ -592,29 +591,22 @@ def _resolved_frame_operator(record: BasisRecord, backend: OperatorAlgebra) -> O
     )
 
 
-# -- Dynamic-term assembly helpers ---------------------------------------
-#
-# ``bands.py`` never sees ``2π``: lab-frame operators arrive here in ordinary
-# GHz. ``_apply_2pi_canonical`` crosses the ``2π`` (angular-frequency)
-# boundary for the drive terms and the components' time-dependent terms, and
-# returns them canonicalized and tagged for diagnostics. It is not the only
-# place: ``_resolve_coupling_terms`` scales the oscillating coupling bands
-# itself, and the sector and linear-response models apply the factor to their
-# own blocks.
+def angular(value: Any, backend: OperatorAlgebra | None = None) -> Any:
+    """Return a Hamiltonian, one of its blocks or its coefficient in GHz times 2π.
+
+    The engine and the dynamics give a Hamiltonian its 2π factor here and nowhere else. With ``backend``,
+    ``value`` is an operator of that algebra.
+    """
+    return TWO_PI * value if backend is None else backend.linear_combination([(TWO_PI, value)])
 
 
 def _apply_2pi_canonical(backend: OperatorAlgebra, embedded: Operator, *, dims, labels, tag: str) -> CanonicalOperator:
-    """Apply the ``2π`` boundary to an embedded lab-frame operator and canonicalize."""
-    return backend.to_canonical_operator(backend.linear_combination([(TWO_PI, embedded)])).with_metadata(
+    """Scale an embedded lab-frame operator in GHz by 2π and return it canonical and tagged."""
+    return backend.to_canonical_operator(angular(embedded, backend)).with_metadata(
         dims=dims,
         subsystem_labels=labels,
         tag=tag,
     )
-
-
-def _apply_2pi_scalar(value: Any) -> Any:
-    """Cross the Hamiltonian ordinary-to-angular frequency boundary."""
-    return TWO_PI * value
 
 
 def _collect_collapse_terms(
@@ -843,7 +835,6 @@ def _concrete_port_resolution(
     return CanonicalOperator.from_dense(
         values,
         dims=tuple(records[label].resolved_dim for label in labels),
-        basis="semantic",
         subsystem_labels=labels,
         tag=f"port:{port.label}",
     )
@@ -1397,8 +1388,8 @@ def _resolve_coupling_terms(
             if concrete_osc is not None and concrete_osc == 0.0:
                 continue
             embedded = resolution.embed(backend, band_op, support)
-            scaled = backend.linear_combination([(TWO_PI, embedded)])
-            frame_corrections.append(backend.linear_combination([(-TWO_PI, embedded)]))
+            scaled = angular(embedded, backend)
+            frame_corrections.append(backend.linear_combination([(-1, scaled)]))
             td_terms.append((scaled, ScalarModulation(signal=Carrier(freq=TWO_PI * osc_freq, sign=-1))))
 
         if filters_terms and sub_bands and not retained:
@@ -1654,7 +1645,7 @@ def drive_bands(
                 # then transform each surviving band into the retained frame.
                 matrix = backend.to_array(local_band)
                 xp = concrete_array_module(matrix, [bases[label].vectors for label in pair])
-                vectors = xp.asarray(reduce(xp.kron, [bases[label].vectors for label in pair]))
+                vectors = product_map(xp, [bases[label].vectors for label in pair])
                 matrix = vectors @ xp.asarray(matrix) @ vectors.conj().T
                 # The band changes the total energy level by the sum of its charges; declaring it keeps a
                 # conserving projection's structurally empty bands out even when the drive is traced.
@@ -1889,7 +1880,6 @@ def _compile_coherent_terms(
             raising = CanonicalOperator.from_dense(
                 xp.conj(xp.swapaxes(dense, -1, -2)),
                 dims=lowering.dims,
-                basis=lowering.basis,
                 subsystem_labels=lowering.subsystem_labels,
                 tag=f"coherent_input:{operation.exposure}:{channel.key}:Ldagger",
             )
