@@ -756,13 +756,6 @@ class EngineResult:
             )
         )
 
-    @property
-    def port_terms(self) -> tuple[CollapseTerm, ...]:
-        """Return active collapse channels that cross an accessible port boundary."""
-        if not self.dissipation:
-            return ()
-        return tuple(channel.collapse_term for channel in self.slh.external_channels)
-
     def hamiltonian(self) -> PhysicsExpr:
         """Return the exact canonical Hamiltonian as an inspectable expression.
 

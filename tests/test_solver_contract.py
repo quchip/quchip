@@ -73,8 +73,7 @@ def test_dissipation_exclusion_retains_network_hamiltonian():
     )
     assert normal.engine_result.collapse_terms
     assert closed.engine_result.collapse_terms == ()
-    assert closed.engine_result.port_terms == ()
-    assert normal.engine_result.port_terms
+    assert any(term.source == "feedline" for term in normal.engine_result.collapse_terms)
 
 
 @pytest.mark.validation
