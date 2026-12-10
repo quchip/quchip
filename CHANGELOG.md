@@ -150,6 +150,17 @@ This file records notable user-visible changes to quchip.
   `quchip.control.ops`. Their old paths in `quchip.engine.ir` still work,
   warn with a `DeprecationWarning`, and quchip 0.7.0 removes them.
   `quchip.engine` exports the same names as before. (#PR)
+- The time-domain solves moved to the new package `quchip.dynamics`. The solve
+  calls `simulate`, `build_problem`, `solve_problem`, `solve_batch`,
+  `solve_many`, `steadystate`, `steadystate_batch` and
+  `build_steadystate_problem` are in `quchip.dynamics.solve`, and the modules
+  `quchip.engine.problem`, `sampling`, `monitoring`, `truncation` and
+  `partitioned` are `quchip.dynamics.problem` and the others of the same name.
+  The root names, such as `quchip.simulate`, do not change. The solve calls
+  still load from `quchip.engine` with a `DeprecationWarning`, and quchip 0.7.0
+  removes these old paths. The other old module paths are gone, apart from
+  `quchip.engine.truncation`, which keeps the truncation plan of a saved result
+  loadable until 0.7.0. (#PR)
 
 #### New features
 
