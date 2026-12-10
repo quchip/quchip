@@ -213,8 +213,7 @@ def test_default_initial_state_omitted_traces_through_simulate() -> None:
     # its result must not be memoized, or a cached tracer would leak into the second call below.
     pytest.importorskip("dynamiqs")
     from quchip import Capacitive, Resonator
-    from quchip.engine import simulate
-
+    from quchip.dynamics.solve import simulate
     def loss(freq):
         q = DuffingTransmon(freq=freq, anharmonicity=-0.3, levels=3, label="q")
         r = Resonator(freq=7.1, levels=3, label="r")

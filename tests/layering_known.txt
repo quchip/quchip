@@ -11,17 +11,13 @@
 # The kind is module (runs at import), function (runs on a call) or typing (under
 # TYPE_CHECKING). The packages are those of the planned layout, by the table in the test.
 core-imports-extra function quchip.chip.analysis -> quchip.dynamics.problem
-core-imports-extra function quchip.engine -> quchip.backend
-core-imports-extra function quchip.engine -> quchip.dynamics.partitioned
-core-imports-extra function quchip.engine -> quchip.dynamics.problem
-core-imports-extra function quchip.engine -> quchip.engine.steady_state
-core-imports-extra function quchip.engine -> quchip.results.results
 core-imports-extra function quchip.engine.frames -> quchip.dynamics.problem
 core-imports-extra function quchip.engine.ir -> quchip.dynamics.truncation
 core-imports-extra function quchip.engine.routes -> quchip.engine.sector_stationary
 core-imports-extra function quchip.engine.states -> quchip.results._time
 core-imports-extra module quchip -> quchip.backend
 core-imports-extra module quchip -> quchip.dynamics.monitoring
+core-imports-extra module quchip -> quchip.dynamics.solve
 core-imports-extra module quchip -> quchip.dynamics.truncation
 core-imports-extra module quchip -> quchip.gateset
 core-imports-extra module quchip -> quchip.results
@@ -61,7 +57,6 @@ lower-imports-upper module quchip.control.sequence -> quchip.engine.frames
 private-name function quchip.analysis.vna -> quchip.backend._sector_stationary
 private-name function quchip.chip.transformations.eliminate_device -> quchip.chip.partition._build_component_chip
 private-name function quchip.dynamics.truncation -> quchip.results._batch
-private-name function quchip.engine -> quchip.dynamics.problem._problem_from_context
 private-name function quchip.engine.frames -> quchip.dynamics.problem._name_list
 private-name function quchip.engine.states -> quchip.results._time
 private-name module quchip.analysis.dispersive_readout -> quchip.analysis.vna._PortTransfers

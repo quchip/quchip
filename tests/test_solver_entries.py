@@ -12,7 +12,7 @@ import pytest
 
 import quchip.algebra.context as context_module
 import quchip.control.sequence as sequence_module
-import quchip.engine as engine_module
+import quchip.dynamics.solve as engine_module
 import quchip.dynamics.problem as problem_module
 import quchip.engine.steady_state as steady_module
 from quchip import VNA, ChargeDrive, Chip, Exact, PortNetwork, QuantumSequence, Resonator
@@ -133,9 +133,9 @@ def _of_sequence(method: str, backend: bool = True, **arguments: Any) -> Callabl
 
 
 CASES: dict[str, Callable[[Any], tuple]] = {
-    "quchip.engine.simulate": _engine_simulate,
-    "quchip.engine.solve_problem": _solve_problem,
-    "quchip.engine.solve_batch": _solve_batch,
+    "quchip.dynamics.solve.simulate": _engine_simulate,
+    "quchip.dynamics.solve.solve_problem": _solve_problem,
+    "quchip.dynamics.solve.solve_batch": _solve_batch,
     "quchip.engine.steady_state.build_steadystate_problem": _build_steadystate_problem,
     "quchip.engine.steady_state.steadystate": _steadystate,
     "quchip.engine.steady_state.solve_steadystate_problem": _solve_steadystate_problem,

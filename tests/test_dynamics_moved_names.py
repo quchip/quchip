@@ -5,11 +5,12 @@ import pickle
 
 import pytest
 
-from quchip.dynamics import truncation
+import quchip.engine as engine
+from quchip.dynamics import solve, truncation
 
 pytestmark = pytest.mark.unit
 
-OLD_MODULES = {"quchip.engine.truncation": truncation}
+OLD_MODULES = {"quchip.engine": solve, "quchip.engine.truncation": truncation}
 
 
 @pytest.mark.parametrize("old, name", [(old, name) for old in OLD_MODULES
@@ -21,6 +22,16 @@ def test_old_path_warns_and_returns_the_moved_object(old, name):
     with pytest.warns(DeprecationWarning, match=message):
         value = getattr(importlib.import_module(old), name)
     assert value is getattr(new, name)
+
+
+def test_star_import_of_the_engine_keeps_the_moved_names():
+    """A star import of quchip.engine still gives the solve calls, as the objects of quchip.dynamics.solve."""
+    namespace: dict = {}
+    with pytest.warns(DeprecationWarning):
+        exec("from quchip.engine import *", namespace)
+    for name in engine.__all__:
+        module = solve if name in engine._MOVED_TO_DYNAMICS else engine
+        assert namespace[name] is getattr(module, name), name
 
 
 def test_pickle_of_a_truncation_plan_that_names_the_old_path_loads(monkeypatch):

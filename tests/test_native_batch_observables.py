@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from quchip import Chip, DuffingTransmon, QuantumSequence
-from quchip.engine import solve_batch
+from quchip.dynamics.solve import solve_batch
 from quchip.engine.ir import CanonicalOperator, SolveBatch, StaticTerm
 
 

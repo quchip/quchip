@@ -124,7 +124,7 @@ from quchip.devices.spaces import ChargeSpace, CustomSpace, FockSpace, LocalSpac
 from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.devices.transmon.flux_tunable import FluxTunableTransmon
-from quchip.engine import (
+from quchip.dynamics.solve import (
     build_problem,
     build_steadystate_problem,
     simulate,

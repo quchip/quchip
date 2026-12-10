@@ -2503,8 +2503,7 @@ class Chip:
         problem : SolveProblem
             Prepared problem built for this chip.
         """
-        from quchip.engine import solve_problem
-
+        from quchip.dynamics.solve import solve_problem
         self._check_problem(problem)
         return solve_problem(problem)
 
@@ -2528,9 +2527,9 @@ class Chip:
             which honors ``LOKY_MAX_CPU_COUNT``, or fewer when the available
             memory cannot hold them. ``1`` solves in this process.
         """
-        # `quchip.engine.solve_many` owns the single SolveBatch / list
+        # `quchip.dynamics.solve.solve_many` owns the single SolveBatch / list
         # input-shape dispatch and the batching.
-        from quchip.engine import solve_many
+        from quchip.dynamics.solve import solve_many
         from quchip.engine.ir import SolveBatch
 
         if isinstance(batch_or_problems, SolveBatch):

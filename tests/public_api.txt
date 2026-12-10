@@ -325,8 +325,8 @@ TruncationBoundary
 [quchip.engine]
 BasisRecord
 build_engine_result
-build_problem
-build_steadystate_problem
+build_problem  first-use
+build_steadystate_problem  first-use
 CanonicalOperator
 Carrier
 CollapseTerm
@@ -344,16 +344,16 @@ plan_frame
 ResolvedSLH
 ScalarModulation
 series_product
-simulate
+simulate  first-use
 SLHChannel
-solve_batch
-solve_many
-solve_problem
+solve_batch  first-use
+solve_many  first-use
+solve_problem  first-use
 SolveBatch
 SolveProblem
 StaticTerm
-steadystate
-steadystate_batch
+steadystate  first-use
+steadystate_batch  first-use
 SteadyStateProblem
 
 [quchip.gateset]

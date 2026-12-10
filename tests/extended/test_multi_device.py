@@ -10,7 +10,7 @@ from quchip.control.signal import Crosstalk
 from quchip.control.drive import ChargeDrive
 from quchip.control.envelopes import Square
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.engine import simulate
+from quchip.dynamics.solve import simulate
 from quchip.control.ops import DriveOp
 
 

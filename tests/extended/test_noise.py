@@ -8,9 +8,7 @@ import numpy.testing as npt
 from quchip.backend.protocol import Backend
 from quchip.chip.chip import Chip
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.engine import simulate
-
-
+from quchip.dynamics.solve import simulate
 class TestSolverRouting:
     """Verify that simulate selects the correct solver branch."""
 

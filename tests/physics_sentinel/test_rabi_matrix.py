@@ -9,7 +9,7 @@ import numpy.testing as npt
 import pytest
 
 from quchip import ChargeDrive, Chip, ControlEquipment, DuffingTransmon, Square
-from quchip.engine import simulate
+from quchip.dynamics.solve import simulate
 from quchip.control.ops import DriveOp
 
 

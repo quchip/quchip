@@ -1013,7 +1013,7 @@ class SimulationResult:
 class SimulationBatchResult(BatchResult[SimulationResult]):
     """Ordered, immutable batch of :class:`SimulationResult` with stacked helpers.
 
-    Returned by :func:`~quchip.engine.solve_many` and by any sweep that solves
+    Returned by :func:`~quchip.dynamics.solve.solve_many` and by any sweep that solves
     many problems in one call. The batch keeps the iteration order, so each
     per-element result maps one-to-one onto the input that produced it.
 

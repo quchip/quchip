@@ -210,8 +210,7 @@ class TestPhysicsMatch:
         from quchip.devices.resonator import Resonator
         from quchip.chip.couplings import Capacitive
         from quchip.chip.chip import Chip
-        from quchip.engine import simulate
-
+        from quchip.dynamics.solve import simulate
         self._get_backend()
 
         # Lab frame
@@ -272,8 +271,7 @@ class TestPhysicsMatch:
         from quchip.devices.resonator import Resonator
         from quchip.chip.couplings import Capacitive
         from quchip.chip.chip import Chip
-        from quchip.engine import simulate
-
+        from quchip.dynamics.solve import simulate
         backend = self._get_backend()
         tlist = np.linspace(0, 200, 501)
 

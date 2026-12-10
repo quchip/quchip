@@ -9,8 +9,7 @@ import pytest
 
 from quchip.approximations import RWA, Exact
 from quchip import Capacitive, ChargeDrive, Chip, ControlEquipment, DuffingTransmon, Gaussian, QuantumSequence
-from quchip.engine import solve_problem
-
+from quchip.dynamics.solve import solve_problem
 F_A, F_B = 5.0, 5.1  # GHz
 
 

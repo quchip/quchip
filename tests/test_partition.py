@@ -136,8 +136,7 @@ def _solved_components():
     # This solves single components directly, so partition dispatch must be
     # disabled explicitly — otherwise each singleton sub-chip would recurse
     # into its own (trivial) partition check for no benefit.
-    from quchip.engine import simulate
-
+    from quchip.dynamics.solve import simulate
     _, part = _partitioned_disconnected_chip(with_lines=True)
     tlist = np.linspace(0.0, 20.0, 21)
     results = []
@@ -195,7 +194,7 @@ def _driven_disconnected_chip():
 
 def test_engine_partition_parity_with_joint_solve():
     """A partitioned solve reproduces the joint solve's expectation values for local and cross observables alike."""
-    from quchip.engine import simulate
+    from quchip.dynamics.solve import simulate
     from quchip.results.partitioned import PartitionedSimulationResult
 
     chip, seq = _driven_disconnected_chip()
@@ -221,7 +220,7 @@ def test_engine_partition_parity_with_joint_solve():
 
 def test_engine_partition_mapping_initial_state():
     """A label-keyed initial_state mapping partitions correctly, matching the joint solve's expectation values."""
-    from quchip.engine import simulate
+    from quchip.dynamics.solve import simulate
     from quchip.results.partitioned import PartitionedSimulationResult
 
     chip, seq = _driven_disconnected_chip()
@@ -248,7 +247,7 @@ def _mixed_noise_disconnected_chip():
 
 def test_final_state_mixed_ket_and_dm_components_promotes_to_joint_dm():
     """When components disagree on trajectory kind, final_state promotes each to a density matrix before tensoring."""
-    from quchip.engine import simulate
+    from quchip.dynamics.solve import simulate
     from quchip.results.partitioned import PartitionedSimulationResult
 
     chip = _mixed_noise_disconnected_chip()
@@ -292,7 +291,7 @@ def test_split_e_ops_object_key_matches_joint_solve_by_object_and_label():
     # labels. An object-keyed e_ops dict (the UX-favored form) landed a plan
     # entry under the *object*, so both expect(q0) and expect("q0") raised
     # KeyError. Both forms must now work and match the joint solve.
-    from quchip.engine import simulate
+    from quchip.dynamics.solve import simulate
     from quchip.results.partitioned import PartitionedSimulationResult
 
     chip = _disconnected_chip()
@@ -318,8 +317,7 @@ def test_partitioned_final_state_matches_joint_in_interleaved_device_order():
     # them as (q0, q1) and (q2, q3) — discovery order is q0,q1,q2,q3, but the
     # chip's own order is q0,q2,q1,q3, so a naive concatenation misplaces the
     # excitation.
-    from quchip.engine import simulate
-
+    from quchip.dynamics.solve import simulate
     q0, q1, q2, q3 = _four_qubits()
     chip = Chip(
         [q0, q2, q1, q3],

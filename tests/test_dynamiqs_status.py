@@ -33,8 +33,7 @@ def test_native_gradient_modes_keep_decay_derivative(gradient_name):
     import dynamiqs as dq
     import jax
     import jax.numpy as jnp
-    from quchip.engine import solve_batch
-
+    from quchip.dynamics.solve import solve_batch
     gradient = getattr(dq.gradient, gradient_name)()
 
     def objective(t1):
@@ -53,8 +52,7 @@ def test_native_gradient_modes_keep_decay_derivative(gradient_name):
 @pytest.mark.parametrize("multipart, batched", [(True, True)])
 def test_expm_final_density_matrix_preserves_coherence_and_subsystem_dimensions(multipart, batched):
     import dynamiqs as dq
-    from quchip.engine import solve_batch, solve_problem
-
+    from quchip.dynamics.solve import solve_batch, solve_problem
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, T1=10.0, label="q")
     devices = [q] + ([DuffingTransmon(freq=6.0, anharmonicity=-0.2, levels=2, label="r")] if multipart else [])
     chip = Chip(devices, backend="dynamiqs", frame="rotating")
@@ -84,8 +82,7 @@ def test_expm_final_density_matrix_preserves_coherence_and_subsystem_dimensions(
 @pytest.mark.parametrize("batched", [False, True])
 def test_expm_rejects_nonfinite_native_output(batched):
     import dynamiqs as dq
-    from quchip.engine import solve_batch, solve_problem
-
+    from quchip.dynamics.solve import solve_batch, solve_problem
     problems = []
     for frequency in (5.0, 1e8):
         q = DuffingTransmon(freq=frequency, anharmonicity=-0.2, levels=2, label="q")
@@ -104,8 +101,7 @@ def test_expm_rejects_nonfinite_native_output(batched):
 def test_stochastic_methods_have_an_explicit_support_boundary(method_name):
     import dynamiqs as dq
     import jax
-    from quchip.engine import solve_problem
-
+    from quchip.dynamics.solve import solve_problem
     trajectory_method = (dq.method.Event(dtmax=0.01) if method_name == "JumpMonteCarlo"
                          else dq.method.EulerMaruyama(dt=0.01))
     method = getattr(dq.method, method_name)(jax.random.split(jax.random.PRNGKey(0), 2), trajectory_method)
@@ -122,8 +118,7 @@ def test_expm_final_density_matrix_keeps_jit_gradient(batched):
     import dynamiqs as dq
     import jax
     import jax.numpy as jnp
-    from quchip.engine import solve_batch, solve_problem
-
+    from quchip.dynamics.solve import solve_batch, solve_problem
     @jax.jit
     @jax.value_and_grad
     def objective(t1):

@@ -10,7 +10,7 @@ import pytest
 from quchip import Chip, DuffingTransmon, Exact
 from quchip.declarative import DeviceModel, parameter, setting
 from quchip.declarative.expr import PhysicsExpr
-from quchip.engine import build_problem
+from quchip.dynamics.solve import build_problem
 from quchip.engine.ir import CanonicalOperator
 
 
