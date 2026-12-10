@@ -250,9 +250,8 @@ class ArrayOperator:
 
     def dag(self) -> "ArrayOperator":
         """Return the Hermitian conjugate."""
-        if isinstance(self.data, Diagonals):
-            return self._with_data(diagonals.dagger(self.data))
-        return ArrayOperator(self.data.conj().T, self.column_dims, self.dims)
+        data = diagonals.dagger(self.data) if isinstance(self.data, Diagonals) else self.data.conj().T
+        return ArrayOperator(data, self.column_dims, self.dims)
 
     def to_array(self) -> Any:
         """Return the dense matrix: a NumPy array for numbers, a JAX array for traced values."""
@@ -383,7 +382,7 @@ def _matmul(left: ArrayOperator, right: ArrayOperator) -> ArrayOperator:
     a, b = left.data, right.data
     if isinstance(a, _TRACED) or isinstance(b, _TRACED):
         if left.isoper and right.isoper and _keeps_layout(a, b):
-            return left._with_data(diagonals.matmul(_layout(a), _layout(b)))
+            return ArrayOperator(diagonals.matmul(_layout(a), _layout(b)), left.dims, right.column_dims)
         # An operator in a sparse layout acts on a ket, or on a bra from the right, without its dense matrix.
         if right.isket and not isinstance(a, (np.ndarray, jax.Array)):
             return ArrayOperator(diagonals.apply(_layout(a), b), left.dims, right.column_dims)
