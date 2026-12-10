@@ -420,6 +420,27 @@ REFERENCE_CHIPS = {
 }
 
 
+def _charges(operator: Any) -> set[tuple[int, ...]]:
+    """The level changes, column minus row on each subsystem, of the entries of a canonical operator."""
+    rows, columns = (np.asarray(part, dtype=int) for part in zip(*sorted(_positions(operator))))
+    changes = np.stack(np.unravel_index(columns, operator.dims)) - np.stack(np.unravel_index(rows, operator.dims))
+    return {tuple(int(change) for change in column) for column in changes.T}
+
+
+def _terms(resolved: Any, xp: Any) -> dict[str, list[Any]]:
+    """Each term of a resolved model: its complex operator, its carrier, its signal at 0.05 ns, and the frame."""
+    signals = [term.time_dependence.signal for term in resolved.dynamic_terms]
+    return {
+        "static": [xp.asarray(term.coefficient) * xp.asarray(term.operator.to_dense())
+                   for term in resolved.static_terms],
+        "dynamic": [xp.asarray(term.operator.to_dense()) for term in resolved.dynamic_terms],
+        "carrier": [xp.asarray(signal.sign * signal.freq, dtype=float) for signal in signals],
+        # 0.05 ns separates two carriers that differ by 10 GHz, which 0, 3.7 and 9 ns do not.
+        "signal": [xp.asarray(signal.evaluate(0.05, xp=xp), dtype=complex) for signal in signals],
+        "frame": [xp.asarray(value, dtype=float) for value in resolved.resolved_frame.frequencies.values()],
+    }
+
+
 @pytest.mark.parametrize("name", [
     pytest.param("two_transmons", marks=pytest.mark.validation),
     pytest.param("ported_resonator", marks=pytest.mark.e2e),
@@ -427,30 +448,35 @@ REFERENCE_CHIPS = {
     pytest.param("charge_transmon", marks=pytest.mark.validation),
     pytest.param("bus_pair", marks=pytest.mark.validation),
 ])
-def test_traced_model_of_a_reference_chip_has_the_bands_of_its_numbers(name: str) -> None:
-    """In the rotating frame, eagerly and under jit, a traced model has the time-dependent bands of its numbers."""
+def test_traced_model_of_a_reference_chip_has_the_terms_of_its_numbers(name: str) -> None:
+    """Eagerly and under jit, each rotating-frame traced term has the operator, charge and carrier of its numbers."""
     chip = REFERENCE_CHIPS[name]()
     paths = [path for path, value in chip.parameters.items() if value is not None]
     point = jnp.asarray([chip.parameters[path] for path in paths], dtype=float)
-    wanted = chip.resolve(frame="rotating")
+    reference = chip.resolve(frame="rotating")
+    wanted = _terms(reference, np)
     seen: list[Any] = []
 
     def traced(values: Any) -> Any:
-        resolved = chip.with_params(dict(zip(paths, list(values)))).resolve(frame="rotating")
-        seen.append(resolved)
-        terms = resolved.static_terms + resolved.dynamic_terms
-        return jnp.stack([jnp.sum(jnp.abs(term.operator.to_dense())) for term in terms])
+        seen.append(chip.with_params(dict(zip(paths, list(values)))).resolve(frame="rotating"))
+        return _terms(seen[-1], jnp)
 
-    norms, _ = jax.jvp(traced, (point,), (jnp.ones_like(point),))
-    jax.make_jaxpr(traced)(point)
+    eager, _ = jax.jvp(traced, (point,), (jnp.ones_like(point),))
+    compiled = jax.jit(traced)(point)
     for resolved in seen:
-        assert len(resolved.dynamic_terms) == len(wanted.dynamic_terms)
-        for got, reference in zip(resolved.dynamic_terms, wanted.dynamic_terms, strict=True):
+        assert list(resolved.resolved_frame.frequencies) == list(reference.resolved_frame.frequencies)
+        assert len(resolved.dynamic_terms) == len(reference.dynamic_terms)
+        for got, term in zip(resolved.dynamic_terms, reference.dynamic_terms, strict=True):
             assert got.operator.layout in ("dia", "csr") or name in ("charge_transmon", "ported_resonator")
-            assert _positions(got.operator) == _positions(reference.operator)
-    numbers = [np.sum(np.abs(np.asarray(term.operator.to_dense())))
-               for term in wanted.static_terms + wanted.dynamic_terms]
-    np.testing.assert_allclose(np.asarray(norms), numbers, rtol=1e-12, atol=1e-12)
+            assert _positions(got.operator) == _positions(term.operator)
+            assert _charges(got.operator) == _charges(term.operator)
+            assert type(got.time_dependence.signal) is type(term.time_dependence.signal)
+    for got in (eager, compiled):
+        assert {key: len(parts) for key, parts in got.items()} == {key: len(parts) for key, parts in wanted.items()}
+        for key, parts in wanted.items():
+            for one, other in zip(got[key], parts, strict=True):
+                scale = max(float(np.max(np.abs(other), initial=0.0)), 1e-300)
+                np.testing.assert_allclose(np.asarray(one), other, rtol=0, atol=1e-12 * scale, err_msg=key)
 
 
 def _lab_generator(resolved: Any, time: float, xp: Any) -> Any:
