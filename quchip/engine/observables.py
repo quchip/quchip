@@ -525,7 +525,7 @@ def _build_output_traces(
     external = engine_result.slh.external_channels
     exposure_index = {channel.key: index for index, channel in enumerate(external)}
     incident = [xp.zeros_like(times, dtype=complex) for _ in external]
-    from quchip.engine.ir import evaluate_signal_program
+    from quchip.declarative.signals import evaluate_signal_program
 
     for bound in engine_result.coherent_inputs:
         index = exposure_index.get(bound.exposure)

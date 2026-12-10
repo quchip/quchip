@@ -16,7 +16,7 @@ from quchip.engine.sampling import AutomaticTimeGrid
 
 def _uses_field_boundary(drive_ops: list, e_ops: dict | None) -> bool:
     """Whether a solve needs the unsplit PortNetwork reference plane."""
-    from quchip.engine.ir import CoherentOp
+    from quchip.control.ops import CoherentOp
     from quchip.observables import is_output_field
 
     if any(isinstance(operation, CoherentOp) for operation in drive_ops):

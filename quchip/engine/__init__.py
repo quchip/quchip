@@ -12,7 +12,7 @@ Responsibilities
   frame mode).
 * :mod:`quchip.engine.assembly` assembles an
   :class:`~quchip.engine.ir.EngineResult` with static terms, dynamic terms, and
-  their :class:`~quchip.engine.ir.ScalarModulation` signal programs. It applies
+  their :class:`~quchip.declarative.signals.ScalarModulation` signal programs. It applies
   2π, rotating-frame subtraction, RWA band decomposition (Jaynes & Cummings
   1963; Gambetta et al., *PRA* **74**, 042318 (2006)).
 * :mod:`quchip.engine.excitation` reads the excitation-number structure of a
@@ -47,20 +47,19 @@ if TYPE_CHECKING:
 from quchip.engine.ir import (
     CanonicalOperator,
     CollapseTerm,
-    Carrier,
     DroppedTerm,
     DynamicTerm,
     EngineResult,
     HamiltonianProgram,
     LinearResponseProblem,
     ResolvedSLH,
-    ScalarModulation,
     SLHChannel,
     SolveBatch,
     SolveProblem,
     SteadyStateProblem,
     StaticTerm,
 )
+from quchip.declarative.signals import Carrier, ScalarModulation
 from quchip.engine.basis import BasisRecord
 from quchip.engine.frames import FramePlan, FrameResidual, FrameTone, plan_frame
 from quchip.engine.slh import concatenate, feedback_reduce, series_product

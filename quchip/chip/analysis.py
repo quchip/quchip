@@ -1315,7 +1315,7 @@ class ChipAnalysis:
                 )
             device_index, device = self._chip.resolve_device_index(drive.device_label)
             from quchip.control.signal import AnalyticSignal
-            from quchip.engine.ir import Constant
+            from quchip.declarative.signals import Constant
             from quchip.declarative.expr import split_dynamic_hamiltonian
             from quchip.engine.assembly import project_on_support, retained_operator_on_support
 

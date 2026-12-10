@@ -727,7 +727,7 @@ def split_dynamic_hamiltonian(expr: PhysicsExpr) -> tuple[tuple[PhysicsExpr, Phy
 
 def scalar_signal_program(expr: PhysicsExpr) -> Any:
     """Convert scalar signal algebra into the backend-neutral signal program."""
-    from quchip.engine.ir import Add, Constant, Multiply, Scale, SignalPower
+    from quchip.declarative.signals import Add, Constant, Multiply, Scale, SignalPower
 
     values = bound_values(expr)
 
@@ -880,7 +880,7 @@ def is_energy_diagonal(expr: Any, bases: Mapping[str, Any]) -> bool:
 
 def _time_dependent_terms(expr: PhysicsExpr) -> list[str]:
     """Name each signal leaf with the nonzero carrier-band rates of its program in GHz."""
-    from quchip.engine.ir import SignalNode, decompose_carrier_bands
+    from quchip.declarative.signals import SignalNode, decompose_carrier_bands
     from quchip.utils.jax_utils import maybe_concrete_scalar
 
     described = []
@@ -934,7 +934,7 @@ def materialize_expr(
                     f"Time-dependent terms: {', '.join(_time_dependent_terms(expr))}. "
                     "Pass t= in ns, e.g. matrix(t=0.0)."
                 )
-            from quchip.engine.ir import evaluate_signal_program
+            from quchip.declarative.signals import evaluate_signal_program
 
             return evaluate_signal_program(node.args[0], t, xp=backend.array_module)
         if node.kind == "matrix":

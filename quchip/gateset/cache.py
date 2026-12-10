@@ -60,14 +60,16 @@ import jax.tree_util as jtu
 import numpy as np
 
 from quchip.control.drive import BaseDrive
-from quchip.engine import ir
-from quchip.engine.ir import signal_children, signal_window_bounds
+from quchip.control.ops import DriveOp
+from quchip.declarative import signals
+from quchip.declarative.signals import signal_children, signal_window_bounds
 from quchip.results.propagator import solver_levels
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
 
 _CHARGE_ATOL = 1e-12
-_PULSE_LOCAL_NODES = (ir.Constant, ir.EnvelopeRef, ir.Carrier, ir.Window, ir.Shift, ir.Scale, ir.PolarScale,
-                      ir.Add, ir.Multiply, ir.Conjugate, ir.RealPart, ir.ImagPart, ir.SignalPower)
+_PULSE_LOCAL_NODES = (signals.Constant, signals.EnvelopeRef, signals.Carrier, signals.Window, signals.Shift,
+                      signals.Scale, signals.PolarScale, signals.Add, signals.Multiply, signals.Conjugate,
+                      signals.RealPart, signals.ImagPart, signals.SignalPower)
 
 
 def _dense(term_operator: Any) -> Any:
@@ -233,7 +235,7 @@ def _harmonics(signal: Any, probed: Any, phase: Any) -> frozenset[int] | None:
         if item.name in children:
             continue
         value, stand_in = getattr(signal, item.name), getattr(probed, item.name)
-        if isinstance(signal, ir.PolarScale) and item.name == "theta" and isinstance(stand_in, _Phase):
+        if isinstance(signal, signals.PolarScale) and item.name == "theta" and isinstance(stand_in, _Phase):
             if not _same(value, phase):
                 return None
             own = 1
@@ -250,15 +252,15 @@ def _harmonics(signal: Any, probed: Any, phase: Any) -> frozenset[int] | None:
     def plus(left: frozenset[int], right: frozenset[int]) -> frozenset[int]:
         return frozenset(a + b for a in left for b in right)
 
-    if isinstance(signal, ir.Add):
+    if isinstance(signal, signals.Add):
         combined = frozenset().union(*sets)
-    elif isinstance(signal, ir.Multiply):
+    elif isinstance(signal, signals.Multiply):
         combined = reduce(plus, sets, frozenset({0}))
-    elif isinstance(signal, ir.Conjugate):
+    elif isinstance(signal, signals.Conjugate):
         combined = frozenset(-h for h in sets[0])
-    elif isinstance(signal, (ir.RealPart, ir.ImagPart)):
+    elif isinstance(signal, (signals.RealPart, signals.ImagPart)):
         combined = sets[0] | frozenset(-h for h in sets[0])
-    elif isinstance(signal, ir.SignalPower):
+    elif isinstance(signal, signals.SignalPower):
         exponent = float(signal.exponent)
         if sets[0] == frozenset({0}):
             combined = sets[0]
@@ -282,7 +284,7 @@ def lower_pulse(chip: Any, op: Any) -> Delivered:
     levels = solver_levels(engine_result)
     total = levels.sum(axis=1)
     labels = np.array([device.label for device in chip.devices])
-    probed = _probed(chip, op) if isinstance(op, ir.DriveOp) and op.freq is not None else None
+    probed = _probed(chip, op) if isinstance(op, DriveOp) and op.freq is not None else None
     windows: list[tuple[float, float]] = []
     terms = []
     for position, term in enumerate(engine_result.dynamic_terms):
@@ -304,7 +306,7 @@ def lower_pulse(chip: Any, op: Any) -> Delivered:
                                    follows))
     support = (min(lo for lo, _ in windows), max(hi for _, hi in windows)) if windows else None
     own_signal = ""
-    if isinstance(op, ir.DriveOp) and chip.control_equipment is not None:
+    if isinstance(op, DriveOp) and chip.control_equipment is not None:
         drive = next((line for line in chip.control_equipment.lines if line.label == op.drive_label), None)
         if drive is not None and type(drive).signal is not BaseDrive.signal:
             own_signal = type(drive).__name__
@@ -363,7 +365,7 @@ def covariance(ops: list[Any], delivered: list[Delivered], piece_indices: list[i
     if model_reason:
         return False, model_reason, None, None
     piece_ops = [ops[i] for i in piece_indices]
-    if any(not isinstance(op, ir.DriveOp) for op in piece_ops):
+    if any(not isinstance(op, DriveOp) for op in piece_ops):
         return False, "the piece holds an operation that is not a drive pulse", None, None
     carriers = {float(op.freq) for op in piece_ops if op.freq is not None}
     frames = {op.frame for op in piece_ops if op.freq is not None}

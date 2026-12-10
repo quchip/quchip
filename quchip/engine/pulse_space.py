@@ -264,7 +264,7 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
     from quchip.engine.excitation import (
         authored_excitation_changes, drive_excitation_changes, excitation_structure, keeps_zero_total_only, sector_size,
     )
-    from quchip.engine.ir import CoherentOp
+    from quchip.control.ops import CoherentOp
     from quchip.engine.states import label_levels
 
     bases, dims = resolution.bases, resolution.dims

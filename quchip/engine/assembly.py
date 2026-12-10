@@ -11,7 +11,7 @@ Coupling and drive operators split into excitation-change bands with weight
 :class:`~quchip.approximations.Exact` keeps every band.
 :class:`~quchip.approximations.RWA` keeps total-excitation-conserving static
 bands and matches delivered-signal bands to operator bands. Time dependence is
-represented by :class:`~quchip.engine.ir.SignalProgram` expressions, which
+represented by :class:`~quchip.declarative.signals.SignalProgram` expressions, which
 backends convert to native coefficients.
 
 References: Scully & Zubairy, *Quantum Optics* (1997), §5.1; Jaynes & Cummings,
@@ -55,28 +55,29 @@ from quchip.engine.ir import HamiltonianTemplate
 from quchip.engine.ir import (
     BoundCoherentInput,
     CanonicalOperator,
-    Carrier,
     CollapseTerm,
-    CoherentOp,
-    Conjugate,
-    Constant,
     DroppedTerm,
-    DriveOp,
     DynamicTerm,
     EngineResult,
     HamiltonianProgram,
     ResolvedSLH,
     _ResolvedDressingContext,
-    Multiply,
     ResolvedFrame,
-    ScalarModulation,
-    SignalProgram,
-    Scale,
     StaticTerm,
     TermOrigin,
     _as_time_coefficient,
 )
-from quchip.engine.ir import simplify_signal as _simplify_signal
+from quchip.declarative.signals import (
+    Carrier,
+    Conjugate,
+    Constant,
+    Multiply,
+    ScalarModulation,
+    SignalProgram,
+    Scale,
+)
+from quchip.control.ops import CoherentOp, DriveOp
+from quchip.declarative.signals import simplify_signal as _simplify_signal
 from quchip.engine.approximations import resolve_drive_program
 from quchip.engine.reference import carrier_transfer, has_filter, time_shift
 from quchip.engine.basis import (
@@ -106,7 +107,7 @@ from quchip.utils.warning_categories import AccuracyWarning
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
     from quchip.engine.slh import CompiledNetwork
-    from quchip.engine.ir import ControlOp
+    from quchip.control.ops import ControlOp
 
 
 # -- Static Hamiltonian --------------------------------------------------
@@ -2264,7 +2265,7 @@ def compile_hamiltonian_template(
     static Hamiltonian, static-coupling folds, invariant dynamic couplings, and
     band-decomposed drive operators pre-embedded and pre-scaled by 2π.
     Per-sweep instantiation (:func:`instantiate_engine_result`) rebuilds only
-    the :class:`~quchip.engine.ir.SignalProgram` leaves. Envelope parameters,
+    the :class:`~quchip.declarative.signals.SignalProgram` leaves. Envelope parameters,
     drive frequencies, phases, and frame scalars can therefore sweep through
     JAX without retracing operator tensors.
     """

@@ -237,7 +237,7 @@ class ControlEquipment:
         import jax.numpy as jnp
 
         from quchip.control.signal import AnalyticSignal
-        from quchip.engine.ir import Carrier
+        from quchip.declarative.signals import Carrier
         from quchip.utils.constants import TWO_PI
 
         signals: SignalMap = {(line, 0): AnalyticSignal(Carrier(freq=TWO_PI * frequency, sign=-1), carrier=frequency)}

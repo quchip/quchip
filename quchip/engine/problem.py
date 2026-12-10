@@ -35,14 +35,14 @@ from quchip.engine.states import (
     materialize_state_spec,
 )
 from quchip.engine.ir import (
-    ControlOp,
     EngineResult,
-    ScalarModulation,
     SolveBatch,
     SolveProblem,
     StateStorage,
     aggregate_batch_metadata,
 )
+from quchip.declarative.signals import ScalarModulation
+from quchip.control.ops import ControlOp
 from quchip.engine.assembly import build_engine_result
 from quchip.engine.frames import FrameMap, IncompatibleFrameError, resolve_for_operations
 from quchip.engine.observables import decompose_eops, require_eops_mapping

@@ -30,6 +30,8 @@ except _metadata.PackageNotFoundError:  # a source checkout that is not installe
     __version__ = "0+unknown"
 del _metadata
 
+# The chip, and with it the devices, loads before the engine, which reads the declarative signal programs.
+import quchip.chip  # noqa: E402,F401
 from quchip.analysis import (  # noqa: E402
     CRSusceptibilityResult,
     DispersiveReadoutResult,

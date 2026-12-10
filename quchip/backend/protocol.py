@@ -1013,7 +1013,7 @@ class Backend(OperatorAlgebra):
         ``ScalarModulation``. The ``isinstance`` guard prevents a non-scalar
         modulation from contributing a malformed RHS.
         """
-        from quchip.engine.ir import ScalarModulation
+        from quchip.declarative.signals import ScalarModulation
 
         for term in description.dynamic_terms:
             td = term.time_dependence
