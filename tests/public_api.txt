@@ -114,15 +114,11 @@ PhaseDrive
 PhaseGridSpace
 Phi_0
 PhysicsExpr
-plot_energy_levels  first-use  extra=viz
 plot_expectation  first-use  extra=viz
 plot_graph  first-use  extra=viz
 plot_populations  first-use  extra=viz
 plot_port_network  first-use  extra=viz
 plot_sequence  first-use  extra=viz
-plot_state  first-use  extra=viz
-plot_wavefunction  first-use  extra=viz
-plot_wigner  first-use  extra=viz
 Port
 PortNetwork
 PortTone  first-use  extra=dynamics
@@ -387,16 +383,11 @@ reset_label_counters
 resolve_label
 
 [quchip.viz]
-plot_energy_levels  first-use  extra=viz
 plot_expectation  first-use  extra=viz
 plot_graph  first-use  extra=viz
 plot_populations  first-use  extra=viz
 plot_port_network  first-use  extra=viz
 plot_sequence  first-use  extra=viz
-plot_sparameters  first-use  extra=viz
-plot_state  first-use  extra=viz
-plot_wavefunction  first-use  extra=viz
-plot_wigner  first-use  extra=viz
 
 [deep paths]
 quchip.control.envelopes.Envelope  # tests/test_extension_references.py

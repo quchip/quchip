@@ -148,8 +148,14 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
 - `quchip.engine.truncation` to `quchip.dynamics.truncation`
 - `quchip.interop.base.registered_mappings()` removed
+- `quchip.plot_energy_levels()`, `quchip.viz.plot_energy_levels()`, `Chip.plot_energy_levels()` and `BaseDevice.plot_energy_levels()` removed: plot the energies of `chip.dress()` or of the device with Matplotlib
+- `quchip.plot_state()`, `quchip.viz.plot_state()` and `SimulationResult.plot_state()` removed: plot `result.states` with Matplotlib or with the plots of the solver, such as `qutip.plot_fock_distribution()`
+- `quchip.plot_wavefunction()`, `quchip.viz.plot_wavefunction()` and `BaseDevice.plot_wavefunction()` removed: plot the eigenvectors of the device with Matplotlib
+- `quchip.plot_wigner()`, `quchip.viz.plot_wigner()` and `SimulationResult.plot_wigner()` removed: `qutip.plot_wigner()` plots a state of a result
 - `quchip.results.input_output._LazyDiagnostics` to `quchip.results.input_output.LazyDiagnostics`, so a result that quchip 0.5 pickled does not load
 - `quchip.StaticZZResult` and `quchip.analysis.StaticZZResult` removed, with `analyze_static_zz()`
+- `quchip.viz.device` removed
+- `quchip.viz.plot_sparameters()` removed: plot `result.s(output, input)` with Matplotlib
 
 #### Changes and migration
 

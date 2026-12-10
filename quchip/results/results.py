@@ -22,9 +22,6 @@ from quchip.results._batch import BatchResult
 from quchip.utils.constants import TWO_PI
 from quchip.utils.labeling import resolve_label
 
-# Mirrors quchip.viz.results.StateMode so the plot_state shim can re-expose the
-# same literal without a hard import of the lazily loaded viz module.
-StateMode = Literal["population", "dm"]
 Frame = Literal["integration", "lab"]
 
 if TYPE_CHECKING:
@@ -923,40 +920,6 @@ class SimulationResult:
 
         return plot_populations(self, trace_out=trace_out, computational=computational, ax=ax, **kwargs)
 
-    def plot_state(
-        self,
-        index: int,
-        *,
-        trace_out: str | BaseDevice | list[str | BaseDevice] | None = None,
-        computational: bool = False,
-        mode: StateMode = "population",
-        ax: Any = None,
-        **kwargs: Any,
-    ) -> Any:
-        """Plot one stored state as populations or a density matrix.
-        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
-
-        Parameters
-        ----------
-        index : int
-            Saved-state index.
-        trace_out : device object, str, sequence, or None, optional
-            Devices to trace out.
-        computational : bool, default=False
-            Restrict labels to computational levels.
-        mode : {"population", "density_matrix"}, default="population"
-            Plot representation.
-        ax : matplotlib.axes.Axes or None, optional
-            Destination axes.
-        **kwargs
-            Forwarded to :func:`quchip.viz.plot_state`.
-        """
-        from quchip.viz.results import plot_state
-
-        return plot_state(
-            self, index, trace_out=trace_out, computational=computational, mode=mode, ax=ax, **kwargs
-        )
-
     def plot_expectation(self, *, keys: list[Any] | None = None, ax: Any = None, **kwargs: Any) -> Any:
         """Plot expectation-value traces over time.
         Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
@@ -973,32 +936,6 @@ class SimulationResult:
         from quchip.viz.results import plot_expectation
 
         return plot_expectation(self, keys=keys, ax=ax, **kwargs)
-
-    def plot_wigner(
-        self,
-        index: int = -1,
-        *,
-        trace_out: str | BaseDevice | list[str | BaseDevice] | None = None,
-        ax: Any = None,
-        **kwargs: Any,
-    ) -> Any:
-        """Plot the Wigner function of one stored state.
-        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
-
-        Parameters
-        ----------
-        index : int, default=-1
-            Saved-state index.
-        trace_out : device object, str, sequence, or None, optional
-            Devices to trace out before plotting.
-        ax : matplotlib.axes.Axes or None, optional
-            Destination axes.
-        **kwargs
-            Forwarded to :func:`quchip.viz.plot_wigner`.
-        """
-        from quchip.viz.results import plot_wigner
-
-        return plot_wigner(self, index, trace_out=trace_out, ax=ax, **kwargs)
 
     def __repr__(self) -> str:
         t_min = float(self.times[0]) if len(self.times) > 0 else 0.0
