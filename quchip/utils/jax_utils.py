@@ -104,11 +104,10 @@ def concrete_array_module(*values: Any) -> Any:
 def maybe_concrete_scalar(value: Any) -> float | None:
     """Return a Python ``float`` if *value* is a concrete, real-valued 0-d scalar, else ``None``.
 
-    It examines a parameter that can be a JAX tracer. For a tracer, a
-    non-scalar, or a complex or other value that cannot convert to float, it
-    returns ``None`` instead of a ``float`` or an error. Callers therefore
-    treat complex-valued input like traced input, and skip the concrete
-    validation check rather than run it on a lossy cast.
+    For a tracer, a non-scalar, or a complex or other value that cannot convert
+    to float, it returns ``None`` instead of a ``float`` or an error. Callers
+    therefore treat complex-valued input like traced input, and skip the
+    concrete validation check rather than run it on a lossy cast.
     """
     # Device, drive, and envelope constructors use maybe_concrete_scalar to
     # examine parameters that can be JAX tracers.

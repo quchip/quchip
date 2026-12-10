@@ -31,11 +31,6 @@ def resolve_label(obj: str | Any) -> str:
     r"""Return a string label from a string or a labeled component.
 
     Raise ``TypeError`` if the object has no usable label.
-
-    Parameters
-    ----------
-    obj : str or object
-        A label string, returned unchanged, or an object with a non-None label attribute.
     """
     if isinstance(obj, str):
         return obj
