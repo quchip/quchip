@@ -55,11 +55,7 @@ from quchip.backend.containers import (
     SteadyStateSolverResult,
 )
 from quchip.backend.protocol import Backend, Operator, State
-from quchip.engine.ir import (
-    decompose_carrier_bands,
-    evaluate_signal_program,
-    signal_window_bounds,
-)
+from quchip.declarative.signals import decompose_carrier_bands, evaluate_signal_program, signal_window_bounds
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AutoChoiceWarning, QuchipWarning

@@ -2,8 +2,8 @@
 
 :class:`QuantumSequence` is the user-facing scheduling API. It tracks
 per-endpoint timing cursors, per-device virtual-Z phase frames, and
-cross-device barriers, then builds classical :class:`~quchip.engine.ir.DriveOp`
-and field :class:`~quchip.engine.ir.CoherentOp` records from the schedule for
+cross-device barriers, then builds classical :class:`~quchip.control.ops.DriveOp`
+and field :class:`~quchip.control.ops.CoherentOp` records from the schedule for
 the engine.
 
 Conventions
@@ -67,7 +67,7 @@ from quchip.control.drive import (
 from quchip.control.envelopes import Envelope
 from quchip.control.field import CoherentInput, ControlEndpoint
 from quchip.devices.base import BaseDevice
-from quchip.engine.ir import StateStorage, CoherentOp, ControlOp, DriveOp, EngineResult
+from quchip.control.ops import CoherentOp, ControlOp, DriveOp
 from quchip.engine.assembly import (
     build_engine_result,
     compile_hamiltonian_template,
@@ -97,7 +97,7 @@ from quchip.utils.warning_categories import AutoChoiceWarning, QuchipWarning
 if TYPE_CHECKING:
     from quchip.chip.transformations.active_patch import ActivePatchResult
     from quchip.declarative.expr import PhysicsExpr
-    from quchip.engine.ir import FrameSpec, SolveBatch, SolveProblem
+    from quchip.engine.ir import EngineResult, FrameSpec, SolveBatch, SolveProblem, StateStorage
     from quchip.results.channel import SubspaceChannel
     from quchip.results.propagator import Propagator, SubspacePropagator
     from quchip.results.results import SimulationBatchResult, SimulationResult

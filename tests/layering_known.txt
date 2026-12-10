@@ -41,10 +41,7 @@ lower-imports-upper function quchip.chip.port_network -> quchip.engine.frames
 lower-imports-upper function quchip.chip.port_network -> quchip.engine.ir
 lower-imports-upper function quchip.chip.port_network -> quchip.engine.output_network
 lower-imports-upper function quchip.chip.states -> quchip.engine.states
-lower-imports-upper function quchip.control.equipment -> quchip.engine.ir
-lower-imports-upper function quchip.declarative.dynamics -> quchip.engine.ir
 lower-imports-upper function quchip.declarative.expr -> quchip.engine.basis
-lower-imports-upper function quchip.declarative.expr -> quchip.engine.ir
 lower-imports-upper function quchip.devices.fluxonium -> quchip.engine.basis
 lower-imports-upper function quchip.devices.transmon.charge_basis -> quchip.engine.basis
 lower-imports-upper module quchip.chip -> quchip.chip.analysis
@@ -61,8 +58,6 @@ lower-imports-upper module quchip.chip.port_network -> quchip.engine.reference
 lower-imports-upper module quchip.chip.port_network -> quchip.engine.slh
 lower-imports-upper module quchip.control.sequence -> quchip.engine.assembly
 lower-imports-upper module quchip.control.sequence -> quchip.engine.frames
-lower-imports-upper module quchip.control.sequence -> quchip.engine.ir
-lower-imports-upper module quchip.control.signal -> quchip.engine.ir
 private-name function quchip.analysis.vna -> quchip.backend._sector_stationary
 private-name function quchip.chip.transformations.eliminate_device -> quchip.chip.partition._build_component_chip
 private-name function quchip.engine -> quchip.engine.problem._problem_from_context

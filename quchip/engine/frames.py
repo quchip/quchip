@@ -32,13 +32,9 @@ import jax
 import numpy as np
 
 from quchip.approximations import require_approximation
-from quchip.engine.ir import (
-    CoherentOp,
-    ResolvedFrame,
-    _is_scalar_like,
-    decompose_carrier_bands,
-    evaluate_signal_program,
-)
+from quchip.engine.ir import ResolvedFrame, _is_scalar_like
+from quchip.declarative.signals import decompose_carrier_bands, evaluate_signal_program
+from quchip.control.ops import CoherentOp
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import array_namespace, contains_tracer, maybe_concrete_scalar
 from quchip.utils.labeling import resolve_label
@@ -84,7 +80,8 @@ def same_frequency(first: Any, second: Any) -> bool:
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
-    from quchip.engine.ir import ControlOp, FrameSpec
+    from quchip.engine.ir import FrameSpec
+    from quchip.control.ops import ControlOp
 
 @dataclass(frozen=True)
 class FrameTone:
@@ -768,7 +765,7 @@ def _support(program: Any) -> tuple[float, float] | None:
     for ``Multiply``, and take their union for ``Add``. Return ``None`` when no
     finite support can be established.
     """
-    from quchip.engine.ir import Add, Multiply, Shift, Window, signal_children
+    from quchip.declarative.signals import Add, Multiply, Shift, Window, signal_children
 
     if isinstance(program, Window):
         bounds = _support(program.child)
