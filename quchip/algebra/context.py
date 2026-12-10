@@ -128,6 +128,13 @@ def on_solver(target_of: Callable[..., Any]) -> Callable[[Callable[_P, _R]], Cal
     return decorate
 
 
+def selected_default_algebra() -> OperatorAlgebra | None:
+    """Return the backend that ``set_default_backend()`` selected, or None, and load no solver library."""
+    from quchip.backend import selected_default_backend
+
+    return selected_default_backend()
+
+
 def active_algebra() -> OperatorAlgebra:
     """Return the algebra that a calculation uses now.
 
