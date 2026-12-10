@@ -9,7 +9,7 @@ The solve calls (``simulate``, ``build_problem``, ``solve_problem``,
 :mod:`quchip.dynamics.solve`, and the solve requests ``SolveProblem``,
 ``SolveBatch`` and ``SteadyStateProblem`` in :mod:`quchip.dynamics.problems`.
 """
-# The single 2π boundary lives in `quchip.engine.assembly` and nowhere else.
+# A Hamiltonian in GHz takes its 2π factor in `quchip.engine.assembly.angular` and nowhere else.
 
 from __future__ import annotations
 
