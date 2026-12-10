@@ -1022,14 +1022,8 @@ def materialize_dense(
     Numbers give a NumPy array, so a constant operator compiles no JAX program.
     Traced values give a JAX array. A scalar expression gives its scalar.
 
-    Parameters
-    ----------
-    expr : PhysicsExpr or Any
-        Expression to convert. Any other value passes through.
-    bindings : mapping or None, optional
-        Values for unresolved parameter paths.
-    local_bases : mapping or None, optional
-        Resolved local basis of each device label, for the level operators.
+    ``bindings`` gives values for unresolved parameter paths, and ``local_bases``
+    the resolved local basis of each device label, for the level operators.
     """
     value = materialize_expr(expr, _DENSE_ALGEBRA, bindings=bindings, local_bases=local_bases)
     return value.to_array() if isinstance(value, ArrayOperator) else value
