@@ -1923,7 +1923,7 @@ class Chip:
             print("- control equipment: none")
 
     # ------------------------------------------------------------------
-    # Observable helpers — delegate to quchip.chip.observables
+    # Observable helpers — delegate to quchip.engine.chip_observables
     # ------------------------------------------------------------------
 
     def from_array(self, data: Any, device: str | BaseDevice | None = None) -> Any:

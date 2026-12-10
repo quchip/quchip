@@ -18,7 +18,7 @@ References: Bravyi, DiVincenzo & Loss, Ann. Phys. 326, 2793 (2011)
 """
 # Block masks are static NumPy booleans (dims are static).
 #
-# The caller (the elimination handlers in `quchip.chip.transformations`) owns
+# The caller (the elimination handlers in `quchip.transformations`) owns
 # cloning, folding, and control-plane concerns.
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ _GRAM_MESSAGE = ("The projected dressed-state Gram matrix is singular or too ill
 
 
 class EliminationError(ValueError):
-    """A check of :func:`~quchip.chip.transformations.eliminate` failed.
+    """A check of :func:`~quchip.transformations.eliminate` failed.
 
     The string form is the message of the check followed by its values. Inside
     ``jax.jit`` the check runs in a host callback, so the caller receives a JAX

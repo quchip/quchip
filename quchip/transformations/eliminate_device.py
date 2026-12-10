@@ -20,7 +20,7 @@ module registers a device-kind
 so :func:`~quchip.transformations.dispatch.eliminate` dispatches any device
 label here and you need not import this module directly.
 """
-# The generic P/Q partitioning kernels are in `quchip.chip.sw`. This module owns
+# The generic P/Q partitioning kernels are in `quchip.analysis.sw`. This module owns
 # the fold, which reads a route's reduced parameters into a rebuilt chip and
 # retargets stranded control lines.
 
@@ -634,7 +634,7 @@ def _in_edge_units(element: Any, unit: Any) -> Any:
 def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False) -> EliminationResult:
     """Adiabatically eliminate a far-detuned device and fold its effect into the survivors.
 
-    See :func:`~quchip.chip.transformations.dispatch.eliminate` for the full
+    See :func:`~quchip.transformations.dispatch.eliminate` for the full
     description of the physics and the meaning of ``method``.
 
     Parameters
@@ -736,7 +736,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
 
     # A control line wired to the eliminated mode (or to a coupling that
     # touches it) has no image in the reduced model unless a registered rule
-    # converts it (chip/retarget.py). plan_stranded_lines() looks the rules up
+    # converts it (transformations/retarget.py). plan_stranded_lines() looks the rules up
     # *before* any fold work, so a missing rule fails fast.
     result_kind = "edge" if is_multi else "leaf-fold"
     equipment = chip.control_equipment

@@ -200,7 +200,7 @@ class EliminationResult:
         overlap matrix, and the orthonormalization ``residual`` with its
         ``residual_margin`` to ``residual_threshold`` ``1e-9`` (PHYSICS.md
         §10.4). A failed check raises
-        :class:`~quchip.chip.sw.EliminationError` instead.
+        :class:`~quchip.analysis.sw.EliminationError` instead.
     notes
         Approximation order, omitted physics and control retargeting.
     mapping

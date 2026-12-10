@@ -1109,7 +1109,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         ``thermal_occupation`` directly.
         """
         # A caller that reads a single scalar decay rate, e.g. the Purcell fold
-        # of `quchip.chip.transformations.eliminate_device`, then need not
+        # of `quchip.transformations.eliminate_device`, then need not
         # special-case each device's channel structure.
         #
         # A channel's existence and the applicable formula are a static decision

@@ -106,7 +106,7 @@ class FitADressResult:
         Fitted chip: a clone of the desired specification with updated device
         and coupling parameters. The fit never mutates the input chip. Because
         the result exposes ``.chip``, it satisfies
-        :class:`~quchip.chip.transformations.ChipTransform` structurally,
+        :class:`~quchip.transformations.ChipTransform` structurally,
         without inheritance.
     loss
         Final objective (sum of squared, scale-normalized residuals).

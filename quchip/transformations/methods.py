@@ -60,7 +60,7 @@ def _sw_dressed_transition(h: Any, lowering: Any, rows: np.ndarray, *, error: An
 class DeviceReductionContext:
     """Method-agnostic inputs of one device elimination.
 
-    The device path of :func:`~quchip.chip.transformations.dispatch.eliminate`
+    The device path of :func:`~quchip.transformations.dispatch.eliminate`
     computes this context once and passes it to the chosen
     :class:`ReductionMethod`. The perturbative generator is computed only when
     a method requests it, and exact reduction does not use it.
@@ -152,8 +152,8 @@ class ReductionMethod:
         """Reduced per-survivor and per-pair parameters.
 
         Returns a mapping that matches
-        :func:`~quchip.chip.sw.extract_pair_parameters`
-        /:func:`~quchip.chip.sw.exact_pair_parameters`, with
+        :func:`~quchip.analysis.sw.extract_pair_parameters`
+        /:func:`~quchip.analysis.sw.exact_pair_parameters`, with
         ``{survivor: {"freq_after": ...}}`` for each survivor and a ``("J", a, b)``
         entry for each survivor pair. A route that resolves it also adds a
         ``("zz", a, b)`` entry.
@@ -268,7 +268,7 @@ class ExactReduction(ReductionMethod):
     the same engine-consumed static model as the SW route. It gives exact
     kept-block energies (which residual ZZ needs), but requires a full
     diagonalization. It has no perturbative generator, so no pathway
-    attribution is available (:func:`~quchip.chip.sw.exact_pair_parameters`).
+    attribution is available (:func:`~quchip.analysis.sw.exact_pair_parameters`).
     """
 
     name: ClassVar[str] = "exact"

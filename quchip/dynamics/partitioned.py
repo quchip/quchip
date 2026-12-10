@@ -3,7 +3,7 @@
 This module only orchestrates: decide, split, run one pipeline for each
 component, combine.
 """
-# Chip-structural logic is in `quchip.chip.partition`.
+# Chip-structural logic is in `quchip.transformations.partition`.
 
 from __future__ import annotations
 
