@@ -175,6 +175,14 @@ This file records notable user-visible changes to quchip.
   target from the weak end, and a fit that seeded before gets the same seed.
   (#PR)
 
+#### Performance
+
+- `QuantumSequence.resolve()` on a chip from `eliminate(..., local=True)`
+  splits each dense drive operator into its bands by the level changes of its
+  nonzero entries. Before, it built a mask over the whole operator for every
+  possible level-change vector. For four kept 4-level transmons, one
+  `resolve()` takes 0.05 s instead of 0.42 s, with the same bands. (#PR)
+
 #### Development
 
 - `tests/test_layering.py` checks the imports between the packages against

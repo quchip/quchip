@@ -167,15 +167,36 @@ def _decompose_dense_bands(
     ``total_changes`` gives the total level changes that the operator can
     carry, and candidate bands outside it are structurally zero and are
     skipped even when the values are traced.
+
+    A concrete operator groups its nonzero entries by their level-change
+    vector. A traced operator has no concrete nonzero pattern, so it keeps a
+    band for each candidate vector, in the same ascending order.
     """
     if not contains_tracer(matrix):
         matrix = np.asarray(matrix)
     xp = _array_namespace(matrix)
     states = np.stack(np.unravel_index(np.arange(prod(dims)), dims), axis=-1)
-    changes = states[None, :, :] - states[:, None, :]
-    zero = xp.zeros_like(matrix)
     parent_norm = _concrete_parent_norm(matrix)
     bands: dict[tuple[int, ...], Any] = {}
+    if xp is np and parent_norm is not None and not np.isnan(parent_norm):
+        # A NaN norm keeps every candidate band in the scan below, so it stays there.
+        rows, cols = np.nonzero(matrix)
+        vectors, groups = np.unique(states[cols] - states[rows], axis=0, return_inverse=True)
+        order = np.argsort(groups.reshape(-1), kind="stable")
+        ends = np.cumsum(np.bincount(groups.reshape(-1), minlength=len(vectors)))
+        for vector, start, end in zip(vectors, ends - np.diff(ends, prepend=0), ends):
+            weights = tuple(int(change) for change in vector)
+            if total_changes is not None and sum(weights) not in total_changes:
+                continue
+            band_rows, band_cols = rows[order[start:end]], cols[order[start:end]]
+            band = np.zeros_like(matrix)
+            band[band_rows, band_cols] = matrix[band_rows, band_cols]
+            if _frobenius_norm(band) <= _BAND_NORM_RTOL * parent_norm:
+                continue
+            bands[weights] = band
+        return bands
+    changes = states[None, :, :] - states[:, None, :]
+    zero = xp.zeros_like(matrix)
     for weights in product(*(range(-(dim - 1), dim) for dim in dims)):
         if total_changes is not None and sum(weights) not in total_changes:
             continue
