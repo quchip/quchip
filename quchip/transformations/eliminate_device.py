@@ -1248,7 +1248,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
                                for label, dim in zip(labels, dims)))
             frequency, weight = reduction.dressed_transition(ctx, lowering)
     if coupled_response:
-        from quchip.engine.slh import ModeResponse
+        from quchip.chip.port_network import ModeResponse
 
         network = final.port_network
         assert network is not None

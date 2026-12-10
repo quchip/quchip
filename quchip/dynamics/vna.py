@@ -25,7 +25,8 @@ from quchip.dynamics.conditional_response import build_conditional_response
 from quchip.results.measurement import VNAMeasurement
 from quchip.engine.output_network import output_mixing
 from quchip.engine.port_response import PortTransfers, resolve_exposure
-from quchip.engine.reference import cw_transfer, has_amplifier, ReferenceFilter, ReferenceLoss
+from quchip.chip.port_network import ReferenceFilter, ReferenceLoss
+from quchip.engine.reference import cw_transfer, has_amplifier
 from quchip.engine.ir import EngineResult, LinearResponseProblem
 from quchip.algebra.canonical import CanonicalOperator
 from quchip.dynamics.problems import SteadyStateProblem
