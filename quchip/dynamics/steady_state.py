@@ -42,9 +42,7 @@ def build_steadystate_problem(
     """
     require_workflow(chip, "steadystate()")
     require_eops_mapping(e_ops)
-    from quchip.chip.chip import solver_backend
-
-    backend = solver_backend(chip)
+    backend = chip.backend
     # The solver receives the model in the storage layout of its own backend.
     engine_result = chip._resolve(frame=frame, approximation=approximation)
     if engine_result.dynamic_terms:
