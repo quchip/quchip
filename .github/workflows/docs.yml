@@ -12,6 +12,7 @@ on:
       - "CONTRIBUTING.md"
       - "CODE_OF_CONDUCT.md"
       - "pyproject.toml"
+      - "ci-constraints-3.11.txt"
       - "tools/check_api_docs.py"
       - "tests/test_api_doc_coverage.py"
       - ".github/workflows/docs.yml"
@@ -25,6 +26,7 @@ on:
       - "CONTRIBUTING.md"
       - "CODE_OF_CONDUCT.md"
       - "pyproject.toml"
+      - "ci-constraints-3.11.txt"
       - "tools/check_api_docs.py"
       - "tests/test_api_doc_coverage.py"
       - ".github/workflows/docs.yml"
@@ -44,9 +46,11 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-          cache-dependency-glob: "pyproject.toml"
+          cache-dependency-glob: |
+            pyproject.toml
+            ci-constraints-3.11.txt
       - run: uv venv --python 3.11
-      - run: uv pip install -e '.[docs,dynamiqs]'
+      - run: uv pip install -e '.[docs]' -c ci-constraints-3.11.txt
       - name: Check public parameter documentation
         run: |
           uv run --no-sync python -m unittest discover -s tests -p test_api_doc_coverage.py

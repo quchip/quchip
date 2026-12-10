@@ -54,7 +54,7 @@ jobs:
       - name: Install benchmark environment
         run: |
           uv venv --python 3.11
-          uv pip install -e '.[dynamiqs]' -c ci-constraints-3.11.txt
+          uv pip install -e '.[dynamiqs,viz]' -c ci-constraints-3.11.txt
 
       - name: Resolve comparison commit
         id: comparison
@@ -139,7 +139,7 @@ jobs:
       - name: Install benchmark environment
         run: |
           uv venv --python 3.11
-          uv pip install -e '.[dynamiqs]' -c ci-constraints-3.11.txt
+          uv pip install -e '.[dynamiqs,viz]' -c ci-constraints-3.11.txt
       - name: Record environment and comparison source
         env:
           BASE_REF: ${{ inputs.base_ref }}
