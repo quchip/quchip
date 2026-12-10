@@ -47,19 +47,8 @@ def compatible_values(state, labels, dims, bases, backend):
 def materialize_compact(chip, spec, space):
     """Prepare an initial state in the coordinates of an exact pulse space.
 
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose resolved energy bases define the state.
-    spec : state_like or CompactState
-        Initial state. :func:`label_state` prepares labels and an omitted state.
-    space : PulseSpace
-        Exact excitation space of the solve.
-
-    Returns
-    -------
-    state
-        Native backend ket or density matrix in ``space`` coordinates.
+    :func:`label_state` prepares labels and an omitted state. The result is a
+    native backend ket or density matrix in ``space`` coordinates.
     """
     backend = chip.backend
     xp = backend.array_module
@@ -83,23 +72,8 @@ def label_state(chip: "Chip", spec: Any, result: Any, start: Any) -> State:
     assigns it. Under an excitation cutoff the model is the truncated ``P H P``.
     The frame map places the state at ``start`` as the label target of
     ``overlap()``: ``U(start)†|d_k⟩ exp(−i 2π start Σᵢ fᵢ kᵢ)``. The labels of
-    an uncoupled chip start in ``|k⟩`` in every frame.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose static model defines the state.
-    spec : mapping, str, or None
-        Level label. None is the all-ground label.
-    result : EngineResult
-        Engine result of the solve, with the frame, approximation, bases, and excitation space.
-    start : scalar
-        Start time of the solve, in ns.
-
-    Returns
-    -------
-    state
-        Native backend ket in the coordinates of the solve.
+    an uncoupled chip start in ``|k⟩`` in every frame. A ``spec`` of ``None`` is
+    the all-ground label, and ``start`` is in ns.
     """
     from quchip.engine.assembly import may_raise_ground
     from quchip.engine.frames import FrameMap
@@ -137,13 +111,6 @@ class LabelTargets:
     :meth:`capture` takes an isolated clone when the solve finishes, so later
     changes to the source chip do not change the targets. The clone runs its
     dressed analysis only when a dressed target is requested.
-
-    Parameters
-    ----------
-    chip : Chip
-        Isolated clone of the solve's chip.
-    approximation : Approximation
-        Approximation of the solve's static model.
     """
 
     chip: Any
@@ -151,40 +118,20 @@ class LabelTargets:
 
     @classmethod
     def capture(cls, chip, approximation):
-        """Record an isolated clone of a chip.
-
-        Parameters
-        ----------
-        chip : Chip
-            Source chip of the solve.
-        approximation : Approximation
-            Approximation of the solve's static model.
-        """
+        """Record an isolated clone of a chip."""
         return cls(chip.clone(), approximation)
 
     def levels(self, spec, dims):
         """Return the product label of a mapping or state shorthand, in device order.
 
-        Parameters
-        ----------
-        spec : mapping or str
-            Local energy level of each named device. Devices without a level are in level 0.
-        dims : sequence of int
-            Level count of each device.
+        A device without a level is in level 0.
         """
         return label_levels(self.chip, spec, dims, role="A label target")
 
     def bare(self, levels, bases, space=None):
         """Return the bare product state of a label, in solver coordinates or in the rows of ``space``.
 
-        Parameters
-        ----------
-        levels : tuple of int
-            Product label of local energy levels.
-        bases : mapping
-            Resolved basis record of each device.
-        space : PulseSpace or None, optional
-            Excitation space of the solve. A label outside it gives a zero vector.
+        A label outside ``space`` gives a zero vector.
         """
         backend = self.chip.backend
         if space is not None:
@@ -198,13 +145,6 @@ class LabelTargets:
         The static model is the one that the solve's approximation keeps.
         None means the all-ground label of a conserving model, whose bare
         product is the only state with total level 0.
-
-        Parameters
-        ----------
-        levels : tuple of int
-            Product label of local energy levels.
-        space : PulseSpace or None, optional
-            Excitation space of the solve.
         """
         backend = self.chip.backend
         if space is not None:
@@ -221,11 +161,5 @@ class LabelTargets:
         return ket
 
     def energy(self, levels):
-        """Return the energy in GHz of the dressed eigenstate that :meth:`dressed` assigns to a label.
-
-        Parameters
-        ----------
-        levels : tuple of int
-            Product label of local energy levels.
-        """
+        """Return the energy in GHz of the dressed eigenstate that :meth:`dressed` assigns to a label."""
         return self.chip.analysis.label_energy(tuple(levels), self.approximation)

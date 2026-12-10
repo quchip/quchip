@@ -28,18 +28,10 @@ from quchip.utils.memory import dense_bytes, fits_memory
 class SectorProbeModel:
     """Sector operators of one conserving chip under coherent inputs, for any cutoff.
 
-    Parameters
-    ----------
-    chip : Chip
-        Chip with a static model that conserves the total excitation.
-    response : _SectorResponseModel
-        The chip's channels, scattering and reference planes on sectors.
-    labels : tuple of str
-        Selected output ports.
-    inputs : tuple of str
-        Ports that carry coherent inputs at one carrier frequency.
-    modes : tuple of str
-        Fock-mode devices whose amplitude and photon number are read.
+    The static model of the chip conserves the total excitation. ``response``
+    holds its channels, scattering and reference planes on sectors. ``inputs``
+    carry coherent inputs at one carrier frequency, and ``modes`` are the
+    Fock-mode devices whose amplitude and photon number are read.
     """
 
     def __init__(self, chip: Any, response: Any, labels: tuple[str, ...], inputs: tuple[str, ...],

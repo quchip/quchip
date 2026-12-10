@@ -51,26 +51,11 @@ def plan_sectors(
     :data:`AUTOMATIC_SECTOR_STATES` product states, solves on sectors when its
     static model conserves the total excitation ``N`` and its channels and
     inputs keep that structure. Solver options select the backend's
-    Liouvillian.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip at one parameter point.
-    workflow : Workflow
-        Calling workflow.
-    labels : tuple of str
-        Output ports that the workflow reads.
-    inputs : tuple of str
-        Ports with coherent inputs.
-    modes : tuple of str
-        Fock modes whose observables the workflow reads.
-    frequencies : sequence
-        Carrier frequency of each coherent input in GHz.
-    options : dict or None
-        Stationary solver options.
-    concrete : bool
-        Whether the frequencies and amplitudes of the inputs are concrete.
+    Liouvillian. ``labels`` are the output ports that the workflow reads,
+    ``inputs`` the ports with coherent inputs, with the carrier of each in
+    ``frequencies`` in GHz, and ``modes`` the Fock modes whose observables the
+    workflow reads. ``concrete`` says whether the frequencies and amplitudes of
+    the inputs are concrete.
     """
     from quchip.cutoff import active_cutoff
     from quchip.engine.frames import same_frequency
@@ -127,21 +112,9 @@ def sector_diagnostics(model: Any, cutoff: int, solve: Any, reason: str, choice:
                        check: "CutoffCheck | None") -> dict[str, Any]:
     """Return the diagnostics entries of a solve on the sectors ``N <= cutoff``.
 
-    Parameters
-    ----------
-    model : SectorProbeModel
-        Sector model of the solve.
-    cutoff : int
-        Kept cutoff ``K``.
-    solve : SectorSolve
-        The stationary solve on ``N <= K``.
-    reason : str
-        Why the planner chose the sector route.
-    choice : {"explicit", "automatic"}
-        Whether ``K`` comes from the chip's excitation cutoff or from the
-        comparison with ``K + 1``.
-    check : CutoffCheck or None
-        The comparison of an automatic ``K``.
+    ``choice`` is ``"explicit"`` when ``K`` comes from the chip's excitation
+    cutoff and ``"automatic"`` when it comes from the comparison with ``K + 1``,
+    which ``check`` holds.
     """
     state = solve.state
     route = sector_route(model, cutoff, reason + (cutoff_reason(cutoff, check) if choice == "automatic" else ""))
@@ -168,17 +141,11 @@ def liouvillian_route(backend: Any, engine_result: Any, reason: str) -> SolveRou
 class CutoffCheck:
     """Comparison of two adjacent cutoffs over a whole grid, which settles an automatic cutoff.
 
-    Attributes
-    ----------
-    status : {"passed", "not run"}
-        ``"not run"`` means that the larger cutoff did not fit in memory.
-    compared_with : int
-        The other cutoff of the pair: one below the kept cutoff when the
-        check passed and kept the larger one, else one above it.
-    change : float or None
-        Largest relative change, or ``None`` when the comparison did not run.
-    states : int
-        Number of labels at the larger cutoff of the pair.
+    ``status`` is ``"not run"`` when the larger cutoff did not fit in memory, and
+    ``change`` is then ``None``. ``compared_with`` is the other cutoff of the
+    pair: one below the kept cutoff when the check passed and kept the larger
+    one, else one above it. ``change`` is the largest relative change, and
+    ``states`` the number of labels at the larger cutoff of the pair.
     """
 
     status: str
@@ -202,34 +169,17 @@ def automatic_cutoff(
 
     The larger cutoff of the passing pair is kept, since its results are
     already solved. This is a convergence check, not an error bound.
-
-    Parameters
-    ----------
-    maximum : int
-        Largest total of the chip, where the sectors hold every label.
-    solve : callable
-        ``solve(K, lower)`` returns the results on ``N <= K``, starting from
-        the results ``lower`` at a smaller cutoff, or from ``None``.
-    change : callable
-        ``change(lower, upper)`` returns the largest relative change.
-    fits : callable
-        ``fits(K)`` says whether a solve on ``N <= K`` fits in memory.
-    states : callable
-        ``states(K)`` returns the number of labels with ``N <= K``.
-    complete : callable, optional
-        ``complete(K, results)`` completes results that a comparison solved in
-        part, when ``K`` becomes the next lower cutoff.
-    partial : callable, optional
-        ``partial(results)`` says whether a comparison solved the results in
-        part. A passing pair then keeps its smaller cutoff.
-    start : int or None, default None
-        First cutoff of the ladder. ``None`` takes :data:`FIRST_CUTOFF`.
-
-    Returns
-    -------
-    tuple
-        The kept cutoff, its results, and the check, which is ``None`` when the
-        kept cutoff holds every label.
+    ``maximum`` is the largest total of the chip, where the sectors hold every
+    label, and ``start=None`` takes :data:`FIRST_CUTOFF`. The callables are
+    ``solve(K, lower)``, which returns the results on ``N <= K`` from the
+    results ``lower`` at a smaller cutoff or from ``None``; ``change(lower,
+    upper)``, the largest relative change; ``fits(K)``, whether a solve on
+    ``N <= K`` fits in memory; ``states(K)``, the number of labels with
+    ``N <= K``; ``partial(results)``, whether a comparison solved the results
+    in part, in which case a passing pair keeps its smaller cutoff; and
+    ``complete(K, results)``, which completes such results when ``K`` becomes
+    the next lower cutoff. The check that is returned is ``None`` when the
+    kept cutoff holds every label.
     """
     cutoff = min(FIRST_CUTOFF if start is None else start, maximum)
     lower = solve(cutoff, None)

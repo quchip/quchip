@@ -135,14 +135,7 @@ def with_applied_hamiltonian_terms(
 ) -> EngineResult:
     """Return a copy of an engine result with its solve-bound Hamiltonian terms replaced.
 
-    Parameters
-    ----------
-    engine : EngineResult
-        Engine result to copy.
-    static_terms : tuple of StaticTerm or None, optional
-        Replacement static terms. ``None`` keeps them.
-    dynamic_terms : tuple of DynamicTerm or None, optional
-        Replacement dynamic terms. ``None`` keeps them.
+    ``None`` keeps the static or the dynamic terms of ``engine``.
     """
     applied = replace(
         engine.applied_hamiltonian,
