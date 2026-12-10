@@ -45,7 +45,7 @@ from scipy.special import erfc as _scipy_erfc
 from scipy.stats import poisson
 
 from quchip.algebra.context import kernel_scope
-from quchip.analysis.vna import _PortTransfers, _resolve_exposure
+from quchip.analysis.vna import PortTransfers, resolve_exposure
 from quchip.devices.base import BaseDevice
 from quchip.engine.linear_response import response_poles, try_build_weak_probe_problem
 from quchip.engine.reference import has_amplifier, source_occupation
@@ -338,7 +338,7 @@ def _resonator_linewidths(chip: "Chip", resonator: str, frequency: Any, drive: A
     steady output oscillates at the ``drive`` frequency, so the reference plane
     transfers it there.
     """
-    planes = () if output is None else (_resolve_exposure(chip, output),)
+    planes = () if output is None else (resolve_exposure(chip, output),)
     if planes:
         _require_passive_output(chip, planes[0])
     built = try_build_weak_probe_problem(chip, np.zeros(1), plane_labels=planes, conserving=False)
@@ -363,7 +363,7 @@ def _resonator_linewidths(chip: "Chip", resonator: str, frequency: Any, drive: A
     vector = vectors[:, index]
     row = xp.asarray(problem.couplings, dtype=complex)[problem.plane_indices[0]]
     emitted = squared_magnitude(row @ vector) / xp.sum(squared_magnitude(vector))
-    outbound, _ = _PortTransfers(chip, planes)(xp.reshape(xp.asarray(drive, dtype=float), (1,)))
+    outbound, _ = PortTransfers(chip, planes)(xp.reshape(xp.asarray(drive, dtype=float), (1,)))
     return kappa, squared_magnitude(outbound[0, 0]) * emitted
 
 

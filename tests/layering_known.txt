@@ -53,8 +53,6 @@ private-name function quchip.analysis.vna -> quchip.backend._sector_stationary
 private-name function quchip.chip.transformations.eliminate_device -> quchip.chip.partition._build_component_chip
 private-name function quchip.dynamics.states -> quchip.results._time
 private-name function quchip.dynamics.truncation -> quchip.results._batch
-private-name module quchip.analysis.dispersive_readout -> quchip.analysis.vna._PortTransfers
-private-name module quchip.analysis.dispersive_readout -> quchip.analysis.vna._resolve_exposure
 private-name module quchip.analysis.measurement -> quchip.backend._sector_stationary
 private-name module quchip.chip.transformations.active_patch -> quchip.chip.partition._line_device_labels
 private-name module quchip.chip.transformations.eliminate_device -> quchip.chip.sw._exact_eigensystem
