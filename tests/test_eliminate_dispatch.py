@@ -116,6 +116,18 @@ def test_unknown_method_lists_the_valid_methods():
         eliminate(chip, "r", method="swx")
 
 
+def test_dispatch_takes_objects_and_rejects_unknown_targets_and_local_couplings():
+    """eliminate() takes a device or a coupling object, and rejects an unknown label and local=True on a coupling."""
+    chip, _, r, coupling = _readout_chip()
+    with pytest.raises(KeyError, match="'nothing' names no device, coupling or effective terms on chip"):
+        eliminate(chip, "nothing")
+    with pytest.raises(NotImplementedError, match="local=True does not support coupling targets"):
+        eliminate(chip, "cap0", local=True)
+    assert eliminate(chip, coupling).chip.couplings == ()
+    bridge = _bridge_chip()
+    assert [device.label for device in eliminate(bridge, bridge["bus"], local=True).chip.devices] == ["q0", "q1"]
+
+
 def test_pair_keys_survive_device_vs_coupling_scan_order_mismatch():
     """Survivor-pair bookkeeping is keyed in device order, whatever order the legs are scanned in."""
     # Real chips declare a center mode before its outer neighbors, so the

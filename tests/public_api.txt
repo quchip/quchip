@@ -367,7 +367,6 @@ eliminate
 eliminate_spectators
 EliminationError
 EliminationResult
-EliminationTarget
 ReductionMap
 SpectatorEliminationResult
 

@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Callable
 
 from quchip.chip.effective import replace_effective_terms
-from quchip.transformations.retarget import RetargetContext, lookup_retarget_rule
+from quchip.transformations.retarget import RetargetContext, retarget_rule
 from quchip.control.equipment import ControlEquipment
 
 
@@ -43,7 +43,7 @@ def plan_stranded_lines(
         if stranded is None:
             survivor_lines.append(line)
             continue
-        rule = lookup_retarget_rule(type(line), type(stranded.rule_target), result_kind)
+        rule = retarget_rule(line, stranded.rule_target, result_kind)
         if rule is None:
             raise ValueError(stranded.missing_rule_message)
         retarget_plan.append((line, rule))
@@ -88,7 +88,7 @@ def rebuild_chip(
     network = (
         None
         if source_chip.port_network is None
-        else source_chip.port_network._copy_with_port_replacements(replacements)
+        else source_chip.port_network._copy_graph(replacements, None)
     )
     return sub_chip(
         source_chip, device_list, couplings, label=source_chip.label, port_network=network,

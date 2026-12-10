@@ -1,7 +1,4 @@
-"""Model reduction: ``eliminate()`` and its device, coupling and effective-term targets.
-
-Importing this package registers the shipped target handlers (below).
-"""
+"""Model reduction: ``eliminate()`` and its device, coupling and effective-term targets."""
 
 from __future__ import annotations
 
@@ -11,16 +8,9 @@ from quchip.transformations.active_patch import (
     active_patch,
     eliminate_spectators,
 )
-from quchip.transformations.dispatch import EliminationTarget, eliminate
+from quchip.transformations.dispatch import eliminate
 from quchip.analysis.sw import EliminationError
 from quchip.transformations.result import EliminationResult, ReductionMap
-
-# Import handler modules for their registration side effects. Chip keeps device,
-# coupling and effective-term labels disjoint, so registration order is a
-# readability choice, not a correctness one.
-from quchip.transformations import eliminate_coupling as _eliminate_coupling  # noqa: F401
-from quchip.transformations import eliminate_device as _eliminate_device      # noqa: F401
-from quchip.transformations import eliminate_effective as _eliminate_effective  # noqa: F401
 
 __all__ = [
     "ActivePatchResult",
@@ -31,5 +21,4 @@ __all__ = [
     "eliminate",
     "eliminate_spectators",
     "SpectatorEliminationResult",
-    "EliminationTarget",
 ]

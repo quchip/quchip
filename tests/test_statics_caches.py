@@ -63,6 +63,95 @@ def test_statics_follow_a_noise_parameter_that_the_hamiltonian_reads(approximati
 
 
 @pytest.mark.unit
+def test_resolved_models_follow_an_array_parameter_edited_in_place() -> None:
+    """An in-place change of an array-valued parameter moves resolve() and unresolved_hamiltonian()."""
+    from quchip.algebra.array import array_kernel
+
+    shift = np.array(0.125)
+    chip = Chip([ShiftedMode(base=5.0, shift=shift, levels=3, label="q")], frame="lab")
+
+    def levels() -> list[float]:
+        matrices = [chip.resolve().hamiltonian().matrix(backend=array_kernel()),
+                    chip.unresolved_hamiltonian().matrix(backend=array_kernel())]
+        return [float(np.real(np.asarray(matrix)[1, 1])) for matrix in matrices]
+
+    assert levels() == pytest.approx([5.125, 5.125], abs=1e-12)
+    shift[...] = 0.25
+    assert levels() == pytest.approx([5.25, 5.25], abs=1e-12)
+
+
+def _cascade() -> Chip:
+    """Two resonators whose ports one feedline connects in a cascade."""
+    a = Resonator(freq=5.0, levels=2, label="a")
+    b = Resonator(freq=5.4, levels=2, label="b")
+    network = PortNetwork(label="line")
+    port_a = network.port("a_port", target=a, rate=0.04)
+    port_b = network.port("b_port", target=b, rate=0.03)
+    network.cascade(port_a, port_b)
+    network.expose("feedline", input=port_a.input, output=port_b.output)
+    return Chip([a, b], port_network=network, approximation=Exact())
+
+
+@pytest.mark.unit
+def test_dress_reads_the_keys_of_its_components_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A cold dress() builds the key of the statics once, and a warm one compiles and diagonalizes nothing."""
+    import quchip.analysis.chip_analysis as analysis
+    import quchip.declarative.parameters as parameters
+    import quchip.engine.assembly as assembly
+    from quchip.chip.port_network import PortNetwork as Network
+
+    calls = {"fingerprint": 0, "network": 0, "compile": 0, "solve": 0}
+
+    def counted(name: str, function: Any) -> Any:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            calls[name] += 1
+            return function(*args, **kwargs)
+        return call
+
+    monkeypatch.setattr(parameters, "component_fingerprint", counted("fingerprint", parameters.component_fingerprint))
+    monkeypatch.setattr(Network, "fingerprint", counted("network", Network.fingerprint))
+    for module in (analysis, assembly):
+        monkeypatch.setattr(module, "compiled_network", counted("compile", module.compiled_network))
+    monkeypatch.setattr(ArrayAlgebra, "eigensystem_data", counted("solve", ArrayAlgebra.eigensystem_data))
+    chip = _cascade()
+
+    cold = chip.dress()
+    # The key of the statics and the key of the unresolved Hamiltonian each read the two devices once.
+    assert calls == {"fingerprint": 4, "network": 1, "compile": 2, "solve": 1}
+    calls.update(dict.fromkeys(calls, 0))
+    assert chip.dress() is cold
+    assert calls == {"fingerprint": 2, "network": 1, "compile": 0, "solve": 0}
+    calls.update(dict.fromkeys(calls, 0))
+    assert float(chip.freq("a")) == pytest.approx(float(cold.eigenvalues[cold.state_map[(1, 0)]] - cold.eigenvalues[0]))
+    assert calls["fingerprint"] == 2 and calls["network"] == 1 and calls["solve"] == 0
+
+
+@pytest.mark.e2e
+def test_statics_of_one_chip_serve_two_separate_traces() -> None:
+    """Two jax.grad traces that write a traced value to one chip give its derivative, and leave numbers behind."""
+    a = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="a")
+    b = DuffingTransmon(freq=5.3, anharmonicity=-0.22, levels=3, label="b")
+    chip = Chip([a, b], [Capacitive(a, b, g=0.02, label="g")], approximation=Exact())
+    reference = float(chip.freq("a"))
+
+    def frequency(value: Any) -> Any:
+        a.freq = value
+        matrix = chip.resolve(frame="lab").hamiltonian().matrix()
+        return chip.freq("a") + 0.0 * jax.numpy.real(jax.numpy.asarray(matrix)[1, 1])
+
+    slopes = [float(jax.grad(frequency)(value)) for value in (5.0, 5.1)]
+
+    def central(value: float, step: float = 1e-6) -> float:
+        return float(frequency(value + step) - frequency(value - step)) / (2 * step)
+
+    assert slopes == pytest.approx([central(5.0), central(5.1)], abs=1e-8)
+    assert slopes[0] != pytest.approx(slopes[1], abs=1e-4)
+    a.freq = 5.0
+    assert float(chip.freq("a")) == reference
+    assert isinstance(chip.dress().eigenvalues, np.ndarray)
+
+
+@pytest.mark.unit
 def test_unbound_loss_rate_keeps_the_statics_cached(monkeypatch: pytest.MonkeyPatch) -> None:
     """With T1 left unbound, a second dressed frequency reuses the eigensystem of the first."""
     solved = []

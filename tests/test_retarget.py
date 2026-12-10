@@ -52,6 +52,30 @@ def test_flux_drive_on_eliminated_bridge_converts_to_parametric_pump():
     assert np.isclose(complex(gain.factor).real, float(res.effective_params["exchange"]["dJ_domega_c"]))
 
 
+def test_subclasses_of_the_flux_drive_and_of_the_coupler_take_the_flux_rule():
+    """A subclass of FluxDrive on a subclass of the coupler converts as FluxDrive does, with a positive gain."""
+    class BiasLine(FluxDrive):
+        pass
+
+    class Coupler(FluxTunableTransmon):
+        pass
+
+    q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
+    q1 = DuffingTransmon(freq=5.2, anharmonicity=-0.24, levels=3, label="q1")
+    fc = Coupler(freq=6.3, anharmonicity=-0.2, levels=3, label="fc")
+    chip = Chip([q0, q1, fc], couplings=[Capacitive(q0, fc, g=0.08, label="leg0"), Capacitive(q1, fc, g=0.08)],
+                control_equipment=ControlEquipment([BiasLine(fc, label="bias")]))
+
+    res = eliminate(chip, "fc")
+
+    (line,) = res.chip.control_equipment.lines
+    (gain,) = res.chip.control_equipment.signal_chain
+    assert isinstance(line, ParametricDrive) and line.label == "bias"
+    # With the coupler above both qubits, J = g0 g1 / 2 (1/D0 + 1/D1) is negative and grows with its frequency.
+    assert float(res.effective_params["exchange"]["j_eff"]) < 0
+    assert complex(gain.factor).real == pytest.approx(0.08 * 0.08 / 2 * (1 / 1.3**2 + 1 / 1.1**2), rel=1e-6)
+
+
 def test_charge_drive_on_eliminated_leaf_still_raises_with_upgraded_message():
     """A ChargeDrive probe on an eliminated leaf raises ValueError that says to unwire the line or keep the target."""
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")

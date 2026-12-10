@@ -18,12 +18,12 @@ picture of coupled circuit qubits, see Blais, Grimsmo, Girvin & Wallraff,
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import numpy as np
 
-from quchip.utils.batching import expand_axis_groups
-from quchip.utils.labeling import bare_label_from_mapping, top_components
+from quchip.utils.batching import axis_members, expand_axes, repeated
+from quchip.utils.labeling import bare_label_from_mapping
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
@@ -48,7 +48,7 @@ class ZippedSweep:
     """
 
     def __init__(self, sweeps: tuple[Sweep, ...]) -> None:
-        self.sweeps = sweeps
+        self.sweeps = self._members = sweeps
         self.size = sweeps[0].size
 
     def __repr__(self) -> str:
@@ -134,59 +134,14 @@ class Sweep:
         return [params for _coord, params in points]
 
 
-def _axis_groups(
-    axes: Sequence[Sweep | ZippedSweep],
-) -> list[list[dict[str, Any]]]:
-    """Normalize axes into independent groups of parameter dictionaries."""
-    groups: list[list[dict[str, Any]]] = []
-    for axis in axes:
-        if isinstance(axis, ZippedSweep):
-            groups.append([{s.name: s.values[i] for s in axis.sweeps} for i in range(axis.size)])
-        else:
-            groups.append([{axis.name: value} for value in axis.values])
-    return groups
-
-
-def _check_unique_axis_names(axes: Sequence[Sweep | ZippedSweep]) -> None:
-    """Reject duplicate names across independent axes and zipped members."""
-    names: list[str] = []
-    for axis in axes:
-        if isinstance(axis, ZippedSweep):
-            names.extend(s.name for s in axis.sweeps)
-        else:
-            names.append(axis.name)
-    duplicates = sorted({name for name in names if names.count(name) > 1})
-    if duplicates:
-        raise ValueError(f"Sweep axis names must be unique across all axes; duplicated: {duplicates}")
-
-
 def iter_axis_points(
     axes: Sequence[Sweep | ZippedSweep],
 ) -> tuple[tuple[int, ...], list[tuple[tuple[int, ...], dict[str, Any]]]]:
-    """Yield every (N-D coordinate, param dict) pair on the sweep grid."""
-    _check_unique_axis_names(axes)
-    return expand_axis_groups(_axis_groups(axes))
-
-def axis_metadata(
-    axes: Sequence[Sweep | ZippedSweep],
-    rename: Callable[[str], str] = str,
-) -> tuple[tuple[str, Any], ...]:
-    """Return named grid metadata for ordinary and zipped sweep axes."""
-    metadata: list[tuple[str, Any]] = []
-    for axis in axes:
-        if isinstance(axis, ZippedSweep):
-            names = tuple(rename(sweep.name) for sweep in axis.sweeps)
-            values = tuple(
-                {
-                    name: sweep.values[index]
-                    for name, sweep in zip(names, axis.sweeps, strict=True)
-                }
-                for index in range(axis.size)
-            )
-            metadata.append(("/".join(names), values))
-        else:
-            metadata.append((rename(axis.name), axis.values))
-    return tuple(metadata)
+    """Return the grid shape and every (N-D coordinate, param dict) pair, after a check for a repeated name."""
+    duplicates = repeated([member.name for axis in axes for member in axis_members(axis)])
+    if duplicates:
+        raise ValueError(f"Sweep axis names must be unique across all axes; duplicated: {duplicates}")
+    return expand_axes(axes, lambda sweep: sweep.name)
 
 
 @dataclass
@@ -238,24 +193,6 @@ class SpectrumSweepResult:
     def shape(self) -> tuple[int, ...]:
         """Sweep-grid shape (excludes the trailing eigenvalue axis)."""
         return self.eigenvalues.shape[:-1]
-
-    def _normalize_point(self, point: int | tuple[int, ...] | None) -> tuple[int, ...]:
-        if self.shape == ():
-            return ()
-        if point is None:
-            raise ValueError(
-                f"This result spans a sweep grid of shape {self.shape}; pass a "
-                "point index (int for 1-D sweeps, tuple of ints otherwise) to "
-                "select which grid point to read."
-            )
-        normalized = point if isinstance(point, tuple) else (point,)
-        if len(normalized) != len(self.shape):
-            raise ValueError(
-                f"Point {point!r} has {len(normalized)} coordinate(s) but this result's sweep "
-                f"grid has shape {self.shape} ({len(self.shape)} axes); pass a coordinate tuple "
-                "matching the grid's dimensionality."
-            )
-        return normalized
 
     def _normalize_label(
         self,
@@ -355,77 +292,6 @@ class SpectrumSweepResult:
         valid = ~np.isnan(flat_indices)
         flat_out[valid] = flat_evals[np.nonzero(valid)[0], flat_indices[valid].astype(int)]
         return flat_out.reshape(indices.shape)
-
-    def state_components_at(
-        self,
-        point: int | tuple[int, ...] | None,
-        state: int | Mapping[str, int] | None = None,
-        /,
-        *,
-        n_components: int = 5,
-        **device_state_kwargs: int,
-    ) -> dict[tuple[int, ...], float]:
-        """Return the largest bare-state probabilities of one dressed state.
-
-        Requires running the sweep with ``store_eigenstates=True``.
-
-        Parameters
-        ----------
-        point : int, tuple of int, or None
-            Grid coordinate. An integer selects a one-dimensional sweep.
-            ``None`` is valid only for a result with no sweep axes.
-        state : int, mapping, or None, default None
-            Dressed index, or a mapping from device object or label to bare
-            level. A mapping is resolved through the stored overlap assignment.
-            Omitted devices have level zero.
-        n_components : int, default 5
-            Positive maximum number of components returned.
-        **device_state_kwargs : int
-            Bare levels keyed by device label, as an alternative to a mapping.
-            Do not combine with a nonempty mapping.
-
-        Returns
-        -------
-        dict
-            Bare occupation tuples mapped to squared amplitudes, in descending order.
-
-        Raises
-        ------
-        ValueError
-            Eigenvectors were not saved, a coordinate is invalid, the requested
-            count is nonpositive, or the bare label has no confident assignment.
-
-        See Also
-        --------
-        SpectrumSweep : Dressed-spectrum conventions and physics reference.
-        """
-        if self.eigenvector_matrices is None:
-            raise ValueError(
-                "Eigenvector matrices were not stored for this sweep. "
-                "Re-run it with store_eigenstates=True."
-            )
-        if n_components <= 0:
-            raise ValueError(f"n_components must be positive, got {n_components}")
-
-        point_index = self._normalize_point(point)
-        eigenvector_matrix = self.eigenvector_matrices[point_index]
-
-        if isinstance(state, int) and not isinstance(state, bool):
-            dressed_idx: int = state
-        else:
-            if state is not None and not isinstance(state, Mapping):
-                raise TypeError(f"state must be an int or mapping, got {type(state).__name__}")
-            label = self._normalize_label(state, device_state_kwargs)
-            bare_pos = self._bare_label_position(label)
-            raw_idx = self.dressed_indices[point_index + (bare_pos,)]
-            overlap = self.assignment_overlaps[point_index + (bare_pos,)]
-            if np.isnan(raw_idx) or float(overlap) < self.overlap_threshold:
-                raise ValueError(
-                    f"No confidently labeled dressed state for bare label {label} at point {point_index}"
-                )
-            dressed_idx = int(raw_idx)
-
-        return top_components(eigenvector_matrix, self.bare_labels, dressed_idx, n_components)
 
 
 class SpectrumSweep:
