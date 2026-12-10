@@ -15,7 +15,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.analysis.PortTone` to `quchip.dynamics.vna.PortTone`
 - `quchip.analysis.VNA` to `quchip.dynamics.vna.VNA`
 - `quchip.analysis.vna` to `quchip.dynamics.vna`
-- `quchip.analysis.vna._PortTransfers` to `quchip.engine.port_response.PortTransfers`, so a resonance result that quchip 0.5 pickled does not load
+- `quchip.analysis.vna._PortTransfers` to `quchip.dynamics.vna.PortTransfers`, so a resonance result that quchip 0.5 pickled does not load
 - `quchip.analyze_dispersive_readout()` and `quchip.analysis.analyze_dispersive_readout()` removed: `chip.dispersive_shift()` gives the pulls, and the VNA gives the linewidths and the conditional response
 - `quchip.analyze_static_zz()` and `quchip.analysis.analyze_static_zz()` removed: `chip.static_zz()` gives the static ZZ, and `pathways()` of an elimination result gives its virtual pathways
 - `quchip.backend.Backend.eigenstates()` to `quchip.backend.Backend.eigensystem_data()`

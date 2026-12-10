@@ -118,7 +118,7 @@ def measure(
     input: Any, outputs: Any, noise_frequencies: Any, options: Any, progress: bool,
 ) -> VNAMeasurement:
     """Acquire physical fields and correlations once for each probe/sweep point."""
-    from quchip.engine.port_response import resolve_exposure
+    from quchip.dynamics.vna import resolve_exposure
     if isinstance(outputs, str):
         raise TypeError("outputs must be a sequence of plane objects or labels, not a string.")
     labels = tuple(vna.ports) if outputs is None else tuple(resolve_exposure(vna.chip, plane) for plane in outputs)
