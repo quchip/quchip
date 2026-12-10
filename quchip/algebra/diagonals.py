@@ -231,16 +231,20 @@ def _is_one(coefficient: Any) -> bool:
 
 
 def kron(left: Diagonals, right: Diagonals) -> Diagonals:
-    """Return the Kronecker product. Diagonals of one offset add, and their supports are disjoint."""
+    """Return the Kronecker product. Diagonals of one offset add, and their supports are disjoint.
+
+    The support is the product of the two supports. It is computed also when
+    both operands hold every position inside their matrices, since the product
+    of two such diagonals leaves positions inside the product matrix empty.
+    """
     size = right.shape[0]
     candidates = (np.asarray(left.offsets, dtype=np.int64)[:, None] * size
                   + np.asarray(right.offsets, dtype=np.int64)).reshape(-1)
     offsets, rows = np.unique(candidates, return_inverse=True)
     rows = rows.reshape(-1)
+    left_entries, right_entries = _support(left), _support(right)
     values = sum_rows(rows, jnp.kron(left.values, right.values), offsets.size)
-    if left.support is None and right.support is None:
-        return Diagonals(offsets, values)
-    return Diagonals(offsets, values, _merged_support(rows, np.kron(_support(left), _support(right)), offsets.size))
+    return Diagonals(offsets, values, _merged_support(rows, np.kron(left_entries, right_entries), offsets.size))
 
 
 def matmul(left: Diagonals, right: Diagonals) -> Diagonals:
@@ -261,11 +265,11 @@ def matmul(left: Diagonals, right: Diagonals) -> Diagonals:
     shifted = np.arange(size) - np.asarray(right.offsets, dtype=np.int64)[right_rows][:, None]
     inside = (shifted >= 0) & (shifted < size)
     shifted = np.clip(shifted, 0, size - 1)
-    products = jnp.where(inside, left.values[left_rows[:, None], shifted] * right.values[right_rows], 0.0)
-    values = jnp.zeros((offsets.size, size), dtype=jnp.complex128).at[rows].add(products)
-    if left.support is None and right.support is None:
-        return Diagonals(offsets, values)
+    # A product is an entry where both factors have one. The support is computed also when both operands
+    # hold every position inside the matrix, since a product of two such diagonals can leave positions empty.
     entries = inside & _support(left)[left_rows[:, None], shifted] & _support(right)[right_rows]
+    products = jnp.where(entries, left.values[left_rows[:, None], shifted] * right.values[right_rows], 0.0)
+    values = jnp.zeros((offsets.size, size), dtype=jnp.complex128).at[rows].add(products)
     return Diagonals(offsets, values, _merged_support(rows, entries, offsets.size))
 
 
