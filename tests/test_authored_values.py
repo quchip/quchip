@@ -11,7 +11,7 @@ from quchip import Chip, DuffingTransmon, Exact
 from quchip.declarative import DeviceModel, parameter, setting
 from quchip.declarative.expr import PhysicsExpr
 from quchip.dynamics.solve import build_problem
-from quchip.engine.ir import CanonicalOperator
+from quchip.algebra.canonical import CanonicalOperator
 
 
 class BufferedMode(DeviceModel):

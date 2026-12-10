@@ -9,12 +9,12 @@ import pytest
 
 import quchip.declarative.signals as sg
 from quchip.engine.ir import (
-    CanonicalOperator,
     DynamicTerm,
     EngineResult,
     ResolvedSLH,
     StaticTerm,
 )
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.dynamics.problems import SolveProblem
 from quchip.declarative.signals import Carrier, ScalarModulation
 

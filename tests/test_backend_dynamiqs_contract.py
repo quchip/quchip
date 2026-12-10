@@ -54,22 +54,6 @@ class TestDynamiqsOverlapContract:
         npt.assert_allclose(overlap_dq, overlap_qutip, atol=1e-10)
 
 
-class TestDynamiqsDeprecatedNames:
-    """DynamiqsBackend overrides of deprecated Backend methods warn as the base methods do."""
-
-    def test_ptrace_over_time_warns_and_matches_ptrace(self, dynamiqs_backend) -> None:
-        """DynamiqsBackend.ptrace_over_time warns with the removal release and returns each state's partial trace."""
-        backend = dynamiqs_backend
-        dims = [2, 3]
-        product = backend.tensor_states(backend.basis(2, 0), backend.basis(3, 1))
-        bell = (backend.tensor_states(backend.basis(2, 0), backend.basis(3, 0))
-                + backend.tensor_states(backend.basis(2, 1), backend.basis(3, 2))) / np.sqrt(2.0)
-        with pytest.warns(DeprecationWarning, match=r"ptrace_over_time\(\).*Backend\.ptrace\(\).*quchip 0\.7\.0"):
-            reduced = backend.ptrace_over_time(backend.stack_states([product, bell]), 1, dims)
-        for row, state in zip(reduced, (product, bell), strict=True):
-            npt.assert_allclose(row, backend.to_array(backend.ptrace(state, 1, dims)), atol=1e-12)
-
-
 class TestDynamiqsNormTraceability:
     """DynamiqsBackend.norm returns a native scalar; states.superposition stays tracer-safe."""
 

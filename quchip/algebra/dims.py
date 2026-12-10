@@ -15,7 +15,6 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from quchip.utils.deprecation import warn_unused
 
 
 def validate_two_body_indices(index_a: int, index_b: int, dims: Sequence[int]) -> None:
@@ -34,38 +33,6 @@ def validate_two_body_indices(index_a: int, index_b: int, dims: Sequence[int]) -
     for label, idx in (("index_a", index_a), ("index_b", index_b)):
         if idx < 0 or idx >= n_devices:
             raise ValueError(f"{label} = {idx} out of range for {n_devices} devices")
-
-
-def compute_two_body_permutation(
-    idx_a: int, idx_b: int, dims: Sequence[int]
-) -> tuple[list[int], list[int]]:
-    """Compute permutations moving two subsystems to the front of a tensor product.
-
-    Deprecated: quchip uses this helper nowhere, and quchip 0.7.0 removes it
-    without a replacement.
-
-    Returns ``(order, inverse)`` where *order* lists the original subsystem
-    positions in their reordered layout (the two target subsystems first, in
-    ascending index order, followed by spectators) and *inverse* maps each
-    original position to its new slot so ``order[inverse[i]] == i``.
-
-    Parameters
-    ----------
-    idx_a, idx_b
-        Subsystem positions the two-body operator acts on, in any order.
-    dims
-        Subsystem dimensions of the full tensor product. Only ``len(dims)``
-        is read.
-
-    """
-    warn_unused("quchip.backend.compute_two_body_permutation()", removal="0.7.0")
-    first, second = sorted((idx_a, idx_b))
-    n = len(dims)
-    order = [first, second] + [i for i in range(n) if i not in (first, second)]
-    inverse = [0] * n
-    for new_pos, old_pos in enumerate(order):
-        inverse[old_pos] = new_pos
-    return order, inverse
 
 
 def embed_array(local: Any, support: Sequence[int], dims: Sequence[int], xp: Any) -> Any:
