@@ -105,7 +105,7 @@ def decompose_eops(
     otherwise.
     """
     if bases is None:
-        bases = chip._resolve().bases
+        bases = chip.resolve().bases
 
     flat_ops: list[Any] = []
     meta: list[BandMeta | OutputMeta] = []

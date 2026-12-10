@@ -8,6 +8,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+import qutip
 
 from quchip import (
     RWA,
@@ -170,7 +171,8 @@ def test_solve_on_qutip_builds_a_callback_coupling_with_the_operators_of_qutip()
         return algebra.tensor(algebra.dag(first.lowering_operator()) * first.lowering_operator(), algebra.identity(2))
 
     chip = Chip([a, b], [Coupling(a, b, g=0.1, interaction=interaction, label="ab")], approximation=Exact())
-    result = QuantumSequence(chip).simulate(tlist=np.array([0.0, 1.0]), initial_state=chip.bare_state(a=1),
+    # A ket of QuTiP, because chip.bare_state() resolves the chip on the kernel, where the callback raises.
+    result = QuantumSequence(chip).simulate(tlist=np.array([0.0, 1.0]), initial_state=qutip.basis([2, 2], [1, 0]),
                                             frame="lab", e_ops={"a": "n"})
 
     assert float(np.real(np.asarray(result.expect("a"))[-1])) == pytest.approx(0.98019867, abs=1e-7)

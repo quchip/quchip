@@ -395,7 +395,7 @@ class QuantumSequence:
         frame: str | BaseDevice | None = None,
         detuning: float | None = None,
     ) -> PulseHandle:
-        exposures = [channel.key for channel in self._chip._resolve().slh.external_channels]
+        exposures = [channel.key for channel in self._chip.resolve().slh.external_channels]
         if coherent_input.exposure not in exposures:
             raise ValueError(
                 f"Unknown coherent-input exposure {coherent_input.exposure!r}. "
