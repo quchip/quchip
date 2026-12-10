@@ -312,7 +312,8 @@ def _inverse_sqrt_hermitian(matrix: Any, *, error: Any = None) -> tuple[Any, Any
     square root remains smooth. Eager and traced calls verify the defining
     residual. The fixed count of 64 iterations keeps the traced path compatible with
     reverse-mode differentiation and resolves condition numbers through ``1e8`` in
-    double precision. A residual ``‖X M X − I‖`` above ``1e-9``, or a
+    double precision. A concrete call stops earlier once both iterates repeat bit for
+    bit, which leaves the result of 64 iterations. A residual ``‖X M X − I‖`` above ``1e-9``, or a
     non-finite one, raises ``error(residual)``, by default a ``ValueError``.
     """
     xp = concrete_array_module(matrix)
@@ -323,8 +324,10 @@ def _inverse_sqrt_hermitian(matrix: Any, *, error: Any = None) -> tuple[Any, Any
     z = identity
     for _ in range(64):
         correction = 0.5 * (3.0 * identity - z @ y)
-        y = y @ correction
-        z = correction @ z
+        previous = y, z
+        y, z = y @ correction, correction @ z
+        if xp is np and y.tobytes() == previous[0].tobytes() and z.tobytes() == previous[1].tobytes():
+            break
     inverse_sqrt = z / xp.sqrt(scale)
     inverse_sqrt = 0.5 * (inverse_sqrt + inverse_sqrt.conj().T)
     residual = xp.linalg.norm(inverse_sqrt @ matrix @ inverse_sqrt - identity)
