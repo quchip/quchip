@@ -27,7 +27,7 @@ This file records notable user-visible changes to quchip.
   holds `ArrayAlgebra`, which implements these methods on NumPy, SciPy and
   JAX with no solver library, `CanonicalOperator` and `EigensystemData`.
   The names that `quchip.backend` and `quchip.engine` export stay importable
-  from there. (#PR)
+  from there. ([#258](https://github.com/quchip/quchip/pull/258))
 - The dressed statics (`Chip.dress()`, `freq()`, `energy()`,
   `dispersive_shift()`, `kerr_matrix()` and the calculations built on them)
   need no solver library. `ArrayAlgebra` builds and diagonalizes the static
@@ -35,7 +35,7 @@ This file records notable user-visible changes to quchip.
   backend sets only the array type of the numbers and the type of the kets. A
   chip with no backend loads QuTiP only when a call returns a ket or an
   operator. A static calculation on a chip with `backend="qutip"` or with no
-  backend now accepts JAX-traced parameters, where it raised before. (#PR)
+  backend now accepts JAX-traced parameters, where it raised before. ([#258](https://github.com/quchip/quchip/pull/258))
 - The numbers of a chip on QuTiP do not change, apart from two cases at the
   size of rounding. The kernel keeps a static matrix element below `1e-14`
   GHz, which QuTiP's sparse addition removed: two identical two-level
@@ -45,7 +45,7 @@ This file records notable user-visible changes to quchip.
   lower triangle of a matrix of numbers, and `EffectiveTerms` accepts an
   asymmetry up to `1e-12`, so such terms can move an energy by that size:
   6.25e-13 GHz for opposite entries of 2 and `2 + 2e-12` GHz on a two-level
-  mode at 5 GHz. A traced value uses the symmetrized matrix. (#PR)
+  mode at 5 GHz. A traced value uses the symmetrized matrix. ([#258](https://github.com/quchip/quchip/pull/258))
 - A chip on dynamiqs now diagonalizes its statics with the same LAPACK solver
   as a chip on QuTiP. Its energies change only by rounding. Its dressed
   vectors and labels can change in two cases. Inside an exactly degenerate
@@ -57,7 +57,7 @@ This file records notable user-visible changes to quchip.
   now 14.730020534 GHz, as on QuTiP. A solve on dynamiqs that starts from such
   a label starts from the other tied eigenvector. Rounding in the eigenvectors
   decides which of the two tied levels a label takes, so it can differ between
-  LAPACK builds. The change guarantees that the backends agree. (#PR)
+  LAPACK builds. The change guarantees that the backends agree. ([#258](https://github.com/quchip/quchip/pull/258))
 - `Chip.resolve()`, `hamiltonian()`, `unresolved_hamiltonian()`,
   `describe()` and `status()` need no solver library, and neither do
   `QuantumSequence.resolve()`, `hamiltonian()` and `describe()`.
@@ -70,7 +70,7 @@ This file records notable user-visible changes to quchip.
   tied label to the same state as on QuTiP. A solve still builds its own model
   in the layout of its backend, CSR for QuTiP and DIA for dynamiqs. These
   calls also accept JAX-traced parameters on a chip with `backend="qutip"` or
-  with no backend, where they raised before. (#PR)
+  with no backend, where they raised before. ([#258](https://github.com/quchip/quchip/pull/258))
 - The reductions build on the array kernel for a chip on every backend:
   `eliminate()`, `eliminate_spectators()`, `active_patch()` and
   `Chip.partition()`. `analyze_dispersive_readout()` does the same, and
@@ -80,7 +80,7 @@ This file records notable user-visible changes to quchip.
   still returns operators and states of the chip's backend, and loads that
   backend when it builds the first one. A coupling or a device whose
   operators come from Python code receives the kernel in a reduction, as in
-  the statics. (#PR)
+  the statics. ([#258](https://github.com/quchip/quchip/pull/258))
 - On an install without a solver library, `chip.backend` returns the array
   kernel, an `ArrayAlgebra`, and the operator and state helpers of a device
   and of the chip return its `ArrayOperator` objects. With QuTiP installed
@@ -88,7 +88,7 @@ This file records notable user-visible changes to quchip.
   before. `chip.backend` is, in this order, the backend of the call, the
   backend of the chip, the default that `set_default_backend()` selected,
   QuTiP when it is installed, and the kernel. A solve without QuTiP still
-  raises `ImportError`. (#PR)
+  raises `ImportError`. ([#258](https://github.com/quchip/quchip/pull/258))
 - A Python callback that builds operators, such as the `interaction` of a
   `Coupling`, a custom `interaction_hamiltonian()` or the operator code of a
   custom device, receives `ArrayAlgebra` and its `ArrayOperator` objects
@@ -97,13 +97,13 @@ This file records notable user-visible changes to quchip.
   callback written with `algebra.tensor`, `algebra.dag`, `+`, a scalar factor
   and `@` works unchanged. `a * b` of two operators raises `TypeError` there,
   because QuTiP reads it as the matrix product and dynamiqs as the
-  elementwise product: write `a @ b`. (#PR)
+  elementwise product: write `a @ b`. ([#258](https://github.com/quchip/quchip/pull/258))
 - `Chip.describe()` of a chip with JAX-traced parameters shows the sector
-  line on every backend, where a chip on QuTiP showed "not available". (#PR)
+  line on every backend, where a chip on QuTiP showed "not available". ([#258](https://github.com/quchip/quchip/pull/258))
 - A static quantity depends on no loss rate, apart from the rates of the ports
   in a cascade or a feedback loop, which generate a Hamiltonian term. A chip
   under `Exact()` with `T1=UNBOUND` on a device now returns its dressed
-  frequencies, where it raised a `TypeError`. (#PR)
+  frequencies, where it raised a `TypeError`. ([#258](https://github.com/quchip/quchip/pull/258))
 
 #### New features
 
@@ -118,17 +118,17 @@ This file records notable user-visible changes to quchip.
 
 - `get_default_backend()` returns the shared QuTiP backend that
   `backend="qutip"` names. Before, the default was a second instance with its
-  own operator cache. (#PR)
+  own operator cache. ([#258](https://github.com/quchip/quchip/pull/258))
 - The default `Backend.coherent()`, which a custom backend inherits, raised
   `TypeError` for more than 21 levels. It now builds the state for every
   truncation. QuTiP and dynamiqs use their own constructors and were not
-  affected. (#PR)
+  affected. ([#258](https://github.com/quchip/quchip/pull/258))
 - The default `Backend.coherent()` now returns the state that QuTiP and
   dynamiqs return: the displacement `exp(alpha a† - alpha* a)` of the
   n-level mode on its vacuum, with norm 1. It summed the analytic series, cut
   at n levels and not normalized, which differs by 0.0217 at 5 levels and by
   0.235 at 2 levels for alpha = 1. Only a custom backend that inherits
-  `coherent()` changes. (#PR)
+  `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
 
 #### Development
 
