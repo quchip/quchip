@@ -111,8 +111,14 @@ that its calculation used.
 Device Pauli operators act on the two lowest isolated energy states and vanish
 on higher levels: `Z = |0><0| - |1><1|`, `X = |0><1| + |1><0|` and
 `Y = -i|0><1| + i|1><0|`. quchip does not renormalize leakage away. For each
-energy vector, quchip makes the component of largest magnitude in the device's own
-basis real and positive, and the first such component wins a tie. State preparation,
+energy vector, quchip makes one component in the device's own basis, the pivot,
+real and positive. The pivot is the first component whose magnitude is within a
+relative `1e-8` of the vector's largest magnitude. Components that a symmetry
+makes equal in magnitude, such as the charge states `n` and `-n` at
+`n_g = 0`, differ only by rounding, and the window keeps rounding from
+selecting the sign. The window is a convention: an earlier component inside it
+takes the pivot from a strictly larger one, and the pivot jumps where the first
+component inside the window changes. State preparation,
 transitions and default Pauli observables use this convention. It fixes the
 phase locally but does not fix the basis of a degenerate eigenspace.
 Derivatives therefore require resolved eigenvalue gaps and a stable phase pivot

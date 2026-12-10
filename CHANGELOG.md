@@ -167,6 +167,17 @@ This file records notable user-visible changes to quchip.
   at n levels and not normalized, which differs by 0.0217 at 5 levels and by
   0.235 at 2 levels for alpha = 1. Only a custom backend that inherits
   `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
+- The sign of a drive matrix element at a parity-symmetric point no longer
+  depends on `jax.jit` or on the machine. At such a point, e.g. a
+  `ChargeBasisTransmon` at `n_g = 0` or `0.5` or a `Fluxonium` at
+  `phi_ext = 0` or `0.5`, the largest components of an energy vector come in
+  pairs of equal magnitude, and rounding selected the one that fixes the sign.
+  quchip now takes the first component within a relative `1e-8` of the
+  largest. A sign at such a point can differ from that of 0.5.0: for
+  `E_C = 0.2`, `E_J = 20`, `n_g = 0.5` and 25 charge states, the charge
+  element between the two lowest levels is now -1.3048, where 0.5.0 gave
+  +1.3048 or -1.3048. Energies and every result that does not depend on an
+  eigenvector's phase are unchanged. (#PR)
 
 #### Development
 

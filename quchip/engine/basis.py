@@ -103,6 +103,10 @@ def _eigenvector_jvp(primals: tuple[Any, ...], tangents: tuple[Any, ...]) -> tup
     return vector, dvectors[:, 0]
 
 
+# Components within this relative distance of an eigenvector's largest magnitude count as tied for the phase pivot.
+_PIVOT_TIE_WINDOW = 1e-8
+
+
 def lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
     """Return the lowest ``levels`` eigenpairs without staging a constant matrix.
 
@@ -111,6 +115,12 @@ def lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
     constant matrix is solved and returned with NumPy, so it is never staged
     inside ``jit`` and compiles no device program. A custom-derivative call
     would always be staged.
+
+    ``_fix_phases`` sets the phase of each eigenvector from a pivot component,
+    and derivatives include this phase. Energies, projectors and their
+    derivatives do not depend on the pivot. A vector component and its
+    derivatives do: where several components are within the tie window, they
+    follow the first of them, not the largest.
 
     Parameters
     ----------
@@ -126,11 +136,25 @@ def lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
         values, vectors = np.linalg.eigh(np.asarray(matrix))
         values, vectors = values[:levels], vectors[:, :levels]
         xp = np
-    # Fix each phase by its largest authored-basis component (first on ties).
-    # The pivot is locally constant; derivatives include the phase adjustment.
-    pivots = vectors[xp.argmax(xp.abs(vectors), axis=0), xp.arange(levels)]
-    phases = xp.conj(pivots) / xp.abs(pivots)
-    return values, vectors * phases
+    return values, _fix_phases(vectors, xp)
+
+
+def _fix_phases(vectors: Any, xp: Any) -> Any:
+    """Return the columns of ``vectors``, each with its pivot component real and positive.
+
+    The pivot of a column is its first component whose magnitude is within a
+    relative ``_PIVOT_TIE_WINDOW`` of the column's largest magnitude. This is
+    a gauge convention: components that a symmetry makes equal stay tied when
+    rounding separates them, so rounding does not select the sign. An earlier
+    component inside the window takes the pivot from a strictly larger one, so
+    a model whose two largest components differ by less than the window on
+    purpose gets the earlier one. The pivot jumps where the first component
+    inside the window changes, e.g. along a sweep.
+    """
+    magnitudes = xp.abs(vectors)
+    tied = magnitudes >= (1.0 - _PIVOT_TIE_WINDOW) * xp.max(magnitudes, axis=0)
+    pivots = vectors[xp.argmax(tied, axis=0), xp.arange(vectors.shape[1])]
+    return vectors * (xp.conj(pivots) / xp.abs(pivots))
 
 
 @dataclass(frozen=True)
