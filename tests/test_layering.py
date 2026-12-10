@@ -127,7 +127,7 @@ PACKAGE_OF_MODULE = {
         "quchip.engine",
         "engine",
         "__init__ approximations assembly bands basis dressing excitation field_noise frames output_network"
-        " pulse_space reference sectors slh solver_hints ir linear_response port_response routes states observables"
+        " pulse_space reference sectors slh solver_hints ir linear_response routes states observables"
         " network local chip_observables bare_states",
     ),
     **_rows(
