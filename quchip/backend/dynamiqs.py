@@ -1312,7 +1312,7 @@ class DynamiqsBackend(Backend):
         if problem.solver in ("dssesolve", "dsmesolve") and (
             problem.monitoring is not None or problem.solver == "dssesolve"
         ):
-            from quchip.engine.monitoring import monitored_operators
+            from quchip.dynamics.monitoring import monitored_operators
 
             loss, monitored, etas = monitored_operators(problem)
             kwargs["jump_ops"] = loss + monitored

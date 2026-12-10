@@ -96,7 +96,7 @@ def _problem_scales(problem: Any) -> tuple[float, list[tuple[float, Any]], list[
     """Return a persistent sample rate and carrier-free dynamic band bounds."""
     from quchip.engine.observables import BandMeta, OutputMeta
     from quchip.engine.reference import time_shift
-    from quchip.engine.truncation import boundary_sampling_frequency
+    from quchip.dynamics.truncation import boundary_sampling_frequency
 
     engine = problem.engine_result
     static = float(_concrete(static_spectral_span(engine.static_terms))) / TWO_PI

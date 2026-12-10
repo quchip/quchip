@@ -20,7 +20,7 @@ Responsibilities
 * :mod:`quchip.engine.observables` decomposes dict-form ``e_ops`` into
   solver-ready bands and, after the solve, demodulates expectations back into
   the lab/control frame.
-* :mod:`quchip.engine.problem` packages solve inputs
+* :mod:`quchip.dynamics.problem` packages solve inputs
   (including collapse operators) into a frozen
   :class:`~quchip.engine.ir.SolveProblem` or
   :class:`~quchip.engine.ir.SolveBatch`.
@@ -245,7 +245,7 @@ def build_problem(
     >>> problem = build_problem(chip, list(seq.scheduled_ops), np.linspace(0.0, 20.0, 41))
     >>> result = solve_problem(problem)
     """
-    from quchip.engine.problem import build_solve_problem as _build
+    from quchip.dynamics.problem import build_solve_problem as _build
 
     return _build(
         chip, drive_ops, tlist,
@@ -398,7 +398,7 @@ def simulate(
     >>> result = simulate(chip, list(seq.scheduled_ops), tlist, e_ops={q: q.number_operator()})
     >>> populations = result.expect(q)
     """
-    from quchip.engine.problem import _problem_from_context, prepare_solve_problem_context
+    from quchip.dynamics.problem import _problem_from_context, prepare_solve_problem_context
 
     # The partition probe and the joint solve share one prepared context.
     context = prepare_solve_problem_context(
@@ -407,7 +407,7 @@ def simulate(
         frame=frame,
     )
     if partition and frame is None and solver in (None, "sesolve", "mesolve"):
-        from quchip.engine.partitioned import maybe_simulate_partitioned
+        from quchip.dynamics.partitioned import maybe_simulate_partitioned
 
         partitioned = maybe_simulate_partitioned(
             chip, drive_ops, tlist,
@@ -484,7 +484,7 @@ def solve_batch(
         return SimulationBatchResult([])
 
     from quchip.backend import BatchSolveError
-    from quchip.engine.problem import assign_point_noise
+    from quchip.dynamics.problem import assign_point_noise
     from dataclasses import replace
 
     batch = replace(batch, problems=tuple(assign_point_noise(list(batch.problems))))
@@ -494,7 +494,7 @@ def solve_batch(
             solver_results = backend.solve_batch(batch, progress=progress, max_workers=max_workers)
             result = SimulationBatchResult(wrap_solver_results_from_batch(solver_results, batch, backend))
         else:
-            from quchip.engine.problem import solve_problem_list
+            from quchip.dynamics.problem import solve_problem_list
 
             result = solve_problem_list(list(batch.problems), progress=progress, max_workers=max_workers,
                 parameters=tuple(batch.params_at(index) for index in range(batch.batch_size)))
@@ -541,7 +541,7 @@ def solve_many(
         if not hasattr(problem, "engine_result") or not hasattr(problem, "chip"):
             raise TypeError(f"problems[{i}]: expected SolveProblem, got {type(problem).__name__}")
 
-    from quchip.engine.problem import solve_problem_list
+    from quchip.dynamics.problem import solve_problem_list
 
     return solve_problem_list(problems, progress=progress, max_workers=max_workers)
 

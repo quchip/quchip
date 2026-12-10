@@ -184,7 +184,7 @@ class _Phase:
 
 
 def _lowered(chip: Any, op: Any) -> Any:
-    from quchip.engine.problem import build_solve_problem
+    from quchip.dynamics.problem import build_solve_problem
 
     stop = float(op.start_time) + float(op.envelope.duration)
     return build_solve_problem(chip, [op], np.array([0.0, max(stop, 1.0)]), states="final", frame="lab",

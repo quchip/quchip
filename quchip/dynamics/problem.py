@@ -46,7 +46,7 @@ from quchip.control.ops import ControlOp
 from quchip.engine.assembly import build_engine_result
 from quchip.engine.frames import FrameMap, IncompatibleFrameError, resolve_for_operations
 from quchip.engine.observables import decompose_eops, require_eops_mapping
-from quchip.engine.sampling import AutomaticTimeGrid, sample_problems
+from quchip.dynamics.sampling import AutomaticTimeGrid, sample_problems
 from quchip.utils.jax_utils import array_namespace, contains_tracer, maybe_concrete_scalar
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AutoChoiceWarning

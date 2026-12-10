@@ -59,7 +59,7 @@ def static_frame(chip: "Chip", frame: Any = None) -> Any:
 
     A chip without a frame keeps its static calculations in the lab frame.
     Time-domain solves choose their own frame for such a chip (see
-    :func:`quchip.engine.problem.prepare_solve_problem_context`).
+    :func:`quchip.dynamics.problem.prepare_solve_problem_context`).
     """
     if frame is not None:
         return frame
@@ -359,7 +359,7 @@ def _warn_unreliable_references(chip: Any, local_resolution: Any) -> None:
     """
     import warnings
 
-    from quchip.engine.problem import _name_list
+    from quchip.dynamics.problem import _name_list
 
     if not (unreliable := chip.analysis.unreliable_references(_local_resolution=local_resolution)):
         return

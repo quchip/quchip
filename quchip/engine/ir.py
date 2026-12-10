@@ -1152,7 +1152,7 @@ class SolveProblem:
                 (device.label, device.computational) for device in getattr(self.chip, "devices", ())
             ))
         if self.truncation is None and self.chip is not None and isinstance(self.engine_result, EngineResult):
-            from quchip.engine.truncation import capture_truncation
+            from quchip.dynamics.truncation import capture_truncation
 
             object.__setattr__(self, "truncation", capture_truncation(self.chip, self.engine_result))
         copy_state = getattr(self.initial_state, "copy", None)

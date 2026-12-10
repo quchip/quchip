@@ -32,7 +32,7 @@ class TestTlistValidation:
         """A non-strictly-increasing tlist raises ValueError."""
         from quchip.chip.chip import Chip
         from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.engine.problem import prepare_solve_problem_context
+        from quchip.dynamics.problem import prepare_solve_problem_context
 
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
         chip = Chip([q])
@@ -43,7 +43,7 @@ class TestTlistValidation:
         """A tlist with fewer than two points raises ValueError."""
         from quchip.chip.chip import Chip
         from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.engine.problem import prepare_solve_problem_context
+        from quchip.dynamics.problem import prepare_solve_problem_context
 
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
         chip = Chip([q])

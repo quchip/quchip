@@ -13,7 +13,7 @@ import pytest
 import quchip.algebra.context as context_module
 import quchip.control.sequence as sequence_module
 import quchip.engine as engine_module
-import quchip.engine.problem as problem_module
+import quchip.dynamics.problem as problem_module
 import quchip.engine.steady_state as steady_module
 from quchip import VNA, ChargeDrive, Chip, Exact, PortNetwork, QuantumSequence, Resonator
 from quchip.algebra import algebra_context
@@ -146,11 +146,11 @@ CASES: dict[str, Callable[[Any], tuple]] = {
     "quchip.analysis.vna.VNA.output_spectrum": _vna("output_spectrum", output="port", frequencies=[6.0, 6.01]),
     "quchip.analysis.vna.VNA.g1": _vna("g1", thermal_occupation=0.2, output="port", delays=[0.0, 5.0]),
     "quchip.analysis.vna.VNA.g2": _vna("g2", thermal_occupation=0.2, output="port", delays=[0.0, 5.0]),
-    "quchip.engine.problem.prepare_solve_problem_context": _prepare_context,
-    "quchip.engine.problem.build_solve_batch_from_results": _batch_from_results,
-    "quchip.engine.problem.build_solve_problem": _build_solve_problem,
-    "quchip.engine.problem._problem_from_context": _from_context,
-    "quchip.engine.problem._solve_backend_problems": _backend_problems,
+    "quchip.dynamics.problem.prepare_solve_problem_context": _prepare_context,
+    "quchip.dynamics.problem.build_solve_batch_from_results": _batch_from_results,
+    "quchip.dynamics.problem.build_solve_problem": _build_solve_problem,
+    "quchip.dynamics.problem._problem_from_context": _from_context,
+    "quchip.dynamics.problem._solve_backend_problems": _backend_problems,
     "quchip.control.sequence.QuantumSequence.build_batch": _of_sequence("build_batch", backend=False, tlist=TLIST),
     "quchip.control.sequence.QuantumSequence.simulate": _of_sequence("simulate", tlist=TLIST),
     "quchip.control.sequence.QuantumSequence.simulate_batch": _of_sequence(

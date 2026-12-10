@@ -143,7 +143,7 @@ def _window_interior_samples(envelope: Any, start: float, stop: float, rtol: flo
         return base
     step = probe[1] - probe[0]
     curvature = np.abs(values[2:] - 2 * values[1:-1] + values[:-2]) / step**2
-    from quchip.engine.sampling import signal_features
+    from quchip.dynamics.sampling import signal_features
 
     for local, offsets in signal_features(envelope):
         for time in local + offsets[-1]:
@@ -210,7 +210,7 @@ def _augmented_sample_grid(envelope: Any, base_grid: Any, rtol: float = _QUTIP_D
         return np.asarray(base_grid, dtype=float)
     base = np.asarray(base_grid, dtype=float)
     lo, hi = base[0], base[-1]
-    from quchip.engine.sampling import signal_features
+    from quchip.dynamics.sampling import signal_features
 
     counts = _window_sample_counts(envelope, base, rtol)
     if any(count > _MAX_WINDOW_SAMPLES for _, _, count in counts):
@@ -1241,7 +1241,7 @@ class QuTiPBackend(Backend):
                 )
             kwargs["c_ops"] = operators
         else:
-            from quchip.engine.monitoring import monitored_operators
+            from quchip.dynamics.monitoring import monitored_operators
 
             loss, monitored, etas = monitored_operators(problem)
             kwargs["sc_ops"] = [np.sqrt(eta) * op for eta, op in zip(etas, monitored)]

@@ -1257,7 +1257,7 @@ def wrap_solver_result(solver_result: SolverResult, problem: SolveProblem, backe
         from quchip.results.trajectories import TrajectoryResult
 
         return TrajectoryResult(solver_result.native, problem, label_targets=label_targets)
-    from quchip.engine.truncation import boundary_traces
+    from quchip.dynamics.truncation import boundary_traces
 
     plan = problem.truncation
     samples = None
