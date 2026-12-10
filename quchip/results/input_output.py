@@ -8,7 +8,6 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from quchip.utils.deprecation import warn_renamed
 from quchip.utils.jax_utils import (
     concrete_array_module, contains_tracer, is_jax_array, select_array_module, squared_magnitude,
 )
@@ -44,14 +43,6 @@ class LazyDiagnostics(Mapping[str, Any]):
     def __reduce__(self) -> tuple[Any, ...]:
         # Deferred calculations hold local closures, so pickling evaluates them first.
         return LazyDiagnostics, ({key: self[key] for key in self._values},)
-
-
-def __getattr__(name: str) -> Any:
-    """Return ``LazyDiagnostics`` by its name of quchip 0.5, with a warning, so that a saved result loads."""
-    if name != "_LazyDiagnostics":
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    warn_renamed(f"{__name__}.{name}", f"{__name__}.LazyDiagnostics", removal="0.7.0")
-    return LazyDiagnostics
 
 
 @dataclass(frozen=True)

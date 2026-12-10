@@ -68,7 +68,6 @@ from quchip.devices.base import BaseDevice
 from quchip.control.ops import CoherentOp, ControlOp, DriveOp
 from quchip.engine.assembly import build_engine_result
 from quchip.engine.frames import resolve_for_operations
-from quchip.utils.deprecation import warn_renamed
 from quchip.utils.jax_utils import (
     array_namespace,
     is_jax_array as _is_traced,
@@ -158,18 +157,6 @@ class FrameShiftEntry:
     angle: Any
 
 
-# A sequence saved with quchip 0.5 names these classes with a leading underscore.
-_NAMES_OF_0_5 = {"_PulseEntry": "PulseEntry", "_FrameShiftEntry": "FrameShiftEntry"}
-
-
-def __getattr__(name: str) -> Any:
-    """Return a class by its name of quchip 0.5, with a ``DeprecationWarning``, so that a saved sequence loads."""
-    if name not in _NAMES_OF_0_5:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    warn_renamed(f"{__name__}.{name}", f"{__name__}.{_NAMES_OF_0_5[name]}", removal="0.7.0")
-    return globals()[_NAMES_OF_0_5[name]]
-
-
 def _require_positive_duration(duration: Any) -> None:
     """Reject a non-positive *concrete* delay duration; traced values pass through.
 
@@ -225,7 +212,7 @@ class QuantumSequence:
        call (the example-facing path).
     2. :meth:`~quchip.chip.chip.Chip.solve` /
        :meth:`~quchip.chip.chip.Chip.solve_many`: solve a
-       :class:`~quchip.engine.ir.SolveProblem` / batch you already hold.
+       :class:`~quchip.dynamics.problems.SolveProblem` / batch you already hold.
     3. The module-level :func:`~quchip.dynamics.solve.simulate` /
        :func:`~quchip.dynamics.solve.solve_problem` /
        :func:`~quchip.dynamics.solve.solve_many`: the low-level "I already have
@@ -1047,7 +1034,7 @@ class QuantumSequence:
         *,
         duration: Any | None = None,
     ) -> "SolveProblem":
-        """Build a single :class:`~quchip.engine.ir.SolveProblem` from this sequence.
+        """Build a single :class:`~quchip.dynamics.problems.SolveProblem` from this sequence.
 
         Parameters
         ----------
