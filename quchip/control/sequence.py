@@ -66,8 +66,6 @@ from quchip.control.envelopes import Envelope
 from quchip.control.field import CoherentInput, ControlEndpoint
 from quchip.devices.base import BaseDevice
 from quchip.control.ops import CoherentOp, ControlOp, DriveOp
-from quchip.engine.assembly import build_engine_result
-from quchip.engine.frames import resolve_for_operations
 from quchip.utils.jax_utils import (
     array_namespace,
     is_jax_array as _is_traced,
@@ -1120,6 +1118,8 @@ class QuantumSequence:
         does, so it needs no solver library.
         """
         from quchip.algebra.context import kernel_scope
+        from quchip.engine.assembly import build_engine_result
+        from quchip.engine.frames import resolve_for_operations
 
         drive_ops = self._materialize_drive_ops()
         with kernel_scope():
