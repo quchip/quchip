@@ -51,7 +51,7 @@ def test_patch_plus_partition_reproduces_full_readout_bank():
     assert patch.eliminated_labels == ("bus", "spec")
 
     # e_ops takes built operators (chip.e_ops(...)), not raw name strings —
-    # decompose_eops (engine/observables.py) expects the former, and
+    # decompose_eops (dynamics/observables.py) expects the former, and
     # the patch chip has its own local Hilbert space so the operators must
     # be built against patch.chip, not chip.
     reduced = patch.simulate(tlist=tlist, e_ops=patch.chip.e_ops(q0="Z", q1="Z"))

@@ -1,8 +1,8 @@
 """State preparation in the solver basis.
 
 Product states from energy labels or user-defined local kets, user-defined
-states of the full chip, the dressed initial state of a label, and reusable
-states in captured excitation coordinates. The chip's state methods and the
+states of the full chip, and reusable states in captured excitation
+coordinates. The chip's state methods and the
 solve problems call these functions.
 """
 
@@ -161,7 +161,8 @@ def materialize_state_spec(
 ) -> State:
     """Build one user-defined state specification in the engine's solver basis.
 
-    Labels and an omitted state are dressed states, which :func:`label_state` prepares from the solve's engine result.
+    Labels and an omitted state are dressed states, which
+    :func:`~quchip.dynamics.states.label_state` prepares from the solve's engine result.
     """
     if isinstance(state_spec, (Mapping, str)):
         raise TypeError("A level label is a dressed state of a solve. Use chip.bare_state(...) for a product state.")

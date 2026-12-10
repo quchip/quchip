@@ -1,32 +1,8 @@
-"""Band-decompose dict-form ``e_ops`` and demodulate expectations after the solve.
+"""Prepare a device observable in the resolved local basis of its device.
 
-The simulation runs in the resolved rotating frame, but user-facing observables
-are in the control frame, where detunings ``Δ = ω_drive − ω_frame`` label the
-matrix elements. This module performs the two operations that connect those
-frames:
-
-* **Pre-solve (:func:`decompose_eops`):** :mod:`quchip.engine.bands` splits
-  each user operator into excitation-change bands ``w = col − row``
-  (single-mode) or ``(Δa, Δb)`` (two-mode). Each band is embedded into the full
-  product Hilbert space and carries :class:`BandMeta`, so the post-solve step
-  knows which phase to apply.
-
-* **Post-solve (:func:`~quchip.dynamics.observables.recombine_expect`):** each band expectation ``⟨O_w⟩(t)``
-  is multiplied by ``exp(±i · 2π · ω_demod · w · t)`` and summed over bands.
-  The sign selects demodulation or remodulation. Physically, this inverse
-  rotating-frame transformation moves each band from the simulation frame to
-  the control frame.
-
-An external-plane output request uses a parallel path. One request builds the
-backend operators of both the resolved ``L`` and ``L dagger L`` moments before
-the solve. After the
-solve, quchip reconstructs ``S beta + L`` from the solve-bound input and
-propagates the complete field trace to the requested reference plane.
-
-Observable reconstruction reads per-device demodulation frequencies from
-:class:`~quchip.engine.ir.ResolvedFrame` and forms the demodulation phase
-``exp(i · 2π · ω · w · t)``, the inverse of the rotating-frame shift applied to
-the Hamiltonian during assembly.
+The solves decompose dict-form ``e_ops`` into excitation bands with
+:func:`~quchip.dynamics.observables.decompose_eops`, which calls
+:func:`prepare_local_op` for each device operator.
 """
 
 from __future__ import annotations

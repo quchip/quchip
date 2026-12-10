@@ -17,9 +17,8 @@ Responsibilities
   1963; Gambetta et al., *PRA* **74**, 042318 (2006)).
 * :mod:`quchip.engine.excitation` reads the excitation-number structure of a
   resolved chip into an :class:`~quchip.engine.excitation.ExcitationStructure`.
-* :mod:`quchip.engine.observables` decomposes dict-form ``e_ops`` into
-  solver-ready bands and, after the solve, demodulates expectations back into
-  the lab/control frame.
+* :mod:`quchip.engine.observables` prepares a device observable in the
+  resolved basis of its device.
 * :mod:`quchip.dynamics.problem` packages solve inputs
   (including collapse operators) into a frozen
   :class:`~quchip.dynamics.problems.SolveProblem` or

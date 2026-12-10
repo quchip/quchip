@@ -1,4 +1,8 @@
-"""Read a saved compact state into the coordinates of a solve."""
+"""Prepare the initial states of a solve and the targets of its labels.
+
+A saved compact state is read into the coordinates of the solve, and a label
+gives the dressed state that :func:`label_state` prepares.
+"""
 
 from __future__ import annotations
 
