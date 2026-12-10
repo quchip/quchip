@@ -7,6 +7,8 @@ import pytest
 
 from quchip import Capacitive, Chip, DuffingTransmon, Resonator
 from quchip.algebra.array import ArrayAlgebra
+from quchip.algebra.canonical import CanonicalOperator
+from quchip.engine.ir import CollapseTerm, HamiltonianProgram, ResolvedSLH, SLHChannel
 from quchip.sweep import SpectrumSweep, Sweep
 
 pytestmark = pytest.mark.filterwarnings("ignore::quchip.AccuracyWarning")
@@ -38,3 +40,55 @@ def test_sweep_builds_only_the_requested_kets(monkeypatch: pytest.MonkeyPatch) -
     assert full.state_map[(0, 1)] == 2
     assert np.all(np.isnan(result.dressed_index(q=0, r=1)))
     np.testing.assert_array_equal(result.dressed_index(q=1, r=0), [1.0, 1.0])
+
+
+def _thermal_multiport(occupations: tuple[float | None, ...]) -> tuple[ResolvedSLH, list[np.ndarray]]:
+    """Three channels of one mode behind a complex scattering matrix, with a thermal input where an occupation is set."""
+    lowering = np.diag(np.sqrt(np.arange(1, 4)), 1).astype(complex)
+    matrices = [lowering, lowering @ lowering, lowering.conj().T @ lowering]
+    mix = 0.7
+    scattering = np.array([[np.cos(mix), 1j * np.sin(mix), 0], [1j * np.sin(mix), np.cos(mix), 0],
+                           [0, 0, np.exp(0.4j)]])
+    channels = tuple(
+        SLHChannel(key=f"c{index}", accessibility="exposed", input_occupation=occupation,
+                   collapse=CollapseTerm(
+                       operator=CanonicalOperator.from_dense(matrix, dims=(4,), subsystem_labels=("m",)),
+                       rate=0.1 * (index + 1), source="m", channel=f"c{index}", phase=0.3 * index,
+                       frame_frequency=5.0))
+        for index, (matrix, occupation) in enumerate(zip(matrices, occupations)))
+    couplings = [np.exp(0.3j * index) * np.sqrt(0.1 * (index + 1)) * matrix for index, matrix in enumerate(matrices)]
+    slh = ResolvedSLH(scattering=scattering, hamiltonian=HamiltonianProgram(static_terms=(), dynamic_terms=()),
+                      channels=channels)
+    return slh, couplings
+
+
+@pytest.mark.unit
+def test_thermal_channels_build_each_coupling_operator_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The collapse terms of a thermal multiport scale and densify each coupling once, and keep K_j = (S†L)_j."""
+    slh, couplings = _thermal_multiport((0.3, None, 0.0))
+    calls = {"scaled": 0, "to_dense": 0}
+    scaled, to_dense = CanonicalOperator.scaled, CanonicalOperator.to_dense
+
+    def counted_scaled(self, factor, **options):
+        calls["scaled"] += 1
+        return scaled(self, factor, **options)
+
+    def counted_to_dense(self):
+        calls["to_dense"] += 1
+        return to_dense(self)
+
+    monkeypatch.setattr(CanonicalOperator, "scaled", counted_scaled)
+    monkeypatch.setattr(CanonicalOperator, "to_dense", counted_to_dense)
+    terms = slh.collapse_terms
+    monkeypatch.undo()
+
+    assert calls == {"scaled": 3, "to_dense": 3}
+    assert [(term.source, term.channel) for term in terms] == [
+        ("m", "c0"), ("m", "c1"), ("m", "c2"), ("c0", "thermal_emission"), ("c0", "thermal_absorption"),
+        ("c2", "thermal_emission"), ("c2", "thermal_absorption")]
+    assert [term.rate for term in terms[3:]] == [0.3, 0.3, 0.0, 0.0]
+    for index, emission, absorption in ((0, terms[3], terms[4]), (2, terms[5], terms[6])):
+        through = sum(np.conj(slh.S[row, index]) * couplings[row] for row in range(3))
+        np.testing.assert_allclose(emission.operator.to_dense(), through, atol=1e-15)
+        np.testing.assert_allclose(absorption.operator.to_dense(), through.conj().T, atol=1e-15)
+        assert emission.operator.tag == f"thermal:c{index}:emission"

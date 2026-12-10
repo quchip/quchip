@@ -423,14 +423,15 @@ class ResolvedSLH:
             return tuple(terms)
         from quchip.algebra.canonical import CanonicalOperator
 
+        couplings = self.L
         xp = select_array_module(contains_tracer((self.S, *(c.input_occupation for _, c in thermal),
-                                                  *(operator.values for operator in self.L))))
-        operators = xp.stack([xp.asarray(operator.to_dense()) for operator in self.L])
+                                                  *(operator.values for operator in couplings))))
+        operators = xp.stack([xp.asarray(operator.to_dense()) for operator in couplings])
         for index, channel in thermal:
             # Input j couples through K_j = (S† L)_j, not the output row L_j.
             values = xp.einsum("i,ijk->jk", xp.conj(xp.asarray(self.S)[:, index]), operators)
             for name, matrix in (("emission", values), ("absorption", xp.conj(values.T))):
-                template = channel.coupling
+                template = couplings[index]
                 operator = CanonicalOperator.from_dense(
                     matrix, dims=template.dims,
                     subsystem_labels=template.subsystem_labels, tag=f"thermal:{channel.key}:{name}",
@@ -647,10 +648,11 @@ class EngineResult:
         Engine IR containers are frozen records rather than JAX pytrees, so
         cache guards must inspect their array-bearing fields explicitly.
         """
+        collapse_terms = self.collapse_terms
         operators = (
             tuple(term.operator for term in self.static_terms)
             + tuple(term.operator for term in self.dynamic_terms)
-            + tuple(term.operator for term in self.collapse_terms)
+            + tuple(term.operator for term in collapse_terms)
         )
         operator_payloads = tuple(
             (
@@ -679,7 +681,7 @@ class EngineResult:
                 tuple(term.time_dependence for term in self.dynamic_terms),
                 tuple(
                     (term.rate, term.phase, term.frame_frequency)
-                    for term in self.collapse_terms
+                    for term in collapse_terms
                 ),
                 tuple(
                     (term.amplitude, term.frequency, term.frame_frequency)
