@@ -58,11 +58,10 @@ from quchip.analysis.sw import (
 from quchip.declarative.excitation import authored_excitation_changes, excitation_sectors
 from quchip.engine.excitation import excitation_structure
 from quchip.engine.network import line_exposure
-from quchip.transformations.dispatch import EliminationTarget, _register_elimination_target
 from quchip.transformations.methods import (
     DeviceReductionContext,
     _sw_dressed_transition,
-    lookup_reduction_method,
+    REDUCTION_METHODS,
 )
 from quchip.transformations.plumbing import (
     StrandedLine,
@@ -746,8 +745,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
 
     survivor_lines, retarget_plan = plan_stranded_lines(equipment, classify, result_kind)
 
-    reduction = lookup_reduction_method(method)
-    assert reduction is not None  # method membership checked above; keeps mypy's Optional narrow
+    reduction = REDUCTION_METHODS[method]
 
     effective_params: dict[str, Any] = LabelKeyedDict()
     validity: dict[str, Any] = LabelKeyedDict()
@@ -1380,11 +1378,3 @@ def _retained_levels(state: Any, dims: dict[str, int], mode_label: str) -> dict[
     if levels.get(mode_label, 0):
         raise ValueError(f"{mode_label!r} is eliminated, so a retained element keeps it in its ground state.")
     return levels
-
-
-_register_elimination_target(EliminationTarget(
-    kind="device",
-    claims=lambda chip, target: resolve_label(target) in chip.device_map,
-    reduce=reduce_device,
-    reduce_local=lambda chip, target, method: reduce_device(chip, target, method, local=True),
-))
