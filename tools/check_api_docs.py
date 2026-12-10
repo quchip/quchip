@@ -25,7 +25,7 @@ PUBLIC_MODULES = (
     "quchip", "quchip.algebra", "quchip.analysis", "quchip.approximations", "quchip.backend",
     "quchip.chip", "quchip.control", "quchip.declarative", "quchip.devices",
     "quchip.engine", "quchip.gateset", "quchip.inverse_design",
-    "quchip.interop", "quchip.results", "quchip.utils", "quchip.viz",
+    "quchip.interop", "quchip.results", "quchip.transformations", "quchip.utils", "quchip.viz",
 )
 RETURNED_TYPES = (
     "quchip.sweep.SpectrumSweepResult",

@@ -1,6 +1,6 @@
 """Reduction-method registry for device elimination (extension seam).
 
-:func:`~quchip.chip.transformations.dispatch.eliminate`'s device path is
+:func:`~quchip.transformations.dispatch.eliminate`'s device path is
 method-agnostic except at a few decision points: how to extract the surviving
 pair parameters, how to carry the eliminated mode's jump operator into the
 reduced frame, whether a residual ZZ and a pathway attribution are available,

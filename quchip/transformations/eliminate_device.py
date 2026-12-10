@@ -14,10 +14,10 @@ A frequency-controlled mode (or a direct edge that is already modulable) emits a
 exchange edge, and the kept correction holds the remaining elements.
 
 The reduction route (``method="sw"`` / ``method="exact"``) is a
-:class:`~quchip.chip.transformations.methods.ReductionMethod` strategy. This
+:class:`~quchip.transformations.methods.ReductionMethod` strategy. This
 module registers a device-kind
-:class:`~quchip.chip.transformations.dispatch.EliminationTarget` at import time,
-so :func:`~quchip.chip.transformations.dispatch.eliminate` dispatches any device
+:class:`~quchip.transformations.dispatch.EliminationTarget` at import time,
+so :func:`~quchip.transformations.dispatch.eliminate` dispatches any device
 label here and you need not import this module directly.
 """
 # The generic P/Q partitioning kernels are in `quchip.chip.sw`. This module owns
@@ -63,20 +63,20 @@ from quchip.chip.sw import (
     cross_block_gap,
 )
 from quchip.engine.excitation import authored_excitation_changes, excitation_sectors, excitation_structure
-from quchip.chip.transformations.dispatch import EliminationTarget, _register_elimination_target
-from quchip.chip.transformations.methods import (
+from quchip.transformations.dispatch import EliminationTarget, _register_elimination_target
+from quchip.transformations.methods import (
     DeviceReductionContext,
     _sw_dressed_transition,
     lookup_reduction_method,
 )
-from quchip.chip.transformations.plumbing import (
+from quchip.transformations.plumbing import (
     StrandedLine,
     inherited_notes,
     plan_stranded_lines,
     reattach_equipment,
     rebuild_chip,
 )
-from quchip.chip.transformations.result import EliminationResult, LazyEffectiveParams, ReductionMap
+from quchip.transformations.result import EliminationResult, LazyEffectiveParams, ReductionMap
 from quchip.control.drive import FluxDrive
 from quchip.declarative.expr import PhysicsExpr, materialize_expr
 from quchip.declarative.models import CouplingModel

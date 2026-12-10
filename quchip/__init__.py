@@ -47,26 +47,17 @@ from quchip.cutoff import ExcitationCutoff  # noqa: E402
 from quchip.backend import get_default_backend, set_default_backend  # noqa: E402
 from quchip.chip.effective import EffectiveTerms
 from quchip.chip import (
-    ActivePatchResult,
     Port,
     PortNetwork,
     ComponentPort,
     NetworkPort,
     Capacitive,
     Chip,
-    ChipTransform,
     Coupling,
     CrossKerr,
     DressedResult,
-    EliminationError,
-    EliminationResult,
-    ReductionMap,
     KerrMatrix,
-    SpectatorEliminationResult,
     TunableCapacitive,
-    active_patch,
-    eliminate,
-    eliminate_spectators,
 )
 from quchip.control import (
     ChargeDrive,
@@ -157,6 +148,17 @@ from quchip.results import (
 from quchip.results.receiver import IQReceiver
 from quchip.results.measurement import VNAMeasurement, VNAMeasurementStatistics, VNAMeasurementSamples
 from quchip.sweep import SpectrumSweep, Sweep, ZippedSweep
+from quchip.transformations import (
+    ActivePatchResult,
+    ChipTransform,
+    EliminationError,
+    EliminationResult,
+    ReductionMap,
+    SpectatorEliminationResult,
+    active_patch,
+    eliminate,
+    eliminate_spectators,
+)
 from quchip.utils.constants import Phi_0, hbar, k_B
 from quchip.utils.warning_categories import AccuracyWarning, AutoChoiceWarning, QuchipWarning
 

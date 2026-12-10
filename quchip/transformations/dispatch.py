@@ -36,8 +36,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from quchip.algebra.context import kernel_scope
-from quchip.chip.transformations.methods import reduction_method_names
-from quchip.chip.transformations.result import EliminationResult
+from quchip.transformations.methods import reduction_method_names
+from quchip.transformations.result import EliminationResult
 from quchip.utils.labeling import resolve_label
 
 if TYPE_CHECKING:
@@ -173,7 +173,7 @@ def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw
     Examples
     --------
     >>> from quchip import DuffingTransmon, Resonator, Capacitive, Chip
-    >>> from quchip.chip.transformations import eliminate
+    >>> from quchip.transformations import eliminate
     >>> q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
     >>> r = Resonator(freq=7.0, levels=5, label="r")
     >>> chip = Chip([q, r], couplings=[Capacitive(q, r, g=0.05)])

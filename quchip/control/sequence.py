@@ -81,7 +81,7 @@ from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AutoChoiceWarning
 
 if TYPE_CHECKING:
-    from quchip.chip.transformations.active_patch import ActivePatchResult
+    from quchip.transformations.active_patch import ActivePatchResult
     from quchip.declarative.expr import PhysicsExpr
     from quchip.engine.ir import EngineResult, FrameSpec
     from quchip.dynamics.problems import SolveBatch, SolveProblem, StateStorage
@@ -1801,7 +1801,7 @@ class QuantumSequence:
             the order as :func:`~quchip.chip.transformations.eliminate_spectators`
             does.
         """
-        from quchip.chip.transformations import active_patch as _active_patch
+        from quchip.transformations import active_patch as _active_patch
 
         return _active_patch(self, hops=hops, method=method, local=local, order=order)
 

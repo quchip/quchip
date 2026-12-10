@@ -15,7 +15,7 @@ from quchip import (
     Resonator,
     TunableCapacitive,
 )
-from quchip.chip.transformations import eliminate
+from quchip.transformations import eliminate
 
 
 def _bridge_chip(direct_g=None):

@@ -1,7 +1,7 @@
-"""Result and typing layer for :mod:`quchip.chip.transformations`.
+"""Result and typing layer for :mod:`quchip.transformations`.
 
 :class:`ChipTransform` is the structural protocol that every transformation result satisfies.
-:class:`EliminationResult` is :func:`~quchip.chip.transformations.dispatch.eliminate`'s return
+:class:`EliminationResult` is :func:`~quchip.transformations.dispatch.eliminate`'s return
 type. :class:`LazyEffectiveParams` is the deferred-``chi`` dict in which the result stores its
 per-survivor entries. Reduction maps capture numerical coordinates independently of the source
 chip.

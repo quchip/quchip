@@ -21,7 +21,7 @@ from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
-    from quchip.chip.transformations import EliminationResult
+    from quchip.transformations import EliminationResult
     from quchip.control.sequence import QuantumSequence
     from quchip.engine.frames import FramePlan
 

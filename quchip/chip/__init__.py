@@ -14,17 +14,6 @@ from quchip.chip.chip import Chip
 from quchip.chip.port_network import ComponentPort, NetworkPort, PortNetwork
 from quchip.chip.ports import Port
 from quchip.chip.couplings import Capacitive, Coupling, CrossKerr, TunableCapacitive
-from quchip.chip.transformations import (
-    ActivePatchResult,
-    ChipTransform,
-    EliminationError,
-    EliminationResult,
-    ReductionMap,
-    SpectatorEliminationResult,
-    active_patch,
-    eliminate,
-    eliminate_spectators,
-)
 from quchip.engine.dressing import DressedResult
 
 __all__ = [
@@ -39,13 +28,4 @@ __all__ = [
     "Coupling",
     "CrossKerr",
     "TunableCapacitive",
-    "ChipTransform",
-    "EliminationError",
-    "EliminationResult",
-    "ReductionMap",
-    "eliminate",
-    "eliminate_spectators",
-    "SpectatorEliminationResult",
-    "ActivePatchResult",
-    "active_patch",
 ]

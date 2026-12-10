@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Callable
 
 from quchip.chip.effective import replace_effective_terms
-from quchip.chip.retarget import RetargetContext, lookup_retarget_rule
+from quchip.transformations.retarget import RetargetContext, lookup_retarget_rule
 from quchip.control.equipment import ControlEquipment
 
 
