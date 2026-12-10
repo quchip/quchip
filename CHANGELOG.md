@@ -64,6 +64,10 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.excitation.authored_excitation_changes()` to `quchip.declarative.excitation.authored_excitation_changes()` (#PR)
 - `quchip.engine.excitation.concrete_excitation_changes()` to `quchip.declarative.excitation.concrete_excitation_changes()` (#PR)
 - `quchip.engine.excitation.excitation_sectors()` to `quchip.declarative.excitation.excitation_sectors()` (#PR)
+- `quchip.engine.field_noise.amplifier_values()` to `quchip.chip.port_network.amplifier_values()` (#PR)
+- `quchip.engine.field_noise.attenuation_value()` to `quchip.chip.port_network.attenuation_value()` (#PR)
+- `quchip.engine.field_noise.noise_parameters()` to `quchip.chip.port_network.noise_parameters()` (#PR)
+- `quchip.engine.field_noise.thermal_occupation_value()` to `quchip.chip.port_network.thermal_occupation_value()` (#PR)
 - `quchip.engine.ir.Add` to `quchip.declarative.signals.Add`
 - `quchip.engine.ir.aggregate_batch_metadata()` to `quchip.dynamics.problems.aggregate_batch_metadata()` (#PR)
 - `quchip.engine.ir.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
@@ -107,8 +111,15 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.observables.EOpKey` to `quchip.dynamics.observables.EOpKey` (#PR)
 - `quchip.engine.observables.OutputMeta` to `quchip.dynamics.observables.OutputMeta` (#PR)
 - `quchip.engine.observables.require_eops_mapping()` to `quchip.dynamics.observables.require_eops_mapping()` (#PR)
+- `quchip.engine.reference.ReferenceAmplifier` to `quchip.chip.port_network.ReferenceAmplifier` (#PR)
+- `quchip.engine.reference.ReferenceDelay` to `quchip.chip.port_network.ReferenceDelay` (#PR)
+- `quchip.engine.reference.ReferenceElement` to `quchip.chip.port_network.ReferenceElement` (#PR)
+- `quchip.engine.reference.ReferenceFilter` to `quchip.chip.port_network.ReferenceFilter` (#PR)
+- `quchip.engine.reference.ReferenceLoss` to `quchip.chip.port_network.ReferenceLoss` (#PR)
+- `quchip.engine.reference.ReferencePlane` to `quchip.chip.port_network.ReferencePlane` (#PR)
 - `quchip.engine.ScalarModulation` to `quchip.declarative.signals.ScalarModulation`
 - `quchip.engine.simulate()` to `quchip.dynamics.solve.simulate()`
+- `quchip.engine.slh.ModeResponse` to `quchip.chip.port_network.ModeResponse` (#PR)
 - `quchip.engine.solve_batch()` to `quchip.dynamics.solve.solve_batch()`
 - `quchip.engine.solve_many()` to `quchip.dynamics.solve.solve_many()`
 - `quchip.engine.solve_problem()` to `quchip.dynamics.solve.solve_problem()`
@@ -121,15 +132,21 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
 - `quchip.engine.truncation` to `quchip.dynamics.truncation`
 - `quchip.interop.base.registered_mappings()` removed
+- `quchip.PortNetwork.dynamical_supports()` to `quchip.engine.network.cascade_supports()` (#PR)
+- `quchip.PortNetwork.fed_ports()` to `quchip.engine.network.fed_ports()` (#PR)
+- `quchip.PortNetwork.resolve()` to `quchip.engine.network.composed_slh()` (#PR)
 - `quchip.results.input_output._LazyDiagnostics` to `quchip.results.input_output.LazyDiagnostics`, so a result that quchip 0.5 pickled does not load
 
 #### Changes and migration
 
-- `quchip.chip` holds the description of a chip, and its modules other than
-  the port network import the engine only inside the methods that use it. The
-  reductions are in `quchip.transformations`, and `ChipAnalysis` and the
-  Schrieffer-Wolff code are in `quchip.analysis`. The root names do not
-  change. A chip builds `chip.analysis` on first use. (#PR)
+- `quchip.chip` holds the description of a chip, and its modules import the
+  engine only inside the methods that use it. The reductions are in
+  `quchip.transformations`, and `ChipAnalysis` and the Schrieffer-Wolff code
+  are in `quchip.analysis`. The root names do not change. A chip builds
+  `chip.analysis` on first use. (#PR)
+- `PortNetwork` holds the definition of a network: its components, ports,
+  wiring, reference sections and saved form. `quchip.engine.network` compiles
+  it, and `quchip.chip.port_network` imports no engine module. (#PR)
 - The `check_truncation()` methods of `SimulationResult`, `TrajectoryResult`
   and `PartitionedSimulationResult` are removed, as their deprecation in 0.5
   announced. Call `quchip.check_truncation(result)`, which returns the same

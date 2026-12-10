@@ -358,6 +358,7 @@ def compiled_network(
     network: PortNetwork, *, _embedded: Mapping[TerminalKey, ReferenceElement] | None = None,
     _retained: Mapping[str, ReferencePlane] | None = None,
 ) -> CompiledNetwork:
+    """Return the Markovian core of a port network: its channels, scattering and cascade pairs."""
     exposures = network._effective_exposures()
     traversals: set[TerminalKey] = set()
     peeled = [network._peel(exposure, traversals=traversals) for exposure in exposures]
@@ -791,6 +792,7 @@ def generated_hamiltonian(
     operators: dict[str, Any],
     values: Any = None,
 ) -> Any | None:
+    """Return the Hamiltonian that the cascade pairs of a port network generate, or ``None``."""
     from quchip.algebra.canonical import CanonicalOperator
 
     if not pairs:

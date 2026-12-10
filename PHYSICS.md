@@ -466,6 +466,7 @@ moments at the Markov boundary, before the outbound shift.
 ### 3.3.2 Field networks
 
 Sources: [`quchip/chip/port_network.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/port_network.py),
+[`quchip/engine/network.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/network.py),
 [`quchip/engine/ir.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/ir.py)
 
 A `PortNetwork` composes accessible ports and instantaneous scalar scattering
