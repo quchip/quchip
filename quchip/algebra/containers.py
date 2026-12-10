@@ -37,6 +37,7 @@ class EigensystemData:
     eigenvector_matrix: Any
     _states_builder: Callable[[], list[Any]] | None = None
     _states_cache: list[Any] | None = None
+    _leading_states_builder: Callable[[int], list[Any]] | None = None
 
     @property
     def eigenstates(self) -> list[Any]:
@@ -57,3 +58,9 @@ class EigensystemData:
         if not contains_tracer(states):
             self._states_cache = states
         return states
+
+    def leading_eigenstates(self, count: int) -> list[Any]:
+        """Return the kets of the first ``count`` columns, and build no further ket when the record can."""
+        if self._states_cache is not None or self._leading_states_builder is None:
+            return list(self.eigenstates[:count])
+        return self._leading_states_builder(count)

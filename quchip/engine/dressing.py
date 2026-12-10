@@ -374,6 +374,11 @@ class DressedResult:
         assert self._eigensystem is not None, "DressedResult holds its eigensystem"
         return self._eigensystem.eigenstates
 
+    def leading_eigenstates(self, count: int) -> list[Any]:
+        """Return the kets of the first ``count`` dressed states, and build no other ket."""
+        assert self._eigensystem is not None, "DressedResult holds its eigensystem"
+        return self._eigensystem.leading_eigenstates(count)
+
 
 def materialize_dressed_result(
     eigenvalues: Any,
@@ -500,12 +505,12 @@ def eigensystem_with_kets(eigenvalues: Any, eigenvector_matrix: Any, dims: Seque
     """Return a kernel eigensystem as a record whose kets *algebra* builds on first use, one per column."""
     ket_dims = [list(dims), [1] * len(dims)]
 
-    def build_states() -> list[Any]:
+    def build_states(count: int | None = None) -> list[Any]:
         return [algebra.from_array(eigenvector_matrix[:, index:index + 1], dims=ket_dims)
-                for index in range(eigenvector_matrix.shape[1])]
+                for index in range(eigenvector_matrix.shape[1] if count is None else count)]
 
     return EigensystemData(eigenvalues=eigenvalues, eigenvector_matrix=eigenvector_matrix,
-                           _states_builder=build_states)
+                           _states_builder=build_states, _leading_states_builder=build_states)
 
 
 def _require_eigensystem_memory(dims: Sequence[int]) -> None:
