@@ -196,9 +196,14 @@ class TestSpectrumSweep:
         assert result.eigenvalues.shape == (2, 5)
         assert result.dressed_index(q=1, r=0).shape == (2,)
         assert result.energy_by_bare_label(q=0, r=0).shape == (2,)
-        components = result.state_components_at(0, {"q": 0, "r": 0}, n_components=3)
-        assert components
-        assert 0.0 < sum(components.values()) <= 1.0 + 1e-12
+        assert result.eigenvector_matrices[0].shape == (12, 5)
+        np.testing.assert_allclose(np.linalg.norm(result.eigenvector_matrices[0], axis=0), 1.0, atol=1e-12)
+        assert len(result.eigenstates[1]) == 5
+        # The label (2, 3) is the highest state, so its index is past the five stored eigenvalues.
+        assert np.all(np.isnan(result.dressed_index(q=2, r=3)))
+        assert np.all(np.isnan(result.energy_by_bare_label(q=2, r=3)))
+        with pytest.raises(ValueError, match="not present in this sweep"):
+            result.dressed_index(q=3)
 
     def test_chip_sweep_does_not_mutate_original_chip(self):
         """SpectrumSweep leaves the original chip's parameters unchanged after running."""
@@ -214,8 +219,8 @@ class TestSpectrumSweep:
 
         assert chip["r"].freq == original_freq
 
-    def test_chip_sweep_without_eigenstate_storage_rejects_component_query(self):
-        """state_components_at() raises when eigenstates were not stored during the sweep."""
+    def test_chip_sweep_without_eigenstate_storage_keeps_no_vectors(self):
+        """A sweep with store_eigenstates=False leaves the eigenvector fields of its result empty."""
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
         r = Resonator(freq=7.0, levels=4, label="r")
         chip = Chip([q, r], [Capacitive(q, r, g=0.05)])
@@ -227,8 +232,8 @@ class TestSpectrumSweep:
             store_eigenstates=False,
         ).run(progress=False)
 
-        with pytest.raises(ValueError, match="not stored"):
-            sweep_result.state_components_at(0, {"q": 0, "r": 0})
+        assert sweep_result.eigenvector_matrices is None
+        assert sweep_result.eigenstates is None
 
     def test_chip_sweep_marks_low_overlap_labels_as_nan(self):
         """SpectrumSweep marks a bare-label trajectory NaN once its dressed overlap drops too low."""
