@@ -70,7 +70,7 @@ class FluxCoupled(Protocol):
 class FrequencyControlled(Protocol):
     """Device exposes a frequency-vs-flux relation, i.e. it is frequency-tunable.
 
-    :func:`~quchip.chip.transformations.eliminate_device.reduce_device` uses
+    :func:`~quchip.transformations.eliminate_device.reduce_device` uses
     ``isinstance(mode, FrequencyControlled)`` to decide whether an eliminated
     mode's mediated-exchange fold should stay tunable. If so, it emits a
     :class:`~quchip.chip.couplings.TunableCapacitive`, not a fixed

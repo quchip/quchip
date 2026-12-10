@@ -27,6 +27,11 @@ RELEASES = ("v0.4.0", "v0.5.0")
 CHIP_FILES = ("controls", "circuits", "feedline", "eliminated")
 # Keys that an older release wrote and that now load a class saved under a new key.
 RENAMED = {"quchip.extensions.envelopes.CosineEnvelope": "quchip.control.envelopes.CosineEnvelope"}
+# Classes that moved after 0.5.0: the path in 0.5.0 to the path now. A move keeps the key of a class.
+MOVED = {
+    "quchip.chip.transformations.eliminate_device._MediatedExchange":
+        "quchip.transformations.eliminate_device._MediatedExchange",
+}
 
 
 def _load_writer() -> ModuleType:
@@ -87,7 +92,9 @@ def test_registries_hold_the_keys_of_the_release() -> None:
         root: {key: name for key, name in keys.items() if name.split(".")[0] == "quchip"}
         for root, keys in writer.type_keys().items()
     }
-    assert shipped == json.loads((DATA / "v0.5.0" / "type_keys.json").read_text())
+    release = json.loads((DATA / "v0.5.0" / "type_keys.json").read_text())
+    expected = {root: {key: MOVED.get(name, name) for key, name in keys.items()} for root, keys in release.items()}
+    assert shipped == expected
 
 
 def test_every_shipped_class_fixes_its_type_key() -> None:

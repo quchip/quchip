@@ -813,6 +813,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     def plot_energy_levels(self, *, ax: Any = None, **kwargs: Any) -> Any:
         """Plot the device's bare energy-level ladder.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------
@@ -826,6 +827,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     def plot_wavefunction(self, n: int, *, ax: Any = None, **kwargs: Any) -> Any:
         """Plot an eigenstate wavefunction.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------
@@ -840,6 +842,12 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         return plot_wavefunction(self, n, ax=ax, **kwargs)
 
     # -- Pauli operators on the two lowest isolated energy states -----------
+
+    def _eigen_basis(self, levels: int) -> BasisRecord:
+        """Return the energy basis of this device with levels retained states."""
+        from quchip.engine.basis import resolve_device_basis
+
+        return resolve_device_basis(self, basis="eigen", levels=levels)
 
     def _pauli_operator(self, name: str, *, basis: BasisRecord | None = None) -> Operator:
         from quchip.declarative.parameters import component_fingerprint
@@ -1109,7 +1117,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         ``thermal_occupation`` directly.
         """
         # A caller that reads a single scalar decay rate, e.g. the Purcell fold
-        # of `quchip.chip.transformations.eliminate_device`, then need not
+        # of `quchip.transformations.eliminate_device`, then need not
         # special-case each device's channel structure.
         #
         # A channel's existence and the applicable formula are a static decision

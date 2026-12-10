@@ -41,6 +41,7 @@ from quchip.backend import Backend, SolverResult
 from quchip.chip.chip import Chip
 from quchip.engine.bands import local_mode_bands
 from quchip.engine.ir import ResolvedFrame
+from quchip.engine.network import responses_by_output
 from quchip.engine.observables import prepare_local_op
 from quchip.engine.reference import carrier_transfer, has_filter, time_shift
 from quchip.observables import OutputField, is_output_field
@@ -150,7 +151,7 @@ def decompose_eops(
                     "Output observables require a resolved transient solve; "
                     "pass them to QuantumSequence.simulate(..., e_ops=...)."
                 )
-            responses = {} if chip.port_network is None else chip.port_network._responses_by_output()
+            responses = {} if chip.port_network is None else responses_by_output(chip.port_network)
             if val.exposure in responses:
                 raise NotImplementedError(
                     f"Output field {val.exposure!r} carries the emission of retained multiport mode responses "

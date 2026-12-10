@@ -19,7 +19,7 @@ from quchip import (
     Resonator,
     analyze_dispersive_readout,
 )
-from quchip.chip.transformations import eliminate
+from quchip.transformations import eliminate
 
 TWO_PI = 2 * np.pi
 

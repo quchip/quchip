@@ -154,13 +154,7 @@ class ChargeBasisTransmon(DeviceModel, type_key="quchip.devices.transmon.charge_
         return 4.0 * p.E_C * (shifted_charge @ shifted_charge) - p.E_J * op.cos_phi
 
     def _basis_record(self) -> Any:
-        from quchip.engine.basis import resolve_device_basis
-
-        return resolve_device_basis(
-            self,
-            basis="eigen",
-            levels=self.projection_levels or min(10, self.num_basis),
-        )
+        return self._eigen_basis(self.projection_levels or min(10, self.num_basis))
 
     @property
     def freq(self) -> Any:

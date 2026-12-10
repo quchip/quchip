@@ -5,6 +5,7 @@ from typing import Any, Mapping
 
 from quchip.dynamics.problems import SolveBatch
 from quchip.engine.slh import channel_index
+from quchip.engine.network import responses_by_output
 from quchip.utils.jax_utils import maybe_concrete_scalar
 
 
@@ -88,7 +89,7 @@ def monitored_operators(problem: Any) -> tuple[list[Any], list[Any], list[Any]]:
     if selection is None:
         selection = {i: (1.0, 0.0) for i in range(len(channels))} if pure else {}
     network = problem.chip.port_network
-    responses = {} if network is None or not channels else network._responses_by_output(recorded=True)
+    responses = {} if network is None or not channels else responses_by_output(network, recorded=True)
     carried = _carried_without_poles(problem.chip) if channels else {}
     unobserved, monitored, efficiencies = [], [], []
     for index, channel in enumerate(channels):

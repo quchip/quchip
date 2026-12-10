@@ -12,7 +12,7 @@ def test_eliminate_resonator_retains_lamb_shift_and_purcell():
     r = Resonator(freq=7.0, internal_quality_factor=5000.0, levels=4, label="r")
     g = 0.08
     chip = Chip([q, r], couplings=[Capacitive(q, r, g=g)])
-    from quchip.chip.transformations import eliminate
+    from quchip.transformations import eliminate
 
     res = eliminate(chip, "r")
     reduced = res.chip
@@ -33,8 +33,8 @@ def test_eliminate_resonator_retains_lamb_shift_and_purcell():
 
 def test_eliminate_bridge_preserves_non_foldable_direct_edge_without_double_counting():
     """A direct edge that owns its authored interaction is preserved unchanged; no double-counted exchange."""
-    from quchip.chip.sw import bare_hamiltonian, bare_index
-    from quchip.chip.transformations import eliminate
+    from quchip.analysis.sw import bare_hamiltonian, bare_index
+    from quchip.transformations import eliminate
     from quchip.declarative.models import CouplingModel
     from quchip.declarative.parameters import Scalar, parameter
 
@@ -82,8 +82,8 @@ def test_eliminate_bridge_direct_exchange_is_counted_once():
     """An authored direct exchange edge contributes once to the reduced fold."""
     import warnings
 
-    from quchip.chip.sw import bare_hamiltonian, bare_index
-    from quchip.chip.transformations import eliminate
+    from quchip.analysis.sw import bare_hamiltonian, bare_index
+    from quchip.transformations import eliminate
     from quchip.declarative.models import CouplingModel
     from quchip.declarative.parameters import Scalar, parameter
 
@@ -124,8 +124,8 @@ def test_eliminate_bridge_direct_exchange_is_counted_once():
 
 def test_eliminate_bridge_fold_target_and_preserved_edge_are_each_counted_exactly_once():
     """A foldable edge and a preserved edge between the same pair each contribute exactly once."""
-    from quchip.chip.sw import bare_hamiltonian, bare_index
-    from quchip.chip.transformations import eliminate
+    from quchip.analysis.sw import bare_hamiltonian, bare_index
+    from quchip.transformations import eliminate
     from quchip.declarative.models import CouplingModel
     from quchip.declarative.parameters import Scalar, parameter
 
@@ -169,7 +169,7 @@ def test_eliminate_bridge_fold_target_and_preserved_edge_are_each_counted_exactl
 
 def test_eliminate_bridge_purcell_from_mode_t1():
     """A dissipative bridge carries its collective bright-state decay through the retained rotation."""
-    from quchip.chip.transformations import eliminate
+    from quchip.transformations import eliminate
 
     q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=2, label="q0")
     q1 = DuffingTransmon(freq=5.1, anharmonicity=-0.25, levels=2, label="q1")
@@ -187,7 +187,7 @@ def test_eliminate_bridge_purcell_from_mode_t1():
 
 def test_eliminate_purcell_keeps_intrinsic_thermal_noise_separate():
     """Inherited emission and intrinsic thermal absorption remain distinct transformed channels."""
-    from quchip.chip.transformations import eliminate
+    from quchip.transformations import eliminate
 
     q = DuffingTransmon(
         freq=5.0, anharmonicity=-0.25, levels=3, label="q", T1=30_000.0, thermal_occupation=0.02
@@ -205,7 +205,7 @@ def test_eliminate_purcell_keeps_intrinsic_thermal_noise_separate():
 
 def test_eliminate_three_survivors_emits_pairwise_edges_matching_yan_formula():
     """A mode touching three survivors emits one edge per pair, each carrying the Yan mediated J."""
-    from quchip.chip.transformations import eliminate
+    from quchip.transformations import eliminate
 
     qs = [DuffingTransmon(freq=5.0 + 0.15 * i, anharmonicity=-0.25, levels=3, label=f"q{i}") for i in range(3)]
     bus = Resonator(freq=7.0, levels=4, label="bus")
@@ -230,7 +230,7 @@ def test_eliminate_three_survivors_emits_pairwise_edges_matching_yan_formula():
 
 def test_eliminate_unknown_method_raises_value_error():
     """eliminate() rejects any method other than 'sw'/'exact'."""
-    from quchip.chip.transformations import eliminate
+    from quchip.transformations import eliminate
 
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
     r = Resonator(freq=7.0, levels=4, label="r")
@@ -242,7 +242,7 @@ def test_eliminate_unknown_method_raises_value_error():
 @pytest.mark.validation
 def test_eliminate_bridge_composes_sequentially_over_a_chain():
     """Eliminating both couplers of QB1-TC1-CR-TC2-QB2 leaves two mediated qubit-resonator couplings."""
-    from quchip.chip.transformations import eliminate
+    from quchip.transformations import eliminate
 
     qb1 = DuffingTransmon(freq=4.7, anharmonicity=-0.2, levels=2, label="qb1")
     tc1 = DuffingTransmon(freq=6.0, anharmonicity=-0.1, levels=2, label="tc1")
@@ -290,7 +290,7 @@ def test_eliminate_lamb_shift_is_differentiable_in_g():
     """The Lamb shift is differentiable in g on a JAX-native backend, since chi is lazy."""
     pytest.importorskip("dynamiqs")
     import jax
-    from quchip.chip.transformations import eliminate
+    from quchip.transformations import eliminate
 
     def lamb_shift(g):
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=2, label="q")

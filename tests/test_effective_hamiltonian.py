@@ -10,7 +10,7 @@ import numpy as np
 
 from quchip import Capacitive, Chip, DuffingTransmon
 from quchip.analysis import analyze_static_zz, effective_hamiltonian
-from quchip.chip.sw import bare_hamiltonian, sylvester_generator
+from quchip.analysis.sw import bare_hamiltonian, sylvester_generator
 
 
 def _two_qubit_chip(g: float = 0.01) -> Chip:

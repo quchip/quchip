@@ -18,7 +18,7 @@ from scipy.linalg import block_diag
 
 from quchip.engine.ir import CollapseTerm, HamiltonianProgram, ResolvedSLH, SLHChannel, StaticTerm
 from quchip.algebra.canonical import CanonicalOperator
-from quchip.engine.reference import ReferencePlane
+from quchip.chip.port_network import ReferencePlane
 from quchip.utils.jax_utils import contains_tracer, is_jax_array, maybe_concrete_scalar, select_array_module
 
 if TYPE_CHECKING:
@@ -27,17 +27,6 @@ if TYPE_CHECKING:
 __all__ = ["series_product", "concatenate", "feedback_reduce"]
 
 _SINGULAR_TOLERANCE = 1e-12
-
-
-@dataclass(frozen=True)
-class ModeResponse:
-    """A removed harmonic pole attached to its original quantum-port locations."""
-
-    label: str
-    ports: tuple[str, ...]
-    freq: Any
-    weight: Any
-    internal_rate: Any
 
 
 @dataclass(frozen=True)

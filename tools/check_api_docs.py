@@ -19,13 +19,16 @@ from sphinx.ext.napoleon import Config
 from sphinx.ext.napoleon.docstring import NumpyDocstring
 
 
-# Package exports are authoritative. These additional types are returned by
-# public workflows without being re-exported at the package root.
+# Package exports are authoritative. The root lists the names of an extra only
+# when its library is installed, so the adapters are read from their own
+# packages. These additional types are returned by public workflows without
+# being re-exported at the package root.
 PUBLIC_MODULES = (
     "quchip", "quchip.algebra", "quchip.analysis", "quchip.approximations", "quchip.backend",
     "quchip.chip", "quchip.control", "quchip.declarative", "quchip.devices",
     "quchip.engine", "quchip.gateset", "quchip.inverse_design",
-    "quchip.interop", "quchip.results", "quchip.utils", "quchip.viz",
+    "quchip.interop", "quchip.interop.qutip_qip", "quchip.interop.scqubits",
+    "quchip.results", "quchip.transformations", "quchip.utils", "quchip.viz",
 )
 RETURNED_TYPES = (
     "quchip.sweep.SpectrumSweepResult",
@@ -34,7 +37,7 @@ RETURNED_TYPES = (
     "quchip.control.batch.PulseHandle",
     "quchip.control.batch.DelayHandle",
     "quchip.control.field.CoherentInput",
-    "quchip.chip.analysis.ChipAnalysis",
+    "quchip.analysis.chip_analysis.ChipAnalysis",
     "quchip.engine.excitation.ExcitationStructure",
     "quchip.engine.excitation.ExcitationTerm",
     "quchip.engine.routes.SolveRoute",

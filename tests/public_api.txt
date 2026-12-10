@@ -27,17 +27,17 @@ as_operator_expr
 as_scalar_expr
 as_state_expr
 AutoChoiceWarning
-build_problem
-build_steadystate_problem
+build_problem  first-use  extra=dynamics
+build_steadystate_problem  first-use  extra=dynamics
 Capacitive
 ChargeBasisTransmon
 ChargeCoupled
 ChargeDrive
 ChargeSpace
-check_truncation
+check_truncation  first-use  extra=dynamics
 Chip
 ChipTransform
-ClickRecords
+ClickRecords  first-use  extra=dynamics
 CollapseChannel
 CompactState
 ComponentPort
@@ -47,7 +47,7 @@ CosineEnvelope
 Coupling
 CouplingDrive
 CouplingModel
-cross_resonance
+cross_resonance  first-use  extra=dynamics
 CrossKerr
 Crosstalk
 CrosstalkMatrix
@@ -57,7 +57,7 @@ Delay
 DeviceDrive
 DeviceModel
 DispersiveReadoutResult
-drag_sx
+drag_sx  first-use  extra=dynamics
 DressedResult
 DuffingTransmon
 effective_hamiltonian
@@ -85,99 +85,100 @@ FockSpace
 from_qutip_qip  first-use  extra=qutip-qip
 from_scqubits  first-use  extra=scqubits
 Gain
-GateCalibration
+GateCalibration  first-use  extra=dynamics
 Gaussian
 GaussianDRAG
 GaussianEdge
-get_default_backend
+get_default_backend  first-use  extra=dynamics
 hbar
-IQReadout
-IQReceiver
+IQReadout  first-use  extra=dynamics
+IQReceiver  first-use  extra=dynamics
 k_B
 KerrCavity
 KerrMatrix
-Knob
+Knob  first-use  extra=dynamics
 LinearRamp
 LocalOps
 LocalSpace
-MeanFieldResponseResult
-MeasurementRecords
+MeanFieldResponseResult  first-use  extra=dynamics
+MeasurementRecords  first-use  extra=dynamics
 ModelMapping
-NativeGate
+NativeGate  first-use  extra=dynamics
 NetworkPort
 ObservableReport
-ObservableTrace
-OutputCorrelationResult
-OutputSpectrumResult
+ObservableTrace  first-use  extra=dynamics
+OutputCorrelationResult  first-use  extra=dynamics
+OutputSpectrumResult  first-use  extra=dynamics
 Parameter
 parameter
 ParametricDrive
-PartitionedSimulationResult
+PartitionedSimulationResult  first-use  extra=dynamics
 PhaseCoupled
 PhaseDrive
 PhaseGridSpace
 Phi_0
 PhysicsExpr
-plot_energy_levels  first-use
-plot_expectation  first-use
+plot_energy_levels  first-use  extra=viz
+plot_expectation  first-use  extra=viz
 plot_graph  first-use  extra=viz
-plot_populations  first-use
-plot_sequence  first-use
-plot_state  first-use
-plot_wavefunction  first-use
-plot_wigner  first-use
+plot_populations  first-use  extra=viz
+plot_port_network  first-use  extra=viz
+plot_sequence  first-use  extra=viz
+plot_state  first-use  extra=viz
+plot_wavefunction  first-use  extra=viz
+plot_wigner  first-use  extra=viz
 Port
 PortNetwork
-PortTone
-Propagator
-PulseGateSet
+PortTone  first-use  extra=dynamics
+Propagator  first-use  extra=dynamics
+PulseGateSet  first-use  extra=dynamics
 qnp
 QuantumSequence
 Qubit
 QuchipWarning
 ReductionMap
-Resonance
-ResonanceResult
+Resonance  first-use  extra=dynamics
+ResonanceResult  first-use  extra=dynamics
 Resonator
 RWA
 Scalar
-set_default_backend
+set_default_backend  first-use  extra=dynamics
 Setting
 setting
-simulate
-SimulationBatchResult
-SimulationResult
-solve_many
-solve_problem
-SParameterResult
+simulate  first-use  extra=dynamics
+SimulationBatchResult  first-use  extra=dynamics
+SimulationResult  first-use  extra=dynamics
+solve_many  first-use  extra=dynamics
+solve_problem  first-use  extra=dynamics
+SParameterResult  first-use  extra=dynamics
 SpectatorEliminationResult
 SpectrumSweep
 Square
 SquareWithGaussianEdges
-StateMeasurement
-StateSamples
+StateMeasurement  first-use  extra=dynamics
+StateSamples  first-use  extra=dynamics
 StaticZZResult
-steadystate
-steadystate_batch
-SteadyStateBatchResult
-SteadyStateResult
-SubspaceChannel
-SubspacePropagator
+steadystate  first-use  extra=dynamics
+steadystate_batch  first-use  extra=dynamics
+SteadyStateBatchResult  first-use  extra=dynamics
+SteadyStateResult  first-use  extra=dynamics
+SubspaceChannel  first-use  extra=dynamics
+SubspacePropagator  first-use  extra=dynamics
 Sweep
 TimeCoefficient
 TimeDependentTerm
 to_qutip_qip  first-use  extra=qutip-qip
 to_scqubits  first-use  extra=scqubits
-TrajectoryResult
+TrajectoryResult  first-use  extra=dynamics
 TruncationBoundary
 TunableCapacitive
 TwoPhotonDrive
-VNA
-VNAMeasurement
-VNAMeasurementSamples
-VNAMeasurementStatistics
-with_monitoring
-with_truncation
+VNA  first-use  extra=dynamics
+VNAMeasurement  first-use  extra=dynamics
+VNAMeasurementSamples  first-use  extra=dynamics
+VNAMeasurementStatistics  first-use  extra=dynamics
+with_monitoring  first-use  extra=dynamics
+with_truncation  first-use  extra=dynamics
 ZippedSweep
 
 [quchip.algebra]
@@ -218,7 +219,7 @@ EagerBatch
 get_default_backend
 PreparedBatch
 PreparedHamiltonian
-QuTiPBackend  first-use
+QuTiPBackend  first-use  extra=dynamics
 reset_default_backend
 set_default_backend
 SolverResult
@@ -226,25 +227,14 @@ SteadyStateSolverResult
 VmappedBatch
 
 [quchip.chip]
-active_patch
-ActivePatchResult
 Capacitive
 Chip
-ChipTransform
 ComponentPort
 Coupling
 CrossKerr
-DressedResult
-eliminate
-eliminate_spectators
-EliminationError
-EliminationResult
-KerrMatrix
 NetworkPort
 Port
 PortNetwork
-ReductionMap
-SpectatorEliminationResult
 TunableCapacitive
 
 [quchip.control]
@@ -386,6 +376,18 @@ VNAMeasurementSamples
 VNAMeasurementStatistics
 wrap_solver_result
 
+[quchip.transformations]
+active_patch
+ActivePatchResult
+ChipTransform
+eliminate
+eliminate_spectators
+EliminationError
+EliminationResult
+EliminationTarget
+ReductionMap
+SpectatorEliminationResult
+
 [quchip.utils]
 auto_label
 hbar
@@ -395,16 +397,16 @@ reset_label_counters
 resolve_label
 
 [quchip.viz]
-plot_energy_levels  first-use
-plot_expectation  first-use
+plot_energy_levels  first-use  extra=viz
+plot_expectation  first-use  extra=viz
 plot_graph  first-use  extra=viz
-plot_populations  first-use
-plot_port_network  first-use
-plot_sequence  first-use
-plot_sparameters  first-use
-plot_state  first-use
-plot_wavefunction  first-use
-plot_wigner  first-use
+plot_populations  first-use  extra=viz
+plot_port_network  first-use  extra=viz
+plot_sequence  first-use  extra=viz
+plot_sparameters  first-use  extra=viz
+plot_state  first-use  extra=viz
+plot_wavefunction  first-use  extra=viz
+plot_wigner  first-use  extra=viz
 
 [deep paths]
 quchip.control.envelopes.Envelope  # tests/test_extension_references.py

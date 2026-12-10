@@ -11,7 +11,7 @@ import numpy as np
 
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.expr import PhysicsExpr, materialize_expr
-from quchip.engine.excitation import authored_excitation_changes
+from quchip.declarative.excitation import authored_excitation_changes
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
 from quchip.utils.values import copy_value, value_fingerprint
 

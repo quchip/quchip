@@ -1,19 +1,22 @@
-# The test modules of the core-only lane. CI runs them with tests/block_extras.py, which makes the
-# optional libraries fail to import, so they show what quchip does without its extras:
+# The test modules of the core-only lane. CI installs quchip without extras, so no solver, plot or
+# adapter library is present, and runs them:
 #
-#   grep -Ev '^(#|$)' tests/core_only.txt | xargs python -m pytest -p tests.block_extras -m "unit or e2e"
+#   grep -Ev '^(#|$)' tests/core_only.txt | xargs python -m pytest -m "unit or e2e"
 #
-# To add a module, check that it passes as a whole with that command, and add its path in sorted
-# order. test_layering.py checks that a listed module imports no extras package of quchip and no
+# A module belongs here when every one of its tests needs no extra. To add one, check that it
+# passes as a whole with that command in such an install, and add its path in sorted order.
+# test_layering.py checks that a listed module imports no extras package of quchip and no
 # optional library.
 tests/extended/test_circuit_device_integration.py
 tests/extended/test_dressing_kernel.py
 tests/physics_sentinel/test_cr_ring_design.py
+tests/physics_sentinel/test_sw_vs_exact.py
 tests/test_array_algebra.py
 tests/test_auto_config.py
 tests/test_charge_basis_transmon.py
 tests/test_chip_coupling_map.py
 tests/test_chip_kernel.py
+tests/test_ci_classification.py
 tests/test_convenience.py
 tests/test_core_basics.py
 tests/test_declarative_coupling_compile.py
@@ -31,7 +34,10 @@ tests/test_dims.py
 tests/test_drive_definition.py
 tests/test_drive_protocol_dispatch.py
 tests/test_effective_hamiltonian.py
+tests/test_effective_terms_reduction.py
 tests/test_eigenbasis_autodiff.py
+tests/test_eliminate_charge_elements.py
+tests/test_eliminate_dispatch.py
 tests/test_elimination_order.py
 tests/test_excitation_sectors.py
 tests/test_excitation_structure.py
@@ -46,13 +52,16 @@ tests/test_intrinsic_decay_rate.py
 tests/test_jax_utils.py
 tests/test_kerr_matrix.py
 tests/test_labeling.py
+tests/test_layering.py
 tests/test_local_spaces.py
 tests/test_model_context.py
 tests/test_parametric_drive.py
 tests/test_parametric_hooks.py
 tests/test_ports.py
+tests/test_public_api.py
 tests/test_public_names.py
 tests/test_registry.py
+tests/test_release_notes.py
 tests/test_retarget.py
 tests/test_rwa_mask.py
 tests/test_sequence_pump.py

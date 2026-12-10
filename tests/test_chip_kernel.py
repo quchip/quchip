@@ -80,6 +80,19 @@ def test_pair_gives_its_statics_and_its_own_calls() -> None:
 
 
 @pytest.mark.unit
+def test_two_chips_that_share_a_device_follow_a_write_to_it() -> None:
+    """Two chips that hold one device both give its new frequency after a write, also from filled caches."""
+    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
+    r = Resonator(freq=7.0, levels=3, label="r")
+    pair, alone = Chip([q, r], [Capacitive(q, r, g=0.05, label="qr")]), Chip([q])
+    before = pair.freq(q)
+    assert alone.freq(q) == pytest.approx(5.0)
+    q.freq = 5.2
+    assert alone.freq(q) == pytest.approx(5.2)
+    assert pair.freq(q) - before == pytest.approx(0.2, abs=1e-3)
+
+
+@pytest.mark.unit
 def test_status_prints_the_dressed_frequencies(capsys: pytest.CaptureFixture[str]) -> None:
     """status() prints each device with its dressed frequency."""
     chip, _, _ = _pair()
@@ -130,6 +143,19 @@ def test_own_calls_of_a_default_chip_load_no_solver_library() -> None:
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
     assert done.stdout.strip().splitlines()[-1] == "[]"
 
+
+@pytest.mark.e2e
+def test_import_of_quchip_loads_no_extra() -> None:
+    """After import quchip in a new process, sys.modules holds no extras package and no solver or plot library."""
+    script = (
+        "import sys, quchip\n"
+        "extras = ('quchip.backend', 'quchip.results', 'quchip.dynamics', 'quchip.gateset', 'quchip.viz',"
+        " 'quchip.interop.scqubits', 'quchip.interop.qutip_qip')\n"
+        "libraries = ('qutip', 'matplotlib', 'dynamiqs', 'loky')\n"
+        "print(sorted(name for name in sys.modules if name.startswith(extras) or name.split('.')[0] in libraries))\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "[]"
 
 @pytest.mark.unit
 def test_operators_and_kets_are_of_the_default_solver_or_of_the_kernel() -> None:

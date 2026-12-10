@@ -1,8 +1,9 @@
 # Backends and solvers
 
-QuTiP is the default backend. Use dynamiqs for JAX gradients, compiled batches,
+QuTiP is the default backend, from the `dynamics` extra
+(`pip install "quchip[dynamics]"`). Use dynamiqs for JAX gradients, compiled batches,
 or accelerator execution. Both solve the model as defined, with its frame,
-approximation, controls, and loss channels.
+approximation, controls, and loss channels. The statics run on the core and need neither.
 
 ## Choose a backend and equation
 
@@ -11,7 +12,7 @@ chip = Chip(devices, couplings, backend="qutip")
 result = sequence.simulate(duration=100.0, backend="qutip")
 ```
 
-Install `quchip[dynamiqs]` and set `backend="dynamiqs"` on the chip or solve, or call
+Install `"quchip[dynamiqs]"`, which includes `dynamics`, and set `backend="dynamiqs"` on the chip or solve, or call
 `set_default_backend("dynamiqs")` to use it for every chip without its own backend.
 quchip cannot convert traced Hamiltonian values, operator arrays, port parameters, and
 pulse coefficients to QuTiP objects, but you can bind traced parameters on a QuTiP chip

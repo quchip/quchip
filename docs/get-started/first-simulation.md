@@ -2,7 +2,8 @@
 
 How much population does a Gaussian pulse leave in a transmon's first excited
 state? Define a four-level transmon, wire a charge drive, and apply a 20 ns pulse.
-Frequencies are in GHz and times are in ns.
+Frequencies are in GHz and times are in ns. The simulation needs the `dynamics`
+extra: `python -m pip install "quchip[dynamics]"`.
 
 ## Define the chip and drive
 

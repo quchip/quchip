@@ -63,7 +63,7 @@ class EliminationOrder:
 
     def __init__(self, chip: "Chip", kept: tuple[str, ...]) -> None:
         from quchip.chip.effective import retained_support
-        from quchip.chip.transformations.eliminate_device import (
+        from quchip.transformations.eliminate_device import (
             _coupling_level_dependent,
             _holds_hamiltonian,
             _level_dependent,

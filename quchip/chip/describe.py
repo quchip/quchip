@@ -21,7 +21,7 @@ from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
-    from quchip.chip.transformations import EliminationResult
+    from quchip.transformations import EliminationResult
     from quchip.control.sequence import QuantumSequence
     from quchip.engine.frames import FramePlan
 
@@ -350,7 +350,7 @@ def _classify_notes(notes: list[str]) -> tuple[str | None, str | None, list[str]
 
     The method tag and the "Dropped: ..." summary are literal substrings
     ``eliminate()`` always emits for a device target; a retarget conversion
-    note always opens with ``"drive '<label>': "`` (:func:`quchip.chip.retarget._flux_bridge_rule`
+    note always opens with ``"drive '<label>': "`` (:func:`quchip.transformations.retarget._flux_bridge_rule`
     and any rule following the same convention). Everything else (the
     coupling-elimination summary, a folded-direct-coupling note, the
     per-pair exchange-formula note) is not itemized further here and
@@ -375,7 +375,7 @@ def _classify_notes(notes: list[str]) -> tuple[str | None, str | None, list[str]
 
 
 def describe_elimination(result: "EliminationResult") -> str:
-    """Human-readable fold report for :func:`~quchip.chip.transformations.eliminate`.
+    """Human-readable fold report for :func:`~quchip.transformations.eliminate`.
 
     The report states every fold explicitly, before -> after, with the
     per-survivor freq (and T1 when either side has one). It shows the
@@ -383,7 +383,7 @@ def describe_elimination(result: "EliminationResult") -> str:
     availability under ``method="sw"`` or the exact residual under
     ``method="exact"``. It also shows any control-line retarget, the
     per-coupling validity verdict, and the dropped-physics summary. See
-    :meth:`~quchip.chip.transformations.EliminationResult.describe`.
+    :meth:`~quchip.transformations.EliminationResult.describe`.
     """
     method, dropped, retarget, leftover = _classify_notes(result.notes)
     lines = _section("Elimination fold report" + (f" (method='{method}')" if method else ""))

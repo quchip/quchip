@@ -50,6 +50,7 @@ from quchip.engine.dressing import (
     ambiguous_assignment,
     warn_weak_assignment,
 )
+from quchip.engine.network import active_generated_pairs, compiled_network
 from quchip.chip.states import normalize_device_state_mapping
 from quchip.devices.base import BaseDevice, validate_level_pair
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar
@@ -204,10 +205,11 @@ class ChipAnalysis:
 
     Caching: the chip has one statics cache, which holds numbers: the
     eigenvalues, the eigenvector matrix and the labels. Its key is a structural
-    signature covering the ``state_version`` of every device and coupling. It
-    does not hold the backend, so the backends of one chip share one
-    diagonalization. Any change that increments a version invalidates the cache
-    on the next access. The first calculation that uses a cached static model
+    signature that holds the ``component_fingerprint`` of every device and
+    coupling, which covers each of their parameter values. It does not hold the
+    backend, so the backends of one chip share one diagonalization. A change of
+    a value that the key holds invalidates the cache on the next access, also a
+    write to a device that another chip shares. The first calculation that uses a cached static model
     reports its approximation advisories once.
 
     Parameters
@@ -282,7 +284,7 @@ class ChipAnalysis:
         paired: frozenset[str] = frozenset()
         if network is not None:
             if self._pair_ports is None or self._pair_ports[0] != network_key:
-                pairs = network._compile().generated_pairs
+                pairs = compiled_network(network).generated_pairs
                 self._pair_ports = (network_key, frozenset(
                     label for downstream, upstream, _ in pairs for label in (downstream, upstream)))
             paired = self._pair_ports[1]
@@ -679,7 +681,8 @@ class ChipAnalysis:
         """
         from quchip.declarative.expr import is_energy_diagonal
         from quchip.engine.assembly import interaction_contributions
-        from quchip.engine.excitation import authored_excitation_changes, keeps_zero_total_only
+        from quchip.declarative.excitation import authored_excitation_changes
+        from quchip.engine.excitation import keeps_zero_total_only
 
         chip = self._chip
         position = {name: index for index, name in enumerate(self._device_labels())}
@@ -701,7 +704,7 @@ class ChipAnalysis:
                     not term.retained and keeps_zero_total_only(chip.approximation))
         network = chip.port_network
         if network is not None:
-            pairs = network._active_generated_pairs()
+            pairs = active_generated_pairs(network)
             ports = {port.label: port for port in network.ports}
             port_changes = {}
             for label in {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}:
@@ -1601,7 +1604,7 @@ class ChipAnalysis:
         basis : sequence of tuple of int
             Chip-ordered bare-level tuples that span the subspace.
         """
-        from quchip.chip.sw import exact_subspace
+        from quchip.analysis.sw import exact_subspace
 
         sectors = self.sector_model()
         if sectors is not None:

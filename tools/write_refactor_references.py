@@ -51,7 +51,6 @@ from quchip import (  # noqa: E402
     Resonator,
     RWA,
     Square,
-    VNA,
     eliminate,
 )
 
@@ -573,6 +572,8 @@ def steady_state(build: Callable[..., Chip], *, backend: str) -> dict[str, Any]:
 
 def vna_point(*, backend: str) -> dict[str, Any]:
     """Encode the reflection of the ported resonator at one probe frequency near its resonance."""
+    from quchip import VNA
+
     vna = VNA(ported_resonator(backend=backend))
     response = vna.sweep([6.001])
     return {"ports": list(response.ports), "scattering": numbers(np.asarray(response.matrix, dtype=complex))}

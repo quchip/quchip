@@ -1,7 +1,7 @@
-"""Result and typing layer for :mod:`quchip.chip.transformations`.
+"""Result and typing layer for :mod:`quchip.transformations`.
 
 :class:`ChipTransform` is the structural protocol that every transformation result satisfies.
-:class:`EliminationResult` is :func:`~quchip.chip.transformations.dispatch.eliminate`'s return
+:class:`EliminationResult` is :func:`~quchip.transformations.dispatch.eliminate`'s return
 type. :class:`LazyEffectiveParams` is the deferred-``chi`` dict in which the result stores its
 per-survivor entries. Reduction maps capture numerical coordinates independently of the source
 chip.
@@ -200,7 +200,7 @@ class EliminationResult:
         overlap matrix, and the orthonormalization ``residual`` with its
         ``residual_margin`` to ``residual_threshold`` ``1e-9`` (PHYSICS.md
         §10.4). A failed check raises
-        :class:`~quchip.chip.sw.EliminationError` instead.
+        :class:`~quchip.analysis.sw.EliminationError` instead.
     notes
         Approximation order, omitted physics and control retargeting.
     mapping
