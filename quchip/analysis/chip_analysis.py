@@ -740,13 +740,7 @@ class ChipAnalysis:
         return lambda label: lookup(label)[0]
 
     def _dressed_dimension(self, total: int) -> int:
-        """Return the largest matrix that dressed calculations up to total level index ``total`` diagonalize.
-
-        Parameters
-        ----------
-        total : int
-            Largest total energy-level index of the requested labels.
-        """
+        """Return the largest matrix that dressed calculations up to total level index ``total`` diagonalize."""
         model = self.sector_model()
         return self._chip.total_dim if model is None else model.structure.largest_block(total)
 
