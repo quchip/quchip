@@ -146,18 +146,7 @@ def vacuum_drift(chip: Any) -> tuple[tuple[str, ...], Any] | None:
         problem = _build_vacuum_response_problem(chip, np.zeros(1), plane_labels=())
     except UnsupportedLinearModel:
         return None
-    return problem.mode_labels, response_drift(problem)
-
-
-def response_drift(problem: LinearResponseProblem) -> Any:
-    """Return the drift ``A = -iH - C†C/2`` of a weak-probe problem, in rad/ns.
-
-    The backends solve ``S(f) = S_d + C (-i 2π f - A)^-1 (-C† S_d)`` with this
-    drift, so its eigenvalues are the poles of the response.
-    """
-    xp = concrete_array_module(problem.hamiltonian, problem.couplings)
-    couplings = xp.asarray(problem.couplings, dtype=complex)
-    return -1j * xp.asarray(problem.hamiltonian, dtype=complex) - 0.5 * couplings.conj().T @ couplings
+    return problem.mode_labels, problem.drift()
 
 
 @dataclass(frozen=True)
@@ -219,7 +208,7 @@ def response_poles(problem: LinearResponseProblem) -> ResponsePoles:
     resolve raise. This happens near an exceptional point, where two poles
     merge.
     """
-    drift = response_drift(problem)
+    drift = problem.drift()
     xp = concrete_array_module(drift)
     count = drift.shape[0]
     center = 1j * xp.imag(xp.trace(drift)) / count

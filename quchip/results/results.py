@@ -20,7 +20,7 @@ from quchip.backend import Backend, SolverResult
 from quchip.devices.base import BaseDevice
 from quchip.results._batch import BatchResult
 from quchip.utils.constants import TWO_PI
-from quchip.utils.labeling import resolve_label
+from quchip.utils.labeling import observable_entry, observable_key, resolve_label
 
 Frame = Literal["integration", "lab"]
 
@@ -197,19 +197,7 @@ class SimulationResult:
     def _resolve_trace(self, key: Any, index: int | None = None) -> ObservableTrace:
         if not isinstance(self._expect_data, dict):
             raise TypeError("Expectation-value access requires dict-form e_ops (pass e_ops as a dict)")
-        resolved_key: Any = (
-            tuple(resolve_label(k) for k in key) if isinstance(key, tuple) else resolve_label(key)
-        )
-        trace = self._expect_data[resolved_key]
-        if isinstance(trace, list):
-            if index is None:
-                raise ValueError(
-                    f"expect[{key!r}] contains {len(trace)} traces; specify index=0..{len(trace) - 1}"
-                )
-            return trace[index]
-        if index is not None:
-            raise ValueError(f"expect[{key!r}] is a single trace, not a list; drop the index argument")
-        return trace
+        return observable_entry(self._expect_data[observable_key(key)], key, index, "trace")
 
     def expect(self, key: Any, index: int | None = None) -> Any:
         """Return an expectation trace over ``self.times``.
@@ -256,9 +244,6 @@ class SimulationResult:
             Entry of a list-valued observable.
         """
         return self._resolve_trace(key, index).values[-1]
-
-    # Alias: reads nicely at call sites that say "give me the values array".
-    expect_values = expect
 
     # ------------------------------------------------------------------
     # External fields

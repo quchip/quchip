@@ -28,6 +28,16 @@ def _solver_of(chip: Any) -> Any:
     return chip.backend
 
 
+def _capture_chip(request: Any) -> None:
+    """Fill the backend and the device records of a request from its chip."""
+    if request.backend is None and request.chip is not None:
+        object.__setattr__(request, "backend", _solver_of(request.chip))
+    if not request.device_info:
+        object.__setattr__(request, "device_info", tuple(
+            (device.label, device.computational) for device in getattr(request.chip, "devices", ())
+        ))
+
+
 def _reject_backend_option(options: dict[str, Any], *, cls_name: str) -> dict[str, Any]:
     """Reject a chip-owned ``"backend"`` key and return a defensive copy of ``options``.
 
@@ -129,12 +139,7 @@ class SolveProblem:
         object.__setattr__(self, "options", options)
         for name in ("monitoring", "run_args", "options", "tlist", "e_ops"):
             object.__setattr__(self, name, capture_solve_input(getattr(self, name)))
-        if self.backend is None and self.chip is not None:
-            object.__setattr__(self, "backend", _solver_of(self.chip))
-        if not self.device_info:
-            object.__setattr__(self, "device_info", tuple(
-                (device.label, device.computational) for device in getattr(self.chip, "devices", ())
-            ))
+        _capture_chip(self)
         if self.truncation is None and self.chip is not None and isinstance(self.engine_result, EngineResult):
             from quchip.dynamics.truncation import capture_truncation
 
@@ -195,12 +200,7 @@ class SteadyStateProblem:
             capture_solve_input(_reject_backend_option(self.options, cls_name="SteadyStateProblem")),
         )
         object.__setattr__(self, "e_ops", capture_solve_input(self.e_ops))
-        if self.backend is None:
-            object.__setattr__(self, "backend", _solver_of(self.chip))
-        if not self.device_info:
-            object.__setattr__(self, "device_info", tuple(
-                (device.label, device.computational) for device in self.chip.devices
-            ))
+        _capture_chip(self)
 
 
 @dataclass(frozen=True)

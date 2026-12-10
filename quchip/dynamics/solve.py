@@ -5,58 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from quchip.algebra.context import on_solver
-from quchip.dynamics.problems import SolveBatch, SolveProblem, SteadyStateProblem, StateStorage
+from quchip.dynamics.problems import SolveBatch, SolveProblem, StateStorage
 
 if TYPE_CHECKING:
     from quchip.results.results import SimulationBatchResult, SimulationResult
-
-
-def build_steadystate_problem(chip: Any, **kwargs: Any) -> SteadyStateProblem:
-    """Build a frozen static Lindblad steady-state request.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip to resolve.
-    **kwargs
-        Forwarded steady-state options, including ``e_ops``, ``options``,
-        ``frame``, and ``approximation``.
-    """
-    from quchip.dynamics.steady_state import build_steadystate_problem as _build
-
-    return _build(chip, **kwargs)
-
-
-def steadystate(chip: Any, **kwargs: Any) -> Any:
-    """Solve a chip's unique static Lindblad steady state.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip with a static resolved Hamiltonian.
-    **kwargs
-        Forwarded to :func:`build_steadystate_problem`.
-    """
-    from quchip.dynamics.steady_state import steadystate as _solve
-
-    return _solve(chip, **kwargs)
-
-
-def steadystate_batch(chip: Any, *axes: Any, **kwargs: Any) -> Any:
-    """Solve static Lindblad steady states over parameter axes.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip to rebind at each point.
-    *axes : Sweep
-        Cartesian or zipped parameter axes.
-    **kwargs
-        Forwarded steady-state options.
-    """
-    from quchip.dynamics.steady_state import steadystate_batch as _solve_batch
-
-    return _solve_batch(chip, *axes, **kwargs)
 
 
 def build_problem(

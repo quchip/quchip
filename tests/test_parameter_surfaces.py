@@ -157,24 +157,22 @@ def test_rebinding_runs_custom_device_joint_validation() -> None:
     assert chip["q"].low == 1.0
 
 
-def test_grouped_rebinding_preserves_slotted_extension_parameters() -> None:
-    """Grouped writes commit numerical values stored in extension slots."""
+def test_binding_a_tunable_name_that_is_no_parameter_field_says_how_to_define_it() -> None:
+    """Binding a tunable name that is no parameter() field raises TypeError that names the parameter() definition."""
     from quchip.devices.base import BaseDevice
 
-    class SlottedDevice(BaseDevice):
-        __slots__ = ("freq",)
+    class PlainDevice(BaseDevice):
         tunable_param_names = ("freq",)
 
-        def __init__(self):
+        def __init__(self) -> None:
             super().__init__(levels=3, label="q")
             self.freq = 5.0
 
         def unresolved_hamiltonian(self):
             return self.freq * self.number_operator()
 
-    q = SlottedDevice()
-    q.set_parameter_values({"freq": 6.0})
-    assert q.freq == 6.0
+    with pytest.raises(TypeError, match=r"'freq' is no parameter\(\) field.*`freq: Scalar = parameter\(\)`"):
+        Chip([PlainDevice()]).with_params({"q.freq": 6.0})
 
 
 def test_sequence_parameters_rebind_chip_and_pulse_values_directly(monkeypatch) -> None:

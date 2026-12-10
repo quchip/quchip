@@ -27,7 +27,7 @@ from quchip.algebra import ArrayAlgebra, ArrayOperator, active_algebra, algebra_
 from quchip.algebra.array import array_kernel
 from quchip.backend import coerce_backend, reset_default_backend, set_default_backend
 from quchip.control.envelopes import Gaussian
-from quchip.dynamics.solve import build_steadystate_problem
+from quchip.dynamics.steady_state import build_steadystate_problem
 from tools import write_refactor_references as references
 
 pytest.importorskip("dynamiqs")

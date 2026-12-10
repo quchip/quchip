@@ -19,7 +19,7 @@ class _ToyDeviceModel(DeviceModel):
     Declares no explicit ``tunable_param_names``, so ``omega``/``anharm``
     reach :meth:`~quchip.devices.base.BaseDevice.tunable_params` through
     derivation (every declared ``parameter()`` field). Exercises the generic
-    ``tunable_params``/``set_tunable_param``/``tunable_param_bounds`` seam
+    ``tunable_params``/``tunable_param_bounds`` seam
     :func:`~quchip.inverse_design.fit.fit_a_dress` already walks — no
     ``fit.py`` change is needed for a model it has never seen.
     """
