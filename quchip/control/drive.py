@@ -160,7 +160,7 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
         return {name: getattr(self, name) for name in type(self).__quchip_param_fields__}
 
     def set_parameter_value(self, name: str, value: Any) -> None:
-        """Apply one drive-owned value on an isolated drive copy.
+        """Set one drive-owned value on this drive, after its sign check.
 
         Parameters
         ----------
