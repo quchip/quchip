@@ -7,7 +7,7 @@ from quchip import (
     Capacitive, Chip, DuffingTransmon, PortNetwork, Resonator, RWA,
     eliminate,
 )
-from quchip.engine.excitation import excitation_sectors
+from quchip.declarative.excitation import excitation_sectors
 
 pytestmark = pytest.mark.optional_backend
 pytest.importorskip("dynamiqs")

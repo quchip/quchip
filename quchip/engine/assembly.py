@@ -725,7 +725,7 @@ def _collect_collapse_terms(
                     and not _is_concrete_zero(resolved_rate)):
                 frequencies = tuple(resolved_frame.frequencies[labels[index]] for index in check_support)
                 if not all(maybe_concrete_scalar(frequency) == 0.0 for frequency in frequencies):
-                    from quchip.engine.excitation import authored_excitation_changes
+                    from quchip.declarative.excitation import authored_excitation_changes
                     weights = authored_excitation_changes(operator, tuple(labels[i] for i in check_support),
                                                           backend, resolution.bases)
                     common = all(maybe_concrete_scalar(f) == maybe_concrete_scalar(frequencies[0])

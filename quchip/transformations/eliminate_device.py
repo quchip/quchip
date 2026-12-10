@@ -62,7 +62,8 @@ from quchip.analysis.sw import (
     mode_blocks,
     cross_block_gap,
 )
-from quchip.engine.excitation import authored_excitation_changes, excitation_sectors, excitation_structure
+from quchip.declarative.excitation import authored_excitation_changes, excitation_sectors
+from quchip.engine.excitation import excitation_structure
 from quchip.transformations.dispatch import EliminationTarget, _register_elimination_target
 from quchip.transformations.methods import (
     DeviceReductionContext,
