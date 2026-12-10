@@ -470,12 +470,18 @@ def _decompose_product_canonical_bands(
     bands: dict[tuple[int, ...], CanonicalOperator] = {}
     metadata: dict[str, Any] = dict(shape=canonical.shape, dims=canonical.dims,
                                     subsystem_labels=canonical.subsystem_labels, tag=canonical.tag)
+    if not changes.shape[0]:
+        return bands
+    # One sort by weight, row and column: each band is then a contiguous run, in the order of its entries.
+    order = np.lexsort((cols, rows, *changes.T[::-1]))
+    sorted_changes = changes[order]
+    starts = np.flatnonzero(np.concatenate(([True], np.any(sorted_changes[1:] != sorted_changes[:-1], axis=1))))
     groups: list[tuple[tuple[int, ...], np.ndarray]] = []
-    for weights in sorted({tuple(int(value) for value in change) for change in changes}):
+    for first, stop in zip(starts.tolist(), [*starts[1:].tolist(), order.size]):
+        weights = tuple(int(value) for value in sorted_changes[first])
         if total_changes is not None and sum(weights) not in total_changes:
             continue
-        positions = np.flatnonzero(np.all(changes == weights, axis=1))
-        groups.append((weights, positions[np.lexsort((cols[positions], rows[positions]))]))
+        groups.append((weights, order[first:stop]))
     if not groups:
         return bands
     # Gather every band's values at once; each band is then a static slice.
