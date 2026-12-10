@@ -847,7 +847,7 @@ class QuTiPBackend(Backend):
 
     Notes
     -----
-    Methods without their own docstring inherit the parameters of
+    Methods without their own docstring inherit the docstrings of
     :class:`~quchip.backend.protocol.Backend`. On QuTiP they differ as follows:
 
     - :meth:`stationary_bytes` estimates the sparse LU factors of the stationary
@@ -916,15 +916,8 @@ class QuTiPBackend(Backend):
     def norm(self, state_or_op: State | Operator) -> float:
         r"""Return the native QuTiP norm.
 
-        Parameters
-        ----------
-        state_or_op : qutip.Qobj
-            Ket or bra for the Euclidean norm, or matrix for the trace norm.
-
-        Returns
-        -------
-        float
-            ``Qobj.norm()`` with its default norm selection.
+        ``Qobj.norm()`` keeps its default selection: the Euclidean norm for a ket
+        or bra, and the trace norm for a matrix.
         """
         return float(state_or_op.norm())
 
@@ -1139,23 +1132,13 @@ class QuTiPBackend(Backend):
     ) -> dict[str, Any]:
         r"""Resolve QuTiP integration options without changing the input mapping.
 
-        Parameters
-        ----------
-        options : dict
-            Native QuTiP settings, e.g. ``method``, ``atol``, ``rtol``, ``nsteps`` (step
-            ceiling), and ``max_step`` (ns). Unspecified step controls use engine hints, and
-            explicit settings take priority. For method-specific keys, see
-            `QuTiP solver options <https://qutip.readthedocs.io/en/stable/apidoc/solver.html>`_.
-            Select the saved-state storage via the simulation's ``states`` argument.
-        metadata : dict
-            Hints for building the native operators, including ordinary-GHz spectral/carrier bounds.
-        tlist : array_like
-            Save-time grid in ns, used to estimate integration budgets.
-
-        Returns
-        -------
-        dict
-            Copied options, with the missing integration defaults filled.
+        ``options`` holds native QuTiP settings, such as ``method``, ``atol``,
+        ``rtol``, ``nsteps`` (step ceiling) and ``max_step`` (ns). Unspecified step
+        controls use engine hints, and explicit settings take priority. For
+        method-specific keys, see
+        `QuTiP solver options <https://qutip.readthedocs.io/en/stable/apidoc/solver.html>`_.
+        The simulation's ``states`` argument selects the saved-state storage. The
+        bounds of ``metadata`` are in ordinary GHz and ``tlist`` is in ns.
         """
         resolved = dict(options)
         if "nsteps" not in resolved:
@@ -1421,25 +1404,9 @@ class QuTiPBackend(Backend):
     ) -> SteadyStateSolverResult:
         r"""Solve a static Lindblad generator with :func:`qutip.steadystate`.
 
-        Parameters
-        ----------
-        problem : SteadyStateProblem
-            Captured static model, observables, and stationary solver options.
-        prepared : PreparedStationary or None, default None
-            Matching prepared generator. ``None`` builds it.
-        guess : Qobj or None, default None
-            Stationary state of a related generator. If this generator
-            annihilates the state to round-off, the method returns it without
-            solving and the stats record ``guess_reused``.
-
-        Returns
-        -------
-        SteadyStateSolverResult
-            Stationary density matrix and convergence diagnostics.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.steadystate
+        A matching ``prepared`` generator is reused, and ``None`` builds it.
+        If this generator annihilates ``guess`` to round-off, the method
+        returns it without solving and the stats record ``guess_reused``.
 
         Notes
         -----
@@ -1684,26 +1651,9 @@ class QuTiPBackend(Backend):
         analytic, and only its slow, carrier-free envelope is sampled on
         *tlist*, locally densified around each window edge. This avoids the
         cubic-spline error of a pre-sampled full ``envelope·carrier`` product,
-        even for resonant carriers in the lab frame.
-
-        Parameters
-        ----------
-        description : EngineResult
-            Captured engine Hamiltonian and channels in solver units.
-        tlist : array_like
-            Requested save times in ns, used to build the native time-dependent operators.
-        rtol : float or None, optional
-            Solver relative tolerance that sets the sample rate of windowed
-            envelopes. ``None`` takes QuTiP's default, ``1e-6``.
-
-        Returns
-        -------
-        PreparedHamiltonian
-            Native right-hand side and numerical integration hints.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.prepare_hamiltonian
+        even for resonant carriers in the lab frame. ``tlist`` is in ns. ``rtol``
+        is the solver relative tolerance that sets the sample rate of windowed
+        envelopes, and ``None`` takes QuTiP's default, ``1e-6``.
         """
         # The envelope sampling and edge densification are implemented in
         # `_assemble_qobjevo` / `_augmented_sample_grid`.
@@ -1870,10 +1820,7 @@ class QuTiPBackend(Backend):
     def warmup(self, n_jobs: int = -1) -> None:
         """Start the reusable solver pool.
 
-        Parameters
-        ----------
-        n_jobs : int, default -1
-            Worker count. ``-1`` takes the CPU count that loky reports.
+        ``n_jobs=-1`` takes the CPU count that loky reports.
         """
         try:
             workers = self._worker_count(None if n_jobs in (-1, None) else n_jobs, 0)
