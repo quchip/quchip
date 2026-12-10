@@ -319,7 +319,7 @@ def test_conditional_response_rejects_nonfinite_source(monkeypatch, iterative):
     from dataclasses import replace
 
     import quchip.backend._response as algebra
-    from quchip.engine.conditional_response import build_conditional_response
+    from quchip.dynamics.conditional_response import build_conditional_response
 
     if iterative:
         monkeypatch.setattr(algebra, "_COHERENCE_DENSE_LIMIT", 0)

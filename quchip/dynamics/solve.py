@@ -22,7 +22,7 @@ def build_steadystate_problem(chip: Any, **kwargs: Any) -> SteadyStateProblem:
         Forwarded steady-state options, including ``e_ops``, ``options``,
         ``frame``, and ``approximation``.
     """
-    from quchip.engine.steady_state import build_steadystate_problem as _build
+    from quchip.dynamics.steady_state import build_steadystate_problem as _build
 
     return _build(chip, **kwargs)
 
@@ -37,7 +37,7 @@ def steadystate(chip: Any, **kwargs: Any) -> Any:
     **kwargs
         Forwarded to :func:`build_steadystate_problem`.
     """
-    from quchip.engine.steady_state import steadystate as _solve
+    from quchip.dynamics.steady_state import steadystate as _solve
 
     return _solve(chip, **kwargs)
 
@@ -54,7 +54,7 @@ def steadystate_batch(chip: Any, *axes: Any, **kwargs: Any) -> Any:
     **kwargs
         Forwarded steady-state options.
     """
-    from quchip.engine.steady_state import steadystate_batch as _solve_batch
+    from quchip.dynamics.steady_state import steadystate_batch as _solve_batch
 
     return _solve_batch(chip, *axes, **kwargs)
 

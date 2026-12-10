@@ -12,7 +12,7 @@ import numpy as np
 from quchip.algebra.context import on_solver
 from quchip.utils.values import DeferredValue
 from quchip.backend.containers import PreparedStationary
-from quchip.engine.input_output import (
+from quchip.dynamics.input_output import (
     add_port_inputs,
     port_operators,
     reject_retained_mode_responses,
@@ -21,7 +21,7 @@ from quchip.engine.input_output import (
     stationary_frame_plan,
 )
 from quchip.engine.linear_response import response_poles, try_build_weak_probe_problem
-from quchip.engine.conditional_response import build_conditional_response
+from quchip.dynamics.conditional_response import build_conditional_response
 from quchip.results.measurement import VNAMeasurement
 from quchip.engine.output_network import output_mixing
 from quchip.engine.reference import cw_transfer, has_amplifier, ReferenceFilter, ReferenceLoss
@@ -30,7 +30,7 @@ from quchip.engine.routes import (
     WEAK_PROBE, SolveRoute, array_name, automatic_cutoff, largest_change, plan_sectors, require_workflow,
     sector_diagnostics, warn_cutoff, weak_probe_reason,
 )
-from quchip.engine.steady_state import solve_steadystate_problem
+from quchip.dynamics.steady_state import solve_steadystate_problem
 from quchip.results.input_output import (
     MeanFieldResponseResult,
     OutputCorrelationResult,
@@ -44,7 +44,7 @@ from quchip.sweep import Sweep, ZippedSweep, axis_metadata, iter_axis_points
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar, squared_magnitude
 from quchip.utils.labeling import bare_label_from_mapping, resolve_label
 from quchip.utils.memory import fits_memory
-from quchip.engine.field_statistics import canonical as _canonical_matrix, normal_spectrum, propagate_noise
+from quchip.dynamics.field_statistics import canonical as _canonical_matrix, normal_spectrum, propagate_noise
 
 _TONE_PREFIX = "__vna_tone_"
 _VACUUM_REFERENCE = ("The when= reference is the vacuum, which is stationary, so a weak probe keeps the vacuum and "

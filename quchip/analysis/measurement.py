@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from quchip.engine.field_statistics import propagate_noise, proper_spectrum, quadrature_spectrum
+from quchip.dynamics.field_statistics import propagate_noise, proper_spectrum, quadrature_spectrum
 from quchip.engine.routes import (
     WORKFLOWS, SolveRoute, array_name, automatic_cutoff, largest_change, plan_sectors,
     sector_diagnostics, warn_cutoff,

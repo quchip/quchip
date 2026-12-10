@@ -19,7 +19,7 @@ from quchip.devices.kerr_cavity import KerrCavity
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.approximations import Exact, RWA
 from quchip.engine.frames import FramePlan
-from quchip.engine.input_output import resolve_stationary_engine
+from quchip.dynamics.input_output import resolve_stationary_engine
 
 
 def _pair(frame: Any = "auto", backend: str | None = None) -> tuple[Chip, ChargeDrive, ChargeDrive]:

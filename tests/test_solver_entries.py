@@ -14,7 +14,7 @@ import quchip.algebra.context as context_module
 import quchip.dynamics.sequence as sequence_module
 import quchip.dynamics.solve as engine_module
 import quchip.dynamics.problem as problem_module
-import quchip.engine.steady_state as steady_module
+import quchip.dynamics.steady_state as steady_module
 from quchip import VNA, ChargeDrive, Chip, Exact, PortNetwork, QuantumSequence, Resonator
 from quchip.algebra import algebra_context
 from quchip.algebra.array import array_kernel
@@ -136,9 +136,9 @@ CASES: dict[str, Callable[[Any], tuple]] = {
     "quchip.dynamics.solve.simulate": _engine_simulate,
     "quchip.dynamics.solve.solve_problem": _solve_problem,
     "quchip.dynamics.solve.solve_batch": _solve_batch,
-    "quchip.engine.steady_state.build_steadystate_problem": _build_steadystate_problem,
-    "quchip.engine.steady_state.steadystate": _steadystate,
-    "quchip.engine.steady_state.solve_steadystate_problem": _solve_steadystate_problem,
+    "quchip.dynamics.steady_state.build_steadystate_problem": _build_steadystate_problem,
+    "quchip.dynamics.steady_state.steadystate": _steadystate,
+    "quchip.dynamics.steady_state.solve_steadystate_problem": _solve_steadystate_problem,
     "quchip.analysis.vna.VNA.sweep": _vna("sweep", frequencies=[6.001]),
     "quchip.analysis.vna.VNA.resonances": _vna("resonances"),
     "quchip.analysis.vna.VNA.finite_power": _vna("finite_power", frequencies=[6.001], amplitudes=[0.01]),
