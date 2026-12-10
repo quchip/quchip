@@ -289,8 +289,9 @@ class TestQuantumSequenceBuildProblem:
         )
         virtual_result = virtual.simulate(tlist=tlist, states="all")
 
-        overlap = chip.backend.overlap(explicit_result.final_state, virtual_result.final_state)
-        npt.assert_allclose(np.abs(complex(overlap)), 1.0, atol=1e-6)
+        overlap = np.vdot(np.asarray(chip.backend.to_array(explicit_result.final_state)),
+                          np.asarray(chip.backend.to_array(virtual_result.final_state)))
+        npt.assert_allclose(np.abs(overlap), 1.0, atol=1e-6)
 
     def test_solve_many_matches_separate_runs(self):
         """chip.solve_many() over a batch of problems matches solving each one separately."""

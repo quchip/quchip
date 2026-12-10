@@ -907,12 +907,6 @@ class QuTiPBackend(Backend):
             return np.asarray(op.to_jax(), dtype=complex)
         return np.asarray(op, dtype=complex)
 
-    def overlap(self, a: State, b: State) -> complex:
-        value = a.dag() @ b
-        if isinstance(value, Qobj):
-            return complex(value.full()[0, 0])
-        return complex(value)
-
     def norm(self, state_or_op: State | Operator) -> float:
         r"""Return the native QuTiP norm.
 
@@ -920,9 +914,6 @@ class QuTiPBackend(Backend):
         or bra, and the trace norm for a matrix.
         """
         return float(state_or_op.norm())
-
-    def trace(self, op: Operator) -> complex:
-        return complex(op.tr())
 
     # ------------------------------------------------------------------
     # Operator / state factories — defer to QuTiP's own constructors
