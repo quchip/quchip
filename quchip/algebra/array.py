@@ -393,13 +393,6 @@ class ArrayAlgebra(OperatorAlgebra):
         return concrete_array_module(op).asarray(op)
 
     def overlap(self, a: State, b: State) -> Any:
-        r"""Return the scalar inner product ⟨a|b⟩ for two kets.
-
-        Parameters
-        ----------
-        a, b : State
-            Kets in the same Hilbert space, where the first is conjugated.
-        """
         left, right = self.to_array(a), self.to_array(b)
         value = (left.conj().reshape(-1) * right.reshape(-1)).sum()
         return value if contains_tracer(value) else complex(value)
@@ -420,23 +413,9 @@ class ArrayAlgebra(OperatorAlgebra):
         return value if xp is jnp else float(value)
 
     def is_native_state(self, state: Any) -> bool:
-        r"""Return whether *state* is an :class:`ArrayOperator`.
-
-        Parameters
-        ----------
-        state : State
-            Ket or density matrix to inspect.
-        """
         return isinstance(state, ArrayOperator)
 
     def trace(self, op: Operator) -> Any:
-        r"""Return the scalar trace ``Tr(op)``.
-
-        Parameters
-        ----------
-        op : Operator
-            Square operator.
-        """
         data = self.coerce_operator(op).data
         if sparse.issparse(data):
             return complex(data.trace())
@@ -448,43 +427,15 @@ class ArrayAlgebra(OperatorAlgebra):
     # ------------------------------------------------------------------
 
     def destroy(self, n: int) -> Operator:
-        r"""Build the annihilation operator :math:`\hat a` for an *n*-level Fock space.
-
-        Parameters
-        ----------
-        n : int
-            Positive Hilbert-space dimension.
-        """
         return ArrayOperator(_ladder(n, 1))
 
     def create(self, n: int) -> Operator:
-        r"""Build the creation operator :math:`\hat a^\dagger` for an *n*-level Fock space.
-
-        Parameters
-        ----------
-        n : int
-            Positive Hilbert-space dimension.
-        """
         return ArrayOperator(_ladder(n, -1))
 
     def number(self, n: int) -> Operator:
-        r"""Build the number operator :math:`\hat n = \hat a^\dagger \hat a`.
-
-        Parameters
-        ----------
-        n : int
-            Positive Hilbert-space dimension.
-        """
         return ArrayOperator(_ladder(n, 0))
 
     def identity(self, n: int) -> Operator:
-        r"""Build the identity operator for an *n*-level space.
-
-        Parameters
-        ----------
-        n : int
-            Positive Hilbert-space dimension.
-        """
         return ArrayOperator(np.eye(n, dtype=complex))
 
     def from_array(self, data: Any, dims: list[list[int]] | list[int] | None = None) -> Operator:
@@ -515,15 +466,6 @@ class ArrayAlgebra(OperatorAlgebra):
         return ArrayOperator(matrix, rows, columns)
 
     def diag(self, values: Any, dims: list[list[int]] | None = None) -> Operator:
-        r"""Construct a diagonal operator from main-diagonal *values*.
-
-        Parameters
-        ----------
-        values : array_like
-            Main-diagonal entries, flattened in input order.
-        dims : list or None, default None
-            Subsystem dimensions as in :meth:`from_array`. None uses one subsystem.
-        """
         rows, columns = _split_dims(dims)
         xp = concrete_array_module(values)
         entries = xp.asarray(values, dtype=complex).reshape(-1)
@@ -577,13 +519,6 @@ class ArrayAlgebra(OperatorAlgebra):
         return CanonicalOperator.from_dense(data, dims=native.dims, basis="fock", subsystem_labels=labels)
 
     def from_canonical_operator(self, canonical: CanonicalOperator) -> Operator:
-        r"""Reconstruct a kernel operator from the canonical form.
-
-        Parameters
-        ----------
-        canonical : CanonicalOperator
-            Solver-neutral matrix with its tensor dimensions.
-        """
         dims = tuple(canonical.dims)
         parts = (canonical.values, canonical.indices, canonical.indptr, canonical.offsets)
         if canonical.layout == "dense" or not self.sparse or contains_tracer(parts):
@@ -611,33 +546,12 @@ class ArrayAlgebra(OperatorAlgebra):
         return op if isinstance(op, ArrayOperator) else self.from_array(op)
 
     def dag(self, op: Operator) -> Operator:
-        r"""Return the Hermitian conjugate ``op†``.
-
-        Parameters
-        ----------
-        op : Operator
-            Operator, ket or bra.
-        """
         return self.coerce_operator(op).dag()
 
     def matmul(self, a: Operator, b: Operator) -> Operator:
-        r"""Return the matrix product ``a @ b``.
-
-        Parameters
-        ----------
-        a, b : Operator
-            Left and right matrix factors with compatible dimensions.
-        """
         return _matmul(self.coerce_operator(a), self.coerce_operator(b))
 
     def eigenenergies(self, op: Operator) -> Any:
-        r"""Return the ascending eigenvalues of a Hermitian operator.
-
-        Parameters
-        ----------
-        op : Operator
-            Hermitian operator to diagonalize.
-        """
         dense = self.to_array(op)
         if contains_tracer(dense):
             return jnp.linalg.eigvalsh(dense)
@@ -671,15 +585,6 @@ class ArrayAlgebra(OperatorAlgebra):
     # ------------------------------------------------------------------
 
     def expect(self, op: Operator, state: State) -> Any:
-        r"""Return the expectation value ⟨state|op|state⟩ for a ket or a density matrix.
-
-        Parameters
-        ----------
-        op : Operator
-            Observable with the same tensor dimensions as state.
-        state : State
-            Ket or density matrix, not normalized by the method.
-        """
         operator, native = self.coerce_operator(op), self.coerce_operator(state)
         applied = _matmul(operator, native)
         return self.overlap(native, applied) if native.shape[1] == 1 else self.trace(applied)
@@ -711,17 +616,6 @@ class ArrayAlgebra(OperatorAlgebra):
         return ArrayOperator(rho.reshape(prod(kept_dims), prod(kept_dims)), kept_dims)
 
     def permute_state(self, state: State, dims: Sequence[int], order: Sequence[int]) -> State:
-        r"""Reorder the subsystems of a composite state.
-
-        Parameters
-        ----------
-        state : State
-            Ket or density matrix in the current tensor order.
-        dims : sequence of int
-            Current subsystem dimensions.
-        order : sequence of int
-            ``order[i]`` is the current index of the subsystem that takes position ``i``.
-        """
         array = self.to_array(state)
         xp = concrete_array_module(array)
         dims = list(dims)
@@ -769,17 +663,6 @@ class ArrayAlgebra(OperatorAlgebra):
         return ArrayOperator(reduce(xp.kron, dense), rows, columns)
 
     def embed(self, op: Operator, device_index: int, dims: Sequence[int]) -> Operator:
-        """Embed a single-device operator at *device_index* into the full tensor space.
-
-        Parameters
-        ----------
-        op
-            Single-device operator whose dimension matches ``dims[device_index]``.
-        device_index
-            Position of *op* in the tensor product.
-        dims
-            Subsystem dimensions of the full space, in order.
-        """
         local = self.coerce_operator(op)
         if not self.sparse or contains_tracer(local.data):
             return super().embed(local, device_index, dims)
@@ -793,17 +676,6 @@ class ArrayAlgebra(OperatorAlgebra):
         return ArrayOperator(_embedded_csr(local.data, (device_index,), dims), tuple(dims))
 
     def embed_two_body(self, op_ab: Operator, index_a: int, index_b: int, dims: Sequence[int]) -> Operator:
-        r"""Embed a two-body operator on devices *index_a* ⊗ *index_b* into the full space.
-
-        Parameters
-        ----------
-        op_ab : Operator
-            Two-subsystem operator, in index_a then index_b tensor order.
-        index_a, index_b : int
-            Distinct positions of the target subsystems in dims.
-        dims : sequence of int
-            Full tensor-product dimensions in chip order.
-        """
         validate_two_body_indices(index_a, index_b, dims)
         local = self.coerce_operator(op_ab)
         expected = dims[index_a] * dims[index_b]
@@ -819,15 +691,6 @@ class ArrayAlgebra(OperatorAlgebra):
         return ArrayOperator(_embedded_csr(data, (index_a, index_b), dims), tuple(dims))
 
     def basis(self, n: int, k: int) -> State:
-        r"""Build the Fock basis ket :math:`|k\rangle` in an *n*-level space.
-
-        Parameters
-        ----------
-        n : int
-            Hilbert-space dimension.
-        k : int
-            Number-state index, satisfying 0 <= k < n.
-        """
         vector = np.zeros((n, 1), dtype=complex)
         vector[k, 0] = 1.0
         return ArrayOperator(vector)
@@ -857,24 +720,10 @@ class ArrayAlgebra(OperatorAlgebra):
         return super().coherent(n, alpha)
 
     def state_to_dm(self, state: State) -> State:
-        r"""Return a density matrix, or pass *state* through if *state* is already one.
-
-        Parameters
-        ----------
-        state : State
-            Ket or density matrix.
-        """
         native = self.coerce_operator(state)
         return _matmul(native, native.dag()) if native.shape[1] == 1 else native
 
     def is_ket(self, state: State) -> bool:
-        r"""Return whether *state* is a ket (flat or column vector) and not a density matrix.
-
-        Parameters
-        ----------
-        state : State
-            Ket or density matrix.
-        """
         shape = tuple(state.shape)
         return len(shape) == 1 or (len(shape) == 2 and shape[1] == 1)
 
