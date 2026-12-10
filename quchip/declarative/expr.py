@@ -389,12 +389,17 @@ class PhysicsExpr:
             Algebra that builds the operators. ``None`` selects the algebra of
             the nearest :func:`~quchip.algebra.algebra_context`. Outside every
             scope the array kernel builds them, which needs no solver library
-            and accepts JAX-traced values. A matrix of numbers then has the
+            and accepts JAX-traced values. In that case, the matrix of an
+            expression that already holds numbers, at a ``t`` that is a
+            number, is a number also inside a JAX transformation. It has the
             array type of the default that
             :func:`~quchip.backend.set_default_backend` selected, a JAX array
-            for a backend on JAX and a NumPy array otherwise, also inside a
-            JAX transformation. The matrix is a traced value only when a
-            parameter or ``t`` is traced.
+            for a backend on JAX and a NumPy array otherwise. In every other
+            case (an expression that is built inside the transformation, an
+            open scope, a ``backend`` argument) the matrix can hold numbers
+            or traced values, because JAX traces what it computes inside a
+            transformation. A device with ``basis="eigen"`` that is built
+            inside ``jax.jit`` gives a traced matrix, for example.
         """
         if backend is None:
             from quchip.algebra import scoped_algebra

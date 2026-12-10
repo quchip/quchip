@@ -234,3 +234,25 @@ def test_simulate_of_the_engine_takes_its_chip_by_keyword() -> None:
     result = engine_module.simulate(chip=chip, drive_ops=[], tlist=np.array([0.0, 1.0]),
                                     initial_state=chip.bare_state(a=1), states="final")
     assert float(np.real(references.to_array(result.final_state)[1, 1])) == pytest.approx(0.98019867, abs=1e-7)
+
+
+@pytest.mark.e2e
+@pytest.mark.optional_backend
+@pytest.mark.parametrize("own, other", [("qutip", "dynamiqs"), ("dynamiqs", "qutip")])
+def test_prepared_problem_keeps_its_backend_inside_another_scope(own: str, other: str) -> None:
+    """A prepared problem solved in the solver scope of the other backend, or in a kernel scope, runs on its own."""
+    pytest.importorskip("dynamiqs")
+    a = Resonator(freq=5.0, levels=2, label="a", T1=50.0)
+    chip = Chip([a], approximation=Exact(), frame="lab", backend=own)
+    problem = QuantumSequence(chip).build_problem(
+        tlist=np.array([0.0, 1.0]), initial_state=chip.bare_state(a=1), states="final")
+    outside = engine_module.solve_problem(problem).final_state
+    with context_module.solver_scope(None, other):
+        in_solver_scope = engine_module.solve_problem(problem).final_state
+    with algebra_context(array_kernel()):
+        in_kernel_scope = engine_module.solve_problem(problem).final_state
+
+    assert float(np.real(references.to_array(outside)[1, 1])) == pytest.approx(0.98019867, abs=1e-7)
+    for state in (in_solver_scope, in_kernel_scope):
+        assert type(state) is type(outside)
+        np.testing.assert_array_equal(references.to_array(state), references.to_array(outside))
