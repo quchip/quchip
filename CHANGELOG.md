@@ -448,6 +448,11 @@ This file records notable user-visible changes to quchip.
 - `from_scqubits()` of a `HilbertSpace` takes one eigensystem of each subsystem, where it took one more for each
   coupling factor, and `to_scqubits()` lifts the coupling operators of a subsystem with one eigensystem, where it
   took one for each coupling.
+- One call repeats less work. `SpectrumSweep` with `store_eigenstates=True`
+  builds a ket only for each stored state. `RWA()` filters a coupling by the
+  total level of each state, with a third of the memory. The band
+  decomposition sorts the entries of an operator once, and an operator that
+  gets a new tag or a scalar factor shares its buffers.
 
 #### Development
 
