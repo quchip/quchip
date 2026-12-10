@@ -414,6 +414,17 @@ This file records notable user-visible changes to quchip.
   0.235 at 2 levels for alpha = 1. Only a custom backend that inherits
   `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
 
+#### Performance
+
+- `import quchip` no longer loads `scipy.optimize`. `fit_a_dress()` and the gate-set calibration load it when they
+  start, and the import takes about a fifth less time.
+- A pulse-calibrated gate set with an automatic excitation cutoff propagates each block once for each cutoff that
+  it compares, where it propagated it twice. It looks up each clock frequency once for each set of computational
+  states, and it checks the excitation charges of the chip's own terms without a dense matrix.
+- `from_scqubits()` of a `HilbertSpace` takes one eigensystem of each subsystem, where it took one more for each
+  coupling factor, and `to_scqubits()` lifts the coupling operators of a subsystem with one eigensystem, where it
+  took one for each coupling.
+
 #### Development
 
 - `tests/test_layering.py` checks the imports between the packages against
