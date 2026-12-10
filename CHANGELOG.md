@@ -444,7 +444,7 @@ This file records notable user-visible changes to quchip.
   distinct neighborhood in a residual evaluation, where each target built and
   diagonalized its own, and the fit no longer computes the residuals at its
   start and at its solution twice. A fit of two coupled transmons with
-  readouts takes 0.52 s where it took 0.95 s.
+  readouts takes 0.16 s where it took 0.26 s.
 - `eliminate()` of a device resolves the local bases of its patch once,
   where the Hamiltonian, the excitation analysis and the projections each
   resolved them.
@@ -454,7 +454,7 @@ This file records notable user-visible changes to quchip.
 - `result.populations` of a solve in a compact excitation space reads the
   saved amplitudes or diagonal entries, where it lifted every saved state to
   the product space. For six 3-level resonators with loss and 41 saved states
-  it takes 0.15 ms and 0.6 MB, where it took 211 ms and 1.0 GB. A device in
+  it takes 0.15 ms and 0.6 MB, where it took 62 ms and 0.7 GB. A device in
   a rotated native basis keeps the lifted route.
 - A dynamiqs batch shares the observables that its problems copied from one
   source without a dense comparison.
