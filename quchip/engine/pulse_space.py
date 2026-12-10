@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 
+from quchip.algebra import active_algebra
 from quchip.utils.memory import dense_bytes, level_table_bytes, require_memory
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
 from quchip.engine.basis import apply_local_maps, product_map
@@ -215,7 +216,7 @@ def initial_totals(chip, state, resolution, cutoff=None):
     if contains_tracer(native):
         return None
     dims = resolution.dims
-    matrix = np.asarray(chip.backend.to_array(native))
+    matrix = np.asarray(active_algebra().to_array(native))
     ket = matrix.shape[-1] == 1
     tensor = matrix.reshape((*dims, *((1,) if ket else dims)))
     maps = [resolution.bases[device.label].energy_to_solver() for device in chip.devices]
@@ -303,11 +304,12 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
         changes.update(support)
         changes.update(-n for n in support)
     for operator, _coefficient, support, _owner, _origin, _tag in _component_authored_terms(
-        chip, resolution, chip.backend
+        chip, resolution, active_algebra()
     ):
         if len(support) == 2 and keeps_zero_total_only(approximation):
             continue
-        support_changes = authored_excitation_changes(operator, tuple(labels[i] for i in support), chip.backend, bases)
+        support_changes = authored_excitation_changes(operator, tuple(labels[i] for i in support),
+                                                      active_algebra(), bases)
         if support_changes is None:
             return fallback("Intrinsic time-dependent support is unknown.")
         changes.update(support_changes)
@@ -328,7 +330,7 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
         if not (dissipation or port and (coherent or resolution.network is not None)):
             continue
         weights = authored_excitation_changes(
-            operator, tuple(labels[i] for i in support) or labels, chip.backend, bases
+            operator, tuple(labels[i] for i in support) or labels, active_algebra(), bases
         )
         if weights is None:
             return fallback("Collapse operator support is unknown.")
@@ -369,7 +371,7 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
         return PulseSpace.create(dims, labels, occupied, bases), reason, boundary
     if size == prod(dims):
         return None, "The proven generator closure reaches the full product space.", None
-    if not chip.backend.compact_operators_fit(size, 8):
+    if not active_algebra().compact_operators_fit(size, 8):
         return None, f"The backend's compact operators on {size} states do not fit in available memory.", None
     reason = "The initial support and complete generator close exactly."
     return PulseSpace.create(dims, labels, occupied, bases), reason, None

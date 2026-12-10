@@ -107,7 +107,7 @@ class IQReadout:
             Two-sided offsets in GHz. ``None`` uses the standard grid.
         """
         # The wiring does not depend on the frame, so the lab frame skips the chip's frame checks.
-        wiring = ReadoutWiring.capture(chip._resolve(frame="lab").slh, chip.backend.array_module)
+        wiring = ReadoutWiring.capture(chip.resolve(frame="lab").slh, chip.backend.array_module)
         return wiring.iq_readout(output, means=means, frequency=frequency, receiver=receiver,
                                  noise_frequencies=noise_frequencies)
 

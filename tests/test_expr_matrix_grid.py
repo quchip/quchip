@@ -77,9 +77,9 @@ EXPRESSIONS: dict[str, Callable[[], PhysicsExpr]] = {"static": _static, "driven"
 @pytest.mark.e2e
 @pytest.mark.parametrize("selection", [None, "qutip", "dynamiqs"], ids=["none", "qutip", "dynamiqs"])
 @pytest.mark.parametrize("kind", sorted(EXPRESSIONS))
-def test_matrix_of_numbers_is_a_number_of_the_selected_array_type(kind: str, selection: str | None) -> None:
-    """Plain, in jit and in vmap, a fixed expression at a fixed time gives the plain array and no tracer."""
-    expression, expected = EXPRESSIONS[kind](), jax.Array if selection == "dynamiqs" else np.ndarray
+def test_matrix_of_numbers_is_a_numpy_array_under_every_default(kind: str, selection: str | None) -> None:
+    """Plain, in jit and in vmap, a fixed expression at a fixed time gives a NumPy array and no tracer."""
+    expression, expected = EXPRESSIONS[kind](), np.ndarray
     reference = np.asarray(expression.matrix(t=T0))
     seen: list[Any] = []
 

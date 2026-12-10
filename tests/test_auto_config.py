@@ -24,8 +24,8 @@ R_LEVELS = 10
 
 
 def _squared_overlap(chip: Chip, left: object, right: object) -> float:
-    """Return |⟨left|right⟩|² of two states of the chip's backend."""
-    overlap = np.vdot(np.asarray(chip.backend.to_array(left)), np.asarray(chip.backend.to_array(right)))
+    """Return |⟨left|right⟩|² of two states that the chip hands out."""
+    overlap = np.vdot(np.asarray(left), np.asarray(right))
     return float(abs(overlap) ** 2)
 
 
