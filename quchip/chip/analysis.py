@@ -37,7 +37,7 @@ import jax.tree_util as jtu
 import numpy as np
 
 from quchip.algebra import Operator, OperatorAlgebra, State, algebra_context
-from quchip.algebra.array import ArrayAlgebra, array_kernel, numbers_for
+from quchip.algebra.array import array_kernel, numbers_for, takes_jax_numbers
 from quchip.engine.dressing import (
     native_eigensystem,
     DRESS_TRACING_ERROR,
@@ -447,7 +447,7 @@ class ChipAnalysis:
     def _array_numbers(self, numbers: tuple[Any, Any, Labeling]) -> tuple[Any, Any, Labeling]:
         """Return the cached eigensystem in the array type of the call's backend."""
         algebra = self._call_algebra()
-        if algebra is None or isinstance(algebra, ArrayAlgebra) or algebra.array_module is not jnp:
+        if not takes_jax_numbers(algebra):
             return numbers
         if self._array_view is not None:
             return self._array_view
@@ -864,7 +864,7 @@ class ChipAnalysis:
 
     @staticmethod
     def _array_labeled_concrete(kernel_labeling: Labeling) -> bool:
-        """Check array labeling for tracers without computing lazy eigenstates."""
+        """Return if the labeling of the kernel holds no tracer."""
         return not contains_tracer((kernel_labeling.indices, kernel_labeling.overlaps))
 
     def _eigenvalue_of_label(
@@ -983,7 +983,7 @@ class ChipAnalysis:
 
     @property
     def is_dressed(self) -> bool:
-        """True if a cached dressed result is present and consistent."""
+        """True if the chip holds a cached dressed result."""
         return bool(self._dressed_results)
 
     def energy(
@@ -1274,6 +1274,7 @@ class ChipAnalysis:
         sectors = self.sector_model()
         algebra = self._call_algebra()
         kernel = array_kernel()
+        # Unlike takes_jax_numbers, this test also counts the array kernel of a kernel scope.
         jax_numbers = algebra is not None and algebra.array_module is jnp
 
         def module(*values: Any) -> Any:
