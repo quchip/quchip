@@ -27,7 +27,7 @@ from quchip.algebra.array import ArrayAlgebra
 from quchip.algebra.context import kernel_scope
 from quchip.approximations import Approximation, RWA, require_approximation
 from quchip.cutoff import ExcitationCutoff, active_cutoff, require_space
-from quchip.chip.analysis import ChipAnalysis, KerrMatrix
+from quchip.analysis.chip_analysis import ChipAnalysis, KerrMatrix
 from quchip.chip.effective import EffectiveTerms
 from quchip.chip.port_network import PortNetwork
 from quchip.chip.ports import Port

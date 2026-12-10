@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import jax.numpy as jnp
 import numpy as np
 
-from quchip.chip.sw import bare_hamiltonian
+from quchip.analysis.sw import bare_hamiltonian
 from quchip.transformations.coordinate_change import (
     embed_on_labels, isolated_hamiltonian, labeled_eigenvectors, retain_coordinate_change,
 )

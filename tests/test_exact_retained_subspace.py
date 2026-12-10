@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from quchip import RWA, Capacitive, Chip, DuffingTransmon, Exact, Resonator, eliminate
-from quchip.chip.sw import bare_hamiltonian
+from quchip.analysis.sw import bare_hamiltonian
 
 
 def _chip(backend, g=.08, approximation=Exact()):
@@ -49,7 +49,7 @@ def test_exact_model_retains_full_matrix_and_thermal_jump_coordinates(backend, a
 
 
 def test_exact_retained_map_is_isometric_and_independent_of_eigenvector_phases():
-    from quchip.chip.sw import exact_subspace
+    from quchip.analysis.sw import exact_subspace
     _, expected, energies, vectors, bare, selected = _oracle(_chip('qutip'))
     phases = np.exp(1j * np.arange(vectors.shape[1]) * .37)
     first = exact_subspace(energies, vectors, bare, selected)
@@ -79,7 +79,7 @@ def test_exact_retained_matrix_jit_gradient_matches_independent_finite_differenc
 @pytest.mark.parametrize("execution", ["eager", "jit"])
 @pytest.mark.parametrize("invalidity", ["singular", "labels"])
 def test_exact_projection_guards_survive_compiled_and_gradient_only_calls(execution, invalidity):
-    from quchip.chip.sw import _inverse_sqrt_hermitian, exact_mode_subspace
+    from quchip.analysis.sw import _inverse_sqrt_hermitian, exact_mode_subspace
 
     def value(parameter):
         if invalidity == "singular":
@@ -98,7 +98,7 @@ def test_exact_projection_guards_survive_compiled_and_gradient_only_calls(execut
 
 
 def test_exact_retained_projection_batches_match_independent_models():
-    from quchip.chip.sw import exact_mode_subspace
+    from quchip.analysis.sw import exact_mode_subspace
 
     def value(frequency):
         h = jnp.diag(jnp.array([0., frequency, 5., frequency + 5.]))

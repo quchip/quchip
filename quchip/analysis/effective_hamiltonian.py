@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import numpy as np
 
-from quchip.chip.sw import (
+from quchip.analysis.sw import (
     bare_hamiltonian,
     bare_index,
     degeneracy_error,

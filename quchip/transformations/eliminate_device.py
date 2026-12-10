@@ -54,7 +54,7 @@ from quchip.declarative.dissipation import CollapseChannel
 from quchip.chip.ports import Port
 from quchip.engine.bands import embed_on_support
 from quchip.engine.assembly import analysis_matrix_ghz
-from quchip.chip.sw import (
+from quchip.analysis.sw import (
     exact_eigensystem,
     bare_hamiltonian,
     bare_index,
@@ -928,7 +928,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             survivor_index = labels.index(survivor_label)
 
             def _chi() -> Any:
-                from quchip.chip.analysis import kerr_entry
+                from quchip.analysis.chip_analysis import kerr_entry
 
                 values, _, labeling = exact_eigensystem(h, dims, sectors)
                 return kerr_entry(

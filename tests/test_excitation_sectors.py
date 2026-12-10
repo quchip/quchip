@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from quchip.chip.effective import EffectiveTerms
-from quchip.chip.sw import exact_eigensystem
+from quchip.analysis.sw import exact_eigensystem
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.expr import declared_excitation_changes
 from quchip.engine.bands import _decompose_product_canonical_bands

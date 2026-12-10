@@ -16,7 +16,7 @@ import jax.numpy as jnp
 
 from quchip.engine.dressing import BareProductReference, label_eigensystem
 from quchip.chip.effective import EffectiveTerms, OperatorProjection, replace_effective_terms
-from quchip.chip.sw import bare_hamiltonian
+from quchip.analysis.sw import bare_hamiltonian
 from quchip.transformations.plumbing import inherited_notes, rebuild_chip
 from quchip.transformations.result import ReductionMap
 from quchip.declarative.dissipation import CollapseChannel

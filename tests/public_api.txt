@@ -232,7 +232,6 @@ ComponentPort
 Coupling
 CrossKerr
 DressedResult
-KerrMatrix
 NetworkPort
 Port
 PortNetwork

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import jax.numpy as jnp
 from jax.scipy.linalg import expm
 
-from quchip.chip.sw import bare_hamiltonian, degeneracy_error, interaction_generator
+from quchip.analysis.sw import bare_hamiltonian, degeneracy_error, interaction_generator
 from quchip.transformations.coordinate_change import (
     embed_on_labels, isolated_hamiltonian, labeled_eigenvectors, product_energies, retain_coordinate_change,
 )

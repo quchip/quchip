@@ -34,7 +34,7 @@ RETURNED_TYPES = (
     "quchip.control.batch.PulseHandle",
     "quchip.control.batch.DelayHandle",
     "quchip.control.field.CoherentInput",
-    "quchip.chip.analysis.ChipAnalysis",
+    "quchip.analysis.chip_analysis.ChipAnalysis",
     "quchip.engine.excitation.ExcitationStructure",
     "quchip.engine.excitation.ExcitationTerm",
     "quchip.engine.routes.SolveRoute",

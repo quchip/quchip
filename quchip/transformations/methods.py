@@ -26,7 +26,7 @@ from jax.scipy.linalg import expm
 import numpy as np
 import scipy.linalg
 
-from quchip.chip.sw import (
+from quchip.analysis.sw import (
     exact_eigensystem,
     bare_index,
     degeneracy_error,
