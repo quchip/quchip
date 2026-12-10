@@ -16,6 +16,7 @@ from quchip.algebra import ArrayAlgebra, ArrayOperator, diagonals
 from quchip.algebra.diagonals import Diagonals
 from quchip.algebra.dims import embed_array
 from quchip.engine.bands import _decompose_product_canonical_bands
+from quchip.utils.jax_utils import contains_tracer
 from tools import write_refactor_references as references
 
 KERNEL = ArrayAlgebra()
@@ -145,7 +146,7 @@ def test_structure_is_concrete_and_a_zero_value_keeps_its_diagonal() -> None:
     assert canonical.layout == "dia" and canonical.support is seen[0].support
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_traced_exchange_operator_has_the_bands_of_the_eager_route() -> None:
     """|01><10| with a traced factor gives the one band (1, -1), as its numbers do, eagerly and under jit."""
     matrix = np.zeros((4, 4), dtype=complex)
@@ -274,6 +275,34 @@ def test_traced_model_of_a_large_chip_is_sparse_and_its_build_makes_no_dense_arr
     assert max(_array_sizes(program)) < dimension ** 2 // 64
     # One dense complex matrix has 16 bytes for each of its entries. The host holds index arrays only.
     assert host_peak < 16 * dimension ** 2 // 8
+
+
+@pytest.mark.e2e
+def test_layout_passes_through_jit_grad_and_vmap_with_its_structure_as_numbers() -> None:
+    """A layout is a pytree whose values are the leaf: it enters and leaves jit, grad and vmap, and its offsets stay."""
+    support = np.array([[True, True, False], [False, True, True]])
+    layout = Diagonals((0, 1), jnp.asarray(np.where(support, 1.5, 0.0)), support)
+    assert jax.tree_util.tree_leaves(layout) == [layout.values]
+    assert not contains_tracer(layout)
+    seen = []
+
+    def doubled(matrix: Diagonals) -> Diagonals:
+        seen.append(contains_tracer(matrix))
+        return diagonals.scaled(diagonals.matmul(matrix, matrix), 2.0)
+
+    wanted = 2.0 * np.asarray(diagonals.to_dense(layout)) @ np.asarray(diagonals.to_dense(layout))
+    compiled = jax.jit(doubled)
+    result = compiled(layout)
+    again = compiled(Diagonals((0, 1), layout.values, support.copy()))
+    assert seen == [True] and result.offsets == again.offsets == (0, 1, 2)
+    np.testing.assert_allclose(np.asarray(diagonals.to_dense(result)), wanted, atol=1e-14)
+    batch = jax.vmap(lambda s: doubled(diagonals.scaled(layout, s)))(jnp.arange(3.0))
+    assert batch.offsets == (0, 1, 2) and batch.values.shape == (3, 3, 3)
+    np.testing.assert_allclose(np.asarray(batch.values[2]), 4.0 * np.asarray(result.values), atol=1e-13)
+    slope = jax.grad(lambda matrix: jnp.real(diagonals.trace(doubled(matrix))))(layout)
+    assert slope.offsets == (0, 1) and slope.support is support
+    # An equal support reuses the compiled function, and another structure compiles again.
+    assert compiled(Diagonals((0, 1), layout.values, None)).support is None and seen == [True] * 4
 
 
 def _tracers(root: Any) -> list[str]:
