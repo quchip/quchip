@@ -30,7 +30,8 @@ from quchip.declarative.parameters import (
     parameter_fields,
     resolve_declared_params,
     resolve_declared_settings,
-    serializable_value,
+    saved_field_names,
+    saved_fields,
     setting_fields,
     validate_declared_fields,
     validate_sign,
@@ -314,13 +315,7 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize into a JSON-safe dictionary."""
-        data = super().to_dict()
-        for name, spec in type(self).__quchip_param_fields__.items():
-            if spec.serialize:
-                data[name] = serializable_value(getattr(self, name))
-        for name, setting_spec in setting_fields(type(self)).items():
-            if setting_spec.serialize:
-                data[name] = getattr(self, name)
+        data = {**super().to_dict(), **saved_fields(self)}
         data["target_label"] = self.target_label
         data["label"] = self.label
         return data
@@ -335,34 +330,14 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
 
         Subclasses with extra serialized state override :meth:`from_dict`.
         """
-        allowed = {"type", "target_label", "label"}
-        allowed.update(
-            name
-            for name, spec in cls.__quchip_param_fields__.items()
-            if spec.serialize
-        )
-        allowed.update(
-            name
-            for name, spec in setting_fields(cls).items()
-            if spec.serialize
-        )
-        unexpected = set(d) - allowed
+        names = saved_field_names(cls)
+        unexpected = set(d) - {"type", "target_label", "label", *names}
         if unexpected:
             raise TypeError(
                 f"Unsupported serialized fields for {cls.__name__}: "
                 + ", ".join(sorted(unexpected))
             )
-        params = {
-            name: d[name]
-            for name, spec in cls.__quchip_param_fields__.items()
-            if spec.serialize and name in d
-        }
-        settings = {
-            name: d[name]
-            for name, spec in setting_fields(cls).items()
-            if spec.serialize and name in d
-        }
-        return cls(target=target, label=d.get("label"), **params, **settings)
+        return cls(target=target, label=d.get("label"), **{name: d[name] for name in names if name in d})
 
     def __repr__(self) -> str:
         attrs = []
