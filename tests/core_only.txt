@@ -31,6 +31,7 @@ tests/test_declarative_write_validation.py
 tests/test_default_approximation.py
 tests/test_derived_model_context.py
 tests/test_describe.py
+tests/test_diagonal_layout.py
 tests/test_dims.py
 tests/test_drive_definition.py
 tests/test_drive_protocol_dispatch.py

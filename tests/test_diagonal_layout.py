@@ -1,0 +1,355 @@
+"""The diagonal layout of the kernel: each rule against the dense computation, and the structure it keeps."""
+
+from __future__ import annotations
+
+import tracemalloc
+from math import prod
+from typing import Any
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from quchip import RWA, Capacitive, Chip, DuffingTransmon, Exact, Resonator
+from quchip.algebra import ArrayAlgebra, ArrayOperator, diagonals
+from quchip.algebra.diagonals import Diagonals
+from quchip.algebra.dims import embed_array
+from quchip.engine.bands import _decompose_product_canonical_bands
+from tools import write_refactor_references as references
+
+KERNEL = ArrayAlgebra()
+DIMS = [(2, 3), (3, 2), (3, 3, 4)]
+
+
+def _random(size: int, seed: int) -> np.ndarray:
+    """A complex matrix with an entry on every diagonal."""
+    rng = np.random.default_rng(seed)
+    return rng.normal(size=(size, size)) + 1j * rng.normal(size=(size, size))
+
+
+def _ends(size: int) -> np.ndarray:
+    """A matrix whose entries sit at both ends of the two diagonals next to the main one."""
+    matrix = np.zeros((size, size), dtype=complex)
+    matrix[0, 1], matrix[size - 2, size - 1], matrix[1, 0], matrix[size - 1, size - 2] = 1.0, 2.0j, 3.0, -4.0j
+    return matrix
+
+
+def _rules(z: Any, dims: tuple[int, ...], algebra: Any) -> list[Any]:
+    """Each rule on operators with the traced factor z: with the kernel, or with dense arrays for algebra None."""
+    size, rest = prod(dims), prod(dims[1:])
+    local = [_random(dim, seed) for seed, dim in enumerate(dims)]
+    ends, last = _ends(size), len(dims) - 1
+    if algebra is None:
+        product = jnp.asarray(z * local[0])
+        for matrix in local[1:]:
+            product = jnp.kron(product, jnp.conj(z) * matrix)
+        first = jnp.kron(z * local[0], np.eye(rest))
+        second = jnp.asarray(embed_array((z * z) * np.kron(local[last], local[0]), (last, 0), dims, jnp))
+        return [product, first, second, first @ product, product @ (z * ends), product.conj().T, (z * ends).conj().T,
+                2.0 * product + z * first - second + ends * z / 3.0]
+    product = algebra.tensor(z * algebra.from_array(local[0]),
+                             *(jnp.conj(z) * algebra.from_array(matrix) for matrix in local[1:]))
+    first = algebra.embed(z * algebra.from_array(local[0]), 0, dims)
+    pair = algebra.tensor(algebra.from_array(local[last]), algebra.from_array(local[0]))
+    second = algebra.embed_two_body((z * z) * pair, last, 0, dims)
+    edge = algebra.from_array(ends, dims=[list(dims), list(dims)])
+    results = [product, first, second, first @ product, product @ (z * edge), product.dag(), (z * edge).dag(),
+               algebra.linear_combination([(2.0, product), (z, first), (-1, second)]) + edge * z / 3.0]
+    assert all(isinstance(result.data, Diagonals) for result in results)
+    return [result.to_array() for result in results]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("dims", DIMS[:2], ids=str)
+def test_each_rule_gives_the_dense_result_under_jit(dims: tuple[int, ...]) -> None:
+    """Under jit, the tensor product, embeddings, products, daggers and sum equal the dense computation."""
+    point = 0.7 - 0.4j
+    layout = jax.jit(lambda z: _rules(z, dims, KERNEL))(point)
+    for got, wanted in zip(layout, _rules(point, dims, None), strict=True):
+        np.testing.assert_allclose(np.asarray(got), np.asarray(wanted), rtol=0, atol=1e-12 * np.max(np.abs(wanted)))
+
+
+@pytest.mark.parametrize("dims", [
+    pytest.param(DIMS[0], marks=pytest.mark.e2e),
+    pytest.param(DIMS[1], marks=pytest.mark.validation),
+    pytest.param(DIMS[2], marks=pytest.mark.e2e),
+], ids=str)
+def test_each_rule_gives_the_dense_derivatives(dims: tuple[int, ...]) -> None:
+    """Under vmap, grad, jvp and vjp with real and imaginary directions, each rule equals the dense computation."""
+    point, batch = 0.7 - 0.4j, jnp.asarray([0.3 + 0.1j, -1.1j, 0.0])
+    cotangent = [jnp.asarray(_random(prod(dims), 10 + index)) for index in range(8)]
+
+    def everything(algebra: Any) -> Any:
+        def rules(z: Any) -> list[Any]:
+            return _rules(z, dims, algebra)
+
+        def scalar(parts: Any) -> Any:
+            results = rules(parts[0] + 1j * parts[1])
+            return sum(jnp.sum(jnp.real(results[index] * cotangent[index])) for index in (3, 7))
+
+        def transforms(z: Any) -> Any:
+            values, push = jax.linearize(rules, z)
+            pull = jax.vjp(rules, z)[1]
+            return (values, jax.vmap(rules)(batch), push(jnp.asarray(1.0 + 0j)), push(jnp.asarray(1j)),
+                    pull(cotangent), pull([1j * matrix for matrix in cotangent]),
+                    jax.grad(scalar)(jnp.stack([jnp.real(z), jnp.imag(z)])))
+
+        return jax.jit(transforms)(point)
+
+    layout, dense = everything(KERNEL), everything(None)
+    for got, wanted in zip(jax.tree_util.tree_leaves(layout), jax.tree_util.tree_leaves(dense), strict=True):
+        scale = max(float(np.max(np.abs(wanted))), 1.0)
+        np.testing.assert_allclose(np.asarray(got), np.asarray(wanted), rtol=0, atol=1e-12 * scale)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("order", [(0, 2), (2, 0)], ids=str)
+def test_two_body_embedding_across_a_middle_subsystem_decodes_both_endpoints(order: tuple[int, int]) -> None:
+    """On the endpoints of (2, 3, 2) the local offset +1 maps to +1 and +5, in both endpoint orders."""
+    dims, matrix = (2, 3, 2), _random(4, 3)
+    step = np.diag(np.ones(3), 1)
+    seen: list[Any] = []
+
+    def embedded(z: Any) -> Any:
+        full = KERNEL.embed_two_body(z * KERNEL.from_array(matrix, dims=[[2, 2], [2, 2]]), *order, dims)
+        seen.append(KERNEL.embed_two_body(z * KERNEL.from_array(step, dims=[[2, 2], [2, 2]]), *order, dims).data)
+        return full.to_array()
+
+    value = jax.jit(embedded)(1.0 + 0.5j)
+    np.testing.assert_allclose(np.asarray(value), (1.0 + 0.5j) * embed_array(matrix, order, dims, np), atol=1e-14)
+    # In the order (2, 0) the changes are (0, +1) and (+1, -1) on the subsystems 2 and 0, with strides 1 and 6.
+    assert seen[0].offsets == ((1, 5) if order == (0, 2) else (-5, 6))
+    assert int(seen[0].support.sum()) == 3 * 3
+
+
+@pytest.mark.unit
+def test_structure_is_concrete_and_a_zero_value_keeps_its_diagonal() -> None:
+    """The offsets and the support follow from the operands, and a traced zero keeps every position."""
+    lowering = KERNEL.destroy(3)
+    seen: list[Diagonals] = []
+
+    def build(z: Any) -> Any:
+        operator = KERNEL.embed(z * lowering, 1, (2, 3)) + KERNEL.embed(z * lowering.dag() @ lowering, 1, (2, 3))
+        seen.append(operator.data)
+        return operator.to_array()
+
+    zero, one = jax.jit(build)(0.0), jax.jit(build)(1.0)
+    assert not np.asarray(zero).any() and np.asarray(one).any()
+    for data in seen:
+        assert data.offsets == (0, 1)
+        # The main diagonal holds n = 1, 2 of each block, and the next one the two lowering entries of each block.
+        np.testing.assert_array_equal(data.support, [[False, True, True, False, True, True],
+                                                     [False, True, True, False, True, True]])
+    canonical = KERNEL.to_canonical_operator(ArrayOperator(seen[0], (2, 3)))
+    assert canonical.layout == "dia" and canonical.support is seen[0].support
+
+
+@pytest.mark.unit
+def test_traced_exchange_operator_has_the_bands_of_the_eager_route() -> None:
+    """|01><10| with a traced factor gives the one band (1, -1), as its numbers do, eagerly and under jit."""
+    matrix = np.zeros((4, 4), dtype=complex)
+    matrix[1, 2] = 1.0
+    operator = KERNEL.from_array(matrix, dims=[[2, 2], [2, 2]])
+    eager = _decompose_product_canonical_bands(KERNEL.to_canonical_operator(operator), (2, 2))
+    assert set(eager) == {(1, -1)}
+    seen: list[dict] = []
+
+    def bands(z: Any) -> Any:
+        found = _decompose_product_canonical_bands(KERNEL.to_canonical_operator(z * operator), (2, 2))
+        seen.append(found)
+        return jnp.real(jnp.sum(found[(1, -1)].to_dense()))
+
+    jax.make_jaxpr(bands)(2.0)
+    assert float(jax.grad(bands)(2.0)) == 1.0
+    assert [set(found) for found in seen] == [{(1, -1)}, {(1, -1)}]
+
+
+def _positions(operator: Any) -> set[tuple[int, int]]:
+    """The entries of a canonical operator, from its values for numbers and from its structure for traced values."""
+    if not isinstance(operator.values, jax.core.Tracer):
+        rows, columns = np.nonzero(np.asarray(operator.to_dense()))
+    elif operator.layout == "csr":
+        columns = np.asarray(operator.indices)
+        rows = np.repeat(np.arange(operator.shape[0]), np.diff(np.asarray(operator.indptr)))
+    else:
+        assert operator.layout == "dia"
+        support = operator.support
+        if support is None:
+            support = diagonals.inside(operator.offsets, operator.shape[0])
+        index, columns = np.nonzero(support)
+        rows = columns - np.asarray(operator.offsets)[index]
+    return set(zip(rows.tolist(), columns.tolist()))
+
+
+REFERENCE_CHIPS = {
+    "transmon_resonator": references.transmon_resonator,
+    "two_transmons": references.two_transmons,
+    "charge_transmon": references.charge_transmon,
+    "ported_resonator": references.ported_resonator,
+    "bus_pair": references.bus_pair,
+}
+
+
+@pytest.mark.parametrize("name", [
+    pytest.param("two_transmons", marks=pytest.mark.e2e),
+    pytest.param("ported_resonator", marks=pytest.mark.validation),
+    pytest.param("transmon_resonator", marks=pytest.mark.validation),
+    pytest.param("charge_transmon", marks=pytest.mark.validation),
+    pytest.param("bus_pair", marks=pytest.mark.validation),
+])
+def test_traced_model_of_a_reference_chip_has_the_bands_of_its_numbers(name: str) -> None:
+    """In the rotating frame, eagerly and under jit, a traced model has the time-dependent bands of its numbers."""
+    chip = REFERENCE_CHIPS[name]()
+    paths = [path for path, value in chip.parameters.items() if value is not None]
+    point = jnp.asarray([chip.parameters[path] for path in paths], dtype=float)
+    wanted = chip.resolve(frame="rotating")
+    seen: list[Any] = []
+
+    def traced(values: Any) -> Any:
+        resolved = chip.with_params(dict(zip(paths, list(values)))).resolve(frame="rotating")
+        seen.append(resolved)
+        terms = resolved.static_terms + resolved.dynamic_terms
+        return jnp.stack([jnp.sum(jnp.abs(term.operator.to_dense())) for term in terms])
+
+    norms, _ = jax.jvp(traced, (point,), (jnp.ones_like(point),))
+    jax.make_jaxpr(traced)(point)
+    for resolved in seen:
+        assert len(resolved.dynamic_terms) == len(wanted.dynamic_terms)
+        for got, reference in zip(resolved.dynamic_terms, wanted.dynamic_terms, strict=True):
+            assert got.operator.layout in ("dia", "csr") or name in ("charge_transmon", "ported_resonator")
+            assert _positions(got.operator) == _positions(reference.operator)
+    numbers = [np.sum(np.abs(np.asarray(term.operator.to_dense())))
+               for term in wanted.static_terms + wanted.dynamic_terms]
+    np.testing.assert_allclose(np.asarray(norms), numbers, rtol=1e-12, atol=1e-12)
+
+
+def _chain(count: int, levels: int) -> tuple[Chip, list[str], Any]:
+    """A chain of transmons with its parameter paths and their values."""
+    devices = [DuffingTransmon(freq=5.0 + 0.2 * (index % 2) + 0.03 * index, anharmonicity=-0.25 + 0.005 * index,
+                               levels=levels, label=f"q{index}") for index in range(count)]
+    links = [Capacitive(devices[index], devices[index + 1], g=0.005 + 0.0005 * index, label=f"c{index}")
+             for index in range(count - 1)]
+    chip = Chip(devices, links)
+    paths = [path for path, value in chip.parameters.items() if value is not None]
+    return chip, paths, jnp.asarray([chip.parameters[path] for path in paths], dtype=float)
+
+
+def _array_sizes(jaxpr: Any) -> list[int]:
+    """The number of entries of every array that a traced program makes, with its constants and nested programs."""
+    sizes = [int(np.size(constant)) for constant in jaxpr.consts]
+    stack = [jaxpr.jaxpr]
+    while stack:
+        current = stack.pop()
+        for equation in current.eqns:
+            sizes += [prod(variable.aval.shape) for variable in equation.outvars if hasattr(variable.aval, "shape")]
+            for value in equation.params.values():
+                inner = getattr(value, "jaxpr", value)
+                if hasattr(inner, "eqns"):
+                    stack.append(inner)
+    return sizes
+
+
+@pytest.mark.e2e
+def test_traced_model_of_a_large_chip_is_sparse_and_its_build_makes_no_dense_array() -> None:
+    """At dimension 4,096 each traced term holds diagonals, and no array of the build has 4,096 x 4,096 entries."""
+    chip, paths, point = _chain(6, 4)
+    dimension = 4 ** 6
+    seen: list[Any] = []
+
+    def stored(values: Any) -> Any:
+        resolved = chip.with_params(dict(zip(paths, list(values)))).resolve()
+        seen.append(resolved)
+        return sum(jnp.sum(jnp.real(term.operator.values)) for term in resolved.static_terms)
+
+    # The trace lists every JAX array of the build and of its gradient, and runs none of them.
+    tracemalloc.start()
+    program = jax.make_jaxpr(jax.value_and_grad(stored))(point)
+    host_peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    terms = seen[0].static_terms + seen[0].dynamic_terms + seen[0].collapse_terms
+    assert terms and all(term.operator.layout == "dia" for term in terms)
+    # The main diagonal, and the two exchange diagonals of each of the five couplings.
+    assert [np.shape(term.operator.values) for term in seen[0].static_terms] == [(11, dimension)]
+    assert max(_array_sizes(program)) < dimension ** 2 // 64
+    # One dense complex matrix has 16 bytes for each of its entries. The host holds index arrays only.
+    assert host_peak < 16 * dimension ** 2 // 8
+
+
+def _tracers(root: Any) -> list[str]:
+    """The paths of the traced values that an object of quchip holds, through its attributes and containers."""
+    found: list[str] = []
+    seen: set[int] = set()
+    stack = [("chip", root)]
+    while stack:
+        path, value = stack.pop()
+        if id(value) in seen or value is None or isinstance(value, (str, bytes, int, float, complex, np.ndarray)):
+            continue
+        seen.add(id(value))
+        if isinstance(value, jax.core.Tracer):
+            found.append(path)
+        elif isinstance(value, dict):
+            stack += [(f"{path}[{key!r}]", item) for key, item in value.items()] + [(path, key) for key in value]
+        elif isinstance(value, (list, tuple, set, frozenset)):
+            stack += [(f"{path}[{index}]", item) for index, item in enumerate(value)]
+        elif type(value).__module__.startswith("quchip"):
+            names = list(getattr(value, "__dict__", {}))
+            names += [name for cls in type(value).__mro__ for name in getattr(cls, "__slots__", ())]
+            stack += [(f"{path}.{name}", getattr(value, name, None)) for name in names]
+    return found
+
+
+@pytest.mark.e2e
+def test_chip_holds_no_tracer_after_traced_calls() -> None:
+    """After grad and jit through the statics and the model, no cache of the chip holds a traced value."""
+    def exchange(chip: Chip, g: Any) -> Any:
+        resolved = chip.with_params({"g.g": g}).resolve(frame="rotating")
+        return jnp.real(jnp.sum(resolved.dynamic_terms[0].operator.to_dense()))
+
+    chip = references.two_transmons()
+    frequency = float(chip.freq("q1"))
+    static = np.asarray(chip.resolve(frame="rotating").static_terms[0].operator.to_dense())
+    assert float(jax.grad(lambda g: jnp.real(chip.with_params({"g.g": g}).freq("q1")))(0.01)) != 0.0
+    assert float(jax.jit(lambda g: exchange(chip, g))(0.01)) != 0.0
+    assert _tracers(chip) == []
+    # A chip that holds its numbers gives them inside a trace, and keeps them.
+    inside = jax.jit(lambda x: x * jnp.asarray(chip.resolve(frame="rotating").static_terms[0].operator.to_dense())
+                     + x * chip.freq("q1"))(1.0)
+    np.testing.assert_allclose(np.asarray(inside), static + frequency, rtol=0, atol=1e-12)
+    assert _tracers(chip) == []
+
+
+@pytest.mark.e2e
+def test_statics_gradient_of_two_resonators_through_the_diagonal_layout() -> None:
+    """Two two-level resonators at 5 and 6 GHz with g = 0.1 GHz under RWA have d f_a / d g = -0.196116135138."""
+    a = Resonator(freq=5.0, levels=2, label="a")
+    b = Resonator(freq=6.0, levels=2, label="b")
+    chip = Chip([a, b], [Capacitive(a, b, g=0.1, label="ab")], approximation=RWA())
+    slope = jax.grad(lambda g: jnp.real(chip.with_params({"ab.g": g}).freq("a")))(0.1)
+    # f_a = (11 - sqrt(1 + 4 g^2)) / 2 in GHz.
+    assert float(slope) == pytest.approx(-0.196116135138, abs=1e-11)
+    assert float(chip.freq("a")) == pytest.approx((11.0 - np.sqrt(1.04)) / 2.0, abs=1e-12)
+
+
+@pytest.mark.validation
+def test_statics_gradient_builds_local_terms_and_one_dense_matrix(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Under jax.grad, Exact statics of three transmons read dense terms on two devices only, and diagonalize once."""
+    devices = [DuffingTransmon(freq=5.0 + 0.3 * index, anharmonicity=-0.25, levels=3, label=f"q{index}")
+               for index in range(3)]
+    links = [Capacitive(devices[index], devices[index + 1], g=0.02, label=f"g{index}") for index in range(2)]
+    chip = Chip(devices, links, approximation=Exact())
+    dense: list[tuple[int, int]] = []
+    solved: list[tuple[int, ...]] = []
+    to_dense, eigh = diagonals.to_dense, jnp.linalg.eigh
+    monkeypatch.setattr(diagonals, "to_dense", lambda matrix: (dense.append(matrix.shape), to_dense(matrix))[1])
+    monkeypatch.setattr(jnp.linalg, "eigh", lambda matrix, *args, **kwargs: (
+        solved.append(tuple(matrix.shape)), eigh(matrix, *args, **kwargs))[1])
+
+    def frequency(g: Any) -> Any:
+        return jnp.real(chip.with_params({"g0.g": g}).freq("q0"))
+
+    slope = float(jax.grad(frequency)(0.02))
+    assert dense == [(9, 9), (9, 9)] and solved == [(27, 27)]
+    monkeypatch.undo()
+    step = 1e-6
+    assert slope == pytest.approx(float(frequency(0.02 + step) - frequency(0.02 - step)) / (2 * step), abs=1e-7)
