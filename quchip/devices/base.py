@@ -22,7 +22,6 @@ mK. Engine assembly converts Hamiltonians to angular frequency.
 
 from __future__ import annotations
 
-from types import MemberDescriptorType
 from operator import index
 import copy
 from abc import ABC, abstractmethod
@@ -259,30 +258,6 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         """Return the conservative bare-parameter selection for default targets."""
         return self.dressed_fit_param_names
 
-    def set_tunable_param(self, name: str, value: Any) -> None:
-        """Update a bare parameter named in :meth:`tunable_params`.
-
-        Parameters
-        ----------
-        name : str
-            Tunable field name.
-        value : Any
-            Replacement numerical value.
-
-        Notes
-        -----
-        The default implementation uses :func:`setattr`, so any direct
-        attribute (``freq``, ``anharmonicity``, ``E_C``, …) works. Subclasses
-        with derived properties that must back-propagate to private state
-        should override this method.
-        """
-        if name not in self.tunable_param_names:
-            raise ValueError(
-                f"{type(self).__name__} does not expose {name!r} as a tunable "
-                f"parameter. Allowed: {list(self.tunable_param_names)}"
-            )
-        setattr(self, name, value)
-
     def tunable_param_bounds(self, name: str, value: float) -> tuple[float, float]:
         """Return ``(lower, upper)`` bounds for a tunable parameter at a seed value.
 
@@ -361,20 +336,15 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         Parameters
         ----------
         name : str
-            Defined or tunable parameter name.
+            Defined parameter name.
         value : Any
             Replacement value.
         """
-        tunable = self.tunable_params()
-        if name in tunable:
-            self.set_tunable_param(name, value)
-            return
         from quchip.declarative.parameters import parameter_fields
 
-        if name in parameter_fields(type(self)):
-            setattr(self, name, value)
-            return
-        raise KeyError(name)
+        if name not in parameter_fields(type(self)):
+            raise KeyError(name)
+        setattr(self, name, value)
 
     def set_parameter_values(self, values: Mapping[str, Any]) -> None:
         """Validate a complete candidate before applying a local parameter group.
@@ -417,11 +387,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         return candidate
 
     def _commit_parameter_candidate(self, candidate: "BaseDevice") -> None:
-        """Adopt validated attribute storage, including slots defined by extensions."""
-        for cls in type(self).__mro__:
-            for descriptor in vars(cls).values():
-                if isinstance(descriptor, MemberDescriptorType) and hasattr(candidate, descriptor.__name__):
-                    descriptor.__set__(self, descriptor.__get__(candidate))
+        """Adopt the validated attribute storage of the candidate."""
         object.__setattr__(self, "__dict__", candidate.__dict__)
 
     def validate(self) -> None:
