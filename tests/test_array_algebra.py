@@ -56,7 +56,7 @@ def test_arithmetic_raises_where_the_solver_backends_disagree(kernel: ArrayAlgeb
         a + 1.0
     with pytest.raises(TypeError, match="scalar"):
         2.0 - a
-    with pytest.raises(TypeError, match="overlap"):
+    with pytest.raises(TypeError, match="numpy.vdot"):
         ket.dag() @ ket
     with pytest.raises(ValueError, match="dims"):
         kernel.identity(6) + kernel.tensor(kernel.identity(2), kernel.identity(3))
