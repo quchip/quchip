@@ -696,9 +696,10 @@ def dress_engine_result(
     selected, default = backend, None
     if isinstance(backend, ArrayAlgebra):
         # A model of the kernel serves every backend of its chip, so the call selects the kets.
-        from quchip.chip.chip import default_solver, selected_algebra_for
+        from quchip.chip.chip import selected_algebra_for, unselected_solver
 
-        selected, default = selected_algebra_for(context.chip_backend), default_solver
+        # The result keeps the selection of this call, also when its kets are first read later.
+        selected, default = selected_algebra_for(context.chip_backend), unselected_solver
     eigensystem = native_eigensystem(eigenvalues, eigenvector_matrix, result.dims, selected, default)
     if result.excitation_space is not None:
         from dataclasses import replace

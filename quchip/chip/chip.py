@@ -214,12 +214,26 @@ def selected_algebra_for(chip_backend: "OperatorAlgebra | None") -> "OperatorAlg
     return selected_default_backend()
 
 
+def unselected_solver() -> "OperatorAlgebra":
+    """Return the algebra of a result whose call selected no backend: QuTiP, or the array kernel without QuTiP.
+
+    A result that builds its kets or operators later keeps the selection of
+    its call. Unlike :func:`default_solver`, this function does not read a
+    default that ``set_default_backend()`` selected after that call.
+    """
+    from quchip.algebra.array import array_kernel
+    from quchip.backend import qutip_if_installed
+
+    backend = qutip_if_installed()
+    return array_kernel() if backend is None else backend
+
+
 def result_algebra(chip: "Chip") -> "OperatorAlgebra | None":
     """Return the algebra of the solver objects that the result of a kernel call on *chip* builds later.
 
     It is what :func:`selected_algebra` returns outside the scope of that
-    call. None stands for the default backend, which :func:`default_solver`
-    loads when the result builds its first operator or ket.
+    call. None stands for a call that selected no backend. The result then
+    builds its first operator or ket with :func:`unselected_solver`.
 
     Parameters
     ----------

@@ -149,8 +149,11 @@ def default_backend_if_installed() -> Backend | None:
     or the shared :class:`QuTiPBackend`. Unlike :func:`get_default_backend`,
     this function reads no scope and raises no ``ImportError``.
     """
-    if _default_backend is not None:
-        return _default_backend
+    return qutip_if_installed() if _default_backend is None else _default_backend
+
+
+def qutip_if_installed() -> Backend | None:
+    """Return the shared :class:`QuTiPBackend`, or None on an install without QuTiP."""
     # A missing library is found without a new import attempt on every call.
     if sys.modules.get("qutip") is None and importlib.util.find_spec("qutip") is None:
         return None

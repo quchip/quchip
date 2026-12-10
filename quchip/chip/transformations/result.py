@@ -58,15 +58,15 @@ class ReductionMap:
     source_dims: tuple[int, ...]
     target_labels: tuple[str, ...]
     target_dims: tuple[int, ...]
-    # Algebra of the returned operators and states. None stands for the default backend, loaded at the first use.
+    # Algebra of the returned operators and states. None stands for a reduction that selected no backend.
     _backend: Any = field(repr=False, compare=False)
     _embedding: DeferredValue = field(repr=False, compare=False)
 
     @property
     def _algebra(self) -> Any:
-        from quchip.chip.chip import default_solver
+        from quchip.chip.chip import unselected_solver
 
-        return default_solver() if self._backend is None else self._backend
+        return unselected_solver() if self._backend is None else self._backend
 
     @property
     def embedding(self) -> Any:

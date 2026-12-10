@@ -939,7 +939,7 @@ class ChipAnalysis:
         if labeling != "DE":
             raise ValueError(f"Unsupported labeling {labeling!r}. Only 'DE' is implemented.")
 
-        from quchip.chip.chip import default_solver
+        from quchip.chip.chip import unselected_solver
 
         signature = self._analysis_signature()
         algebra = self._call_algebra()
@@ -953,10 +953,10 @@ class ChipAnalysis:
             return cached
 
         eigenvalues, eigenvector_matrix, kernel_labeling = self._compute_array_labeled()
-        # The numbers and the kets of the result are those of this call's backend. Another backend
-        # of the same chip gets its own result from the same diagonalization.
+        # The numbers and the kets of the result are those of this call's backend, also when the kets are
+        # first read later. Another backend of the same chip gets its own result from the same diagonalization.
         eigensystem = native_eigensystem(
-            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False).dims, algebra, default_solver)
+            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False).dims, algebra, unselected_solver)
         result = materialize_dressed_result(
             eigensystem.eigenvalues,
             eigensystem.eigenvector_matrix,
