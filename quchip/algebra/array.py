@@ -888,6 +888,11 @@ def array_kernel() -> ArrayAlgebra:
     return _KERNEL
 
 
+def takes_jax_numbers(algebra: OperatorAlgebra | None) -> bool:
+    """Return if *algebra* is a solver backend on JAX, which receives kernel numbers as JAX arrays."""
+    return algebra is not None and not isinstance(algebra, ArrayAlgebra) and algebra.array_module is jnp
+
+
 def numbers_for(algebra: OperatorAlgebra | None, values: Any) -> Any:
     r"""Return kernel numbers in the array type of *algebra*.
 
@@ -903,7 +908,7 @@ def numbers_for(algebra: OperatorAlgebra | None, values: Any) -> Any:
     values : array_like
         Numbers or traced values from the kernel.
     """
-    if algebra is None or isinstance(algebra, ArrayAlgebra) or algebra.array_module is not jnp:
+    if not takes_jax_numbers(algebra):
         return values
     if not isinstance(values, (np.ndarray, np.generic)) and contains_tracer(values):
         return values
