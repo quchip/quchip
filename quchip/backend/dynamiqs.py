@@ -417,6 +417,23 @@ def _require_dense_solve_memory(dimension: int, copies: int, solve: str) -> None
 class DynamiqsBackend(Backend):
     """Concrete backend backed by dynamiqs + JAX. Operators/states are ``QArray``.
 
+    Notes
+    -----
+    Methods without their own docstring inherit the parameters of
+    :class:`~quchip.backend.protocol.Backend`. On dynamiqs they differ as follows:
+
+    - :meth:`stationary_bytes` estimates the peak bytes of the dense stationary
+      solve, with its generator.
+    - :meth:`prepare_batch` stacks the :class:`ScalarModulation` signals of each
+      dynamic slot leaf by leaf along a leading batch axis, and raises
+      :class:`ValueError` when a slot holds pytree structures that cannot be
+      stacked or a time dependence other than ``ScalarModulation``.
+      :meth:`solve_batch` then solves the batch in one native dynamiqs vmap. It
+      raises :class:`RuntimeError`, with no fallback, when the batch is not
+      structurally homogeneous: regroup such inputs through
+      :func:`quchip.dynamics.solve.solve_many`. It accepts ``max_workers`` for
+      the protocol and always solves in this process.
+
     Example
     -------
     >>> from quchip.backend.dynamiqs import DynamiqsBackend
@@ -1066,13 +1083,6 @@ class DynamiqsBackend(Backend):
         )
 
     def stationary_bytes(self, engine_result: Any) -> int:
-        """Return the estimated peak bytes of the dense stationary solve, with its generator.
-
-        Parameters
-        ----------
-        engine_result : EngineResult
-            Captured static Hamiltonian and collapse channels.
-        """
         dimension = math.prod(engine_result.dims)
         return dense_bytes(dimension**2, dimension**2, copies=_STEADY_STATE_COPIES + 1)
 
@@ -1520,32 +1530,6 @@ class DynamiqsBackend(Backend):
         return terms[0] if len(terms) == 1 else SummedTimeQArray(terms)
 
     def prepare_batch(self, batch: Any) -> DeferredBatch:
-        r"""Convert compatible problems into stable leaves for one vmapped solve.
-
-        For each dynamic slot, the per-element :class:`ScalarModulation`
-        signals are stacked leaf-by-leaf along a leading batch axis
-        (``jnp.stack`` on matching pytree leaves).
-
-        Raises
-        ------
-        ValueError
-            If a slot contains heterogeneous pytree structures (cannot be
-            stacked) or a non-``ScalarModulation`` time dependence.
-
-        Parameters
-        ----------
-        batch : SolveBatch
-            Batch of captured problems with compatible save grids.
-
-        Returns
-        -------
-        PreparedBatch
-            Eager, native-vectorized, or deferred representation selected by this backend.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.prepare_batch
-        """
         # Shared operators (static + per-slot dynamic) are converted exactly
         # once with an id-keyed cache. The stacked ScalarModulation signals stay
         # engine pytrees, and RHS callables are built later inside the cached
@@ -1606,31 +1590,6 @@ class DynamiqsBackend(Backend):
     def solve_batch(
         self, batch: Any, *, progress: bool = True, max_workers: int | None = None,
     ) -> list[SolverResult]:
-        r"""Solve a :class:`SolveBatch` with a single native dynamiqs vmap.
-
-        Raises :class:`RuntimeError`, with no silent fallback, when the batch
-        is not structurally homogeneous. Callers with heterogeneous inputs
-        should regroup through :func:`quchip.dynamics.solve.solve_many`.
-
-        Parameters
-        ----------
-        batch : SolveBatch
-            Captured problems and batch parameter values.
-        progress : bool, default True
-            Request a batch progress display.
-        max_workers : int or None, default None
-            Accepted for the backend protocol. The vmapped solve runs in this
-            process.
-
-        Returns
-        -------
-        list of SolverResult
-            Results in batch order.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.solve_batch
-        """
         if any(problem.stochastic for problem in batch.problems):
             solver = batch.problems[0].solver
             if any(problem.solver != solver for problem in batch.problems):
