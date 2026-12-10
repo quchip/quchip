@@ -8,6 +8,7 @@ import pytest
 import quchip.analysis as analysis
 import quchip.engine as engine
 from quchip.dynamics import solve, truncation, vna
+from quchip.engine.port_response import PortTransfers
 
 pytestmark = pytest.mark.unit
 
@@ -56,6 +57,19 @@ def test_star_import_of_the_analysis_keeps_the_moved_names():
     for name in analysis.__all__:
         module = vna if name in analysis._MOVED_TO_DYNAMICS else analysis
         assert namespace[name] is getattr(module, name), name
+
+
+def test_pickle_of_port_transfers_that_names_the_old_path_loads():
+    """The port transfers of a saved resonance result, which name quchip.analysis.vna._PortTransfers, load."""
+    transfers = PortTransfers(chip=None, labels=("feed",))
+    # Protocol 0 writes the class path as text, so it can be set to the path of quchip 0.5.
+    new, old = b"cquchip.engine.port_response\nPortTransfers\n", b"cquchip.analysis.vna\n_PortTransfers\n"
+    data = pickle.dumps(transfers, protocol=0)
+    assert new in data
+    data = data.replace(new, old)
+    with pytest.warns(DeprecationWarning, match=r"quchip\.engine\.port_response\.PortTransfers"):
+        loaded = pickle.loads(data)
+    assert type(loaded) is PortTransfers and loaded == transfers
 
 
 def test_unknown_name_of_an_old_module_raises_attribute_error():
