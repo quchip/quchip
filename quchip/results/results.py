@@ -332,7 +332,7 @@ class SimulationResult:
         """
         name = self._channel_key(key)
         if name not in self._jump_rate_cache:
-            from quchip.engine.observables import collapse_number_operator
+            from quchip.dynamics.observables import collapse_number_operator
 
             operator = collapse_number_operator(self._channels[name].coupling, self._backend, tag=f"flux:{name}")
             flux = self._backend.array_module.real(self._backend.expect_over_time(operator, self._stacked_states()))
