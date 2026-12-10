@@ -33,16 +33,6 @@ from quchip.utils.jax_utils import array_namespace as _pick_namespace
 from quchip.utils.jax_utils import concrete_array_module, is_jax_array, maybe_concrete_scalar
 from quchip.utils.registry import Registrable
 
-def _synthesize_envelope_init(cls: type["Envelope"]) -> Any:
-    """Build a constructor from the envelope parameters that the class defines."""
-    signature = build_declared_signature(parameter_fields(cls))
-
-    return synthesize_init(
-        cls, signature, Envelope.__init__,
-        doc=f"Initialize {cls.__name__} from its parameters.",
-    )
-
-
 class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
     """Local complex pulse shape evaluated relative to its scheduled start.
 
@@ -63,7 +53,9 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         if "__init__" not in cls.__dict__:
-            cls.__init__ = _synthesize_envelope_init(cls)  # type: ignore[method-assign]
+            cls.__init__ = synthesize_init(  # type: ignore[method-assign]
+                cls, build_declared_signature(parameter_fields(cls)), Envelope.__init__,
+                doc=f"Initialize {cls.__name__} from its parameters.")
 
         def _flatten(obj: Any) -> tuple[tuple[Any, ...], tuple[str, ...]]:
             names = tuple(parameter_fields(type(obj)))
