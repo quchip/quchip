@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 import scipy.sparse
 
-from quchip import RWA, Capacitive, Chip, DuffingTransmon, Exact, Resonator
+from quchip import RWA, Capacitive, Chip, Coupling, DuffingTransmon, Exact, Resonator
 from quchip.algebra import ArrayAlgebra, ArrayOperator, CanonicalOperator, diagonals
 from quchip.algebra.diagonals import Diagonals
 from quchip.algebra.dims import embed_array
@@ -451,6 +451,57 @@ def test_traced_model_of_a_reference_chip_has_the_bands_of_its_numbers(name: str
     numbers = [np.sum(np.abs(np.asarray(term.operator.to_dense())))
                for term in wanted.static_terms + wanted.dynamic_terms]
     np.testing.assert_allclose(np.asarray(norms), numbers, rtol=1e-12, atol=1e-12)
+
+
+def _lab_generator(resolved: Any, time: float, xp: Any) -> Any:
+    """The generator of a model of two two-level devices a and b at one time, transformed back to the lab frame."""
+    frame = [xp.asarray(resolved.resolved_frame.frequencies[label]) for label in ("a", "b")]
+    levels = np.stack(np.unravel_index(np.arange(4), (2, 2)))
+    # A device at level n has the phase 2 pi f n t in its frame, in rad for f in GHz and t in ns.
+    phase = 2 * np.pi * time * (frame[0] * levels[0] + frame[1] * levels[1])
+    generator = sum(xp.asarray(term.coefficient) * xp.asarray(term.operator.to_dense())
+                    for term in resolved.static_terms)
+    for term in resolved.dynamic_terms:
+        generator = generator + (xp.asarray(term.time_dependence.signal.evaluate(time, xp=xp))
+                                 * xp.asarray(term.operator.to_dense()))
+    return xp.exp(-1j * phase)[:, None] * generator * xp.exp(1j * phase)[None, :] + xp.diag(phase / time)
+
+
+@pytest.mark.e2e
+def test_traced_coupling_with_a_known_structure_plans_the_frame_of_its_numbers() -> None:
+    """Under jit, z * from_array(M) plans the frames (5, 6) of its numbers, and from_array(z * M) keeps (5, 5)."""
+    matrix = np.kron(np.eye(2), np.array([[0, 1], [1, 0]], dtype=complex))
+    wanted = 2 * np.pi * (np.diag([0.0, 6.0, 5.0, 11.0]) + 0.03 * matrix)
+
+    def resolved(z: Any, traced_matrix: bool) -> Any:
+        a = Resonator(freq=5.0, levels=2, label="a")
+        b = Resonator(freq=6.0, levels=2, label="b")
+        a.reference_freq, b.reference_freq = 5.0, 6.0
+
+        def interaction(first: Any, second: Any, algebra: Any) -> Any:
+            if traced_matrix:
+                return algebra.from_array(z * jnp.asarray(matrix), dims=[[2, 2], [2, 2]])
+            return z * algebra.from_array(matrix, dims=[[2, 2], [2, 2]])
+
+        chip = Chip([a, b], [Coupling(a, b, g=1.0, interaction=interaction, label="ab")], approximation=Exact())
+        return chip.resolve(frame="auto")
+
+    for traced_matrix, frames, count in ((False, (5.0, 6.0), 2), (True, (5.0, 5.0), 6)):
+        numbers = resolved(0.03, traced_matrix)
+        # 0.05 ns separates the carriers. At 0, 3.7 and 9 ns a carrier f equals f + 10 GHz.
+        np.testing.assert_allclose(_lab_generator(numbers, 0.05, np), wanted, rtol=0, atol=1e-12)
+        seen: list[Any] = []
+
+        def lab(z: Any) -> Any:
+            seen.append(resolved(z, traced_matrix))
+            return _lab_generator(seen[-1], 0.05, jnp)
+
+        np.testing.assert_allclose(np.asarray(jax.jit(lab)(0.03)), wanted, rtol=0, atol=1e-12)
+        got = seen[0].resolved_frame.frequencies
+        assert [float(got[label]) for label in ("a", "b")] == list(frames)
+        assert len(seen[0].dynamic_terms) == count
+        assert [float(numbers.resolved_frame.frequencies[label]) for label in ("a", "b")] == [5.0, 6.0]
+        assert len(numbers.dynamic_terms) == 2
 
 
 def _chain(count: int, levels: int) -> tuple[Chip, list[str], Any]:
