@@ -166,4 +166,3 @@ class TestGaugePhases:
         _, tangent = jax.jvp(lower_state, (phi,), (1.0,))
         central = (lower_state(phi + step) - lower_state(phi - step)) / (2 * step)
         np.testing.assert_allclose(tangent, central, atol=1e-8)
-
