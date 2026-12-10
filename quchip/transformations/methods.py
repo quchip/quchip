@@ -65,27 +65,14 @@ class DeviceReductionContext:
     :class:`ReductionMethod`. The perturbative generator is computed only when
     a method requests it, and exact reduction does not use it.
 
-    Attributes
-    ----------
-    mode_label
-        Label of the eliminated device.
-    survivor_labels
-        The touching survivors in bare-label order. The retained Hamiltonian
-        and the pair diagnostics use the same order, so every ``("J", a, b)``
-        lookup agrees for all coupling-scan orders.
-    labels
-        Device labels in the bare product-basis order.
-    dims
-        Per-device Hilbert-space dimensions, aligned with ``labels``.
-    h
-        The bare chip Hamiltonian as a dense array.
-    s
-        The Sylvester generator rotating the P/Q partition of ``h``.
-    p_mask
-        Boolean mask selecting the kept (P) block of the product basis.
-    sectors
-        Total excitation number of each product state when ``h`` conserves
-        it, else ``None``.
+    ``survivor_labels`` lists the touching survivors in bare-label order. The
+    retained Hamiltonian and the pair diagnostics use the same order, so every
+    ``("J", a, b)`` lookup agrees for all coupling-scan orders. ``labels`` and
+    ``dims`` follow the bare product-basis order, and ``h`` is the bare chip
+    Hamiltonian as a dense array. ``s`` is the Sylvester generator of the P/Q
+    partition of ``h``, and ``p_mask`` selects the kept (P) block. ``sectors``
+    holds the total excitation number of each product state when ``h`` conserves
+    it, else ``None``.
     """
 
     mode_label: str
@@ -170,18 +157,8 @@ class ReductionMethod:
 
         The default reads the labeled exact eigensystem of ``ctx.h``.
         A route can override it with its own approximation, as SW does.
-
-        Parameters
-        ----------
-        ctx
-            Captured reduction inputs in product energy coordinates.
-        lowering
-            Mode lowering operator embedded in the full product space.
-
-        Returns
-        -------
-        tuple
-            Transition frequency in GHz and dimensionless squared matrix element.
+        ``lowering`` is embedded in the full product space. The transition
+        frequency is in GHz, and the squared matrix element is dimensionless.
         """
         eigenvalues, eigenvectors, labeling = ctx.eigensystem
         xp = concrete_array_module(eigenvalues, eigenvectors, labeling.indices, lowering)
@@ -300,13 +277,7 @@ _REDUCTION_METHODS: dict[str, ReductionMethod] = {}
 
 
 def _register_reduction_method(method: ReductionMethod) -> None:
-    """Register a reduction strategy under its name.
-
-    Parameters
-    ----------
-    method : ReductionMethod
-        Strategy added under its unique ``name``.
-    """
+    """Register a reduction strategy under its name."""
     _REDUCTION_METHODS[method.name] = method
 
 

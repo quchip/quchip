@@ -12,13 +12,6 @@ For capacitive legs, a fixed eliminated mode emits a :class:`~quchip.chip.coupli
 A frequency-controlled mode (or a direct edge that is already modulable) emits a
 :class:`~quchip.chip.couplings.TunableCapacitive`. Other interactions emit a first-transition
 exchange edge, and the kept correction holds the remaining elements.
-
-The reduction route (``method="sw"`` / ``method="exact"``) is a
-:class:`~quchip.transformations.methods.ReductionMethod` strategy. This
-module registers a device-kind
-:class:`~quchip.transformations.dispatch.EliminationTarget` at import time,
-so :func:`~quchip.transformations.dispatch.eliminate` dispatches any device
-label here and you need not import this module directly.
 """
 # The generic P/Q partitioning kernels are in `quchip.analysis.sw`. This module owns
 # the fold, which reads a route's reduced parameters into a rebuilt chip and

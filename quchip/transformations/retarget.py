@@ -23,29 +23,23 @@ from quchip.devices.base import BaseDevice
 class RetargetContext:
     """Everything a converter can consult, built by ``eliminate()`` after the fold.
 
-    Attributes
-    ----------
-    chip
-        The original chip (read-only; pre-elimination).
-    reduced_chip
-        The final reduced chip. Every emitted or upgraded edge already
-        exists on it; control equipment is not yet attached.
-    mode_label
-        Label of the eliminated device, coupling or effective terms.
-    result_kind
-        Structure of what the reduction produced. The value is ``"edge"`` when
-        the eliminated device mediated exchange between two or more survivors
-        (one effective edge per survivor pair). The value is ``"leaf-fold"``
-        for a single-survivor leaf, ``"coupling"`` for a coupling target and
-        ``"effective"`` for effective terms.
-    edges
-        For ``"edge"``: the per-pair reduction entries, keyed
-        ``(label_a, label_b)`` in emission order. Each entry has
-        ``"coupling"`` (the edge's label on the reduced chip) and the exchange
-        bookkeeping (``"j_eff"``, ``"dJ_domega_c"``, ...). The entries are
-        always pair-keyed for any number of pairs, so one entry is the
-        two-survivor case, not a different shape. An empty mapping for
-        ``"coupling"`` and ``"effective"``, and ``None`` for ``"leaf-fold"``.
+    ``chip`` is the original chip before the elimination, read-only.
+    ``reduced_chip`` is the final reduced chip: every emitted or upgraded edge
+    already exists on it, and control equipment is not yet attached.
+    ``mode_label`` is the label of the eliminated device, coupling or effective
+    terms.
+
+    ``result_kind`` is ``"edge"`` when the eliminated device mediated exchange
+    between two or more survivors (one effective edge per survivor pair),
+    ``"leaf-fold"`` for a single-survivor leaf, ``"coupling"`` for a coupling
+    target and ``"effective"`` for effective terms.
+
+    For ``"edge"``, ``edges`` holds the per-pair reduction entries, keyed
+    ``(label_a, label_b)`` in emission order. Each entry has ``"coupling"`` (the
+    edge's label on the reduced chip) and the exchange bookkeeping (``"j_eff"``,
+    ``"dJ_domega_c"``, ...). The entries are always pair-keyed, so one entry is
+    the two-survivor case, not a different shape. ``edges`` is an empty mapping
+    for ``"coupling"`` and ``"effective"``, and ``None`` for ``"leaf-fold"``.
     """
 
     chip: Any
@@ -59,19 +53,13 @@ class RetargetContext:
 class RetargetResult:
     """A converter's replacement lines, extra signal-chain transforms, and fold note.
 
-    Attributes
-    ----------
-    lines
-        Replacement control lines. Exactly one of them must keep the original
-        line's label, so existing ``Crosstalk``/``Delay`` entries keyed by that
-        label, and replayed ``schedule()`` calls, stay valid. All other lines
-        carry derived labels.
-    transforms
-        Signal-chain transforms to append, in application order. The equipment
-        applies its chain front to back, so a transform that feeds a line must
-        come before a transform that scales it.
-    note
-        One fold-report line, appended to :attr:`EliminationResult.notes`.
+    Exactly one of the replacement ``lines`` keeps the original line's label, so
+    existing ``Crosstalk``/``Delay`` entries keyed by that label, and replayed
+    ``schedule()`` calls, stay valid. All other lines carry derived labels.
+    ``transforms`` are appended in application order: the equipment applies its
+    chain front to back, so a transform that feeds a line must come before a
+    transform that scales it. ``note`` is one line appended to
+    :attr:`EliminationResult.notes`.
     """
 
     lines: tuple[Any, ...]
@@ -87,20 +75,10 @@ def _register_retarget_rule(drive_type: type, target_type: type, result_kind: st
 
     Lookup (:func:`lookup_retarget_rule`) walks both types' MROs, so a rule
     registered for a base type also covers its subclasses. ``result_kind``
-    matches exactly.
-
-    Parameters
-    ----------
-    drive_type : type
-        Control-line class the rule handles.
-    target_type : type
-        Eliminated-target class the rule handles: a device type (the
-        eliminated mode itself) for ``"edge"``/``"leaf-fold"``, or the coupling
-        type for a pump on an eliminated coupling.
-    result_kind : str
-        ``"edge"``, ``"leaf-fold"``, ``"coupling"`` or ``"effective"``.
-    rule : callable
-        ``rule(line, ctx: RetargetContext) -> RetargetResult``.
+    matches exactly. ``target_type`` is a device type (the eliminated mode
+    itself) for ``"edge"`` and ``"leaf-fold"``, or the coupling type for a pump
+    on an eliminated coupling. The rule is called as
+    ``rule(line, ctx: RetargetContext) -> RetargetResult``.
     """
     _RETARGET_RULES[(drive_type, target_type, result_kind)] = rule
 
