@@ -195,6 +195,22 @@ def test_default_coherent_state_is_the_displaced_vacuum_of_the_kernel(kernel: Ar
     np.testing.assert_allclose(two, [np.cos(1.0), np.sin(1.0)], rtol=0, atol=1e-14)
 
 
+def test_operator_is_a_pytree_whose_leaf_is_its_matrix(kernel: ArrayAlgebra) -> None:
+    """contains_tracer sees a traced operator, a tree map keeps the dims, and no scope means the shared kernel."""
+    from quchip.algebra.array import array_kernel
+    from quchip.utils.jax_utils import contains_tracer
+
+    ket = kernel.tensor_states(kernel.basis(2, 1), kernel.basis(3, 0))
+    doubled = jax.tree_util.tree_map(lambda matrix: 2 * matrix, ket)
+    assert isinstance(doubled, ArrayOperator) and (doubled.dims, doubled.column_dims) == ((2, 3), (1,))
+    np.testing.assert_array_equal(np.asarray(doubled), 2 * np.asarray(ket))
+    assert not contains_tracer(ket)
+    seen = []
+    jax.make_jaxpr(lambda x: seen.append(contains_tracer(x * ket)) or x)(0.5)
+    assert seen == [True]
+    assert active_algebra() is array_kernel()
+
+
 def test_algebra_context_scopes_the_active_algebra(kernel: ArrayAlgebra) -> None:
     """Inside a scope the kernel is the active algebra, a nested scope wins, and the scope ends with its block."""
     from quchip import DuffingTransmon

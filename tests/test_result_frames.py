@@ -219,5 +219,5 @@ def test_frame_arguments_and_label_targets_reject_ambiguous_requests():
     with pytest.raises(ValueError, match="needs integer energy levels below"):
         result.overlap({"q": 2})
     chip.couplings[0].g = 0.03
-    assert abs(chip.state(q=1).full().ravel() @ ket.full().ravel().conj()) < 0.999
+    assert abs(np.asarray(chip.state(q=1)).ravel() @ np.asarray(ket).ravel().conj()) < 0.999
     np.testing.assert_allclose(result.overlap({"q": 1}), 1.0, atol=1e-8)
