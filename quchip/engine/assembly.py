@@ -1120,16 +1120,25 @@ def resolved_energy_interactions(chip: "Chip", resolution: _SystemResolution, ap
         if approximation.filters_terms and not contribution.retained:
             dims = tuple(resolution.dims[index] for index in support)
             dimension = prod(dims)
-            # The filtered operator, and the weight table with its sorted copy and inverse.
-            require_memory(dense_bytes(dimension, dimension)
-                           + dense_bytes(dimension**2, len(dims), copies=3, itemsize=INDEX_BYTES),
+            total_number_rule = type(approximation) is RWA and approximation.keep_bands is None
+            # The filtered operator and its mask. A custom rule adds the weight table, its sorted copy and inverse.
+            require_memory(dense_bytes(dimension, dimension) + dense_bytes(dimension, dimension, itemsize=1)
+                           + (0 if total_number_rule else
+                              dense_bytes(dimension**2, len(dims), copies=3, itemsize=INDEX_BYTES)),
                            task=f"Static band mask on {contribution.labels}",
                            remedy="Use interactions on smaller local supports.")
             levels = np.indices(dims).reshape(len(dims), -1).T
-            weights = (levels[None, :, :] - levels[:, None, :]).reshape(-1, len(dims))
-            bands, inverse = np.unique(weights, axis=0, return_inverse=True)
-            kept = np.array([contribution.keeps_band(approximation, tuple(int(w) for w in band)) for band in bands])
-            filtered = operator * kept[inverse.reshape(-1)].reshape(dimension, dimension)
+            if total_number_rule:
+                # RWA() keeps the bands of zero total weight: the entries between states of equal total level.
+                totals = levels.sum(axis=1)
+                mask = totals[:, None] == totals[None, :]
+            else:
+                weights = (levels[None, :, :] - levels[:, None, :]).reshape(-1, len(dims))
+                bands, inverse = np.unique(weights, axis=0, return_inverse=True)
+                kept = np.array([contribution.keeps_band(approximation, tuple(int(w) for w in band))
+                                 for band in bands])
+                mask = kept[inverse.reshape(-1)].reshape(dimension, dimension)
+            filtered = operator * mask
             if not contains_tracer(operator):
                 norm = np.linalg.norm(operator)
                 if norm > 0.0 and np.linalg.norm(filtered) <= 1e-12 * norm:

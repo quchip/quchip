@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import tracemalloc
+
 import jax
 import numpy as np
 import pytest
 
-from quchip import Capacitive, Chip, DuffingTransmon, Resonator
+from quchip import RWA, Capacitive, Chip, DuffingTransmon, Resonator
 import quchip.algebra.canonical as canonical_module
-from quchip.algebra.array import ArrayAlgebra
+from quchip.algebra.array import ArrayAlgebra, array_kernel
 from quchip.algebra.canonical import CanonicalOperator
+from quchip.engine.assembly import resolve_system, resolved_energy_interactions
 from quchip.engine.bands import decompose_canonical_bands
 from quchip.engine.ir import CollapseTerm, HamiltonianProgram, ResolvedSLH, SLHChannel
+from quchip.interop.eigenbasis import EigenbasisDevice
 from quchip.sweep import SpectrumSweep, Sweep
 
 pytestmark = pytest.mark.filterwarnings("ignore::quchip.AccuracyWarning")
@@ -215,3 +219,38 @@ def test_shared_operator_buffers_stay_owned_and_validated() -> None:
         return scaled.values
 
     np.testing.assert_allclose(jax.jit(traced)(3.0), 9.0 * np.arange(12.0).reshape(2, 6), rtol=1e-15)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("levels", [50, 100])
+def test_total_number_mask_needs_no_table_of_weight_rows(levels: int) -> None:
+    """The mask of RWA() on a local dimension D peaks under three D by D matrices, and a custom rule gives its operator."""
+    charge = np.diag(np.sqrt(np.arange(1.0, levels)), 1)
+    charge[0, 2] = 1.0
+    charge = charge + charge.T
+    lowering = np.diag(np.sqrt([1.0, 2.0]), 1)
+    full = 0.03 * np.kron(charge, 1j * (lowering.T - lowering))
+    total = (np.arange(levels)[:, None] + np.arange(3)[None, :]).reshape(-1)
+    zero_total = frozenset((change, -change) for change in range(-2, 3))
+
+    def kept_operator(approximation: RWA, measure: bool) -> tuple[np.ndarray, int]:
+        a = EigenbasisDevice(np.arange(levels) * 1.1, charge_operator=charge, label="a")
+        b = Resonator(freq=5.0, levels=3, label="b")
+        chip = Chip([a, b], [Capacitive(a, b, g=0.03, label="ab")], approximation=approximation)
+        resolution = resolve_system(chip, array_kernel())
+        if measure:
+            tracemalloc.start()
+        try:
+            ((operator, support),) = resolved_energy_interactions(chip, resolution, approximation, [])
+            peak = tracemalloc.get_traced_memory()[1] if measure else 0
+        finally:
+            if measure:
+                tracemalloc.stop()
+        assert support == (0, 1)
+        return operator, peak
+
+    operator, peak = kept_operator(RWA(), True)
+    matrix_bytes = 16 * (3 * levels) ** 2
+    assert peak < 3 * matrix_bytes
+    np.testing.assert_allclose(operator, full * (total[:, None] == total[None, :]), atol=1e-12)
+    np.testing.assert_array_equal(kept_operator(RWA(keep_bands=zero_total), False)[0], operator)
