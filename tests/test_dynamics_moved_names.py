@@ -5,12 +5,13 @@ import pickle
 
 import pytest
 
+import quchip.analysis as analysis
 import quchip.engine as engine
-from quchip.dynamics import solve, truncation
+from quchip.dynamics import solve, truncation, vna
 
 pytestmark = pytest.mark.unit
 
-OLD_MODULES = {"quchip.engine": solve, "quchip.engine.truncation": truncation}
+OLD_MODULES = {"quchip.analysis": vna, "quchip.engine": solve, "quchip.engine.truncation": truncation}
 
 
 @pytest.mark.parametrize("old, name", [(old, name) for old in OLD_MODULES
@@ -45,6 +46,16 @@ def test_pickle_of_a_truncation_plan_that_names_the_old_path_loads(monkeypatch):
     with pytest.warns(DeprecationWarning):
         loaded = pickle.loads(data)
     assert type(loaded) is truncation.TruncationPlan and loaded == plan
+
+
+def test_star_import_of_the_analysis_keeps_the_moved_names():
+    """A star import of quchip.analysis still gives VNA and PortTone, as the objects of quchip.dynamics.vna."""
+    namespace: dict = {}
+    with pytest.warns(DeprecationWarning):
+        exec("from quchip.analysis import *", namespace)
+    for name in analysis.__all__:
+        module = vna if name in analysis._MOVED_TO_DYNAMICS else analysis
+        assert namespace[name] is getattr(module, name), name
 
 
 def test_unknown_name_of_an_old_module_raises_attribute_error():

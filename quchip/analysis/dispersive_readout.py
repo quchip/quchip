@@ -45,9 +45,9 @@ from scipy.special import erfc as _scipy_erfc
 from scipy.stats import poisson
 
 from quchip.algebra.context import kernel_scope
-from quchip.analysis.vna import PortTransfers, resolve_exposure
 from quchip.devices.base import BaseDevice
 from quchip.engine.linear_response import response_poles, try_build_weak_probe_problem
+from quchip.engine.port_response import PortTransfers, resolve_exposure
 from quchip.engine.reference import has_amplifier, source_occupation
 from quchip.engine.routes import weak_probe_reason
 from quchip.utils.constants import TWO_PI
@@ -194,7 +194,7 @@ def analyze_dispersive_readout(
     ----------
     chip
         Chip with the qubit and its readout resonator. The linewidth needs a
-        weak-probe route of :meth:`~quchip.analysis.vna.VNA.sweep`, so the
+        weak-probe route of :meth:`~quchip.dynamics.vna.VNA.sweep`, so the
         static model must conserve the excitation number, as under ``RWA()``.
     qubit, resonator
         The qubit and the resonator, as devices or labels.

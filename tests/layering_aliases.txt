@@ -4,6 +4,8 @@
 #
 # Each line is: old module, name, new module, removal release. Keep the lines sorted.
 # Example: quchip.engine.ir SolveProblem quchip.dynamics.problems 0.7.0
+quchip.analysis PortTone quchip.dynamics.vna 0.7.0
+quchip.analysis VNA quchip.dynamics.vna 0.7.0
 quchip.engine build_problem quchip.dynamics.solve 0.7.0
 quchip.engine build_steadystate_problem quchip.dynamics.solve 0.7.0
 quchip.engine simulate quchip.dynamics.solve 0.7.0
