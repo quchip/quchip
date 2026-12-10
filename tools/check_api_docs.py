@@ -102,6 +102,7 @@ LINKED_NAMES = (
     "quchip.utils.labeling.LabelKeyedDict",
     "quchip.utils.labeling.bare_label_from_mapping",
     "quchip.utils.labeling.resolve_label",
+    "quchip.utils.jax_utils.maybe_concrete_scalar",
 )
 # Modules that the reference shows in full: the constants of the root, and the
 # processor of qutip-qip, which the docs build reads through a mocked import.
