@@ -1098,7 +1098,7 @@ def test_nonlinear_stationary_state_matches_long_time_master_equation() -> None:
         ),
         start=0,
     )
-    port_term = engine.port_terms[0]
+    port_term = next(term for term in engine.collapse_terms if term.source == "p")
     coupling = np.exp(1j * port_term.phase) * np.sqrt(port_term.rate) * backend.from_canonical_operator(
         port_term.operator
     )
