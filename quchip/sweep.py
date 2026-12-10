@@ -18,11 +18,11 @@ picture of coupled circuit qubits, see Blais, Grimsmo, Girvin & Wallraff,
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import numpy as np
 
-from quchip.utils.batching import expand_axis_groups
+from quchip.utils.batching import axis_members, expand_axes, repeated
 from quchip.utils.labeling import bare_label_from_mapping, top_components
 
 if TYPE_CHECKING:
@@ -48,7 +48,7 @@ class ZippedSweep:
     """
 
     def __init__(self, sweeps: tuple[Sweep, ...]) -> None:
-        self.sweeps = sweeps
+        self.sweeps = self._members = sweeps
         self.size = sweeps[0].size
 
     def __repr__(self) -> str:
@@ -134,59 +134,14 @@ class Sweep:
         return [params for _coord, params in points]
 
 
-def _axis_groups(
-    axes: Sequence[Sweep | ZippedSweep],
-) -> list[list[dict[str, Any]]]:
-    """Normalize axes into independent groups of parameter dictionaries."""
-    groups: list[list[dict[str, Any]]] = []
-    for axis in axes:
-        if isinstance(axis, ZippedSweep):
-            groups.append([{s.name: s.values[i] for s in axis.sweeps} for i in range(axis.size)])
-        else:
-            groups.append([{axis.name: value} for value in axis.values])
-    return groups
-
-
-def _check_unique_axis_names(axes: Sequence[Sweep | ZippedSweep]) -> None:
-    """Reject duplicate names across independent axes and zipped members."""
-    names: list[str] = []
-    for axis in axes:
-        if isinstance(axis, ZippedSweep):
-            names.extend(s.name for s in axis.sweeps)
-        else:
-            names.append(axis.name)
-    duplicates = sorted({name for name in names if names.count(name) > 1})
-    if duplicates:
-        raise ValueError(f"Sweep axis names must be unique across all axes; duplicated: {duplicates}")
-
-
 def iter_axis_points(
     axes: Sequence[Sweep | ZippedSweep],
 ) -> tuple[tuple[int, ...], list[tuple[tuple[int, ...], dict[str, Any]]]]:
-    """Yield every (N-D coordinate, param dict) pair on the sweep grid."""
-    _check_unique_axis_names(axes)
-    return expand_axis_groups(_axis_groups(axes))
-
-def axis_metadata(
-    axes: Sequence[Sweep | ZippedSweep],
-    rename: Callable[[str], str] = str,
-) -> tuple[tuple[str, Any], ...]:
-    """Return named grid metadata for ordinary and zipped sweep axes."""
-    metadata: list[tuple[str, Any]] = []
-    for axis in axes:
-        if isinstance(axis, ZippedSweep):
-            names = tuple(rename(sweep.name) for sweep in axis.sweeps)
-            values = tuple(
-                {
-                    name: sweep.values[index]
-                    for name, sweep in zip(names, axis.sweeps, strict=True)
-                }
-                for index in range(axis.size)
-            )
-            metadata.append(("/".join(names), values))
-        else:
-            metadata.append((rename(axis.name), axis.values))
-    return tuple(metadata)
+    """Return the grid shape and every (N-D coordinate, param dict) pair, after a check for a repeated name."""
+    duplicates = repeated([member.name for axis in axes for member in axis_members(axis)])
+    if duplicates:
+        raise ValueError(f"Sweep axis names must be unique across all axes; duplicated: {duplicates}")
+    return expand_axes(axes, lambda sweep: sweep.name)
 
 
 @dataclass

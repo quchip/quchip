@@ -43,7 +43,8 @@ from quchip.results.input_output import (
     LazyDiagnostics,
 )
 from quchip.results.steady_state import SteadyStateResult
-from quchip.sweep import Sweep, ZippedSweep, axis_metadata, iter_axis_points
+from quchip.sweep import Sweep, ZippedSweep, iter_axis_points
+from quchip.utils.batching import axis_members, axis_metadata, repeated
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar, squared_magnitude
 from quchip.utils.labeling import bare_label_from_mapping, resolve_label
@@ -495,8 +496,7 @@ class VNA:
         names = list(reserved)
         chip_paths = set(self.chip.parameters)
         for variation in variations:
-            members = variation.sweeps if isinstance(variation, ZippedSweep) else (variation,)
-            for member in members:
+            for member in axis_members(variation):
                 if isinstance(member, _ToneAxis):
                     if member.owner is not self:
                         raise ValueError(
@@ -510,7 +510,7 @@ class VNA:
                 if isinstance(variation, ZippedSweep):
                     names.append(_public_name(member))
         names.extend(name for name, _ in _public_axes(variations))
-        duplicates = sorted({name for name in names if names.count(name) > 1})
+        duplicates = repeated(names)
         if duplicates:
             raise ValueError(f"VNA axis names must be unique, got duplicates {duplicates}.")
 
@@ -965,7 +965,7 @@ def _public_axes(variations: tuple[Sweep | ZippedSweep, ...]) -> tuple[tuple[str
     public = {
         sweep.name: sweep.public_name
         for axis in variations
-        for sweep in (axis.sweeps if isinstance(axis, ZippedSweep) else (axis,))
+        for sweep in axis_members(axis)
         if isinstance(sweep, _ToneAxis)
     }
     return axis_metadata(variations, rename=lambda name: public.get(name, name))

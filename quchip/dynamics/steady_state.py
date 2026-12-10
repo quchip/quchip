@@ -186,7 +186,8 @@ def steadystate_batch(
     progress: bool = True,
 ) -> SteadyStateBatchResult:
     """Solve stationary states over Cartesian or zipped parameter axes."""
-    from quchip.sweep import axis_metadata, iter_axis_points
+    from quchip.sweep import iter_axis_points
+    from quchip.utils.batching import axis_metadata
 
     shape, expanded = iter_axis_points(axes)
     iterator = expanded
