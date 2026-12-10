@@ -26,7 +26,6 @@ extra-imports-extra module quchip.viz.device -> quchip.backend
 lower-imports-upper function quchip.chip.port_network -> quchip.engine.frames
 lower-imports-upper function quchip.chip.port_network -> quchip.engine.ir
 lower-imports-upper function quchip.chip.port_network -> quchip.engine.output_network
-lower-imports-upper function quchip.chip.states -> quchip.engine.states
 lower-imports-upper function quchip.declarative.expr -> quchip.engine.basis
 lower-imports-upper function quchip.devices.fluxonium -> quchip.engine.basis
 lower-imports-upper function quchip.devices.transmon.charge_basis -> quchip.engine.basis
