@@ -68,7 +68,6 @@ from quchip.devices.base import BaseDevice
 from quchip.control.ops import CoherentOp, ControlOp, DriveOp
 from quchip.engine.assembly import build_engine_result
 from quchip.engine.frames import resolve_for_operations
-from quchip.dynamics.sampling import AutomaticTimeGrid, interval_bounds
 from quchip.utils.deprecation import warn_renamed
 from quchip.utils.jax_utils import (
     array_namespace,
@@ -863,6 +862,8 @@ class QuantumSequence:
         A duration may extend the schedule. Explicit grids may select any
         partial interval, and their first time is the initial-state time.
         """
+        from quchip.dynamics.sampling import AutomaticTimeGrid
+
         if tlist is not None:
             if duration is not None:
                 raise ValueError("duration and tlist are mutually exclusive.")
@@ -1311,6 +1312,7 @@ class QuantumSequence:
         ``planned`` compares the plans on a chip without a frame whose solves
         do not fit the rotating frame.
         """
+        from quchip.dynamics.sampling import interval_bounds
         from quchip.engine.frames import plan_for_operations
 
         if not (planned or (isinstance(self._chip.frame, str) and self._chip.frame == "auto")):
