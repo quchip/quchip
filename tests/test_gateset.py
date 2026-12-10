@@ -290,7 +290,7 @@ def test_covariance_check_is_structural():
     """Placement reuse needs one carrier per piece, terms that turn as their charge requires, and RWA statics."""
     from quchip.control.signal import AnalyticSignal, Delay, Gain, SignalTransform
     from quchip.engine.problem import build_solve_problem
-    from quchip.engine import ir
+    from quchip.declarative import signals as sg
     from quchip.gateset.cache import (Delivered, DeliveredTerm, _harmonics, _Phase, _reached, lower_pulse,
                                       model_check, signal_check)
 
@@ -331,8 +331,8 @@ def test_covariance_check_is_structural():
     # where cos φ is equal before and after a turn by 2π/4099.
     class FoldedFlux(FluxDrive):
         def signal(self, pulse, target):
-            local = ir.Window(ir.EnvelopeRef(pulse.envelope), 0.0, pulse.envelope.duration)
-            return AnalyticSignal(program=ir.Scale(ir.Shift(local, pulse.start_time), np.cos(pulse.phase_offset)))
+            local = sg.Window(sg.EnvelopeRef(pulse.envelope), 0.0, pulse.envelope.duration)
+            return AnalyticSignal(program=sg.Scale(sg.Shift(local, pulse.start_time), np.cos(pulse.phase_offset)))
 
     folded = Chip([qubit])
     folded.wire(FoldedFlux(qubit, label="z"))
@@ -349,8 +349,8 @@ def test_covariance_check_is_structural():
     # set can no longer follow the phase, so a charge pulse that passes without it fails with it.
     def fold(node):
         node = node.rebuild_children(fold)
-        if isinstance(node, ir.PolarScale):
-            return ir.Scale(node.child, node.amplitude * np.exp(1j * node.theta))
+        if isinstance(node, sg.PolarScale):
+            return sg.Scale(node.child, node.amplitude * np.exp(1j * node.theta))
         return node
 
     class FoldPhase(SignalTransform):
@@ -376,7 +376,7 @@ def test_covariance_check_is_structural():
         linear_time_invariant = True
 
         def apply(self, signals):
-            return {key: type(s)(program=ir.Scale(s.program, 2.0 if s.program.children[0].theta == 0 else 1.0),
+            return {key: type(s)(program=sg.Scale(s.program, 2.0 if s.program.children[0].theta == 0 else 1.0),
                                  carrier=s.carrier, phase_reference=s.phase_reference)
                     for key, s in signals.items()}
 
@@ -400,19 +400,19 @@ def test_covariance_check_is_structural():
     # Harmonics come from structure, not from values: |s|^2 + (|s|^2 - 1) Re s has harmonics -1, 0, 1 at every
     # amplitude, although at unit amplitude it does not change with the phase; |s|^2 alone has only 0.
     def nonlinear(theta, amplitude):
-        s = ir.PolarScale(ir.EnvelopeRef(Square(duration=2.0, amplitude=amplitude)), 1.0, theta)
-        power = ir.Multiply((s, ir.Conjugate(s)))
-        return power, ir.Add((power, ir.Multiply((ir.Add((power, ir.Constant(-1.0 + 0j))), ir.RealPart(s)))))
+        s = sg.PolarScale(sg.EnvelopeRef(Square(duration=2.0, amplitude=amplitude)), 1.0, theta)
+        power = sg.Multiply((s, sg.Conjugate(s)))
+        return power, sg.Add((power, sg.Multiply((sg.Add((power, sg.Constant(-1.0 + 0j))), sg.RealPart(s)))))
 
     stand_in = _Phase()
     for amplitude in (1.0, 0.125):
         (power, mixed), (power_probed, mixed_probed) = nonlinear(0.3, amplitude), nonlinear(stand_in, amplitude)
         assert _harmonics(power, power_probed, 0.3) == {0}
         assert _harmonics(mixed, mixed_probed, 0.3) == {-1, 0, 1}
-    square = ir.SignalPower(ir.PolarScale(ir.Constant(1.0 + 0j), 1.0, 0.3), 2)
-    assert _harmonics(square, ir.SignalPower(ir.PolarScale(ir.Constant(1.0 + 0j), 1.0, stand_in), 2), 0.3) == {2}
+    square = sg.SignalPower(sg.PolarScale(sg.Constant(1.0 + 0j), 1.0, 0.3), 2)
+    assert _harmonics(square, sg.SignalPower(sg.PolarScale(sg.Constant(1.0 + 0j), 1.0, stand_in), 2), 0.3) == {2}
     # The stand-in must sit where the phase sits.
-    assert _harmonics(square, ir.SignalPower(ir.PolarScale(ir.Constant(1.0 + 0j), 1.0, stand_in), 2), 0.4) is None
+    assert _harmonics(square, sg.SignalPower(sg.PolarScale(sg.Constant(1.0 + 0j), 1.0, stand_in), 2), 0.4) is None
 
     pulses = QuantumSequence(chip)
     pulses.schedule("xy0", envelope=Gaussian(duration=20.0, amplitude=0.0), freq=5.0)

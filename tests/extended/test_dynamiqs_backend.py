@@ -22,13 +22,11 @@ from quchip.control.sequence import QuantumSequence  # noqa: E402
 from quchip.control.envelopes import Square  # noqa: E402
 from quchip.engine.ir import (  # noqa: E402
     CanonicalOperator,
-    Constant,
     DynamicTerm,
     EngineResult,
     ResolvedSLH,
-    ScalarModulation,
-    Window,
 )
+from quchip.declarative.signals import Constant, ScalarModulation, Window  # noqa: E402
 
 
 @pytest.fixture

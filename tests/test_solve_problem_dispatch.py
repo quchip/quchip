@@ -22,7 +22,8 @@ from quchip.control.equipment import ControlEquipment
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
 from quchip.engine import build_problem, simulate, solve_problem
-from quchip.engine.ir import DriveOp, SolveProblem
+from quchip.engine.ir import SolveProblem
+from quchip.control.ops import DriveOp
 
 
 class TestBuildSolveProblem:

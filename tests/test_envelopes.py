@@ -116,7 +116,7 @@ class TestSample:
         """NumPy times give JAX's samples and feature times, with float or concrete JAX parameters."""
         import jax.numpy as jnp
 
-        from quchip.engine.ir import EnvelopeRef
+        from quchip.declarative.signals import EnvelopeRef
         from quchip.engine.sampling import signal_features
 
         if jax_params:
@@ -132,7 +132,7 @@ class TestSample:
         """Float parameters and NumPy times sample each built-in envelope without a JAX transfer."""
         import jax
 
-        from quchip.engine.ir import EnvelopeRef
+        from quchip.declarative.signals import EnvelopeRef
         from quchip.engine.sampling import signal_features
 
         t = np.linspace(0.0, float(envelope.duration), 101)

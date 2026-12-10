@@ -9,7 +9,7 @@ import numpy as np
 from quchip import Chip, DuffingTransmon
 from quchip.declarative.models import symbolic_parameters
 from quchip.declarative.ops import LocalOps
-from quchip.engine.ir import evaluate_signal_program
+from quchip.declarative.signals import evaluate_signal_program
 from tests.extension_guide import FrequencyModulatedMode, ModulatedCapacitive
 from quchip.utils.constants import TWO_PI
 

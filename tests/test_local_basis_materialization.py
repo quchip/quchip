@@ -16,7 +16,7 @@ from quchip import (
 )
 from quchip.engine import build_problem
 from quchip.declarative import CollapseChannel, CouplingModel, Scalar, parameter
-from quchip.engine.ir import DriveOp
+from quchip.control.ops import DriveOp
 
 
 def test_charge_basis_device_exposes_unresolved_and_projected_hamiltonians() -> None:

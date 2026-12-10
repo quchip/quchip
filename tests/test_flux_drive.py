@@ -11,7 +11,8 @@ from quchip.control.drive import FluxDrive
 from quchip.control.signal import AnalyticSignal, Crosstalk, Delay, Gain
 from quchip.engine import simulate
 from quchip.control.drive import ChargeDrive
-from quchip.engine.ir import Constant, DriveOp
+from quchip.declarative.signals import Constant
+from quchip.control.ops import DriveOp
 
 
 def test_control_equipment_applies_signal_chain_in_order() -> None:

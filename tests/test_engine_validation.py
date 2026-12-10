@@ -61,7 +61,7 @@ class TestResolveDrivesValidation:
         from quchip.control.envelopes import Square
         from quchip.control.equipment import ControlEquipment
         from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.engine.ir import DriveOp
+        from quchip.control.ops import DriveOp
         from quchip.engine.assembly import _resolve_drives
 
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
@@ -83,7 +83,7 @@ class TestResolveDrivesValidation:
         from quchip.control.drive import ChargeDrive
         from quchip.control.envelopes import Square
         from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.engine.ir import DriveOp
+        from quchip.control.ops import DriveOp
         from quchip.engine.assembly import _resolve_drives
 
         q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
@@ -117,7 +117,7 @@ class TestResolveDrivesValidation:
         from quchip.control.envelopes import Square
         from quchip.control.equipment import ControlEquipment
         from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.engine.ir import DriveOp
+        from quchip.control.ops import DriveOp
         from quchip.engine.assembly import _resolve_drives
 
         q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
@@ -137,7 +137,7 @@ class TestResolveDrivesValidation:
     def test_definition_target_mismatch_raises(self):
         """A drive definition disagreeing with its resolved target raises ValueError."""
         from quchip.control.envelopes import Square
-        from quchip.engine.ir import DriveOp
+        from quchip.control.ops import DriveOp
         from quchip.engine.assembly import _resolve_drives
 
         # Real Chip namespaces cannot produce this mismatch; doubles isolate inconsistent drive bookkeeping.
@@ -174,7 +174,7 @@ def test_symbolic_drive_channel_reaches_engine_without_custom_dispatch():
     from quchip.control.equipment import ControlEquipment
     from quchip.declarative.ops import LocalOps
     from quchip.devices.transmon.duffing import DuffingTransmon
-    from quchip.engine.ir import DriveOp
+    from quchip.control.ops import DriveOp
     from quchip.engine.frames import resolve_frame
     from quchip.engine.assembly import build_engine_result
 
@@ -254,7 +254,8 @@ class TestSolverHintsMaxStep:
     """_solver_hint_metadata exposes max_step_ns from the narrowest concrete Window."""
 
     def _term_with_window(self, start, stop):
-        from quchip.engine.ir import CanonicalOperator, Constant, DynamicTerm, ScalarModulation, Window
+        from quchip.engine.ir import CanonicalOperator, DynamicTerm
+        from quchip.declarative.signals import Constant, ScalarModulation, Window
 
         op = CanonicalOperator.from_dense(np.eye(2, dtype=complex), dims=(2,), basis="fock", subsystem_labels=("q0",))
         window = Window(child=Constant(1.0 + 0j), start=start, stop=stop)
