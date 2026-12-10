@@ -107,20 +107,22 @@ def bare_hamiltonian(
     *,
     approximation: "Approximation | None" = None,
     include_network: bool = True,
+    resolution: Any = None,
 ) -> tuple[Any, list[str], tuple[int, ...]]:
     """Full bare Hamiltonian as a dense array in GHz, with labels and dims.
 
     This path is for analysis only. It applies the chip's approximation
     strategy, does not change the Hamiltonian as the chip defines it, and
     intentionally builds a dense matrix. Set ``include_network=False`` to omit terms
-    that the network generates from its ports.
+    that the network generates from its ports. ``resolution`` holds the resolved local
+    bases of the chip to reuse.
     """
     from quchip.engine.assembly import analysis_matrix_ghz
 
     labels = [dev.label for dev in chip.devices]
     # Dressed-state analysis retains the complete authored Hamiltonian.
     # Reduction acts on the model selected for engine use.
-    result = chip.resolve(frame="lab", approximation=approximation)
+    result = chip._resolve(frame="lab", approximation=approximation, _resolution=resolution)
     h = analysis_matrix_ghz(result, include_network=include_network)
     records = [result.bases[device.label] for device in chip.devices]
     transforms = [record.energy_to_solver() for record in records]
