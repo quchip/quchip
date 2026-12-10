@@ -9,10 +9,12 @@ from math import prod
 from numbers import Number
 from typing import Any, Mapping
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
 from quchip.algebra.array import ArrayAlgebra, ArrayOperator
+from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.values import copy_value, value_fingerprint
 
 
@@ -387,9 +389,12 @@ class PhysicsExpr:
             Algebra that builds the operators. ``None`` selects the algebra of
             the nearest :func:`~quchip.algebra.algebra_context`. Outside every
             scope the array kernel builds them, which needs no solver library
-            and accepts JAX-traced values, and the array has the type of the
-            default that :func:`~quchip.backend.set_default_backend` selected:
-            a JAX array for a backend on JAX, and a NumPy array otherwise.
+            and accepts JAX-traced values. A matrix of numbers then has the
+            array type of the default that
+            :func:`~quchip.backend.set_default_backend` selected, a JAX array
+            for a backend on JAX and a NumPy array otherwise, also inside a
+            JAX transformation. The matrix is a traced value only when a
+            parameter or ``t`` is traced.
         """
         if backend is None:
             from quchip.algebra import scoped_algebra
@@ -397,12 +402,16 @@ class PhysicsExpr:
             backend = scoped_algebra()
         if backend is None:
             from quchip.algebra.array import array_kernel, numbers_for
-            from quchip.algebra.context import selected_default_algebra
+            from quchip.algebra.context import kernel_scope, selected_default_algebra
 
-            # The result is a dense array, so the kernel builds it and no solver backend is loaded.
+            # The result is a dense array, so the kernel builds it and no solver backend is loaded. The
+            # kernel scope covers deferred callbacks, and numbers stay numbers inside a JAX trace.
             kernel = array_kernel()
-            dense = kernel.to_array(materialize_expr(self, kernel, bindings=bindings, t=t))
-            return numbers_for(selected_default_algebra(), dense)
+            with kernel_scope(), jax.ensure_compile_time_eval():
+                dense = kernel.to_array(materialize_expr(self, kernel, bindings=bindings, t=t))
+            if contains_tracer(dense):
+                return dense
+            return numbers_for(selected_default_algebra(), np.asarray(dense))
         native = materialize_expr(
             self,
             backend,
