@@ -106,21 +106,23 @@ def test_poles_rebuild_the_swept_two_port_response_with_a_cable():
 
 @pytest.mark.unit
 def test_pole_reconstruction_builds_the_weak_probe_model_again_only_for_an_edited_chip(monkeypatch):
-    """scattering() of an unchanged chip evaluates the reference transfers alone. After an edit of the chip it reads
-    the transfers of the edited chip, here a longer cable on port b."""
+    """scattering() of an unchanged chip evaluates the reference transfers alone, from reference planes that it reads
+    once. After an edit of the chip it reads the transfers of the edited chip, here a longer cable on port b."""
     from quchip.dynamics import vna
 
+    builds, planes = [], []
+    build, read_planes = vna.try_build_weak_probe_problem, vna.plane_references
+    monkeypatch.setattr(vna, "plane_references", lambda *args: planes.append(1) or read_planes(*args))
     chip = cabled_two_port()
     frequencies = np.linspace(5.99, 6.01, 9)
     result = VNA(chip).resonances()
-    builds = []
-    build = vna.try_build_weak_probe_problem
+    assert planes == []
     monkeypatch.setattr(vna, "try_build_weak_probe_problem",
                         lambda *args, **kwargs: builds.append(1) or build(*args, **kwargs))
 
     matrix = result.scattering(frequencies)
     points = np.stack([result.scattering(frequency) for frequency in frequencies])
-    assert builds == []
+    assert builds == [] and len(planes) == 1
     np.testing.assert_array_equal(points, matrix)
 
     chip["r"].freq = 6.001
