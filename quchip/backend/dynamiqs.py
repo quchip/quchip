@@ -1110,9 +1110,6 @@ class DynamiqsBackend(Backend):
             return SolverResult(times=problem.tlist, solver=problem.solver,
                                 native=getattr(dq, problem.solver)(**inputs))
         engine_result = problem.engine_result
-        if not self._engine_result_is_cacheable(engine_result):
-            return super().solve_problem(problem)
-
         tlist_arr, c_ops, solver_name, opts, e_ops_arg = self._resolve_solve_config(
             problem, engine_result
         )
@@ -1247,14 +1244,6 @@ class DynamiqsBackend(Backend):
         else:
             kwargs["jump_ops"] = self._collapse_operators(problem.engine_result)
         return kwargs
-
-    @staticmethod
-    def _engine_result_is_cacheable(engine_result: Any) -> bool:
-        """Accept static results and results whose dynamic terms are all rebuildable ScalarModulations."""
-        terms = getattr(engine_result, "dynamic_terms", None)
-        if terms is None:
-            return False
-        return all(isinstance(t.time_dependence, ScalarModulation) for t in terms)
 
     def _cached_jit_solve(
         self,
