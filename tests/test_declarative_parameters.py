@@ -111,3 +111,24 @@ def test_parameter_pytree_traceable_through_jit():
 
     dev = ToyDevice(freq=jnp.asarray(5.0), levels=3, label="q")
     assert float(freq_doubled(dev)) == 10.0
+
+
+def test_time_coefficient_leaves_out_a_parameter_defined_without_serialization():
+    """A time coefficient saves its serializable parameters only, and loads the rest at their defaults."""
+    from quchip.declarative.dynamics import TimeCoefficient
+    from quchip.declarative.parameters import parameter
+
+    class Tagged(TimeCoefficient):
+        amplitude: float = parameter(default=1.0)
+        tag: float = parameter(default=0.0, serialize=False)
+
+        def value(self, t):
+            return self.amplitude * t
+
+    try:
+        data = Tagged(amplitude=2.0, tag=3.0).to_dict()
+        assert "tag" not in data and data["amplitude"] == 2.0
+        loaded = TimeCoefficient.from_dict(data)
+        assert (loaded.amplitude, loaded.tag) == (2.0, 0.0)
+    finally:
+        TimeCoefficient._registry.pop(Tagged._type_key(), None)

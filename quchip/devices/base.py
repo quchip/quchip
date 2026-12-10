@@ -126,11 +126,12 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         kw_only=True,
     )
 
-    #: Parameters eligible for inverse design. DeviceModel derives these
-    #: from declared fields unless the class or an ancestor supplies a tuple.
-    #: Explicit tuples remain authoritative when inherited; an empty tuple
-    #: excludes the device from inverse design. Plain BaseDevice subclasses
-    #: default to an empty tuple without derivation.
+    #: Parameters eligible for inverse design and sweeps. Each name is a
+    #: parameter() field, since fits and sweeps set it by name. DeviceModel
+    #: derives these from declared fields unless the class or an ancestor
+    #: supplies a tuple. Explicit tuples remain authoritative when inherited;
+    #: an empty tuple excludes the device from inverse design. Plain
+    #: BaseDevice subclasses default to an empty tuple without derivation.
     tunable_param_names: ClassVar[tuple[str, ...]] = ()
 
     #: ``(dressed_observable, declared_field)`` pairs used when this device
@@ -234,11 +235,12 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         """Return ``{name: current_value}`` for every bare parameter that the device exposes for fits and sweeps.
 
         By default, it walks :attr:`tunable_param_names` and reads each
-        attribute. Subclasses with derived bare parameters, e.g. circuit-level
-        devices that calculate ``freq`` from ``E_C``/``E_J``/``E_L``, should
-        override the class attribute, not this method. Override this method
-        only when the *list* itself is not static, e.g. for flux-tunable
-        devices that gain ``phi_ext`` only at some operating points.
+        attribute. Each name is a ``parameter()`` field, since a fit or a
+        sweep sets it by name, and setting a name that is no field raises
+        ``TypeError``. Subclasses with derived bare parameters, e.g.
+        circuit-level devices that calculate ``freq`` from
+        ``E_C``/``E_J``/``E_L``, list their circuit fields in the class
+        attribute and do not override this method.
         """
         return {name: getattr(self, name) for name in self.tunable_param_names}
 
@@ -343,6 +345,12 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         from quchip.declarative.parameters import parameter_fields
 
         if name not in parameter_fields(type(self)):
+            if name in self.tunable_param_names:
+                raise TypeError(
+                    f"{type(self).__name__} lists {name!r} in tunable_param_names, but {name!r} is no parameter() "
+                    f"field, so it cannot be set by name. Define it in the class body as "
+                    f"`{name}: Scalar = parameter()`."
+                )
             raise KeyError(name)
         setattr(self, name, value)
 
