@@ -296,6 +296,10 @@ def embedded(matrix: Diagonals, subsystems: Sequence[int], dims: Sequence[int]) 
     local_offsets = np.asarray(matrix.offsets, dtype=np.int64)
     if not local_offsets.size:
         return Diagonals((), jnp.zeros((0, size), dtype=jnp.complex128), np.zeros((0, size), dtype=bool))
+    if not subsystems:
+        # A 1 x 1 operator on no subsystem is its scalar times the identity.
+        scalar = jnp.where(_support(matrix), matrix.values, 0.0)
+        return Diagonals((0,), jnp.broadcast_to(scalar, (1, size)), np.broadcast_to(_support(matrix), (1, size)))
     # The offsets of the full space, from the level changes of every entry of the local support.
     diagonal, local_column = np.nonzero(_support(matrix))
     local_row = local_column - local_offsets[diagonal]

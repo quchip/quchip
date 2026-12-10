@@ -259,6 +259,18 @@ def test_support_of_each_rule_is_the_entries_of_the_dense_rule(name: str) -> Non
 
 
 @pytest.mark.unit
+def test_embedding_on_no_subsystem_is_the_scalar_times_the_identity() -> None:
+    """A traced 1 x 1 operator on no subsystem of (2,) is z times the identity, with the derivative 1 on each entry."""
+    def embedded(z: Any) -> Any:
+        return diagonals.to_dense(diagonals.embedded(Diagonals((0,), jnp.reshape(z + 0j, (1, 1))), (), (2,)))
+
+    np.testing.assert_array_equal(np.asarray(jax.jit(embedded)(3.0)), 3.0 * np.eye(2))
+    np.testing.assert_array_equal(np.asarray(jax.jacfwd(lambda z: jnp.real(embedded(z)))(3.0)), np.eye(2))
+    empty = diagonals.embedded(Diagonals((0,), jnp.ones((1, 1), dtype=complex), np.array([[False]])), (), (2, 2))
+    assert empty.shape == (4, 4) and not empty.support.any() and not np.asarray(empty.values).any()
+
+
+@pytest.mark.unit
 def test_operator_of_numbers_in_a_sparse_layout_acts_on_a_traced_ket_and_bra() -> None:
     """A CSR lowering operator maps the traced ket (0, z) to (z, 0), and the traced bra (z, 0) to (0, z)."""
     lowering = ArrayOperator(scipy.sparse.csr_array(np.array([[0, 1], [0, 0]], dtype=complex)))
