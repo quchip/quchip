@@ -27,7 +27,6 @@ class CanonicalOperator:
     values: Any
     shape: tuple[int, int]
     dims: tuple[int, ...]
-    basis: str
     subsystem_labels: tuple[str, ...]
     indices: Any | None = None
     indptr: Any | None = None
@@ -99,7 +98,6 @@ class CanonicalOperator:
         values: Any,
         *,
         dims: tuple[int, ...],
-        basis: str,
         subsystem_labels: tuple[str, ...],
         tag: str | None = None,
     ) -> "CanonicalOperator":
@@ -110,7 +108,6 @@ class CanonicalOperator:
             values=values,
             shape=(shape[0], shape[1]),
             dims=dims,
-            basis=basis,
             subsystem_labels=subsystem_labels,
             tag=tag,
         )
@@ -124,7 +121,6 @@ class CanonicalOperator:
         *,
         shape: tuple[int, int],
         dims: tuple[int, ...],
-        basis: str,
         subsystem_labels: tuple[str, ...],
         tag: str | None = None,
     ) -> "CanonicalOperator":
@@ -136,7 +132,6 @@ class CanonicalOperator:
             indptr=indptr,
             shape=shape,
             dims=dims,
-            basis=basis,
             subsystem_labels=subsystem_labels,
             tag=tag,
         )
@@ -149,7 +144,6 @@ class CanonicalOperator:
         *,
         shape: tuple[int, int],
         dims: tuple[int, ...],
-        basis: str,
         subsystem_labels: tuple[str, ...],
         tag: str | None = None,
     ) -> "CanonicalOperator":
@@ -160,7 +154,6 @@ class CanonicalOperator:
             offsets=offsets,
             shape=shape,
             dims=dims,
-            basis=basis,
             subsystem_labels=subsystem_labels,
             tag=tag,
         )
@@ -169,7 +162,6 @@ class CanonicalOperator:
         self,
         *,
         dims: tuple[int, ...] | None = None,
-        basis: str | None = None,
         subsystem_labels: tuple[str, ...] | None = None,
         tag: str | None = None,
     ) -> "CanonicalOperator":
@@ -177,7 +169,6 @@ class CanonicalOperator:
         return replace(
             self,
             dims=self.dims if dims is None else dims,
-            basis=self.basis if basis is None else basis,
             subsystem_labels=self.subsystem_labels if subsystem_labels is None else subsystem_labels,
             tag=self.tag if tag is None else tag,
         )
@@ -282,10 +273,7 @@ class CanonicalOperator:
         """
         if contains_tracer((self.values, self.indices, self.indptr, self.offsets)):
             return self._structural_fingerprint()
-        base: tuple[Any, ...] = (
-            self.layout, tuple(self.shape), tuple(self.dims),
-            str(self.basis), tuple(self.subsystem_labels),
-        )
+        base: tuple[Any, ...] = (self.layout, tuple(self.shape), tuple(self.dims), tuple(self.subsystem_labels))
         try:
             values_arr = np.ascontiguousarray(np.asarray(self.values))
         except Exception:
@@ -313,8 +301,7 @@ class CanonicalOperator:
             return (tuple(shape), str(dtype) if dtype is not None else None)
 
         return (
-            self.layout, tuple(self.shape), tuple(self.dims),
-            str(self.basis), tuple(self.subsystem_labels), "traced",
+            self.layout, tuple(self.shape), tuple(self.dims), tuple(self.subsystem_labels), "traced",
             _shape_dtype(self.values), _shape_dtype(self.indices),
             _shape_dtype(self.indptr), _shape_dtype(self.offsets),
         )

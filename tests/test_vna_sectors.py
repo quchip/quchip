@@ -10,7 +10,7 @@ from scipy import sparse
 import quchip.dynamics.measurement as measurement
 import quchip.dynamics.vna as vna_analysis
 import quchip.dynamics.routes as routes
-import quchip.backend._sector_stationary as sector_solver
+import quchip.dynamics._sector_stationary as sector_solver
 from quchip import (RWA, VNA, Capacitive, ChargeBasisTransmon, Chip, DuffingTransmon, ExcitationCutoff,
                     PortNetwork, Resonator)
 from quchip.declarative import CollapseChannel, CouplingModel, Scalar, parameter

@@ -21,6 +21,7 @@ from jax import lax
 
 from quchip.algebra import EigensystemData
 from quchip.algebra.array import array_kernel
+from quchip.engine.basis import apply_local_maps
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, squared_magnitude
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AccuracyWarning
@@ -82,11 +83,7 @@ def reference_amplitudes(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:
     """
     xp = concrete_array_module(evecs, reference.local_vectors)
     amplitudes = xp.asarray(evecs).reshape(*reference.dims, evecs.shape[-1])
-    for axis, vectors in enumerate(reference.local_vectors):
-        if vectors is not None:
-            amplitudes = xp.tensordot(xp.asarray(vectors).conj().T, amplitudes, axes=(1, axis))
-            amplitudes = xp.moveaxis(amplitudes, 0, axis)
-    return amplitudes.reshape(evecs.shape)
+    return apply_local_maps(xp, amplitudes, reference.local_vectors, adjoint=True).reshape(evecs.shape)
 
 
 def compute_overlaps(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:

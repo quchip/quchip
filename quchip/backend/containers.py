@@ -12,7 +12,7 @@ References
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, TypeAlias
+from typing import Any
 
 from quchip.utils.values import DeferredValue
 
@@ -162,42 +162,11 @@ class PreparedStationary:
 
 
 @dataclass
-class EagerBatch:
-    r"""Prepared batch with one native RHS per element.
-
-    The default :meth:`Backend.solve_batch` dispatches each element's RHS
-    through :meth:`Backend.batched_sesolve` / :meth:`Backend.batched_mesolve`.
-    ``tlist`` is the common save-time grid in ns, or None when unspecified.
-    """
-
-    rhs_list: list[Any]
-    batch_size: int
-    metadata: dict[str, Any] = field(default_factory=dict)
-    tlist: Any | None = None
-
-
-@dataclass
-class VmappedBatch:
-    r"""Prepared batch with a single natively batched RHS.
-
-    ``rhs`` covers every element at once. On this dynamiqs path, the
-    per-element signals are stacked along a leading batch axis and the solver
-    runs one vmapped call. ``tlist`` is the common save-time grid in ns, or
-    None when unspecified.
-    """
-
-    rhs: Any
-    batch_size: int
-    metadata: dict[str, Any] = field(default_factory=dict)
-    tlist: Any | None = None
-
-
-@dataclass
 class DeferredBatch:
     r"""Prepared batch whose RHS construction is deferred.
 
-    ``shared`` carries backend-private state. The producing backend must
-    override :meth:`Backend.solve_batch` to consume it. QuTiP assembles final
+    ``shared`` carries backend-private state that the backend's own
+    :meth:`Backend.solve_batch` reads. QuTiP assembles final
     ``QobjEvo`` objects inside its workers. Dynamiqs assembles a vmapped RHS
     inside its cached JIT. ``tlist`` is the common save-time grid in ns, or
     None when unspecified.
@@ -207,11 +176,6 @@ class DeferredBatch:
     batch_size: int
     metadata: dict[str, Any] = field(default_factory=dict)
     tlist: Any | None = None
-
-
-#: What :meth:`Backend.prepare_batch` may return — the batching strategy is
-#: explicit in the type, and :meth:`Backend.solve_batch` dispatches on it.
-PreparedBatch: TypeAlias = EagerBatch | VmappedBatch | DeferredBatch
 
 
 # Default options common to every solve — surfaces full state history so the

@@ -287,7 +287,6 @@ def collapse_number_operator(coupling: CanonicalOperator, backend: Backend, *, t
         CanonicalOperator.from_dense(
             number,
             dims=coupling.dims,
-            basis=coupling.basis,
             subsystem_labels=coupling.subsystem_labels,
             tag=tag,
         )

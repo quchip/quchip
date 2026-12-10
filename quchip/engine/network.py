@@ -757,7 +757,6 @@ def _materialize_coupling(
     return CanonicalOperator.from_dense(
         values,
         dims=first.dims,
-        basis=first.basis,
         subsystem_labels=first.subsystem_labels,
         tag=f"slh:{key}",
     )
@@ -798,14 +797,12 @@ def generated_hamiltonian(
             values.indptr,
             shape=values.shape,
             dims=first.dims,
-            basis=first.basis,
             subsystem_labels=first.subsystem_labels,
             tag=f"slh-network:{network.label}",
         )
     return CanonicalOperator.from_dense(
         values,
         dims=first.dims,
-        basis=first.basis,
         subsystem_labels=first.subsystem_labels,
         tag=f"slh-network:{network.label}",
     )

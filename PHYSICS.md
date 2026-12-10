@@ -1425,7 +1425,7 @@ conditions of §9.
 ### 6.5 Stationary states on excitation sectors
 
 Sources: [`quchip/dynamics/sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/sector_stationary.py),
-[`quchip/backend/_sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/backend/_sector_stationary.py),
+[`quchip/dynamics/_sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/_sector_stationary.py),
 [`quchip/dynamics/measurement.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/measurement.py),
 [`quchip/dynamics/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/vna.py)
 

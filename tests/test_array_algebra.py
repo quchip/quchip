@@ -81,7 +81,7 @@ def test_states_keep_their_subsystem_dimensions(kernel: ArrayAlgebra) -> None:
     assert kernel.ptrace(pair, 1, [2, 3]).dims == (3,)
     assert kernel.permute_state(pair, (2, 3), (1, 0)).dims == (3, 2)
     assert kernel.from_array(amplitudes.reshape(-1)).shape == (6, 1)
-    assert kernel.overlap(pair, pair) == pytest.approx(1.0)
+    assert kernel.norm(pair) == pytest.approx(1.0)
     assert kernel.is_native_state(pair) and not kernel.is_native_state(amplitudes)
     with pytest.raises(ValueError, match="dims"):
         kernel.from_array(amplitudes, dims=[[2, 2], [1, 1]])
@@ -113,7 +113,7 @@ def test_product_operators_with_numbers_are_csr_and_traced_ones_are_jax() -> Non
                           jax.Array)
         state = kernel.coherent(3, x)
         assert isinstance(state.data, jax.Array)
-        return kernel.trace(scaled + embedded @ embedded.dag()).real + kernel.expect(x * a, state).real
+        return kernel.to_array(scaled + embedded @ embedded.dag()).trace().real + kernel.expect(x * a, state).real
 
     # Tracing alone runs the assertions on traced values, and compiles nothing.
     jax.make_jaxpr(traced_storage)(0.7)
@@ -123,7 +123,7 @@ def test_product_operators_with_numbers_are_csr_and_traced_ones_are_jax() -> Non
 def test_canonical_round_trip_keeps_values_dims_and_layout(kernel: ArrayAlgebra, layout: str) -> None:
     """A canonical operator in each layout converts to a kernel operator and back with its values and dims."""
     banded = (np.diag(np.arange(1.0, 7.0)) + np.diag(np.arange(1.0, 5.0) * 1j, 2)).astype(complex)
-    common = {"dims": (2, 3), "basis": "fock", "subsystem_labels": ("0", "1")}
+    common = {"dims": (2, 3), "subsystem_labels": ("0", "1")}
     if layout == "dense":
         canonical = CanonicalOperator.from_dense(banded, **common)
     elif layout == "csr":
