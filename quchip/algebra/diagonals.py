@@ -9,7 +9,7 @@ value to decide the structure, so one trace serves every value, and ``jit``,
 from __future__ import annotations
 
 from math import prod
-from typing import Any, Sequence
+from typing import Any, Iterable, Sequence
 
 import jax.numpy as jnp
 import numpy as np
@@ -44,7 +44,7 @@ class Diagonals:
 
     __slots__ = ("offsets", "values", "support")
 
-    def __init__(self, offsets: Sequence[int], values: Any, support: np.ndarray | None = None) -> None:
+    def __init__(self, offsets: Iterable[int], values: Any, support: np.ndarray | None = None) -> None:
         self.offsets = tuple(int(offset) for offset in offsets)
         self.values = values
         self.support = support
@@ -56,7 +56,7 @@ class Diagonals:
         return (size, size)
 
 
-def inside(offsets: Sequence[int], size: int) -> np.ndarray:
+def inside(offsets: Iterable[int], size: int) -> np.ndarray:
     """Return the stored positions of each diagonal that lie inside a matrix of ``size`` rows."""
     rows = np.arange(size) - np.asarray(offsets, dtype=np.int64).reshape(-1, 1)
     return (rows >= 0) & (rows < size)

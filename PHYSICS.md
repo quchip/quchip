@@ -205,8 +205,9 @@ scheduled drive and crosstalk terms.
 `Chip.resolve()`, `QuantumSequence.resolve()` and the Hamiltonian methods of
 this section build their operators on the array kernel
 (`quchip.algebra.ArrayAlgebra`), which needs no solver library. The resolved
-model stores numbers as NumPy arrays in the CSR layout and traced values as
-dense JAX arrays. `.matrix()` of a Hamiltonian expression builds on the kernel
+model stores numbers as NumPy arrays in the CSR layout, and traced values as
+JAX arrays in the DIA layout: the offsets of the diagonals are numbers that
+follow from the structure of the chip, and only the diagonals are traced. `.matrix()` of a Hamiltonian expression builds on the kernel
 too when the call names no backend and no scope is open. A solve resolves the
 same terms again on its own backend, in the CSR layout for QuTiP and in the
 DIA layout for dynamiqs. CSR and DIA are the layouts of the sparse terms, and
