@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import jax
 import numpy as np
 import pytest
 
 from quchip import Capacitive, Chip, DuffingTransmon, Resonator
+import quchip.algebra.canonical as canonical_module
 from quchip.algebra.array import ArrayAlgebra
 from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.bands import decompose_canonical_bands
@@ -144,3 +146,72 @@ def test_band_grouping_scans_the_entries_once_for_any_number_of_bands(monkeypatc
     # A band whose norm is under 1e-12 of the norm of the operator is no band.
     faint = _csr(np.eye(dim) + np.where(column - row == 1, 1e-13, 0))
     assert list(decompose_canonical_bands(faint, dim)) == [0]
+
+
+@pytest.mark.unit
+def test_resolve_copies_no_operator_buffer_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One resolve copies each operator buffer once: a new tag or a scale shares what the operator already owns."""
+    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=4, label="q", T1=1000.0, thermal_occupation=0.05)
+    r = Resonator(freq=7.0, levels=6, label="r", T1=200.0)
+    chip = Chip([q, r], [Capacitive(q, r, g=0.05)])
+    capture = canonical_module.capture_solve_input
+    owned: dict[int, np.ndarray] = {}
+    copied_again: list[int] = []
+
+    def counted(value):
+        if isinstance(value, np.ndarray) and id(value) in owned:
+            copied_again.append(value.nbytes)
+        result = capture(value)
+        if isinstance(result, np.ndarray):
+            owned[id(result)] = result
+        return result
+
+    monkeypatch.setattr(canonical_module, "capture_solve_input", counted)
+    resolved = chip.resolve()
+
+    assert owned and sum(copied_again) == 0
+    lowering = resolved.slh.channels[0].collapse.operator
+    assert lowering.with_metadata(tag="other").values is lowering.values
+
+
+@pytest.mark.unit
+def test_shared_operator_buffers_stay_owned_and_validated() -> None:
+    """A retagged or scaled operator shares owned buffers, ignores edits of the source array, and checks its labels."""
+    base = np.arange(24.0).reshape(4, 6) + 0j
+    source = base[:2]
+    indices, indptr = np.array([0, 2, 1]), np.array([0, 2, 3, 3])
+    diagonal = CanonicalOperator.from_dia(source, np.array([0, 1]), shape=(6, 6), dims=(2, 3),
+                                          subsystem_labels=("a", "b"), tag="first")
+    sparse = CanonicalOperator.from_csr(np.array([1.0, 2.0, 3.0j]), indices, indptr, shape=(3, 3), dims=(3,),
+                                        subsystem_labels=("a",))
+    renamed = diagonal.with_metadata(tag="second")
+    doubled = sparse.scaled(2.0, tag="doubled")
+    base[:] = -1.0
+    indices[:] = 0
+
+    assert renamed.values is diagonal.values and renamed.offsets is diagonal.offsets
+    assert (renamed.tag, diagonal.tag, doubled.tag) == ("second", "first", "doubled")
+    np.testing.assert_array_equal(renamed.values, np.arange(12.0).reshape(2, 6))
+    assert doubled.indices is sparse.indices and doubled.indptr is sparse.indptr
+    np.testing.assert_array_equal(doubled.indices, [0, 2, 1])
+    np.testing.assert_array_equal(doubled.values, [2.0, 4.0, 6.0j])
+    np.testing.assert_array_equal(sparse.values, [1.0, 2.0, 3.0j])
+    for array in (renamed.values, doubled.values, doubled.indices):
+        assert not array.flags.writeable and array.base is None
+    with pytest.raises(ValueError, match="does not match matrix size"):
+        diagonal.with_metadata(dims=(2, 2))
+    with pytest.raises(ValueError, match="subsystem_labels length"):
+        diagonal.with_metadata(subsystem_labels=("a",))
+    with pytest.raises(ValueError):
+        sparse.scaled(np.ones((2, 3)))
+
+    support = np.array([[True, True, False, True, True, True], [False, True, True, True, False, True]])
+
+    def traced(factor):
+        operator = CanonicalOperator.from_dia(factor * jax.numpy.asarray(diagonal.values), diagonal.offsets,
+                                              shape=(6, 6), dims=(2, 3), subsystem_labels=("a", "b"), support=support)
+        scaled = operator.scaled(factor).with_metadata(tag="traced")
+        assert scaled.layout == "dia" and scaled.support is operator.support and scaled.offsets is operator.offsets
+        return scaled.values
+
+    np.testing.assert_allclose(jax.jit(traced)(3.0), 9.0 * np.arange(12.0).reshape(2, 6), rtol=1e-15)
