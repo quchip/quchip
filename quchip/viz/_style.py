@@ -44,13 +44,7 @@ _GRAPH_PALETTE = [
 
 
 def _cyclic_colors(keys: Iterable[Any], palette: str | Sequence[Any]) -> dict[Any, Any]:
-    """Map each key to a colour by cycling a palette in iteration order.
-
-    *palette* is either a matplotlib colormap name (e.g. ``"tab10"``) or an
-    explicit sequence of colours. Keys wrap with ``idx % len`` so an arbitrary
-    number of keys always resolves to a colour. Callers that need deduplicated
-    keys (e.g. ``dict.fromkeys``) should dedup before calling.
-    """
+    """Map each key to a colour by cycling a palette in iteration order."""
     if isinstance(palette, str):
         cmap = plt.get_cmap(palette)
         colors: Sequence[Any] = [cmap(i) for i in range(cmap.N)]
