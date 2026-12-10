@@ -932,8 +932,6 @@ class ChipAnalysis:
         if labeling != "DE":
             raise ValueError(f"Unsupported labeling {labeling!r}. Only 'DE' is implemented.")
 
-        from quchip.chip.chip import unselected_solver
-
         signature = self._analysis_signature()
         algebra = self._call_algebra()
         cached = self._dressed_view(signature, algebra)
@@ -949,7 +947,7 @@ class ChipAnalysis:
         # The numbers and the kets of the result are those of this call's backend, also when the kets are
         # first read later. Another backend of the same chip gets its own result from the same diagonalization.
         eigensystem = native_eigensystem(
-            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False).dims, algebra, unselected_solver)
+            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False).dims, algebra)
         result = materialize_dressed_result(
             eigensystem.eigenvalues,
             eigensystem.eigenvector_matrix,
