@@ -338,6 +338,14 @@ def reference_transfers(references: list[Any], frequencies: Any) -> tuple[Any, A
             columns([reference.outbound for reference in references]))
 
 
+def plane_references(chip: Any, plane_labels: tuple[str, ...]) -> list[Any]:
+    """Return the reference planes of the exposures ``plane_labels``, in that order."""
+    network = chip.port_network
+    channels = () if network is None else compiled_network(network).channels
+    references = {channel.exposure.label: channel.reference for channel in channels}
+    return [references[label] for label in plane_labels]
+
+
 def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorResponseModel:
     """Assemble every channel on its local support and require a conserving vacuum-input model."""
     from quchip.declarative.excitation import authored_excitation_changes

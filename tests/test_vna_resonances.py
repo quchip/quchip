@@ -79,8 +79,8 @@ def test_dispersive_poles_match_the_exact_two_mode_drift():
     np.testing.assert_allclose(np.asarray(errors[:-1]) / np.asarray(errors[1:]), 4.0, rtol=0.01)
 
 
-def test_poles_rebuild_the_swept_two_port_response_with_a_cable():
-    """S rebuilt from the poles, the residues and the reference transfers equals VNA.sweep(), entry by entry."""
+def cabled_two_port():
+    """A readout between two ports, with a cable of 0.125 ns before the reference plane of the second."""
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
     r = Resonator(freq=6.0, levels=2, label="r", internal_quality_factor=1e5)
     network = PortNetwork(label="line")
@@ -90,13 +90,48 @@ def test_poles_rebuild_the_swept_two_port_response_with_a_cable():
     network.link(right, cable)
     network.expose("a", input=left.input, output=left.output)
     network.expose("b", at=cable.port(2))
-    chip = Chip([q, r], [Capacitive(q, r, g=0.05)], port_network=network, approximation=RWA())
+    return Chip([q, r], [Capacitive(q, r, g=0.05)], port_network=network, approximation=RWA())
+
+
+def test_poles_rebuild_the_swept_two_port_response_with_a_cable():
+    """S rebuilt from the poles, the residues and the reference transfers equals VNA.sweep(), entry by entry."""
+    chip = cabled_two_port()
     frequencies = np.linspace(5.99, 6.01, 9)
 
     result = VNA(chip).resonances()
     swept = VNA(chip).sweep(frequencies)
     assert result.ports == ("a", "b") and np.shape(result.residues) == (2, 2, 2)
     np.testing.assert_allclose(result.scattering(frequencies), swept.matrix, rtol=1e-10, atol=1e-12)
+
+
+@pytest.mark.unit
+def test_pole_reconstruction_builds_the_weak_probe_model_again_only_for_an_edited_chip(monkeypatch):
+    """scattering() of an unchanged chip evaluates the reference transfers alone. After an edit of the chip it reads
+    the transfers of the edited chip, here a longer cable on port b."""
+    from quchip.dynamics import vna
+
+    chip = cabled_two_port()
+    frequencies = np.linspace(5.99, 6.01, 9)
+    result = VNA(chip).resonances()
+    builds = []
+    build = vna.try_build_weak_probe_problem
+    monkeypatch.setattr(vna, "try_build_weak_probe_problem",
+                        lambda *args, **kwargs: builds.append(1) or build(*args, **kwargs))
+
+    matrix = result.scattering(frequencies)
+    points = np.stack([result.scattering(frequency) for frequency in frequencies])
+    assert builds == []
+    np.testing.assert_array_equal(points, matrix)
+
+    chip["r"].freq = 6.001
+    np.testing.assert_array_equal(result.scattering(frequencies), matrix)
+    assert len(builds) == 1
+    chip.port_network.components[-1]._parameters["duration"] = 0.375
+    # The inbound and the outbound transfer of port b each gain exp(-2πi f 0.25 ns) in S.
+    delay = np.exp(-1j * TWO_PI * frequencies * 0.25)
+    factors = np.stack([np.stack([np.ones_like(delay), delay], axis=-1), np.stack([delay, delay**2], axis=-1)], axis=-2)
+    np.testing.assert_allclose(result.scattering(frequencies), matrix * factors, rtol=1e-12)
+    assert len(builds) == 2
 
 
 def test_retained_pole_enters_the_composition_and_the_rebuilt_response():
