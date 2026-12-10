@@ -292,12 +292,7 @@ def _eigh(h: Any) -> tuple[Any, Any]:
 
 
 def exact_eigensystem(h: Any, dims: tuple[int, ...], sectors: np.ndarray | None = None) -> tuple[Any, Any, Labeling]:
-    """Diagonalize and label one semantic-basis Hamiltonian.
-
-    ``sectors`` gives each product state's total excitation number when the
-    Hamiltonian is known to conserve it, and each sector is then diagonalized
-    separately.
-    """
+    """Diagonalize and label one semantic-basis Hamiltonian."""
     eigenvalues, eigenvectors = _eigh(h) if sectors is None else sector_eigh(h, sectors)
     labeling = label_eigensystem(eigenvectors, BareProductReference(dims))
     return eigenvalues, eigenvectors, labeling

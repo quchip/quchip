@@ -336,13 +336,7 @@ def _require_joinable(operation: str, upstream: SLHChannel, downstream: SLHChann
 
 
 def same_carrier(first: Any, second: Any) -> bool:
-    """Allow concrete roundoff in static SLH composition, and require identity for traced carriers.
-
-    Parameters
-    ----------
-    first, second : scalar
-        Carrier frequencies in GHz.
-    """
+    """Allow concrete roundoff in static SLH composition, and require identity for traced carriers."""
     first_concrete = maybe_concrete_scalar(first)
     second_concrete = maybe_concrete_scalar(second)
     if first_concrete is not None and second_concrete is not None:

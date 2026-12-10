@@ -36,19 +36,7 @@ def validate_two_body_indices(index_a: int, index_b: int, dims: Sequence[int]) -
 
 
 def embed_array(local: Any, support: Sequence[int], dims: Sequence[int], xp: Any) -> Any:
-    """Pad an ordered local tensor with spectators and restore the full subsystem order.
-
-    Parameters
-    ----------
-    local : array_like
-        Dense matrix on the subsystems of ``support``, in that tensor order.
-    support : sequence of int
-        Positions in ``dims`` of the subsystems that ``local`` acts on.
-    dims : sequence of int
-        Subsystem dimensions of the full space, in order.
-    xp : module
-        ``numpy`` or ``jax.numpy``.
-    """
+    """Pad an ordered local tensor with spectators and restore the full subsystem order."""
     support = tuple(support)
     rest = tuple(index for index in range(len(dims)) if index not in support)
     order = support + rest

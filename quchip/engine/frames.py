@@ -366,10 +366,8 @@ DEFAULT_FRAME_ORDER = ("rotating", "auto", "lab")
 def choose_default_frame(chip: Chip, resolve: Any, resolution: Any) -> tuple[str, str | None, Any]:
     """Resolve a chip without a frame in the first frame of :data:`DEFAULT_FRAME_ORDER` that fits it.
 
-    Returns the frame mode, the reason for a fallback (``None`` for the
-    rotating frame), and the output of ``resolve``. Raises when a dressed
-    ``0 -> 1`` reference of the rotating frame has no reliable label
-    assignment.
+    Returns the frame mode, the reason for a fallback (``None`` for the rotating frame), and the
+    output of ``resolve``.
     """
     if unreliable := chip.analysis.unreliable_references(_local_resolution=resolution):
         names = [name for name, _ in unreliable]
