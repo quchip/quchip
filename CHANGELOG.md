@@ -80,6 +80,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.control.sequence._PulseEntry` to `quchip.control.sequence.PulseEntry`, so a sequence that quchip 0.5 pickled does not load
 - `quchip.control.sequence.QuantumSequence.flux_to()` removed: schedule the flux pulse with `schedule()` and the amplitude `target_freq - chip.freq(device)`
 - `quchip.DispersiveReadoutResult` and `quchip.analysis.DispersiveReadoutResult` removed, with `analyze_dispersive_readout()`
+- `quchip.declarative.parameters.build_declared_signature()` takes the arguments `leading` and `middle` before `trailing`, so a second positional argument is now `leading`
 - `quchip.devices.base.BaseDevice.set_tunable_param()` removed: each tunable name is a `parameter()` field, so set it as an attribute or with `set_parameter_values()`
 - `quchip.devices.base.energy_basis_dissipation()` removed: `dissipation()` of `quchip.devices.energy_basis.EnergyBasisRelaxation` builds the channels of `Fluxonium`, `ChargeBasisTransmon` and `EigenbasisDevice`
 - `quchip.devices.base.validate_relaxation()` removed
