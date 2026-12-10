@@ -841,6 +841,12 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     # -- Pauli operators on the two lowest isolated energy states -----------
 
+    def _eigen_basis(self, levels: int) -> BasisRecord:
+        """Return the energy basis of this device with levels retained states."""
+        from quchip.engine.basis import resolve_device_basis
+
+        return resolve_device_basis(self, basis="eigen", levels=levels)
+
     def _pauli_operator(self, name: str, *, basis: BasisRecord | None = None) -> Operator:
         from quchip.declarative.parameters import component_fingerprint
         from quchip.devices.spaces import FockSpace
