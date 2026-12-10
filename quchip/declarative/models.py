@@ -25,27 +25,16 @@ from quchip.declarative.parameters import (
     build_declared_signature,
     constructor_field,
     parameter_fields,
-    resolve_declared_params,
-    resolve_declared_settings,
-    serializable_value,
+    field_arguments,
+    resolve_declared_fields,
+    saved_field_names,
+    saved_fields,
     setting_fields,
     validate_sign,
     validate_declared_fields,
 )
 from quchip.devices.base import NOISE_FIELDS, BaseDevice
 from quchip.utils.state_versioning import wrap_init_for_finish
-
-
-def _serialize_declared_params(obj: Any, data: dict[str, Any]) -> dict[str, Any]:
-    """Write each serializable defined parameter of *obj* into *data*, in place."""
-    for name, spec in type(obj).__quchip_param_fields__.items():
-        value = getattr(obj, name)
-        if spec.serialize and value is not UNBOUND:
-            data[name] = serializable_value(value)
-    for name, spec in setting_fields(type(obj)).items():
-        if spec.serialize:
-            data[name] = getattr(obj, name)
-    return data
 
 
 def symbolic_parameters(obj: Any) -> ParameterNamespace:
@@ -149,77 +138,27 @@ def _synthesize_device_init(cls: Any) -> Any:
     label, and noise fields are keyword-only. ``DeviceModel.__init__`` validates values.
     """
     fields = cls.__quchip_param_fields__
-    param_fields = {
-        name: spec for name, spec in fields.items() if not spec.noise
-    }
-    noise_fields = {
-        name: spec for name, spec in fields.items() if spec.noise
-    }
-    setting_parameters = tuple(
-        inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY,
-                          default=inspect.Parameter.empty if spec.required else spec.default)
-        for name, spec in setting_fields(cls).items()
-    )
-    trailing = setting_parameters + (
+    trailing = (
+        *field_arguments(setting_fields(cls)),
         inspect.Parameter("levels", inspect.Parameter.KEYWORD_ONLY, default=cls._default_levels),
         inspect.Parameter("label", inspect.Parameter.KEYWORD_ONLY, default=None),
-        *(
-            inspect.Parameter(
-                name,
-                inspect.Parameter.KEYWORD_ONLY,
-                default=inspect.Parameter.empty if spec.required else spec.default,
-            )
-            for name, spec in noise_fields.items()
-        ),
+        *field_arguments({name: spec for name, spec in fields.items() if spec.noise}),
     )
-    signature = build_declared_signature(param_fields, trailing)
-
-    return synthesize_init(
-        cls, signature, DeviceModel.__init__,
-        doc=f"Initialize {cls.__name__} from its parameters.",
-    )
+    signature = build_declared_signature({name: spec for name, spec in fields.items() if not spec.noise},
+                                         trailing=trailing)
+    return synthesize_init(cls, signature, DeviceModel.__init__, doc=f"Initialize {cls.__name__} from its parameters.")
 
 
 def _synthesize_coupling_init(cls: Any) -> Any:
     """Build a constructor from coupling endpoints and defined fields."""
-    parameters = [
-        inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD),
-        inspect.Parameter("device_a", inspect.Parameter.POSITIONAL_OR_KEYWORD),
-        inspect.Parameter("device_b", inspect.Parameter.POSITIONAL_OR_KEYWORD),
-    ]
-    parameters.extend(
-        inspect.Parameter(
-            name,
-            inspect.Parameter.POSITIONAL_OR_KEYWORD,
-            default=inspect.Parameter.empty if spec.required else spec.default,
-        )
-        for name, spec in parameter_fields(cls).items()
-        if not spec.kw_only
+    kind = inspect.Parameter.POSITIONAL_OR_KEYWORD
+    endpoints = (inspect.Parameter("device_a", kind), inspect.Parameter("device_b", kind))
+    signature = build_declared_signature(
+        parameter_fields(cls), leading=endpoints, middle=tuple(field_arguments(setting_fields(cls))),
+        trailing=(inspect.Parameter("label", inspect.Parameter.KEYWORD_ONLY, default=None),),
     )
-    parameters.extend(
-        inspect.Parameter(
-            name,
-            inspect.Parameter.KEYWORD_ONLY,
-            default=inspect.Parameter.empty if spec.required else spec.default,
-        )
-        for name, spec in setting_fields(cls).items()
-    )
-    parameters.extend(
-        inspect.Parameter(
-            name,
-            inspect.Parameter.KEYWORD_ONLY,
-            default=inspect.Parameter.empty if spec.required else spec.default,
-        )
-        for name, spec in parameter_fields(cls).items()
-        if spec.kw_only
-    )
-    parameters.append(inspect.Parameter("label", inspect.Parameter.KEYWORD_ONLY, default=None))
-    signature = inspect.Signature(parameters)
-
-    return synthesize_init(
-        cls, signature, CouplingModel.__init__,
-        doc=f"Initialize {cls.__name__} from its endpoints and fields.",
-    )
+    return synthesize_init(cls, signature, CouplingModel.__init__,
+                           doc=f"Initialize {cls.__name__} from its endpoints and fields.")
 
 
 class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declarative.models.DeviceModel"):
@@ -366,20 +305,9 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
         **params: Any,
     ) -> None:
         """Initialize the device from defined parameters and noise kwargs."""
-        settings = resolve_declared_settings(type(self), params)
-        values = resolve_declared_params(
-            type(self), params, fields=type(self).__quchip_param_fields__
-        )
-        super().__init__(
-            levels=levels,
-            label=label,
-            **{name: values[name] for name in NOISE_FIELDS},
-        )
-        for name, value in settings.items():
-            setattr(self, name, value)
+        values = resolve_declared_fields(type(self), params, fields=type(self).__quchip_param_fields__)
+        super().__init__(levels=levels, label=label, **{name: values.pop(name) for name in NOISE_FIELDS})
         for name, value in values.items():
-            if name in NOISE_FIELDS:
-                continue
             setattr(self, name, value)
         self.validate()
         # Mutation tracking is switched on automatically by the StateVersioned
@@ -490,7 +418,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize common device state and defined parameter values."""
-        return _serialize_declared_params(self, super().to_dict())
+        return {**super().to_dict(), **saved_fields(self, skip_unbound=True)}
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "DeviceModel":
@@ -501,23 +429,8 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
         d : mapping
             Serialized device record.
         """
-        fields = cls.__quchip_param_fields__
-        params = {
-            name: d[name]
-            for name, spec in fields.items()
-            if spec.serialize and name in d
-        }
-        settings = {
-            name: d[name]
-            for name, spec in setting_fields(cls).items()
-            if spec.serialize and name in d
-        }
-        return cls(
-            levels=d.get("levels", 2),
-            label=d.get("label"),
-            **params,
-            **settings,
-        )._restore_reference_freq(d)
+        saved = {name: d[name] for name in saved_field_names(cls) if name in d}
+        return cls(levels=d.get("levels", 2), label=d.get("label"), **saved)._restore_reference_freq(d)
 
     def physics_notes(self) -> list[str]:
         """Return base device notes plus the defined approximation, if any."""
@@ -594,11 +507,8 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta, type_key="quchip.de
         **params: Any,
     ) -> None:
         """Initialize a declarative coupling between two devices or labels."""
-        settings = resolve_declared_settings(type(self), params)
-        values = resolve_declared_params(type(self), params)
+        values = resolve_declared_fields(type(self), params)
         super().__init__(device_a, device_b, label=label)
-        for name, value in settings.items():
-            setattr(self, name, value)
         for name, value in values.items():
             setattr(self, name, value)
         # Tracking auto-enables via the StateVersioned init wrapper post-construction.
@@ -858,24 +768,12 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta, type_key="quchip.de
         ``__init__``. Subclasses with bespoke serialization (e.g. envelope
         modulations) override this.
         """
-        fields = cls.__quchip_param_fields__
-        params = {name: d[name] for name in fields if name in d}
-        settings = {
-            name: d[name]
-            for name, spec in setting_fields(cls).items()
-            if spec.serialize and name in d
-        }
-        return cls(
-            device_a=device_a,
-            device_b=device_b,
-            label=d.get("label"),
-            **params,
-            **settings,
-        )
+        saved = {name: d[name] for name in saved_field_names(cls) if name in d}
+        return cls(device_a=device_a, device_b=device_b, label=d.get("label"), **saved)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize common coupling state and defined parameter values."""
-        return _serialize_declared_params(self, super().to_dict())
+        return {**super().to_dict(), **saved_fields(self, skip_unbound=True)}
 
     def _time_terms(self) -> tuple[TimeDependentTerm, ...]:
         """Normalize the coupling's defined time-dependent interactions for chip assembly."""

@@ -98,10 +98,15 @@ This file records notable user-visible changes to quchip.
 - `quchip.control.sequence._PulseEntry` to `quchip.control.sequence.PulseEntry`, so a sequence that quchip 0.5 pickled does not load
 - `quchip.control.sequence.QuantumSequence.flux_to()` removed: schedule the flux pulse with `schedule()` and the amplitude `target_freq - chip.freq(device)`
 - `quchip.DispersiveReadoutResult` and `quchip.analysis.DispersiveReadoutResult` removed, with `analyze_dispersive_readout()`
+- `quchip.declarative.parameters.build_declared_signature()` takes the arguments `leading` and `middle` before `trailing`, so a second positional argument is now `leading`
+- `quchip.devices.base.BaseDevice.set_tunable_param()` removed: each tunable name is a `parameter()` field, so set it as an attribute or with `set_parameter_values()`
+- `quchip.devices.base.BaseDevice.set_parameter_value()` sets `parameter()` fields only, so a device that lists in `tunable_param_names` a name that is no field raises `TypeError` in `chip.with_params()`, in a `SpectrumSweep` over that name and in `fit_a_dress()`: define the name in the class body as `name: Scalar = parameter()`
+- `quchip.devices.base.energy_basis_dissipation()` removed: `dissipation()` of `quchip.devices.energy_basis.EnergyBasisRelaxation` builds the channels of `Fluxonium`, `ChargeBasisTransmon` and `EigenbasisDevice`
+- `quchip.devices.base.validate_relaxation()` removed
 - `quchip.engine.bands.decompose_two_body_canonical_bands()` removed
 - `quchip.engine.build_engine_result()` to `quchip.engine.assembly.build_engine_result()`
 - `quchip.engine.build_problem()` to `quchip.dynamics.solve.build_problem()`
-- `quchip.engine.build_steadystate_problem()` to `quchip.dynamics.solve.build_steadystate_problem()`
+- `quchip.engine.build_steadystate_problem()` to `quchip.dynamics.steady_state.build_steadystate_problem()`
 - `quchip.engine.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.engine.Carrier` to `quchip.declarative.signals.Carrier`
 - `quchip.engine.dressing.assign_argmax()` removed
@@ -152,6 +157,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.ir.StateStorage` to `quchip.dynamics.problems.StateStorage`
 - `quchip.engine.ir.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
 - `quchip.engine.ir.Window` to `quchip.declarative.signals.Window`
+- `quchip.engine.linear_response.response_drift(problem)` to `problem.drift()` of `quchip.engine.ir.LinearResponseProblem`
 - `quchip.engine.linear_response.try_build_weak_probe_problem(conserving=...)` removed: the vacuum route always keeps the broadening of the channels that conserve the excitation number
 - `quchip.engine.observables.BandMeta` to `quchip.dynamics.observables.BandMeta`
 - `quchip.engine.observables.BandWeight` to `quchip.dynamics.observables.BandWeight`
@@ -177,8 +183,8 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.SolveProblem` to `quchip.dynamics.problems.SolveProblem`
 - `quchip.engine.states.label_state()` to `quchip.dynamics.states.label_state()`
 - `quchip.engine.states.LabelTargets` to `quchip.dynamics.states.LabelTargets`, so a result that quchip 0.5 pickled does not load
-- `quchip.engine.steadystate()` to `quchip.dynamics.solve.steadystate()`
-- `quchip.engine.steadystate_batch()` to `quchip.dynamics.solve.steadystate_batch()`
+- `quchip.engine.steadystate()` to `quchip.dynamics.steady_state.steadystate()`
+- `quchip.engine.steadystate_batch()` to `quchip.dynamics.steady_state.steadystate_batch()`
 - `quchip.engine.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
 - `quchip.engine.truncation` to `quchip.dynamics.truncation`
 - `quchip.interop.base.registered_mappings()` removed
@@ -187,6 +193,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.plot_wavefunction()`, `quchip.viz.plot_wavefunction()` and `BaseDevice.plot_wavefunction()` removed: plot the eigenvectors of the device with Matplotlib
 - `quchip.plot_wigner()`, `quchip.viz.plot_wigner()` and `SimulationResult.plot_wigner()` removed: `qutip.plot_wigner()` plots a state of a result
 - `quchip.results.input_output._LazyDiagnostics` to `quchip.results.input_output.LazyDiagnostics`, so a result that quchip 0.5 pickled does not load
+- `quchip.SimulationResult.expect_values()` and `quchip.PartitionedSimulationResult.expect_values()` removed: use `expect()`, which they named a second time
 - `quchip.StaticZZResult` and `quchip.analysis.StaticZZResult` removed, with `analyze_static_zz()`
 - `quchip.transformations.retarget.lookup_retarget_rule()` to `quchip.transformations.retarget.retarget_rule()`, which takes the line and the eliminated target
 - `quchip.viz.device` removed
@@ -396,6 +403,13 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- A write of `coupling_channel` or `collapse_rate_threshold` on a
+  `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
+  checks of the constructor. Before, an `EigenbasisDevice` took any
+  `coupling_channel` and each device took a negative threshold.
+- A time coefficient leaves out of `to_dict()` a parameter defined with
+  `serialize=False`, as the devices, couplings, drives and envelopes do,
+  and loads it at its default.
 - `get_default_backend()` returns the shared QuTiP backend that
   `backend="qutip"` names. Before, the default was a second instance with its
   own operator cache. ([#258](https://github.com/quchip/quchip/pull/258))

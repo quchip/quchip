@@ -313,21 +313,17 @@ class VNA:
             if options is not None:
                 raise ValueError("Conditional VNA does not accept stationary solver options.")
         chip_points = [(self._tone_values(p), self._chip_at(p)) for _, p in variation_points]
-        if reference is not None:
-            conditional = self._conditional_sweep([chip for _, chip in chip_points], freq_values, labels, reference)
-            matrix = xp.concatenate(conditional[0])
-            return result(conditional[1], matrix, xp.zeros_like(matrix))
         space = "The backend's stationary Liouvillian solves the product space."
         if self._tones:
             reason = f"Pump tones need the stationary state of the pumped chip. {space}"
         elif options is not None:
             reason = "Solver options select the backend's stationary Liouvillian on the product space."
         else:
-            linear = self._linear_sweep([chip for _, chip in chip_points], freq_values, labels)
-            if not isinstance(linear, str):
-                matrix = xp.concatenate(linear[0])
-                return result(linear[1], matrix, xp.zeros_like(matrix))
-            reason = f"{linear} {space}"
+            swept = self._mode_sweep([chip for _, chip in chip_points], freq_values, labels, reference)
+            if not isinstance(swept, str):
+                matrix = xp.concatenate(swept[0])
+                return result(swept[1], matrix, xp.zeros_like(matrix))
+            reason = f"{swept} {space}"
 
         points = [(tones, chip, frequency) for tones, chip in chip_points for frequency in freq_values]
         iterator: Any = points
@@ -841,61 +837,40 @@ class VNA:
                              tuple(complex(amplitude) for _, _, amplitude in tones), frame), reason
 
 
-    def _linear_sweep(
-        self, chips: list[Any], frequencies: Any, labels: tuple[str, ...]
+    def _mode_sweep(
+        self, chips: list[Any], frequencies: Any, labels: tuple[str, ...], reference: tuple[int, ...] | None,
     ) -> tuple[list[Any], list[Mapping[str, Any]]] | str:
-        """Solve every chip point in mode space, or return why a point needs the stationary route."""
-        matrices: list[Any] = []
-        diagnostics: list[Mapping[str, Any]] = []
-        for chip in chips:
-            built = try_build_weak_probe_problem(chip, frequencies, plane_labels=labels)
-            if built is None:
-                return weak_probe_reason(chip, labels)
-            problem, name = built
-            route = SolveRoute(name, WEAK_PROBE[name], len(problem.mode_labels), array_name(chip.backend))
-            solved = chip.backend.linear_response(problem)
-            indices = list(problem.plane_indices)
-            transfer = (
-                problem.outbound_transfer[:, indices][:, :, None]
-                * problem.inbound_transfer[:, indices][:, None, :]
-            )
-            matrices.append(chip.backend.array_module.asarray(transfer * solved.responses))
-            diagnostics.extend(
-                LazyDiagnostics({
-                    "solver": name,
-                    "route": route,
-                    "mode_count": len(problem.mode_labels),
-                    "residual": solved.residuals[index],
-                    "condition_number": lambda index=index, condition=solved._condition_numbers: condition()[index],
-                })
-                for index in range(len(frequencies))
-            )
-        return matrices, diagnostics
+        """Solve the response of every chip point without the Liouvillian, or return why a point needs it.
 
-    def _conditional_sweep(
-        self, chips: list[Any], frequencies: Any, labels: tuple[str, ...], reference: tuple[int, ...],
-    ) -> tuple[list[Any], list[Mapping[str, Any]]]:
-        """Solve a fixed-reference response at each parameter point."""
+        ``reference`` is the frozen label of a conditional response, and ``None``
+        selects the weak-probe response.
+        """
         matrices: list[Any] = []
         diagnostics: list[Mapping[str, Any]] = []
         for chip in chips:
-            problem, metadata = build_conditional_response(chip, frequencies, labels, reference)
-            vacuum = isinstance(problem, LinearResponseProblem)
-            metadata["route"] = SolveRoute(
-                metadata["solver"], _VACUUM_REFERENCE if vacuum else _FROZEN_REFERENCE,
-                metadata["mode_count"] if vacuum else metadata["coherence_count"], array_name(chip.backend))
+            problem: Any
+            if reference is None:
+                built = try_build_weak_probe_problem(chip, frequencies, plane_labels=labels)
+                if built is None:
+                    return weak_probe_reason(chip, labels)
+                problem, name = built
+                route = SolveRoute(name, WEAK_PROBE[name], len(problem.mode_labels), array_name(chip.backend))
+                metadata: dict[str, Any] = {"solver": name, "route": route, "mode_count": len(problem.mode_labels)}
+                vacuum = True
+            else:
+                problem, metadata = build_conditional_response(chip, frequencies, labels, reference)
+                vacuum = isinstance(problem, LinearResponseProblem)
+                metadata["route"] = SolveRoute(
+                    metadata["solver"], _VACUUM_REFERENCE if vacuum else _FROZEN_REFERENCE,
+                    metadata["mode_count"] if vacuum else metadata["coherence_count"], array_name(chip.backend))
             solved = chip.backend.linear_response(problem) if vacuum else chip.backend.coherence_response(problem)
             indices = list(problem.plane_indices)
             transfer = problem.outbound_transfer[:, indices, None] * problem.inbound_transfer[:, None, indices]
-            matrices.append(transfer * solved.responses)
-
-            def condition(index: int, value: Any = solved._condition_numbers) -> Any:
-                values = value()
-                return None if values is None else values[index]
-
+            matrices.append(chip.backend.array_module.asarray(transfer * solved.responses))
             diagnostics.extend(LazyDiagnostics({
                 **metadata, "residual": solved.residuals[index],
-                "condition_number" if vacuum else "block_condition_number": partial(condition, index),
+                "condition_number" if vacuum else "block_condition_number":
+                    partial(_condition_at, index, solved._condition_numbers),
             }) for index in range(len(frequencies)))
         return matrices, diagnostics
 
@@ -918,6 +893,12 @@ class VNA:
             amplitude = params.get(f"{_TONE_PREFIX}{tone._index}_amplitude", tone.amplitude)
             tones.append((tone.port, freq, self.chip.backend.array_module.conj(amplitude)))
         return tuple(tones)
+
+
+def _condition_at(index: int, condition_numbers: Any) -> Any:
+    """Return the condition number of one frequency, or ``None`` when the solve reports none."""
+    values = condition_numbers()
+    return None if values is None else values[index]
 
 
 def _axis_values(values: Any) -> tuple[Any, bool]:

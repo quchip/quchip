@@ -39,6 +39,20 @@ def build_steadystate_problem(
 
     Under an excitation cutoff, the request holds the projected model on the
     retained labels.
+
+    Parameters
+    ----------
+    chip : Chip
+        Chip to resolve.
+    e_ops : dict or None, default=None
+        Static expectation operators.
+    options : dict or None, default=None
+        Backend solver options. A dictionary, also an empty one, selects the
+        backend's stationary Liouvillian.
+    frame : FrameSpec or None, default=None
+        Solve frame, or ``None`` to use the chip default.
+    approximation : Approximation or None, default=None
+        Solve approximation, or ``None`` to use the chip default.
     """
     require_workflow(chip, "steadystate()")
     require_eops_mapping(e_ops)
@@ -84,6 +98,20 @@ def steadystate(
     states, returns the vacuum on its labels with ``N <= 1`` when the lowering
     channels prove it unique. Other chips, and every call with ``options``,
     solve the backend's stationary Liouvillian.
+
+    Parameters
+    ----------
+    chip : Chip
+        Chip to resolve.
+    e_ops : dict or None, default=None
+        Static expectation operators.
+    options : dict or None, default=None
+        Backend solver options. A dictionary, also an empty one, selects the
+        backend's stationary Liouvillian.
+    frame : FrameSpec or None, default=None
+        Solve frame, or ``None`` to use the chip default.
+    approximation : Approximation or None, default=None
+        Solve approximation, or ``None`` to use the chip default.
     """
     from quchip.observables import is_output_field
 
@@ -183,7 +211,26 @@ def steadystate_batch(
     approximation: Any | None = None,
     progress: bool = True,
 ) -> SteadyStateBatchResult:
-    """Solve stationary states over Cartesian or zipped parameter axes."""
+    """Solve stationary states over Cartesian or zipped parameter axes.
+
+    Parameters
+    ----------
+    chip : Chip
+        Chip to resolve.
+    *axes : Sweep
+        Cartesian or zipped parameter axes.
+    e_ops : dict or None, default=None
+        Static expectation operators.
+    options : dict or None, default=None
+        Backend solver options. A dictionary, also an empty one, selects the
+        backend's stationary Liouvillian.
+    frame : FrameSpec or None, default=None
+        Solve frame, or ``None`` to use the chip default.
+    approximation : Approximation or None, default=None
+        Solve approximation, or ``None`` to use the chip default.
+    progress : bool, default=True
+        Show a progress bar.
+    """
     from quchip.sweep import iter_axis_points
     from quchip.utils.batching import axis_metadata
 

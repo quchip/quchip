@@ -104,7 +104,7 @@ def test_cross_mode_demodulated_amplitude_match():
         )
         e_ops = {"r": r.lowering_operator()}
         result = simulate(chip, [dop], tlist, e_ops=e_ops, options=SOLVER_OPTS)
-        expect_results[mode_name] = np.asarray(result.expect_values("r"))
+        expect_results[mode_name] = np.asarray(result.expect("r"))
 
     ref = expect_results["rotating"]
     for mode_name, _ in FRAME_MODES:

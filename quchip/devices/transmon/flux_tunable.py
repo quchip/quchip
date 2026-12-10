@@ -167,10 +167,7 @@ class FluxTunableTransmon(FockDevice, type_key="quchip.devices.transmon.flux_tun
     def __setattr__(self, name: str, value: Any) -> None:
         """Retune the local frequency when the live operating bias changes."""
         if name == "flux_bias" and getattr(self, "_tracking_enabled", False):
-            _check_flux_bias_dispersion(value, self.asymmetry)
-            frequency = self.frequency_at(value)
-            super().__setattr__("freq", frequency)
-            super().__setattr__("flux_bias", value)
+            self.set_parameter_values({"flux_bias": value})
             return
         super().__setattr__(name, value)
 
