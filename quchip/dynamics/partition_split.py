@@ -26,11 +26,15 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class LocalEop:
-    """Where one user e_ops key landed: component, component-dict key, optional list index."""
+    """Where one user e_ops key landed: component, component-dict key, optional list index.
+
+    ``count`` is the length of the user's own list when correlator factors follow it in the same component entry.
+    """
 
     component: int
     key: Any
     index: int | None = None
+    count: int | None = None
 
 
 @dataclass(frozen=True)
@@ -133,6 +137,7 @@ def split_e_ops(part: PartitionResult, e_ops: dict | None) -> tuple[list[dict], 
             values = list(value) if isinstance(value, list) else [value]
             plan[resolved] = LocalEop(
                 component=component, key=label, index=None if isinstance(value, list) else 0,
+                count=len(values) if isinstance(value, list) else None,
             )
         for key, side, op in factors:
             factor_index[(key, side)] = len(values)

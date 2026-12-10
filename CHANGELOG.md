@@ -441,6 +441,10 @@ This file records notable user-visible changes to quchip.
   Before, a later edge replaced an earlier one and a chain was read edge by
   edge. `set_crosstalk_matrix()` puts the new matrix where the first crosstalk
   transform was, so writing back the reported matrix keeps the transfer.
+- A list observable of a partitioned solve keeps its own length when a
+  correlator of the same device shares its component. Before,
+  `result.expect(q, index=2)` on a list of two returned the operand of the
+  correlator instead of raising `IndexError`.
 
 #### Development
 
