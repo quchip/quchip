@@ -104,6 +104,8 @@ class _EliminationChain:
     chip: Any
     eliminated_labels: tuple[str, ...]
     steps: tuple
+    # Backend selection of the call that ran the reduction, for the map of a chain with no step.
+    _selection: Any
 
     @property
     def validity(self) -> dict[str, Any]:
@@ -118,7 +120,6 @@ class _EliminationChain:
     @property
     def mapping(self) -> Any:
         """Compose the captured state/operator maps from the source into this chip."""
-        from quchip.chip.chip import result_algebra
         from quchip.chip.transformations.result import ReductionMap
         from quchip.utils.values import DeferredValue
         from functools import reduce
@@ -128,7 +129,7 @@ class _EliminationChain:
         maps = tuple(step.mapping for step in self.steps)
         if not maps:
             labels, dims = tuple(d.label for d in self.chip.devices), tuple(self.chip.dims)
-            return ReductionMap(labels, dims, labels, dims, result_algebra(self.chip),
+            return ReductionMap(labels, dims, labels, dims, self._selection,
                                 DeferredValue(lambda: jnp.eye(prod(dims))))
         return ReductionMap(maps[0].source_labels, maps[0].source_dims,
                             maps[-1].target_labels, maps[-1].target_dims, maps[0]._backend,
@@ -176,6 +177,7 @@ class SpectatorEliminationResult(_EliminationChain):
     steps: tuple
     notes: tuple[str, ...]
     omitted_shifts: dict[str, float | None] | None = field(default_factory=dict)
+    _selection: Any = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -228,6 +230,7 @@ class ActivePatchResult(_EliminationChain):
     steps: tuple
     notes: tuple[str, ...]
     omitted_shifts: dict[str, float | None] | None = field(default_factory=dict)
+    _selection: Any = field(default=None, repr=False, compare=False)
 
     def simulate(self, **kwargs: Any) -> Any:
         """Solve the patch sequence.
@@ -454,6 +457,8 @@ def eliminate_spectators(
     notes.extend(chain_notes)
     if working is chip:
         working = chip.clone()
+    from quchip.chip.chip import result_algebra
+
     return SpectatorEliminationResult(
         chip=working,
         kept_labels=tuple(d.label for d in chip.devices if d.label in kept),
@@ -461,6 +466,7 @@ def eliminate_spectators(
         steps=tuple(steps),
         notes=tuple(notes),
         omitted_shifts=omitted,
+        _selection=result_algebra(chip),
     )
 
 
@@ -562,6 +568,8 @@ def active_patch(
 
     if working is chip:
         working = chip.clone()
+    from quchip.chip.chip import result_algebra
+
     patch_sequence = sequence._copy_with_chip(working)
     return ActivePatchResult(
         chip=working,
@@ -571,4 +579,5 @@ def active_patch(
         steps=tuple(steps),
         notes=tuple(notes),
         omitted_shifts=omitted,
+        _selection=result_algebra(chip),
     )

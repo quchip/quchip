@@ -20,6 +20,7 @@ from quchip import (
     QuantumSequence,
     Resonator,
     eliminate,
+    eliminate_spectators,
 )
 from quchip.algebra import ArrayAlgebra, active_algebra, algebra_context
 from quchip.algebra.array import array_kernel
@@ -219,18 +220,25 @@ def test_results_keep_the_backend_selection_of_the_call_that_built_them() -> Non
     used_map, used_state = eliminate(chip, "r").mapping, chip.state({"q": 1})
     assert type(used_map.project_state(used_state)).__name__ == "Qobj"
     dressed, resolved_dressed = chip.dress(), chip.resolve().dress()
+    # A chain of eliminations with one step, and one with no step, whose map is the identity.
+    one = Chip([Resonator(freq=5.0, levels=2, label="a")], approximation=Exact())
+    chain, no_step, one_state = eliminate_spectators(chip, ["q"]), eliminate_spectators(one, ["a"]), one.bare_state(a=1)
+    assert chain.eliminated_labels == ("r",) and no_step.steps == ()
     try:
         set_default_backend("dynamiqs")
         kinds = [type(value).__name__ for value in (
             mapping.project_state(state), used_map.project_state(used_state),
-            dressed.eigenstates[0], resolved_dressed.eigenstates[0])]
+            dressed.eigenstates[0], resolved_dressed.eigenstates[0],
+            chain.mapping.project_state(state), no_step.mapping.lift_state(one_state))]
         selected = chip.dress()
         selected_map = eliminate(chip, "r").mapping
+        selected_no_step = eliminate_spectators(one, ["a"])
     finally:
         reset_default_backend()
-    assert kinds == ["Qobj"] * 4
+    assert kinds == ["Qobj"] * 6
     assert type(selected.eigenstates[0]).__name__ == "MaterializedQArray"
     assert type(selected_map.project_state(state)).__name__ == "MaterializedQArray"
+    assert type(selected_no_step.mapping.lift_state(one_state)).__name__ == "MaterializedQArray"
 
 
 @pytest.mark.unit
