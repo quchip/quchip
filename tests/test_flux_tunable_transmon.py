@@ -297,4 +297,3 @@ class TestGaussianEdge:
         t = jnp.linspace(0.0, 80.0, 100)
         w = env.value(t)
         assert w.shape == (100,)
-
