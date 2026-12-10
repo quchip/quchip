@@ -334,7 +334,7 @@ This file records notable user-visible changes to quchip.
 - The API reference shows what a user calls: the root names, the exports of
   the user packages, the types that they return, and the names that their
   docstrings link to. The modules and the helpers that only quchip reads have
-  no page, and `help()` still gives their docstrings.
+  no page, and `help()` still gives their docstrings. ([#262](https://github.com/quchip/quchip/pull/262))
 
 #### New features
 
