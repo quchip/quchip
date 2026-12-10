@@ -64,7 +64,8 @@ class SolveProblem:
     """Immutable simulation request handed from the chip pipeline to a backend.
 
     Backend selection is captured separately from ``options``, which reject a
-    ``"backend"`` key. ``e_ops_meta`` reconstructs flattened band expectations
+    ``"backend"`` key. ``e_ops`` holds expectation operators that are ready for
+    the backend, and ``e_ops_meta`` reconstructs flattened band expectations
     into public dict-keyed observables. ``initial_state`` is in solver
     coordinates and ``tlist`` in ns. ``run_args`` holds the keywords of a native
     trajectory call, apart from the integrator options. ``monitoring`` maps a

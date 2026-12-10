@@ -408,6 +408,8 @@ class Backend(OperatorAlgebra):
     ) -> SteadyStateSolverResult:
         r"""Solve one static Lindblad problem in the backend's native representation.
 
+        ``problem`` is a ``SteadyStateProblem``: the captured static model, its
+        observables and the stationary solver options.
         A matching ``prepared`` generator is reused, and ``None`` builds it.
         ``guess`` is a native stationary state of a related generator, such
         as the same model in a neighbouring frame. If this state is stationary here
@@ -417,11 +419,19 @@ class Backend(OperatorAlgebra):
         raise NotImplementedError(f"{type(self).__name__} must implement steadystate()")
 
     def linear_response(self, problem: Any) -> LinearResponseSolverResult:
-        r"""Solve one passive-linear input-output problem in the backend's native arrays."""
+        r"""Solve one passive-linear input-output problem in the backend's native arrays.
+
+        ``problem`` is a ``LinearResponseProblem``: the captured passive-linear
+        model, the selected ports, the probe frequencies and the incident amplitudes.
+        """
         raise NotImplementedError(f"{type(self).__name__} must implement linear_response()")
 
     def coherence_response(self, problem: Any) -> CoherenceResponseSolverResult:
-        """Solve a frequency response on adjacent excitation-sector coherences."""
+        """Solve a frequency response on adjacent excitation-sector coherences.
+
+        ``problem`` is a ``CoherenceResponseProblem``: the sector Hamiltonians,
+        the channels and the frozen-reference probe sources.
+        """
         raise NotImplementedError(f"{type(self).__name__} must implement coherence_response()")
 
     def sector_generator(self, sizes: Sequence[int], hamiltonian: Any, lowering: Sequence[Any],
@@ -434,7 +444,9 @@ class Backend(OperatorAlgebra):
         values. ``sizes`` holds the dimension of each sector ``N = 0..K``, and the
         states are ordered by ``N``. The Hamiltonian is in rad/ns, in the lab frame
         and relative to the vacuum energy, and the channel couplings, which lower
-        ``N`` by one or conserve it, are in ``1/sqrt(ns)``.
+        ``N`` by one or conserve it, are in ``1/sqrt(ns)``. All of them are SciPy
+        sparse matrices. The returned generator has ``stationary()``,
+        ``resolvent()`` and ``propagate()``.
         """
         from quchip.backend._sector_stationary import SectorGenerator
 
