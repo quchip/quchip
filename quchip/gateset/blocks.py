@@ -101,6 +101,7 @@ def computational_states(
     overlap = set(background) & set(qubits)
     if overlap:
         raise ValueError(f"Background levels repeat computational qubits {sorted(overlap)}.")
+    frequencies = {label: _frequency(chip, label) for label in (*background, *qubits)}
     columns = []
     energies = []
     product_space = problem.engine_result.excitation_space is None
@@ -110,7 +111,7 @@ def computational_states(
         if not conserving:
             # Without excitation conservation, the dressed state spans the whole product space.
             columns.append(xp.asarray(np.asarray(chip.state(mapping)).reshape(-1)))
-            energies.append(sum(_frequency(chip, label) * level for label, level in mapping.items()))
+            energies.append(sum(frequencies[label] * level for label, level in mapping.items()))
             continue
         state = chip.compact_state(mapping, dressed=True)
         if contains_tracer(state.values):
@@ -128,7 +129,7 @@ def computational_states(
         column = xp.zeros(levels.shape[0], dtype=complex)
         column = column.at[np.array(rows)].set(values) if hasattr(column, "at") else _scatter(column, rows, values)
         columns.append(column)
-        energies.append(sum(_frequency(chip, label) * level for label, level in mapping.items()))
+        energies.append(sum(frequencies[label] * level for label, level in mapping.items()))
     return xp.stack(columns, axis=1), xp.asarray(energies)
 
 
