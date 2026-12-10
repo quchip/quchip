@@ -184,4 +184,3 @@ class DelayHandle(_BaseEntryHandle):
         if field != "duration":
             raise ValueError("Delay entries only support varying 'duration'")
         return field
-
