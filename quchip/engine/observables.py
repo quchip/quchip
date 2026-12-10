@@ -32,10 +32,9 @@ the Hamiltonian during assembly.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal, Mapping
+from typing import TYPE_CHECKING, Any, Literal, Mapping
 
 from quchip.algebra import algebra_context
-from quchip.backend import Backend
 from quchip.chip.chip import Chip
 from quchip.declarative.expr import as_operator_expr, materialize_expr
 from quchip.devices.base import BaseDevice
@@ -45,6 +44,9 @@ from quchip.engine.reference import has_filter
 from quchip.observables import OutputField, is_output_field
 from quchip.utils.labeling import resolve_label
 from quchip.engine.bands import local_mode_bands
+
+if TYPE_CHECKING:
+    from quchip.backend import Backend
 
 EOpKey = str | tuple[str, str]
 BandWeight = int | tuple[int, int]
