@@ -1,13 +1,12 @@
-"""Retarget registry for control lines stranded by ``eliminate()``.
+"""Retarget rules for control lines stranded by ``eliminate()``.
 
 A control line's target has no image in the reduced model when its device was
-eliminated or its coupling touched the eliminated mode. Without this registry,
-the user must unwire such a line. A per-(drive type, target type, result kind)
-registry lets a converter replace the line with equivalent lines wired to the
-reduced chip. For example, a :class:`~quchip.control.drive.FluxDrive` on an
-eliminated coupler becomes a :class:`~quchip.control.drive.ParametricDrive`
-that pumps each emitted edge. A target with no rule raises an error before
-the reduction starts, which says to unwire the line or keep the target.
+eliminated or its coupling touched the eliminated mode. A converter replaces
+such a line with equivalent lines wired to the reduced chip: a
+:class:`~quchip.control.drive.FluxDrive` on an eliminated coupler becomes a
+:class:`~quchip.control.drive.ParametricDrive` that pumps each emitted edge.
+A target with no rule raises an error before the reduction starts, which says
+to unwire the line or keep the target.
 """
 
 from __future__ import annotations
@@ -67,32 +66,6 @@ class RetargetResult:
     note: str = ""
 
 
-_RETARGET_RULES: dict[tuple[type, type, str], Any] = {}
-
-
-def _register_retarget_rule(drive_type: type, target_type: type, result_kind: str, rule: Any) -> None:
-    """Register a converter for ``(drive type, eliminated-target type, result kind)``.
-
-    Lookup (:func:`lookup_retarget_rule`) walks both types' MROs, so a rule
-    registered for a base type also covers its subclasses. ``result_kind``
-    matches exactly. ``target_type`` is a device type (the eliminated mode
-    itself) for ``"edge"`` and ``"leaf-fold"``, or the coupling type for a pump
-    on an eliminated coupling. The rule is called as
-    ``rule(line, ctx: RetargetContext) -> RetargetResult``.
-    """
-    _RETARGET_RULES[(drive_type, target_type, result_kind)] = rule
-
-
-def lookup_retarget_rule(drive_type: type, target_type: type, result_kind: str) -> Any | None:
-    """MRO-aware registry lookup: the most specific ``(drive, target)`` pair wins."""
-    for dt in drive_type.__mro__:
-        for tt in target_type.__mro__:
-            rule = _RETARGET_RULES.get((dt, tt, result_kind))
-            if rule is not None:
-                return rule
-    return None
-
-
 def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     """FluxDrive on an eliminated coupler → one baseband ParametricDrive per emitted edge.
 
@@ -130,4 +103,8 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     return RetargetResult(lines=tuple(lines), transforms=tuple(copies + gains), note=note)
 
 
-_register_retarget_rule(FluxDrive, BaseDevice, "edge", _flux_edge_pump_rule)
+def retarget_rule(line: Any, target: Any, result_kind: str) -> Any | None:
+    """Return the converter of *line* on the eliminated *target*, as ``rule(line, ctx) -> RetargetResult``, or None."""
+    if isinstance(line, FluxDrive) and isinstance(target, BaseDevice) and result_kind == "edge":
+        return _flux_edge_pump_rule
+    return None

@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Callable
 
 from quchip.chip.effective import replace_effective_terms
-from quchip.transformations.retarget import RetargetContext, lookup_retarget_rule
+from quchip.transformations.retarget import RetargetContext, retarget_rule
 from quchip.control.equipment import ControlEquipment
 
 
@@ -43,7 +43,7 @@ def plan_stranded_lines(
         if stranded is None:
             survivor_lines.append(line)
             continue
-        rule = lookup_retarget_rule(type(line), type(stranded.rule_target), result_kind)
+        rule = retarget_rule(line, stranded.rule_target, result_kind)
         if rule is None:
             raise ValueError(stranded.missing_rule_message)
         retarget_plan.append((line, rule))

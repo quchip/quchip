@@ -17,7 +17,6 @@ from quchip.analysis.sw import bare_hamiltonian, degeneracy_error, interaction_g
 from quchip.transformations.coordinate_change import (
     embed_on_labels, isolated_hamiltonian, labeled_eigenvectors, product_energies, retain_coordinate_change,
 )
-from quchip.transformations.dispatch import EliminationTarget, _register_elimination_target
 from quchip.transformations.plumbing import StrandedLine, plan_stranded_lines, reattach_equipment
 from quchip.transformations.result import EliminationResult
 from quchip.utils.labeling import LabelKeyedDict, resolve_label
@@ -126,10 +125,3 @@ def reduce_coupling(chip: "Chip", target: Any, method: str) -> EliminationResult
                        mode_label=coupling_label, result_kind=result_kind, edges={}, notes=notes)
     return EliminationResult(chip=final, effective_params=effective_params, validity=validity,
                              notes=notes, mapping=mapping)
-
-
-_register_elimination_target(EliminationTarget(
-    kind="coupling",
-    claims=lambda chip, target: resolve_label(target) in chip.coupling_map,
-    reduce=reduce_coupling,
-))
