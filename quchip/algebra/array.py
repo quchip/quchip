@@ -392,7 +392,7 @@ class ArrayAlgebra(OperatorAlgebra):
             op = op.toarray()
         return concrete_array_module(op).asarray(op)
 
-    def overlap(self, a: State, b: State) -> Any:
+    def _overlap(self, a: State, b: State) -> Any:
         left, right = self.to_array(a), self.to_array(b)
         value = (left.conj().reshape(-1) * right.reshape(-1)).sum()
         return value if contains_tracer(value) else complex(value)
@@ -415,7 +415,7 @@ class ArrayAlgebra(OperatorAlgebra):
     def is_native_state(self, state: Any) -> bool:
         return isinstance(state, ArrayOperator)
 
-    def trace(self, op: Operator) -> Any:
+    def _trace(self, op: Operator) -> Any:
         data = self.coerce_operator(op).data
         if sparse.issparse(data):
             return complex(data.trace())
@@ -587,7 +587,7 @@ class ArrayAlgebra(OperatorAlgebra):
     def expect(self, op: Operator, state: State) -> Any:
         operator, native = self.coerce_operator(op), self.coerce_operator(state)
         applied = _matmul(operator, native)
-        return self.overlap(native, applied) if native.shape[1] == 1 else self.trace(applied)
+        return self._overlap(native, applied) if native.shape[1] == 1 else self._trace(applied)
 
     def ptrace(self, state: State, keep: int | list[int], dims: list[int]) -> State:
         """Reduce a composite state onto subsystem(s) *keep* with a partial trace.

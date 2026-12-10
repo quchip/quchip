@@ -122,66 +122,6 @@ def test_propagator_passes_the_arrays_of_a_method_to_dynamiqs(backend: DynamiqsB
         sequence.propagator(options={"method": dynamiqs.method.LowRank(2, key=jax.random.PRNGKey(0))})
 
 
-@pytest.mark.validation
-def test_batched_sesolve_handles_heterogeneous_problems_sequentially(backend: DynamiqsBackend) -> None:
-    """The inherited dict-form batched API solves each heterogeneous problem independently."""
-    # The engine's native vmap path lives in solve_batch (typed SolveBatch, structurally
-    # homogeneous by construction); batched_sesolve is the protocol's sequential default.
-    H0 = backend.from_array(np.zeros((2, 2), dtype=complex))
-    H1 = backend.from_array(np.array([[0.0, 1.0], [1.0, 0.0]], dtype=complex))
-    problems = [
-        {"H": H0, "psi0": backend.basis(2, 0), "tlist": jnp.linspace(0.0, 1.0, 5), "e_ops": [backend.number(2)]},
-        {"H": H1, "psi0": backend.basis(2, 1), "tlist": jnp.linspace(0.0, 2.0, 5), "e_ops": [backend.identity(2)]},
-    ]
-
-    batched = backend.batched_sesolve(problems, progress=False)
-    separate = [backend.sesolve(**problem) for problem in problems]
-
-    assert len(batched) == len(separate) == 2
-    for batch_result, single_result in zip(batched, separate):
-        npt.assert_allclose(
-            np.asarray(backend.to_array(batch_result.final_state)),
-            np.asarray(backend.to_array(single_result.final_state)),
-            atol=1e-12,
-        )
-        npt.assert_allclose(np.asarray(batch_result.expect[0]), np.asarray(single_result.expect[0]), atol=1e-12)
-
-
-@pytest.mark.validation
-def test_batched_mesolve_matches_separate_solves(backend: DynamiqsBackend) -> None:
-    """The inherited dict-form batched mesolve matches independent solves."""
-    H = backend.from_array(np.zeros((2, 2), dtype=complex))
-    tlist = jnp.linspace(0.0, 1.0, 4)
-    problems = [
-        {
-            "H": H,
-            "rho0": backend.state_to_dm(backend.basis(2, 0)),
-            "tlist": tlist,
-            "c_ops": [np.sqrt(0.1) * backend.destroy(2)],
-            "e_ops": [backend.number(2)],
-        },
-        {
-            "H": H,
-            "rho0": backend.state_to_dm(backend.basis(2, 1)),
-            "tlist": tlist,
-            "c_ops": [np.sqrt(0.1) * backend.destroy(2)],
-            "e_ops": [backend.number(2)],
-        },
-    ]
-
-    batched = backend.batched_mesolve(problems, progress=False)
-    separate = [backend.mesolve(**problem) for problem in problems]
-
-    assert len(batched) == len(separate) == 2
-    for batch_result, single_result in zip(batched, separate):
-        npt.assert_allclose(
-            np.asarray(backend.to_array(batch_result.final_state)),
-            np.asarray(backend.to_array(single_result.final_state)),
-            atol=1e-12,
-        )
-        npt.assert_allclose(np.asarray(batch_result.expect[0]), np.asarray(single_result.expect[0]), atol=1e-12)
-
-
 # ---------------------------------------------------------------------------
 # Cached jitted ``solve_problem`` (the dynamiqs single-solve artifact cache):
 # parity vs the un-jitted protocol-default path, grad/vmap traceability, and

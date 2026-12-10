@@ -36,7 +36,7 @@ from qutip.solver.sesolve import SESolver
 from scipy import sparse
 
 from quchip.utils.memory import dense_bytes, fits_memory, require_memory, sparse_lu_bytes
-from quchip.backend._response import coherence_response, linear_response, stationary_condition_number
+from quchip.backend._response import stationary_condition_number
 from quchip.utils.values import DeferredValue
 from quchip.algebra.dims import (
     default_solver_steps,
@@ -48,8 +48,6 @@ from quchip.backend.containers import (
     DeferredBatch,
     PreparedHamiltonian,
     PreparedStationary,
-    LinearResponseSolverResult,
-    CoherenceResponseSolverResult,
     SolverResult,
     SteadyStateSolverResult,
 )
@@ -907,12 +905,6 @@ class QuTiPBackend(Backend):
             return np.asarray(op.to_jax(), dtype=complex)
         return np.asarray(op, dtype=complex)
 
-    def overlap(self, a: State, b: State) -> complex:
-        value = a.dag() @ b
-        if isinstance(value, Qobj):
-            return complex(value.full()[0, 0])
-        return complex(value)
-
     def norm(self, state_or_op: State | Operator) -> float:
         r"""Return the native QuTiP norm.
 
@@ -920,9 +912,6 @@ class QuTiPBackend(Backend):
         or bra, and the trace norm for a matrix.
         """
         return float(state_or_op.norm())
-
-    def trace(self, op: Operator) -> complex:
-        return complex(op.tr())
 
     # ------------------------------------------------------------------
     # Operator / state factories — defer to QuTiP's own constructors
@@ -1474,12 +1463,6 @@ class QuTiPBackend(Backend):
         liouvillian = self._scipy_liouvillian(self._stationary_liouvillian(engine_result)).toarray()
         return float(stationary_condition_number(liouvillian, math.prod(engine_result.dims), xp=np))
 
-    def linear_response(self, problem: Any) -> LinearResponseSolverResult:
-        return linear_response(problem, xp=np)
-
-    def coherence_response(self, problem: Any) -> CoherenceResponseSolverResult:
-        return coherence_response(problem, xp=np)
-
     def stationary_resolvent(
         self,
         engine_result: Any,
@@ -1592,42 +1575,6 @@ class QuTiPBackend(Backend):
             point_bytes=max(self._point_bytes(problem) for problem in problems),
             progress=progress,
             desc="Sweep (independent)",
-        )
-
-    def batched_sesolve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        return self._batched_solve(problems, solver_fn="sesolve", n_jobs=n_jobs, progress=progress)
-
-    def batched_mesolve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        return self._batched_solve(problems, solver_fn="mesolve", n_jobs=n_jobs, progress=progress)
-
-    def _batched_solve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        solver_fn: str,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        """Dispatch each problem dict through :meth:`sesolve` / :meth:`mesolve` in parallel."""
-        solve = getattr(self, solver_fn)
-        return self._parallel_map(
-            task=lambda problem: solve(**problem),
-            items=problems,
-            max_workers=None if n_jobs in (-1, None) else n_jobs,
-            progress=progress,
-            desc=f"Sweep ({solver_fn})",
         )
 
     # ------------------------------------------------------------------
