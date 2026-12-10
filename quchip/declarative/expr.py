@@ -683,13 +683,7 @@ def _resolve_callable_arguments(
 
 
 def walk_expr(expr: PhysicsExpr) -> Iterator[PhysicsExpr]:
-    """Yield an expression tree in preorder.
-
-    Parameters
-    ----------
-    expr : PhysicsExpr
-        Root of the tree.
-    """
+    """Yield an expression tree in preorder."""
     yield expr
     for arg in expr.args:
         if isinstance(arg, PhysicsExpr):
@@ -767,15 +761,7 @@ def scalar_signal_program(expr: PhysicsExpr) -> Any:
 
 
 def bound_values(expr: PhysicsExpr, bindings: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Return the parameter values bound in an expression tree, updated with ``bindings``.
-
-    Parameters
-    ----------
-    expr : PhysicsExpr
-        Expression to read.
-    bindings : mapping or None, default=None
-        Values that replace or extend the bound ones, by parameter path.
-    """
+    """Return the parameter values bound in an expression tree, updated with ``bindings``."""
     values: dict[str, Any] = {}
     for node in walk_expr(expr):
         values.update(node._bindings)
@@ -831,11 +817,6 @@ def authored_entry_support(expr: Any) -> np.ndarray | None:
     """Return a bound on the nonzero entries of the operator algebra as defined, or ``None``.
 
     Scalar coefficients do not change the bound, so it also holds for traced values.
-
-    Parameters
-    ----------
-    expr : expression or array_like
-        Operator expression or matrix.
     """
     import jax
 
@@ -1041,14 +1022,8 @@ def materialize_dense(
     Numbers give a NumPy array, so a constant operator compiles no JAX program.
     Traced values give a JAX array. A scalar expression gives its scalar.
 
-    Parameters
-    ----------
-    expr : PhysicsExpr or Any
-        Expression to convert. Any other value passes through.
-    bindings : mapping or None, optional
-        Values for unresolved parameter paths.
-    local_bases : mapping or None, optional
-        Resolved local basis of each device label, for the level operators.
+    ``bindings`` gives values for unresolved parameter paths, and ``local_bases``
+    the resolved local basis of each device label, for the level operators.
     """
     value = materialize_expr(expr, _DENSE_ALGEBRA, bindings=bindings, local_bases=local_bases)
     return value.to_array() if isinstance(value, ArrayOperator) else value

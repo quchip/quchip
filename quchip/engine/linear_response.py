@@ -31,10 +31,7 @@ _POLE_RESOLUTION = 100.0
 
 
 class UnsupportedLinearModel(Exception):
-    """Signal that a valid chip requires the general stationary solver.
-
-    The message, when there is one, says which part of the model the route does not support.
-    """
+    """Signal that a valid chip requires the general stationary solver."""
 
 
 def is_linear_mode(device: Any, backend: Any) -> bool:
@@ -169,18 +166,11 @@ def response_drift(problem: LinearResponseProblem) -> Any:
 class ResponsePoles:
     """Eigensystem of a weak-probe drift, with the poles in increasing frequency.
 
-    Attributes
-    ----------
-    values : array_like
-        Eigenvalues ``λ_p`` of the drift in rad/ns. They stay differentiable on
-        a fixed structure away from degenerate poles.
-    vectors : array_like
-        Right eigenvectors as columns, with the derivative stopped, for
-        discrete choices and checks.
-    inverse : array_like
-        Inverse of ``vectors``. Its rows are the left eigenvectors.
-    drift : array_like
-        The drift ``A`` in rad/ns.
+    ``values`` holds the eigenvalues ``λ_p`` of the drift ``drift`` (``A``), both in
+    rad/ns. They stay differentiable on a fixed structure away from degenerate
+    poles. ``vectors`` holds the right eigenvectors as columns, with the derivative
+    stopped, for discrete choices and checks. The rows of ``inverse``, the inverse
+    of ``vectors``, are the left eigenvectors.
     """
 
     values: Any
@@ -346,12 +336,7 @@ class _SectorResponseModel:
 def reference_transfers(references: list[Any], frequencies: Any) -> tuple[Any, Any]:
     """Return the inbound and outbound continuous-wave transfer columns of ``references``.
 
-    Parameters
-    ----------
-    references : list
-        Reference planes with their inbound and outbound signal runs.
-    frequencies : array_like
-        Probe frequencies in GHz.
+    ``frequencies`` are probe frequencies in GHz.
     """
     xp = concrete_array_module(frequencies, tuple(element.tracked_values for reference in references
                                                   for element in (*reference.inbound, *reference.outbound)))
@@ -367,18 +352,7 @@ def reference_transfers(references: list[Any], frequencies: Any) -> tuple[Any, A
 
 
 def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorResponseModel:
-    """Assemble every channel on its local support and require a conserving vacuum-input model.
-
-    A chip without a port network keeps only its device channels, and then
-    ``plane_labels`` must be empty.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip to read.
-    plane_labels : tuple[str, ...]
-        Labels of the exposed reference planes.
-    """
+    """Assemble every channel on its local support and require a conserving vacuum-input model."""
     from quchip.declarative.excitation import authored_excitation_changes
     from quchip.engine.excitation import lowers_by_one
 

@@ -1,26 +1,8 @@
-"""Signal-chain transforms for control equipment.
+"""Signal-chain transforms: :class:`Delay`, :class:`Gain` and :class:`Crosstalk`.
 
-Transforms operate on complete analytic signals keyed by
-``(line_label, source_index)`` and are owned by
-:class:`~quchip.control.equipment.ControlEquipment` (not by individual
-drives). The equipment applies them after scheduling and before each
-destination drive maps physical I/Q quadratures into the Hamiltonian.
-
-Available transforms
---------------------
-- :class:`Delay`: per-line time shift.
-- :class:`Gain`: per-line complex scaling (IQ imbalance, attenuation).
-- :class:`Crosstalk`: linear leakage from a source line onto a victim line,
-  parameterized by amplitude ``beta``, angle ``theta``, and relative ``delay``.
-  It is the standard single-parameter model, used by Sheldon et al., PRA 93,
-  060302 (2016) for two-qubit gate calibration. Sarovar et al., Quantum 4, 321
-  (2020) used it for crosstalk characterization.
-
-Examples
---------
->>> from quchip import ChargeDrive, Crosstalk, Delay, Gain
->>> # Crosstalk between two already-constructed drives:
->>> # xt = Crosstalk(source=drive_a, victim=drive_b, beta=0.02, theta=0.1)
+:class:`~quchip.control.equipment.ControlEquipment` owns the transforms, not the
+drives. It applies them to the complete analytic signals after scheduling, and
+before each destination drive maps its I/Q quadratures into the Hamiltonian.
 """
 
 from __future__ import annotations

@@ -24,29 +24,12 @@ def build_local_subsystem(chip: Chip, labels: tuple[str, ...]) -> Chip:
     are all in ``labels`` is kept with its field subgraph, via
     :meth:`~quchip.chip.port_network.PortNetwork.restrict`.
 
-    Parameters
-    ----------
-    chip : Chip
-    labels : tuple[str, ...]
-        Labels to keep.
-
-    Returns
-    -------
-    Chip
-        Reduced chip that holds only the kept devices, their mutual
-        couplings, and their ports.
-
-    Raises
-    ------
-    ValueError
-        A label is not a device of ``chip``.
-    NotImplementedError
-        The chip has effective terms, or the network cannot be cut at the
-        subsystem without changing its interactions. This happens when a port
-        targets kept and discarded devices, or when a kept port's field
-        subgraph or boundary scattering reaches a discarded port. Matrix-form
-        boundary scattering raises unless the subsystem keeps all or none of
-        its planes.
+    A chip with effective terms raises ``NotImplementedError``, and so does a
+    network that cannot be cut at the subsystem without changing its
+    interactions: a port that targets kept and discarded devices, or a kept
+    port whose field subgraph or boundary scattering reaches a discarded port.
+    Matrix-form boundary scattering raises unless the subsystem keeps all or
+    none of its planes.
     """
     keep = set(labels)
     unknown = keep - chip.device_map.keys()
@@ -97,32 +80,6 @@ def device_labels_for_local_eval(chip: Chip, label: Any) -> tuple[str, ...]:
     entries are normalized through
     :func:`~quchip.utils.labeling.resolve_label`. The returned tuple is sorted
     for determinism.
-
-    Parameters
-    ----------
-    chip : Chip
-    label : Any
-        A single device/label or a tuple of devices/labels.
-
-    Returns
-    -------
-    tuple[str, ...]
-        Sorted device labels: the seed(s) and every directly coupled neighbor.
-
-    Examples
-    --------
-    A q0 - q1 - q2 chain keeps the seed and its direct neighbors:
-
-    >>> from quchip import Chip, DuffingTransmon, Capacitive
-    >>> from quchip.inverse_design.subsystems import device_labels_for_local_eval
-    >>> qs = [DuffingTransmon(freq=5.0 + 0.1 * i, anharmonicity=-0.3, levels=3,
-    ...                       label=f"q{i}") for i in range(3)]
-    >>> chip = Chip(devices=qs, couplings=[Capacitive(qs[0], qs[1], g=0.005),
-    ...                                    Capacitive(qs[1], qs[2], g=0.005)])
-    >>> device_labels_for_local_eval(chip, "q0")
-    ('q0', 'q1')
-    >>> device_labels_for_local_eval(chip, ("q0", "q1"))
-    ('q0', 'q1', 'q2')
     """
     seeds = {resolve_label(part) for part in label} if isinstance(label, tuple) else {resolve_label(label)}
     labels = set(seeds)

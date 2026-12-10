@@ -1,22 +1,4 @@
-"""Backend selection and concrete backend implementations.
-
-quchip ships two backends:
-
-* :class:`QuTiPBackend`: CPU, ``qutip.Qobj`` operators, process-parallel sweeps
-  with loky. Default backend, from the ``dynamics`` extra
-  (``pip install "quchip[dynamics]"``).
-* :class:`DynamiqsBackend`: JAX/dynamiqs, fully differentiable, native ``vmap``
-  batched solves. Optional extra (``pip install "quchip[dynamiqs]"``).
-
-The public entry points are :func:`get_default_backend` /
-:func:`set_default_backend` / :func:`reset_default_backend`.
-
-Example
--------
->>> from quchip.backend import get_default_backend, set_default_backend
->>> backend = get_default_backend()  # QuTiPBackend by default
->>> set_default_backend("dynamiqs")   # doctest: +SKIP
-"""
+"""Backend selection and concrete backend implementations."""
 # Engine internals scope a backend to a single assembly pass with
 # `quchip.algebra.algebra_context`.
 
@@ -93,13 +75,7 @@ _class_instances: dict[type, Backend] = {}
 
 
 def coerce_backend(backend: str | Backend) -> Backend:
-    """Resolve a backend name to its shared per-class instance, or pass an instance through.
-
-    Parameters
-    ----------
-    backend : {"qutip", "dynamiqs"} or Backend
-        Backend name or instance.
-    """
+    """Resolve a backend name to its shared per-class instance, or pass an instance through."""
     if isinstance(backend, str):
         cls = _resolve_backend_class(backend)
         instance = _class_instances.get(cls)

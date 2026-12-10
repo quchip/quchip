@@ -12,23 +12,25 @@ import inspect
 import json
 import re
 from collections.abc import Iterator
-from importlib.util import find_spec
 from typing import Any
 
 from sphinx.ext.napoleon import Config
 from sphinx.ext.napoleon.docstring import NumpyDocstring
 
 
-# Package exports are authoritative. The root lists the names of an extra only
-# when its library is installed, so the adapters are read from their own
-# packages. These additional types are returned by public workflows without
-# being re-exported at the package root.
+# The API reference shows what a user calls, and this check reads the same
+# names. They are the exports of the root and of the user packages, the types
+# that public calls return without a re-export, and the quchip base classes of
+# all of these. The adapters of an extra are read from their own packages,
+# since the root lists them only when their library is installed. docs/conf.py
+# builds the reference from reference_names(), so a module that only quchip
+# reads has no page there.
 PUBLIC_MODULES = (
-    "quchip", "quchip.algebra", "quchip.analysis", "quchip.approximations", "quchip.backend",
+    "quchip", "quchip.analysis", "quchip.approximations",
     "quchip.chip", "quchip.control", "quchip.declarative", "quchip.devices",
-    "quchip.engine", "quchip.gateset", "quchip.inverse_design",
+    "quchip.gateset", "quchip.inverse_design",
     "quchip.interop", "quchip.interop.qutip_qip", "quchip.interop.scqubits",
-    "quchip.results", "quchip.transformations", "quchip.utils", "quchip.viz",
+    "quchip.results", "quchip.transformations", "quchip.viz",
 )
 RETURNED_TYPES = (
     "quchip.sweep.SpectrumSweepResult",
@@ -37,7 +39,6 @@ RETURNED_TYPES = (
     "quchip.control.batch.PulseHandle",
     "quchip.control.batch.DelayHandle",
     "quchip.control.field.CoherentInput",
-    "quchip.analysis.chip_analysis.ChipAnalysis",
     "quchip.engine.excitation.ExcitationStructure",
     "quchip.engine.excitation.ExcitationTerm",
     "quchip.engine.routes.SolveRoute",
@@ -48,7 +49,64 @@ RETURNED_TYPES = (
     "quchip.observables.OutputField",
     "quchip.backend.containers.LinearResponseSolverResult",
     "quchip.backend.containers.PreparedStationary",
+    "quchip.algebra.array.ArrayOperator",
 )
+# Names that the reference shows because the docstring of a shown name links
+# to them. This check does not read their parameters: each is documented for
+# quchip's own use, and the methods of ChipAnalysis leave the parameters to the
+# methods of Chip that call them.
+LINKED_NAMES = (
+    "quchip.analysis.chip_analysis.ChipAnalysis",
+    "quchip.algebra.array.ArrayAlgebra",
+    "quchip.algebra.containers.EigensystemData",
+    "quchip.algebra.protocol.OperatorAlgebra",
+    "quchip.analysis.chip_analysis.kerr_entry",
+    "quchip.backend.containers.CoherenceResponseSolverResult",
+    "quchip.backend.containers.EagerBatch",
+    "quchip.backend.containers.SolverResult",
+    "quchip.backend.protocol.Backend",
+    "quchip.chip.effective.OperatorProjection",
+    "quchip.control.batch.axis_metadata",
+    "quchip.control.field.ControlEndpoint",
+    "quchip.control.ops.CoherentOp",
+    "quchip.control.ops.DriveOp",
+    "quchip.declarative.dissipation.CollapseContribution",
+    "quchip.declarative.expr.ParameterNamespace",
+    "quchip.declarative.parameters.constructor_field",
+    "quchip.declarative.parameters.parameter_fields",
+    "quchip.declarative.signals.SignalNode",
+    "quchip.declarative.signals.SignalProgram",
+    "quchip.dynamics.observables.build_observable_traces",
+    "quchip.dynamics.problems.CoherenceResponseProblem",
+    "quchip.dynamics.problems.SolveBatch",
+    "quchip.dynamics.problems.SolveProblem",
+    "quchip.dynamics.states.LabelTargets",
+    "quchip.engine.basis.BasisRecord",
+    "quchip.engine.dressing.assign_rowwise_greedy",
+    "quchip.engine.dressing.gauge_phases",
+    "quchip.engine.dressing.label_eigensystem",
+    "quchip.engine.dressing.materialize_dressed_result",
+    "quchip.engine.frames.FramePlan",
+    "quchip.engine.frames.resolve_frame",
+    "quchip.engine.ir.EngineResult",
+    "quchip.engine.ir.ResolvedSLH",
+    "quchip.engine.pulse_space.PulseSpace",
+    "quchip.engine.routes.Workflow",
+    "quchip.engine.sectors.SectorModel",
+    "quchip.gateset.blocks.ComputationalBlock",
+    "quchip.gateset.calibration.error_generator",
+    "quchip.gateset.native.ResolvedKnob",
+    "quchip.results.receiver.validate_samples",
+    "quchip.transformations.active_patch.active_labels",
+    "quchip.transformations.eliminate_device.reduce_device",
+    "quchip.utils.labeling.LabelKeyedDict",
+    "quchip.utils.labeling.bare_label_from_mapping",
+    "quchip.utils.labeling.resolve_label",
+    "quchip.utils.jax_utils.maybe_concrete_scalar",
+)
+# Modules that the reference shows in full: the constants of the root, and the
+# processor of qutip-qip, which the docs build reads through a mocked import.
+REFERENCE_EXTRA_MODULES = ("quchip.utils.constants", "quchip.interop.qutip_qip.processor")
 
 
 def documented_fields(doc: str) -> tuple[set[str], set[str]]:
@@ -74,15 +132,39 @@ def public_objects() -> Iterator[tuple[str, Any]]:
             if id(obj) not in seen:
                 seen.add(id(obj))
                 yield f"{module_name}.{name}", obj
-    extra_types = list(RETURNED_TYPES)
-    if find_spec("dynamiqs") is not None:
-        extra_types.append("quchip.backend.dynamiqs.DynamiqsBackend")
-    for path in extra_types:
+    for path in RETURNED_TYPES:
         module_name, name = path.rsplit(".", 1)
         obj = getattr(importlib.import_module(module_name), name)
         if id(obj) not in seen:
             seen.add(id(obj))
             yield path, obj
+
+
+def reference_names() -> dict[str, set[str]]:
+    """Return the names that the reference shows, by the module that defines each.
+
+    These are the checked objects, the linked types, and the public quchip base
+    classes of both, whose pages hold the methods that a subclass inherits.
+    """
+    linked = [getattr(importlib.import_module(path.rsplit(".", 1)[0]), path.rsplit(".", 1)[1]) for path in LINKED_NAMES]
+    names: dict[str, set[str]] = {}
+    for obj in [obj for _, obj in public_objects()] + linked:
+        if inspect.ismodule(obj):
+            names.setdefault(obj.__name__, set())
+            continue
+        if not (inspect.isclass(obj) or inspect.isfunction(obj)) or not obj.__module__.startswith("quchip"):
+            continue
+        for item in getattr(obj, "__mro__", (obj,)):
+            path = f"{item.__module__}.{item.__qualname__}"
+            if path.startswith("quchip") and not any(part.startswith("_") for part in path.split(".")):
+                names.setdefault(item.__module__, set()).add(item.__qualname__)
+    return names
+
+
+def reference_modules(names: dict[str, set[str]]) -> set[str]:
+    """Return the modules that the reference shows, with the packages that contain them."""
+    modules = set(names) | set(REFERENCE_EXTRA_MODULES)
+    return {".".join(part[:end]) for part in (m.split(".") for m in modules) for end in range(1, len(part) + 1)}
 
 
 def check_callable(name: str, obj: Any) -> dict[str, Any] | None:

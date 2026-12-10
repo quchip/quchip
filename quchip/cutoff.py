@@ -87,10 +87,7 @@ class ExcitationCutoff:
 def require_space(value: Any) -> ExcitationCutoff | None:
     """Validate a public space policy.
 
-    Parameters
-    ----------
-    value : ExcitationCutoff or None
-        Policy to validate. ``None`` keeps the full product space.
+    ``None`` keeps the full product space.
     """
     if value is not None and not isinstance(value, ExcitationCutoff):
         raise TypeError(f"space must be an ExcitationCutoff or None, got {type(value).__name__}.")
@@ -98,13 +95,7 @@ def require_space(value: Any) -> ExcitationCutoff | None:
 
 
 def active_cutoff(chip: Any) -> ExcitationCutoff | None:
-    """Return the chip's cutoff when it removes product labels, else ``None``.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose policy and retained local dimensions are read.
-    """
+    """Return the chip's cutoff when it removes product labels, else ``None``."""
     policy = chip.space
     if policy is None or not policy.binds(chip.dims):
         return None

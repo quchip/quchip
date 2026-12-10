@@ -845,6 +845,22 @@ def _warmup_noop(_idx: Any = None) -> None:
 class QuTiPBackend(Backend):
     """Concrete backend that uses QuTiP. ``Operator`` = ``State`` = ``qutip.Qobj``.
 
+    Notes
+    -----
+    Methods without their own docstring inherit the docstrings of
+    :class:`~quchip.backend.protocol.Backend`. On QuTiP they differ as follows:
+
+    - :meth:`stationary_bytes` estimates the sparse LU factors of the stationary
+      generator, which it builds again. The estimate is low, as
+      :func:`~quchip.utils.memory.sparse_lu_bytes` says.
+    - :meth:`prepare_batch` returns a deferred batch, and :meth:`solve_batch` and
+      :meth:`parallel_solve_problems` build the ``QobjEvo`` of each element and
+      solve it in loky workers. Each element samples only its slow, carrier-free
+      envelope, as :meth:`prepare_hamiltonian` does. ``max_workers=None`` takes
+      the CPU count that loky reports, which honors ``LOKY_MAX_CPU_COUNT``, or
+      fewer when the available memory cannot hold them. ``1`` solves in this
+      process.
+
     Example
     -------
     >>> from quchip.backend.qutip import QuTiPBackend
@@ -900,15 +916,8 @@ class QuTiPBackend(Backend):
     def norm(self, state_or_op: State | Operator) -> float:
         r"""Return the native QuTiP norm.
 
-        Parameters
-        ----------
-        state_or_op : qutip.Qobj
-            Ket or bra for the Euclidean norm, or matrix for the trace norm.
-
-        Returns
-        -------
-        float
-            ``Qobj.norm()`` with its default norm selection.
+        ``Qobj.norm()`` keeps its default selection: the Euclidean norm for a ket
+        or bra, and the trace norm for a matrix.
         """
         return float(state_or_op.norm())
 
@@ -1123,23 +1132,13 @@ class QuTiPBackend(Backend):
     ) -> dict[str, Any]:
         r"""Resolve QuTiP integration options without changing the input mapping.
 
-        Parameters
-        ----------
-        options : dict
-            Native QuTiP settings, e.g. ``method``, ``atol``, ``rtol``, ``nsteps`` (step
-            ceiling), and ``max_step`` (ns). Unspecified step controls use engine hints, and
-            explicit settings take priority. For method-specific keys, see
-            `QuTiP solver options <https://qutip.readthedocs.io/en/stable/apidoc/solver.html>`_.
-            Select the saved-state storage via the simulation's ``states`` argument.
-        metadata : dict
-            Hints for building the native operators, including ordinary-GHz spectral/carrier bounds.
-        tlist : array_like
-            Save-time grid in ns, used to estimate integration budgets.
-
-        Returns
-        -------
-        dict
-            Copied options, with the missing integration defaults filled.
+        ``options`` holds native QuTiP settings, such as ``method``, ``atol``,
+        ``rtol``, ``nsteps`` (step ceiling) and ``max_step`` (ns). Unspecified step
+        controls use engine hints, and explicit settings take priority. For
+        method-specific keys, see
+        `QuTiP solver options <https://qutip.readthedocs.io/en/stable/apidoc/solver.html>`_.
+        The simulation's ``states`` argument selects the saved-state storage. The
+        bounds of ``metadata`` are in ordinary GHz and ``tlist`` is in ns.
         """
         resolved = dict(options)
         if "nsteps" not in resolved:
@@ -1405,25 +1404,9 @@ class QuTiPBackend(Backend):
     ) -> SteadyStateSolverResult:
         r"""Solve a static Lindblad generator with :func:`qutip.steadystate`.
 
-        Parameters
-        ----------
-        problem : SteadyStateProblem
-            Captured static model, observables, and stationary solver options.
-        prepared : PreparedStationary or None, default None
-            Matching prepared generator. ``None`` builds it.
-        guess : Qobj or None, default None
-            Stationary state of a related generator. If this generator
-            annihilates the state to round-off, the method returns it without
-            solving and the stats record ``guess_reused``.
-
-        Returns
-        -------
-        SteadyStateSolverResult
-            Stationary density matrix and convergence diagnostics.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.steadystate
+        A matching ``prepared`` generator is reused, and ``None`` builds it.
+        If this generator annihilates ``guess`` to round-off, the method
+        returns it without solving and the stats record ``guess_reused``.
 
         Notes
         -----
@@ -1485,16 +1468,6 @@ class QuTiPBackend(Backend):
         )
 
     def stationary_bytes(self, engine_result: Any) -> int:
-        """Return the estimated bytes of the sparse LU factors of a stationary generator.
-
-        The method builds the generator again. The estimate is low, as
-        :func:`~quchip.utils.memory.sparse_lu_bytes` says.
-
-        Parameters
-        ----------
-        engine_result : EngineResult
-            Captured static Hamiltonian and collapse channels.
-        """
         return sparse_lu_bytes(self._scipy_liouvillian(self._stationary_liouvillian(engine_result)))
 
     def _stationary_condition_number(self, engine_result: Any) -> float:
@@ -1610,28 +1583,6 @@ class QuTiPBackend(Backend):
         progress: bool = True,
         max_workers: int | None = None,
     ) -> list[SolverResult] | None:
-        r"""Solve large, structurally heterogeneous problem lists through loky workers.
-
-        Parameters
-        ----------
-        problems
-            Problems that cannot be merged into one structural batch.
-        progress
-            Display solver progress if the backend supports it.
-        max_workers
-            Worker processes. ``None`` chooses the count, and ``1`` solves in
-            this process.
-
-        Returns
-        -------
-        list[SolverResult] | None
-            Backend results in input order, or ``None`` to keep the engine's
-            structural-group dispatch.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.parallel_solve_problems
-        """
         if len(problems) < self._PARALLEL_MIN_BATCH:
             return None
         return self._parallel_map(
@@ -1700,26 +1651,9 @@ class QuTiPBackend(Backend):
         analytic, and only its slow, carrier-free envelope is sampled on
         *tlist*, locally densified around each window edge. This avoids the
         cubic-spline error of a pre-sampled full ``envelope·carrier`` product,
-        even for resonant carriers in the lab frame.
-
-        Parameters
-        ----------
-        description : EngineResult
-            Captured engine Hamiltonian and channels in solver units.
-        tlist : array_like
-            Requested save times in ns, used to build the native time-dependent operators.
-        rtol : float or None, optional
-            Solver relative tolerance that sets the sample rate of windowed
-            envelopes. ``None`` takes QuTiP's default, ``1e-6``.
-
-        Returns
-        -------
-        PreparedHamiltonian
-            Native right-hand side and numerical integration hints.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.prepare_hamiltonian
+        even for resonant carriers in the lab frame. ``tlist`` is in ns. ``rtol``
+        is the solver relative tolerance that sets the sample rate of windowed
+        envelopes, and ``None`` takes QuTiP's default, ``1e-6``.
         """
         # The envelope sampling and edge densification are implemented in
         # `_assemble_qobjevo` / `_augmented_sample_grid`.
@@ -1742,26 +1676,6 @@ class QuTiPBackend(Backend):
         return PreparedHamiltonian(rhs=rhs, metadata=metadata)
 
     def prepare_batch(self, batch: Any) -> DeferredBatch:
-        r"""Build a deferred-construction batch whose workers build each element's ``QobjEvo``.
-
-        Only the slow, carrier-free envelope is sampled on the user grid,
-        locally densified around each window edge, and the carriers stay
-        analytic.
-
-        Parameters
-        ----------
-        batch : SolveBatch
-            Batch of captured problems with compatible save grids.
-
-        Returns
-        -------
-        PreparedBatch
-            Eager, native-vectorized, or deferred representation selected by this backend.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.prepare_batch
-        """
         # Each unique `CanonicalOperator` is converted once and shared across
         # elements. The envelope sampling is implemented in `_assemble_qobjevo`.
         # The final `QobjEvo` assembly occurs in `solve_batch`, so loky workers
@@ -1802,28 +1716,6 @@ class QuTiPBackend(Backend):
     def solve_batch(
         self, batch: Any, *, progress: bool = True, max_workers: int | None = None,
     ) -> list[SolverResult]:
-        r"""Solve a :class:`SolveBatch`, with the ``QobjEvo`` for each element built in loky workers.
-
-        Parameters
-        ----------
-        batch : SolveBatch
-            Captured problems and batch parameter values.
-        progress : bool, default True
-            Request a batch progress display.
-        max_workers : int or None, default None
-            Worker processes. ``None`` takes the CPU count that loky reports,
-            which honors ``LOKY_MAX_CPU_COUNT``, or fewer when the available
-            memory cannot hold them. ``1`` solves in this process.
-
-        Returns
-        -------
-        list of SolverResult
-            Results in batch order.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.solve_batch
-        """
         if any(problem.stochastic for problem in batch.problems):
             return self._parallel_map(task=self.solve_problem, items=list(batch.problems),
                                       max_workers=1, progress=progress, desc="quchip trajectories")
@@ -1928,10 +1820,7 @@ class QuTiPBackend(Backend):
     def warmup(self, n_jobs: int = -1) -> None:
         """Start the reusable solver pool.
 
-        Parameters
-        ----------
-        n_jobs : int, default -1
-            Worker count. ``-1`` takes the CPU count that loky reports.
+        ``n_jobs=-1`` takes the CPU count that loky reports.
         """
         try:
             workers = self._worker_count(None if n_jobs in (-1, None) else n_jobs, 0)

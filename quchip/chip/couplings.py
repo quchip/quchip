@@ -1,21 +1,4 @@
-"""Coupling models for two-body interactions between devices.
-
-Couplers own their local Hamiltonians. A coupling defines the interaction
-Hamiltonian ``H_int ∈ L(H_a ⊗ H_b)`` on the two-device subspace, and the engine
-embeds it into the full chip space at assembly time. Coupling strengths are in
-GHz.
-
-References
-----------
-Blais, A., Huang, R.-S., Wallraff, A., Girvin, S. M., & Schoelkopf, R. J.
-    Cavity quantum electrodynamics for superconducting electrical circuits:
-    An architecture for quantum computation. PRA 69, 062320 (2004), Eq. 11.
-Krantz, P., Kjaergaard, M., Yan, F., Orlando, T. P., Gustavsson, S., &
-    Oliver, W. D. A quantum engineer's guide to superconducting qubits.
-    Applied Physics Reviews 6, 021318 (2019), §V.
-Blais, A., Grimsmo, A. L., Girvin, S. M., & Wallraff, A. Circuit quantum
-    electrodynamics. Rev. Mod. Phys. 93, 025005 (2021).
-"""
+"""Coupling models for two-body interactions between devices."""
 
 from __future__ import annotations
 

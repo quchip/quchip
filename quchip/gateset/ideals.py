@@ -98,15 +98,7 @@ def canonical_name(name: str) -> str:
 
 
 def ideal_unitary(ideal: Any, params: Sequence[float] = ()) -> np.ndarray:
-    """Return an ideal unitary from a registered name or a matrix.
-
-    Parameters
-    ----------
-    ideal : str or array_like
-        Registered gate name or a ``2^n x 2^n`` unitary.
-    params : sequence of float
-        Parameters of a parameterized gate, such as an angle.
-    """
+    """Return an ideal unitary from a registered name or a matrix."""
     if isinstance(ideal, str):
         name = canonical_name(ideal)
         if name not in IDEALS:

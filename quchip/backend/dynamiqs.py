@@ -1,17 +1,5 @@
 """Dynamiqs backend: JAX-native solver for differentiable, vmappable simulation.
 
-This backend wraps `dynamiqs <https://github.com/dynamiqs/dynamiqs>`_ (which
-builds on `JAX <https://github.com/google/jax>`_) to supply:
-
-* **Full JAX traceability.** Every operator, state, and signal program
-  evaluates inside JAX, so gradients flow through frame resolution, carrier
-  phases, envelope parameters, crosstalk mixing, and dissipator strengths.
-* **Native batched solves.** A typed :class:`~quchip.dynamics.problems.SolveBatch` is
-  stacked along a batch axis and integrated with native Dynamiqs integrators
-  under ``vmap`` in :meth:`solve_batch`. Structurally heterogeneous batches
-  fail loudly, with no silent sequential fallback, so the caller can regroup
-  them with :func:`quchip.dynamics.solve.solve_many`.
-
 References
 ----------
 * Guilmin et al., *dynamiqs: an open-source Python library for GPU-accelerated
@@ -417,6 +405,23 @@ def _require_dense_solve_memory(dimension: int, copies: int, solve: str) -> None
 class DynamiqsBackend(Backend):
     """Concrete backend backed by dynamiqs + JAX. Operators/states are ``QArray``.
 
+    Notes
+    -----
+    Methods without their own docstring inherit the docstrings of
+    :class:`~quchip.backend.protocol.Backend`. On dynamiqs they differ as follows:
+
+    - :meth:`stationary_bytes` estimates the peak bytes of the dense stationary
+      solve, with its generator.
+    - :meth:`prepare_batch` stacks the :class:`ScalarModulation` signals of each
+      dynamic slot leaf by leaf along a leading batch axis, and raises
+      :class:`ValueError` when a slot holds pytree structures that cannot be
+      stacked or a time dependence other than ``ScalarModulation``.
+      :meth:`solve_batch` then solves the batch in one native dynamiqs vmap. It
+      raises :class:`RuntimeError`, with no fallback, when the batch is not
+      structurally homogeneous: regroup such inputs through
+      :func:`quchip.dynamics.solve.solve_many`. It accepts ``max_workers`` for
+      the protocol and always solves in this process.
+
     Example
     -------
     >>> from quchip.backend.dynamiqs import DynamiqsBackend
@@ -451,17 +456,9 @@ class DynamiqsBackend(Backend):
     def norm(self, state_or_op: State | Operator) -> Any:
         r"""Return the native dynamiqs norm with its default PSD assumption.
 
-        Parameters
-        ----------
-        state_or_op : QArray
-            Ket or bra for the Euclidean norm, or a positive-semidefinite matrix for
-            its real trace. General indefinite operators are outside this hook's
-            matrix convention.
-
-        Returns
-        -------
-        jax.Array
-            Native scalar. Traced inputs keep their gradients.
+        A ket or bra gets the Euclidean norm and a positive-semidefinite matrix its
+        real trace. A general indefinite operator is outside this matrix convention.
+        Traced inputs keep their gradients.
         """
         return dq.norm(state_or_op)
 
@@ -505,18 +502,8 @@ class DynamiqsBackend(Backend):
         r"""Build a backend-native sparse-DIA diagonal operator from main-diagonal *values*.
 
         Overrides the protocol default to keep the operator in sparse-DIA
-        layout, even when *values* is a JAX tracer.
-
-        Parameters
-        ----------
-        values : array_like
-            Main-diagonal entries, flattened in input order.
-        dims : list or None, default None
-            Subsystem dimensions as in from_array. None uses one subsystem.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.diag
+        layout, even when *values* is a JAX tracer. ``dims`` are the subsystem
+        dimensions as in ``from_array``, and ``None`` gives one subsystem.
         """
         # The offsets `(0,)` are concrete, so the sparse-DIA constructor accepts
         # the traced values directly. Without this override, dynamiqs's
@@ -651,11 +638,6 @@ class DynamiqsBackend(Backend):
 
         Concrete factors multiply on the host. Traced sparse-DIA factors
         multiply their diagonals directly.
-
-        Parameters
-        ----------
-        a, b : Operator
-            Left and right matrix factors with compatible dimensions.
         """
         if not _plain_operators((a, b)) or tuple(a.dims) != tuple(b.dims):
             return super().matmul(a, b)
@@ -675,12 +657,7 @@ class DynamiqsBackend(Backend):
 
         Sparse-DIA terms sum their diagonals into a sparse-DIA result. A sum
         that includes a dense term is dense, as in qarray arithmetic. Batched
-        operators or coefficients use qarray arithmetic.
-
-        Parameters
-        ----------
-        terms : sequence of (scalar, Operator)
-            At least one coefficient and operator pair on a common space.
+        operators or coefficients use qarray arithmetic. At least one term is needed.
         """
         operators = [op for _, op in terms]
         dims = {tuple(op.dims) for op in operators if isinstance(op, QArray)}
@@ -802,26 +779,15 @@ class DynamiqsBackend(Backend):
     ) -> dict[str, Any]:
         r"""Validate dynamiqs integration options and fill the default step budget.
 
-        Parameters
-        ----------
-        options : dict
-            Supported keys: ``method`` (native deterministic dynamiqs method),
-            ``gradient`` (native gradient configuration), ``max_steps`` (integer
-            ceiling), ``progress_meter``, ``store_states``, and ``store_final_state``.
-            ``nsteps`` aliases ``max_steps``. ``progress_bar`` aliases
-            ``progress_meter``. Do not supply an alias and its canonical key together.
-            Set tolerances on the native ``method`` object. With an explicit method,
-            set its step limit there instead of also passing ``max_steps`` here. Monte
-            Carlo methods and unrecognized keys are rejected.
-        metadata : dict
-            Hints for building the native operators, which include ordinary-GHz spectral/carrier bounds.
-        tlist : array_like
-            Save-time grid in ns used to estimate integration budgets.
-
-        Returns
-        -------
-        dict
-            Copied options with missing integration defaults filled.
+        The supported keys are ``method`` (a native deterministic dynamiqs method),
+        ``gradient`` (a native gradient configuration), ``max_steps`` (an integer
+        ceiling), ``progress_meter``, ``store_states`` and ``store_final_state``.
+        ``nsteps`` aliases ``max_steps`` and ``progress_bar`` aliases
+        ``progress_meter``; an alias and its canonical key together raise. Set
+        tolerances on the native ``method`` object, and with an explicit method set
+        its step limit there instead of passing ``max_steps``. Monte Carlo methods
+        and unrecognized keys are rejected. The spectral and carrier bounds of
+        ``metadata`` are in ordinary GHz and ``tlist`` is in ns.
         """
         resolved = self._normalize_dq_options(options)
         if "max_steps" not in resolved and resolved.get("method") is None:
@@ -986,24 +952,9 @@ class DynamiqsBackend(Backend):
     ) -> SteadyStateSolverResult:
         r"""Solve a static Lindblad generator by a trace-constrained JAX solve.
 
-        Parameters
-        ----------
-        problem : SteadyStateProblem
-            Captured static model, observables, and stationary solver options.
-        prepared : PreparedStationary or None, default None
-            Matching prepared generator. ``None`` builds it.
-        guess : QArray or None, default None
-            Accepted for the backend protocol. The solve always runs, so the
-            state stays differentiable.
-
-        Returns
-        -------
-        SteadyStateSolverResult
-            Stationary density matrix and convergence diagnostics.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.steadystate
+        A matching ``prepared`` generator is reused, and ``None`` builds it.
+        ``guess`` is accepted for the backend protocol, but the solve always runs,
+        so the state stays differentiable.
 
         Notes
         -----
@@ -1066,13 +1017,6 @@ class DynamiqsBackend(Backend):
         )
 
     def stationary_bytes(self, engine_result: Any) -> int:
-        """Return the estimated peak bytes of the dense stationary solve, with its generator.
-
-        Parameters
-        ----------
-        engine_result : EngineResult
-            Captured static Hamiltonian and collapse channels.
-        """
         dimension = math.prod(engine_result.dims)
         return dense_bytes(dimension**2, dimension**2, copies=_STEADY_STATE_COPIES + 1)
 
@@ -1447,22 +1391,6 @@ class DynamiqsBackend(Backend):
         ``dynamiqs.modulated`` with its JAX-traceable signal program.
         ``tlist`` passes through in metadata but is not used for sampling,
         because Dynamiqs evaluates callables on the integrator's adaptive grid.
-
-        Parameters
-        ----------
-        engine_result : EngineResult
-            Captured engine Hamiltonian and channels in solver units.
-        tlist : array_like
-            Requested save times in ns, used to build the native time-dependent operators.
-
-        Returns
-        -------
-        PreparedHamiltonian
-            Native right-hand side and numerical integration hints.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.prepare_hamiltonian
         """
         rhs = self._assemble_modulated_rhs(*self._hamiltonian_terms(engine_result))
         if rhs is None:
@@ -1520,32 +1448,6 @@ class DynamiqsBackend(Backend):
         return terms[0] if len(terms) == 1 else SummedTimeQArray(terms)
 
     def prepare_batch(self, batch: Any) -> DeferredBatch:
-        r"""Convert compatible problems into stable leaves for one vmapped solve.
-
-        For each dynamic slot, the per-element :class:`ScalarModulation`
-        signals are stacked leaf-by-leaf along a leading batch axis
-        (``jnp.stack`` on matching pytree leaves).
-
-        Raises
-        ------
-        ValueError
-            If a slot contains heterogeneous pytree structures (cannot be
-            stacked) or a non-``ScalarModulation`` time dependence.
-
-        Parameters
-        ----------
-        batch : SolveBatch
-            Batch of captured problems with compatible save grids.
-
-        Returns
-        -------
-        PreparedBatch
-            Eager, native-vectorized, or deferred representation selected by this backend.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.prepare_batch
-        """
         # Shared operators (static + per-slot dynamic) are converted exactly
         # once with an id-keyed cache. The stacked ScalarModulation signals stay
         # engine pytrees, and RHS callables are built later inside the cached
@@ -1606,31 +1508,6 @@ class DynamiqsBackend(Backend):
     def solve_batch(
         self, batch: Any, *, progress: bool = True, max_workers: int | None = None,
     ) -> list[SolverResult]:
-        r"""Solve a :class:`SolveBatch` with a single native dynamiqs vmap.
-
-        Raises :class:`RuntimeError`, with no silent fallback, when the batch
-        is not structurally homogeneous. Callers with heterogeneous inputs
-        should regroup through :func:`quchip.dynamics.solve.solve_many`.
-
-        Parameters
-        ----------
-        batch : SolveBatch
-            Captured problems and batch parameter values.
-        progress : bool, default True
-            Request a batch progress display.
-        max_workers : int or None, default None
-            Accepted for the backend protocol. The vmapped solve runs in this
-            process.
-
-        Returns
-        -------
-        list of SolverResult
-            Results in batch order.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.solve_batch
-        """
         if any(problem.stochastic for problem in batch.problems):
             solver = batch.problems[0].solver
             if any(problem.solver != solver for problem in batch.problems):

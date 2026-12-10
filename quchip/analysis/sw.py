@@ -190,13 +190,9 @@ def sylvester_generator(h: Any, p_mask: Any, *, error: Any = None) -> tuple[Any,
     Traced execution checks through a host callback that also survives callers
     requesting only a gradient, and marks invalid outputs NaN.
 
-    Returns
-    -------
-    tuple
-        ``(s, min_gap)``: the (anti-Hermitian) generator, and the smallest
-        ``|E_i − E_j|`` over cross entries that carry a nonzero ``V`` at
-        working precision. The gap is a traced scalar for diagnostics only
-        (``jnp.inf`` when no cross entry couples).
+    The generator is anti-Hermitian. The gap is the smallest ``|E_i − E_j|`` over
+    cross entries that carry a nonzero ``V`` at working precision, a traced scalar
+    for diagnostics only (``jnp.inf`` when no cross entry couples).
     """
     xp = concrete_array_module(h)
     energies = xp.real(xp.diagonal(h))
@@ -233,12 +229,7 @@ def h_effective_second_order(h: Any, s: Any, p_mask: Any) -> Any:
 
 
 def basis_row(p_index: Any, labels: list[str], dims: tuple[int, ...], excited_label: str | None = None) -> int:
-    """Row in the P-block ordering for the ground state, or for the ``n=1`` occupation of one label.
-
-    Shared basis bookkeeping between :func:`extract_pair_parameters` and any
-    caller that reads a matching row of a separately transformed P-block
-    operator.
-    """
+    """Row in the P-block ordering for the ground state, or for the ``n=1`` occupation of one label."""
     occupations = np.array(np.unravel_index(np.asarray(p_index), dims))
     occ = [0] * len(dims)
     if excited_label is not None:
@@ -292,12 +283,7 @@ def _eigh(h: Any) -> tuple[Any, Any]:
 
 
 def exact_eigensystem(h: Any, dims: tuple[int, ...], sectors: np.ndarray | None = None) -> tuple[Any, Any, Labeling]:
-    """Diagonalize and label one semantic-basis Hamiltonian.
-
-    ``sectors`` gives each product state's total excitation number when the
-    Hamiltonian is known to conserve it, and each sector is then diagonalized
-    separately.
-    """
+    """Diagonalize and label one semantic-basis Hamiltonian."""
     eigenvalues, eigenvectors = _eigh(h) if sectors is None else sector_eigh(h, sectors)
     labeling = label_eigensystem(eigenvectors, BareProductReference(dims))
     return eigenvalues, eigenvectors, labeling

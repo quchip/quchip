@@ -1,14 +1,4 @@
-"""Composite quantum system: :class:`Chip` holds devices, couplings, and control.
-
-A chip owns the devices and the couplings between them. Each device owns its
-local Hamiltonian, and each coupling owns its two-body interaction Hamiltonian.
-The chip can also own the :class:`ControlEquipment` that wires the classical
-control lines. The engine turns a chip into a solver-ready problem.
-
-All public parameters, including device frequencies, coupling strengths, drive
-amplitudes, and crosstalk coefficients, stay JAX-traceable and sweepable, so a
-single loss function can span any of them.
-"""
+"""Composite quantum system: :class:`Chip` holds devices, couplings, and control."""
 
 from __future__ import annotations
 
@@ -123,13 +113,7 @@ def _identity_if_opaque(fingerprint: Callable[[], Any], owner: Any) -> Any:
 
 
 def operator_cache_value(value: Any) -> Any:
-    """Return a content-based cache key for one concrete port operator.
-
-    Parameters
-    ----------
-    value : expression, backend operator, str or None
-        Concrete port operator. A traced value raises ``ValueError``.
-    """
+    """Return a content-based cache key for one concrete port operator."""
     if value is None or isinstance(value, str):
         return value
     if isinstance(value, PhysicsExpr) and value.kind == "matrix":
@@ -186,11 +170,6 @@ def selected_algebra(chip: "Chip") -> "OperatorAlgebra | None":
     The order is that of :attr:`Chip.backend`. None stands for the default
     backend, which this function does not load, so the statics can ask for
     the array type of a call without a solver library.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip of the call.
     """
     return selected_algebra_for(chip._backend)
 
@@ -200,11 +179,6 @@ def selected_algebra_for(chip_backend: "OperatorAlgebra | None") -> "OperatorAlg
 
     A resolved model keeps the backend argument of its chip, so it selects
     the same algebra after the chip is gone.
-
-    Parameters
-    ----------
-    chip_backend : OperatorAlgebra or None
-        Backend that the chip was built with, or None for a chip with no backend.
     """
     from quchip.backend import selected_default_backend
 
@@ -236,11 +210,6 @@ def result_algebra(chip: "Chip") -> "OperatorAlgebra | None":
     It is what :func:`selected_algebra` returns outside the scope of that
     call. None stands for a call that selected no backend. The result then
     builds its first operator or ket with :func:`unselected_solver`.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip of the call.
     """
     from quchip.algebra.context import caller_scoped_algebra
     from quchip.backend import selected_default_backend
@@ -267,11 +236,6 @@ def solver_backend(chip: "Chip") -> "Backend":
     The order is that of :attr:`Chip.backend`. On an install without a solver
     library the call raises the ``ImportError`` of
     :func:`~quchip.backend.get_default_backend`.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip of the solve.
     """
     from quchip.backend import get_default_backend
     from quchip.backend.protocol import Backend
@@ -2448,14 +2412,7 @@ class Chip:
     # ------------------------------------------------------------------
 
     def _check_problem(self, problem: Any, index: int | None = None) -> None:
-        """Validate that *problem* is a SolveProblem built for *this* chip.
-
-        Raises ``TypeError`` when *problem* does not duck-type as a
-        :class:`SolveProblem`, or ``ValueError`` when it was built for a
-        different chip. When *index* is given the message is phrased for the
-        ``problems[index]`` list position (used by :meth:`solve_many`), and
-        otherwise it is phrased for a single problem (used by :meth:`solve`).
-        """
+        """Validate that *problem* is a SolveProblem built for *this* chip."""
         if not hasattr(problem, "engine_result") or not hasattr(problem, "chip"):
             type_name = type(problem).__name__
             if index is None:

@@ -1,34 +1,9 @@
-"""Pulse envelope models for quantum control.
+"""Pulse envelopes: the local complex shape ``E(t)`` that a drive line plays.
 
-Envelopes define the local complex pulse shape ``E(t)`` that a drive line plays
-between ``t = 0`` and ``t = duration``. Subclasses are auto-registered for
-serialization and as JAX pytrees, so envelope parameters stay differentiable
-end-to-end. These include duration, amplitude, edge width, DRAG coefficient,
-and all other values stored on the instance.
-
-Conventions
------------
-- Times are in ns. Values are complex, and the real and imaginary parts carry
-  the relative I/Q structure.
-- Global phase belongs to scheduling, not to an envelope.
-- ``value(local_time)`` stays JAX-traceable and must not concretize time or
-  stored parameters.
-
-References
-----------
-- Motzoi et al., *Simple Pulses for Elimination of Leakage*,
-  PRL 103, 110501 (2009): motivates Gaussian envelopes with DRAG
-  corrections for short transmon pulses.
-- Krantz et al., APR 6, 021318 (2019), Sec. IV.C: flat-top
-  (Gaussian-edge) pulses for two-qubit gates.
-
-Examples
---------
->>> from quchip import Gaussian, LinearRamp, Square, SquareWithGaussianEdges
->>> g = Gaussian(duration=20.0, sigmas=3.0, amplitude=0.05)
->>> sq = Square(duration=10.0, amplitude=0.1)
->>> fg = SquareWithGaussianEdges(duration=40.0, amplitude=0.1)
->>> lr = LinearRamp(duration=60.0, ramp_duration=50.0, amplitude=4.0)
+An envelope runs from ``t = 0`` to ``t = duration`` in ns. Its real and
+imaginary parts carry the relative I/Q structure, and scheduling owns its start,
+carrier and global phase. Every stored value stays a differentiable JAX leaf,
+and ``value(local_time)`` must not make a time or a parameter concrete.
 """
 # Envelope subclasses are auto-registered via `__init_subclass__`.
 

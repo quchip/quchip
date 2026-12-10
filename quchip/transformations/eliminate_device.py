@@ -12,13 +12,6 @@ For capacitive legs, a fixed eliminated mode emits a :class:`~quchip.chip.coupli
 A frequency-controlled mode (or a direct edge that is already modulable) emits a
 :class:`~quchip.chip.couplings.TunableCapacitive`. Other interactions emit a first-transition
 exchange edge, and the kept correction holds the remaining elements.
-
-The reduction route (``method="sw"`` / ``method="exact"``) is a
-:class:`~quchip.transformations.methods.ReductionMethod` strategy. This
-module registers a device-kind
-:class:`~quchip.transformations.dispatch.EliminationTarget` at import time,
-so :func:`~quchip.transformations.dispatch.eliminate` dispatches any device
-label here and you need not import this module directly.
 """
 # The generic P/Q partitioning kernels are in `quchip.analysis.sw`. This module owns
 # the fold, which reads a route's reduced parameters into a rebuilt chip and
@@ -636,24 +629,11 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     """Adiabatically eliminate a far-detuned device and fold its effect into the survivors.
 
     See :func:`~quchip.transformations.dispatch.eliminate` for the full
-    description of the physics and the meaning of ``method``.
-
-    Parameters
-    ----------
-    chip
-        Source chip (never mutated).
-    target
-        The device to eliminate, as a label string or object.
-    method
-        The reduction route (``"sw"`` or ``"exact"``), already validated.
-    local
-        Compute the generator on the patch around the device. The removed
-        mode's reference section also reads spectator transitions from local
-        Hamiltonian terms, without assembling the full product space.
-
-    Returns
-    -------
-    EliminationResult
+    description of the physics and the meaning of ``method``. The source chip
+    is never mutated. With ``local``, the generator acts on the patch around
+    the device, and the removed mode's reference section also reads spectator
+    transitions from local Hamiltonian terms, without assembling the full
+    product space.
     """
     # The registry guarantees that `target` names a device on `chip`, and
     # `eliminate` already validated `method`.

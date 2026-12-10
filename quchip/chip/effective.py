@@ -276,32 +276,13 @@ def replace_effective_terms(chip: Any, terms: Sequence[EffectiveTerms]) -> None:
     """Replace the retained contributions of a chip that a reduction builds.
 
     The caller validates the new terms against the chip.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip that a reduction has built and still owns.
-    terms : sequence of EffectiveTerms
-        Contributions that the chip holds from now on.
     """
     chip._effective_terms = tuple(terms)
 
 
 def in_device_order(chip: Any, operator: Any, labels: tuple[str, ...],
                      dims: tuple[int, ...]) -> tuple[Any, tuple[str, ...], tuple[int, ...]]:
-    """Return an operator, its labels and its dimensions with the tensor factors in the chip's device order.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip that defines the device order.
-    operator : array_like
-        Matrix on the product space of ``labels``.
-    labels : tuple[str, ...]
-        Device labels in the operator's tensor order.
-    dims : tuple[int, ...]
-        Dimension of each device in ``labels``.
-    """
+    """Return an operator, its labels and its dimensions with the tensor factors in the chip's device order."""
     order = tuple(sorted(range(len(labels)), key=lambda index: chip.device_index(labels[index])))
     if order == tuple(range(len(labels))):
         return operator, labels, dims
@@ -327,14 +308,8 @@ def _retained_owners(chip: Any, labels: tuple[str, ...], owner_key: str | None) 
 def retained_support(chip: Any, labels: tuple[str, ...], owner_key: str | None = None) -> tuple[str, ...]:
     """Return, in device order, the devices that a surviving operator on ``labels`` acts on in retained coordinates.
 
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose captured maps the operator follows.
-    labels : tuple[str, ...]
-        Devices the operator acts on in their own coordinates.
-    owner_key : str or None, default=None
-        Owner whose operator a map can already hold in retained coordinates.
+    ``labels`` are in their own coordinates, and ``owner_key`` names an owner whose
+    operator a map can already hold in retained coordinates.
     """
     _owners, reached = _retained_owners(chip, tuple(labels), owner_key)
     return tuple(sorted(reached, key=chip.device_index))

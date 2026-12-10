@@ -53,20 +53,10 @@ class Knob:
 class ResolvedKnob:
     """A knob resolved against one template sequence.
 
-    Attributes
-    ----------
-    name : str
-        Knob name in the native gate.
-    targets : tuple of (str, float)
-        ``pulse.<index>.<field>`` paths and their tie factors.
-    template : tuple of float
-        Template value of each target.
-    initial : float
-        Knob value of the template.
-    scale : float
-        Fit scale.
-    lower, upper : float
-        Bounds, ``-inf`` or ``inf`` when open.
+    ``targets`` holds ``pulse.<index>.<field>`` paths and their tie factors, and
+    ``template`` the template value of each target. ``initial`` is the knob
+    value of the template, ``scale`` the fit scale, and ``lower`` and ``upper``
+    the bounds, ``-inf`` or ``inf`` when open.
     """
 
     name: str

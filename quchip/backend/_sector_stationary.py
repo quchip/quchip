@@ -59,14 +59,8 @@ class SectorConvergenceError(ValueError):
 class SectorSolve:
     """One converged sector solve and its diagnostics.
 
-    Attributes
-    ----------
-    state : numpy.ndarray
-        Solution in the sector-ordered basis.
-    iterations : int
-        GMRES iterations.
-    residual : float
-        Relative residual of the original, unpreconditioned equations.
+    ``state`` is in the sector-ordered basis, and ``residual`` is relative to the
+    original, unpreconditioned equations.
     """
 
     state: np.ndarray
@@ -87,15 +81,11 @@ def has_dark_state(sizes: Sequence[int], lowering: Sequence[Any], damping: float
     Gershgorin bound and the smallest diagonal rate of the channels on one
     device, which add to the positive rates of the other channels.
 
-    Parameters
-    ----------
-    sizes : sequence of int
-        Dimension of each sector ``N = 0..K``.
-    lowering : sequence of sparse matrix
-        Channel couplings in ``1/sqrt(ns)`` that lower ``N`` by one, with states ordered by ``N``.
-    damping : float or None, optional
-        Smallest escape rate in ``1/ns`` that counts as decay. ``None`` uses
-        ``1e-6`` of the largest escape rate of a single state.
+    ``sizes`` holds the dimension of each sector ``N = 0..K``, and ``lowering``
+    the channel couplings in ``1/sqrt(ns)`` that lower ``N`` by one, with
+    states ordered by ``N``. ``damping`` is the smallest escape rate in ``1/ns``
+    that counts as decay, and ``None`` takes ``1e-6`` of the largest escape
+    rate of a single state.
     """
     offsets = np.concatenate(([0], np.cumsum(sizes))).astype(int)
     dimension = int(offsets[-1])
@@ -121,12 +111,8 @@ def has_dark_state(sizes: Sequence[int], lowering: Sequence[Any], damping: float
 def sector_solve_bytes(sizes: Sequence[int], restart: int) -> int:
     """Return the peak bytes of a stationary solve on excitation sectors.
 
-    Parameters
-    ----------
-    sizes : sequence of int
-        Number of product labels in each sector ``N = 0..cutoff``.
-    restart : int
-        Krylov restart length. The basis keeps ``restart + 1`` vectors.
+    ``sizes`` counts the product labels of each sector ``N = 0..cutoff``. The
+    Krylov basis keeps ``restart + 1`` vectors.
     """
     blocks = dense_bytes(sum(size**2 for size in sizes), copies=_SECTOR_BLOCKS)
     return blocks + krylov_bytes(sum(sizes) ** 2, restart + 1 + _WORK_VECTORS)
@@ -135,17 +121,10 @@ def sector_solve_bytes(sizes: Sequence[int], restart: int) -> int:
 class SectorGenerator:
     """Truncated Lindblad generator of a conserving model on the totals ``0..K``.
 
-    Parameters
-    ----------
-    sizes : sequence of int
-        Dimension of each sector ``N = 0..K``.
-    hamiltonian : sparse matrix
-        Static Hamiltonian in rad/ns, in the lab frame and relative to the
-        vacuum energy, with states ordered by ``N``.
-    lowering : sequence of sparse matrix
-        Channel couplings in ``1/sqrt(ns)`` that lower ``N`` by one.
-    conserving : sequence of sparse matrix
-        Channel couplings in ``1/sqrt(ns)`` that conserve ``N``.
+    ``sizes`` holds the dimension of each sector ``N = 0..K``, and the states
+    are ordered by ``N``. The static Hamiltonian is in rad/ns, in the lab frame
+    and relative to the vacuum energy. The channel couplings, which lower ``N``
+    by one or conserve it, are in ``1/sqrt(ns)``.
     """
 
     def __init__(self, sizes: Any, hamiltonian: Any, lowering: Any, conserving: Any) -> None:
@@ -212,14 +191,9 @@ class SectorGenerator:
     def operator(self, frequency: float, drive: Any, shift: complex = 0.0) -> Callable[[np.ndarray], np.ndarray]:
         """Return ``X -> (G + shift) X`` with the vacuum equation replaced by the trace.
 
-        Parameters
-        ----------
-        frequency : float
-            Frame frequency in GHz per excitation.
-        drive : sequence of complex
-            Probe coefficient ``c_k`` of each lowering channel, in ``1/sqrt(ns)``.
-        shift : complex, default=0
-            Value added to the generator, ``i 2π f`` for a resolvent at offset ``f``.
+        ``frequency`` is the frame frequency in GHz per excitation, and ``drive``
+        the probe coefficient ``c_k`` of each lowering channel, in ``1/sqrt(ns)``.
+        A resolvent at offset ``f`` takes ``shift = i 2π f``.
         """
         dimension = self.dimension
         drift = self.drift(frequency)
@@ -296,14 +270,8 @@ class SectorGenerator:
     def stationary(self, frequency: float, drive: Any, guess: np.ndarray | None = None) -> SectorSolve:
         """Solve the stationary state at one frame frequency and probe.
 
-        Parameters
-        ----------
-        frequency : float
-            Frame frequency in GHz per excitation.
-        drive : sequence of complex
-            Probe coefficient of each lowering channel, in ``1/sqrt(ns)``.
-        guess : numpy.ndarray or None, optional
-            Density matrix to start from, for example the state at a nearby grid point.
+        ``frequency`` and ``drive`` are as in :meth:`operator`. ``guess`` is a density matrix to start
+        from, such as the state at a nearby grid point.
         """
         dimension = self.dimension
         operator = self.operator(frequency, drive)
@@ -346,32 +314,14 @@ class SectorGenerator:
 
         Each offset starts from the solution at the previous offset or from
         its entry of ``starts``, whichever has the smaller residual, and from
-        zero when neither beats it.
+        zero when neither beats it. A start can be the solution on a smaller
+        cutoff, whose labels this basis lists first.
 
-        Parameters
-        ----------
-        frequency : float
-            Frame frequency in GHz per excitation.
-        drive : sequence of complex
-            Probe coefficient of each lowering channel.
-        source : numpy.ndarray
-            Traceless source in the sector-ordered basis.
-        offsets : array_like
-            Offsets in GHz.
-        observables : sequence of sparse matrix
-            Observables ``O``.
-        starts : sequence of numpy.ndarray or None, optional
-            A start ``Y`` for each offset, such as the solution on a smaller
-            cutoff, whose labels this basis lists first.
-        keep : bool, default False
-            Whether to return the solution at each offset.
-
-        Returns
-        -------
-        tuple
-            Values with shape ``(len(offsets), len(observables))``, the largest
-            iteration count, the largest relative residual, the largest
-            ``|Tr Y|`` and, with ``keep``, the solution ``Y`` at each offset.
+        ``frequency`` and ``drive`` are as in :meth:`operator`. ``source`` is traceless, in the
+        sector-ordered basis, and the offsets are in GHz. The values have shape
+        ``(len(offsets), len(observables))``. They come with the largest iteration
+        count, the largest relative residual, the largest ``|Tr Y|`` and, with
+        ``keep``, the solution ``Y`` at each offset.
         """
         rhs = np.array(source, dtype=complex).reshape(-1)
         rhs[0] = 0.0
@@ -399,12 +349,7 @@ class SectorGenerator:
     def lindbladian(self, frequency: float, drive: Any) -> LinearOperator:
         """Return ``X -> G X`` and its adjoint, without the trace constraint of :meth:`operator`.
 
-        Parameters
-        ----------
-        frequency : float
-            Frame frequency in GHz per excitation.
-        drive : sequence of complex
-            Probe coefficient of each lowering channel, in ``1/sqrt(ns)``.
+        ``frequency`` and ``drive`` are as in :meth:`operator`.
         """
         dimension = self.dimension
         drift = self.drift(frequency)
@@ -444,23 +389,9 @@ class SectorGenerator:
         regression of output correlations. The generator keeps every equation,
         so a traceless ``X`` stays traceless.
 
-        Parameters
-        ----------
-        frequency : float
-            Frame frequency in GHz per excitation.
-        drive : sequence of complex
-            Probe coefficient of each lowering channel.
-        initial : numpy.ndarray
-            Operator ``X`` in the sector-ordered basis.
-        delays : array_like
-            Non-negative delays in ns.
-        observables : sequence of sparse matrix
-            Observables ``O``.
-
-        Returns
-        -------
-        numpy.ndarray
-            Values with shape ``(len(delays), len(observables))``.
+        ``frequency`` and ``drive`` are as in :meth:`operator`. ``initial`` is in the sector-ordered
+        basis, and the delays are non-negative, in ns. The values have shape
+        ``(len(delays), len(observables))``.
         """
         generator = self.lindbladian(frequency, drive)
         dimension = self.dimension

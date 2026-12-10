@@ -1,12 +1,4 @@
-"""Metadata of defined parameters, synthesized ``__init__`` signatures, and validation.
-
-Concrete :class:`~quchip.declarative.models.DeviceModel`,
-:class:`~quchip.declarative.models.CouplingModel`, and
-:class:`~quchip.control.envelopes.Envelope` subclasses use :func:`parameter` to
-define fields. This module resolves those definitions into synthesized
-constructors and enforces their sign constraints at construction and on later
-writes.
-"""
+"""Metadata of defined parameters, synthesized ``__init__`` signatures, and validation."""
 
 from __future__ import annotations
 
@@ -269,19 +261,7 @@ def synthesize_init(
     *,
     doc: str | None = None,
 ) -> Any:
-    """Bind a defined signature before delegating to its owning initializer.
-
-    The returned ``__init__`` takes its qualified name from the class ``cls``.
-
-    Parameters
-    ----------
-    signature : inspect.Signature
-        Signature that the initializer binds and reports.
-    initializer : callable
-        Function that receives the bound arguments.
-    doc : str or None, default=None
-        Docstring of the initializer.
-    """
+    """Bind a defined signature before delegating to its owning initializer."""
     def __init__(self: Any, *args: Any, **kwargs: Any) -> None:
         bound = signature.bind(self, *args, **kwargs)
         bound.apply_defaults()
@@ -300,15 +280,7 @@ def resolve_declared_params(
     *,
     fields: dict[str, Parameter] | None = None,
 ) -> dict[str, Any]:
-    """Resolve defined parameters into a {name: value} dict.
-
-    Walks ``parameter_fields(cls)``. For each defined field, it pops the
-    matching kwarg from *params* (or uses its default), runs the concrete-only
-    positivity check, and collects the result. Returns a dict of validated
-    parameter values, one entry for each defined field. Raises ``TypeError``
-    if a required field is missing or if *params* still contains unrecognized
-    keys after the loop.
-    """
+    """Resolve defined parameters into a {name: value} dict."""
     resolved_fields = parameter_fields(cls) if fields is None else fields
     values: dict[str, Any] = {}
     for name, spec in resolved_fields.items():

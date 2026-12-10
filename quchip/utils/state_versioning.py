@@ -17,11 +17,7 @@ from typing import Any, ClassVar
 
 
 def wrap_init_for_finish(cls: type) -> None:
-    """Wrap the own initializer of the class ``cls`` to enable tracking after its outermost call.
-
-    Does nothing if the initializer is absent or already wrapped. The identity
-    check prevents nested ``super().__init__`` calls from finishing early.
-    """
+    """Wrap the own initializer of the class ``cls`` to enable tracking after its outermost call."""
     init = cls.__dict__.get("__init__")
     if init is None or getattr(init, "_sv_wrapped", False):
         return

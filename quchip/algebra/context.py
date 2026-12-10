@@ -25,11 +25,6 @@ def algebra_context(algebra: OperatorAlgebra) -> Iterator[None]:
 
     The engine uses this scope to run one assembly pass on the chip's own
     backend without changing the default backend.
-
-    Parameters
-    ----------
-    algebra : OperatorAlgebra
-        The algebra, or the solver backend, that calculations in the block use.
     """
     token, opened = _override.set(algebra), _kernel_opened.set(False)
     try:
@@ -87,13 +82,6 @@ def solver_scope(target: Any, backend: Any = None) -> Iterator[None]:
     when a solve is built from a chip. A prepared problem keeps the backend
     that built it, and its solve opens the scope of that backend inside every
     other scope.
-
-    Parameters
-    ----------
-    target : Chip or Backend
-        Chip of the solve, or the backend that a prepared problem holds.
-    backend : str or Backend, optional
-        Backend that the call names.
     """
     from quchip.backend import coerce_backend
     from quchip.backend.protocol import Backend
@@ -136,16 +124,9 @@ def on_solver(
 
     The decorator reads the target and the backend from the named parameters
     of the entry, so a caller can pass each one by position or by keyword.
-
-    Parameters
-    ----------
-    parameter : str
-        Name of the parameter that holds the target of the solve.
-    read : callable, optional
-        Function that returns the chip or the backend from the value of
-        *parameter*. Without it, the value is the target.
-    backend : str, optional
-        Name of the parameter that holds the backend of the call.
+    *parameter* names the parameter that holds the target and *backend* the one
+    that holds the backend. *read* returns the chip or the backend from the value
+    of *parameter*. Without it, the value is the target.
     """
 
     def decorate(function: Callable[_P, _R]) -> Callable[_P, _R]:

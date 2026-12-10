@@ -199,8 +199,8 @@ def expand_axis_overrides(
 ) -> tuple[tuple[int, ...], list[tuple[tuple[int, ...], dict[tuple[int | None, str], Any]]]]:
     """Expand batch axes into ``(shape, [(coord, overrides)...])``.
 
-    ``overrides`` maps ``(entry_index, field) -> value`` for entry-level axes
-    and ``(None, field) -> value`` for sequence-level axes.
+    ``overrides`` maps ``(entry_index, field) -> value`` for entry-level axes and ``(None,
+    field) -> value`` for sequence-level axes.
     """
     axis_slices: list[list[dict[tuple[int | None, str], Any]]] = []
     for axis in axes:

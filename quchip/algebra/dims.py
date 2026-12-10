@@ -1,12 +1,4 @@
-"""Helpers for dims metadata, two-body embedding, and step budgets, with no native operator type.
-
-These are stateless free functions shared by the array kernel, the solver
-backends (QuTiP, dynamiqs) and the defaults of
-:class:`~quchip.algebra.protocol.OperatorAlgebra`.
-
-Unit convention: every frequency here is ordinary (not angular) GHz with
-time in ns.
-"""
+"""Helpers for dims metadata, two-body embedding, and step budgets, with no native operator type."""
 
 from __future__ import annotations
 
@@ -18,15 +10,7 @@ import numpy as np
 
 
 def validate_two_body_indices(index_a: int, index_b: int, dims: Sequence[int]) -> None:
-    r"""Raise ``ValueError`` when two-body device indices are equal or out of range.
-
-    Parameters
-    ----------
-    index_a, index_b : int
-        Distinct zero-based subsystem positions.
-    dims : sequence of int
-        Subsystem dimensions. Indices must be smaller than len(dims).
-    """
+    r"""Raise ``ValueError`` when two-body device indices are equal or out of range."""
     n_devices = len(dims)
     if index_a == index_b:
         raise ValueError("index_a and index_b must be different")
@@ -36,19 +20,7 @@ def validate_two_body_indices(index_a: int, index_b: int, dims: Sequence[int]) -
 
 
 def embed_array(local: Any, support: Sequence[int], dims: Sequence[int], xp: Any) -> Any:
-    """Pad an ordered local tensor with spectators and restore the full subsystem order.
-
-    Parameters
-    ----------
-    local : array_like
-        Dense matrix on the subsystems of ``support``, in that tensor order.
-    support : sequence of int
-        Positions in ``dims`` of the subsystems that ``local`` acts on.
-    dims : sequence of int
-        Subsystem dimensions of the full space, in order.
-    xp : module
-        ``numpy`` or ``jax.numpy``.
-    """
+    """Pad an ordered local tensor with spectators and restore the full subsystem order."""
     support = tuple(support)
     rest = tuple(index for index in range(len(dims)) if index not in support)
     order = support + rest
@@ -68,22 +40,6 @@ def normalize_dims_from_list(
 
     Accepts ``[[rows], [cols]]``, ``[[rows]]``, or a flat list. ``None`` means a
     single subsystem of size *fallback*.
-
-    Parameters
-    ----------
-    dims
-        ``[[rows], [cols]]``, ``[[rows]]``, a flat list of subsystem
-        dimensions, or ``None``.
-    fallback
-        Single-subsystem dimension used when *dims* is ``None``.
-
-    Examples
-    --------
-    >>> from quchip.algebra.dims import normalize_dims_from_list
-    >>> normalize_dims_from_list([[2, 3], [2, 3]])
-    (2, 3)
-    >>> normalize_dims_from_list(None, fallback=4)
-    (4,)
     """
     if dims is None:
         if fallback is None:
@@ -105,17 +61,10 @@ def default_solver_steps(metadata: dict[str, Any], tlist: Any) -> int | None:
 
     The fastest oscillation is the larger of the static spectral span
     (``spectral_bound_ghz``) and the largest time-dependent carrier
-    (``max_carrier_freq_ghz``). Both are ordinary GHz. Considering the
+    (``max_carrier_freq_ghz``) of *metadata*. Both are ordinary GHz. Considering the
     carrier is essential in a rotating frame, where the static span is
     near-zero but inter-mode / drive carriers still drive fast dynamics.
-
-    Parameters
-    ----------
-    metadata
-        Hamiltonian metadata. The function reads ``spectral_bound_ghz`` and
-        ``max_carrier_freq_ghz`` (both ordinary GHz).
-    tlist
-        Save-time grid. Only its span ``tlist[-1] - tlist[0]`` (ns) is used.
+    Only the span ``tlist[-1] - tlist[0]`` (ns) of *tlist* is used.
 
     Returns ``None`` when neither scale is available, the tlist span is
     non-positive, or any input is a JAX tracer (which must not be
