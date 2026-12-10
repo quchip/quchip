@@ -10,6 +10,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+import scipy.sparse
 
 from quchip import RWA, Capacitive, Chip, DuffingTransmon, Exact, Resonator
 from quchip.algebra import ArrayAlgebra, ArrayOperator, diagonals
@@ -144,6 +145,37 @@ def test_structure_is_concrete_and_a_zero_value_keeps_its_diagonal() -> None:
                                                      [False, True, True, False, True, True]])
     canonical = KERNEL.to_canonical_operator(ArrayOperator(seen[0], (2, 3)))
     assert canonical.layout == "dia" and canonical.support is seen[0].support
+
+
+@pytest.mark.unit
+def test_operator_of_numbers_in_a_sparse_layout_acts_on_a_traced_ket_and_bra() -> None:
+    """A CSR lowering operator maps the traced ket (0, z) to (z, 0), and the traced bra (z, 0) to (0, z)."""
+    lowering = ArrayOperator(scipy.sparse.csr_array(np.array([[0, 1], [0, 0]], dtype=complex)))
+
+    def acted(z: Any) -> Any:
+        ket = KERNEL.from_array(jnp.stack([0j * z, z + 0j]).reshape(2, 1))
+        bra = KERNEL.from_array(jnp.stack([z + 0j, 0j * z]).reshape(1, 2))
+        return jnp.concatenate([(lowering @ ket).to_array().reshape(-1), (bra @ lowering).to_array().reshape(-1)])
+
+    np.testing.assert_array_equal(np.asarray(jax.jit(acted)(2.0)), [2.0, 0.0, 0.0, 2.0])
+    np.testing.assert_array_equal(np.asarray(jax.jacfwd(acted, holomorphic=True)(2.0 + 0j)), [1.0, 0.0, 0.0, 1.0])
+
+
+@pytest.mark.unit
+def test_layout_with_numpy_values_takes_the_dagger_the_embedding_and_the_action() -> None:
+    """The dagger, the embedding and the action on a ket of a layout from NumPy entries equal the dense ones."""
+    matrix = _ends(4) + np.diag([1.0, 0.0, 2.0j, 0.0])
+    rows, columns = np.nonzero(matrix)
+    layout = diagonals.from_entries(rows, columns, matrix[rows, columns], 4)
+    assert isinstance(layout.values, np.ndarray)
+    ket = _random(4, 1)[:, :2]
+    np.testing.assert_allclose(np.asarray(diagonals.to_dense(layout)), matrix, atol=0)
+    np.testing.assert_allclose(np.asarray(diagonals.to_dense(diagonals.dagger(layout))), matrix.conj().T, atol=0)
+    np.testing.assert_allclose(np.asarray(diagonals.apply(layout, ket)), matrix @ ket, atol=1e-15)
+    np.testing.assert_allclose(np.asarray(diagonals.apply(layout, jnp.asarray(ket))), matrix @ ket, atol=1e-15)
+    embedded = diagonals.embedded(layout, (2, 0), (2, 3, 2))
+    np.testing.assert_allclose(np.asarray(diagonals.to_dense(embedded)), embed_array(matrix, (2, 0), (2, 3, 2), np),
+                               atol=0)
 
 
 @pytest.mark.unit

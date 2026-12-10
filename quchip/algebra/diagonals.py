@@ -110,6 +110,14 @@ def _locked(support: np.ndarray) -> np.ndarray:
     return support
 
 
+def _picked(values: Any, rows: Any, columns: np.ndarray, valid: np.ndarray) -> Any:
+    """Return ``values[rows, columns]`` where ``valid`` and zero elsewhere, for NumPy and for JAX values."""
+    if isinstance(values, np.ndarray):
+        return np.where(valid, values[rows, np.where(valid, columns, 0)], 0)
+    # A column outside the stored row reads the fill value.
+    return values.at[rows, np.where(valid, columns, values.shape[-1])].get(mode="fill", fill_value=0)
+
+
 def inside(offsets: Iterable[int], size: int) -> np.ndarray:
     """Return the stored positions of each diagonal that lie inside a matrix of ``size`` rows."""
     rows = np.arange(size) - np.asarray(offsets, dtype=np.int64).reshape(-1, 1)
@@ -195,7 +203,8 @@ def dagger(matrix: Diagonals) -> Diagonals:
     source = np.arange(count - 1, -1, -1)[:, None]
     columns = np.arange(size) - np.asarray(offsets, dtype=np.int64).reshape(-1, 1)
     inside = (columns >= 0) & (columns < size)
-    values = jnp.conj(matrix.values.at[source, np.where(inside, columns, size)].get(mode="fill", fill_value=0))
+    picked = _picked(matrix.values, source, columns, inside)
+    values = np.conj(picked) if isinstance(picked, np.ndarray) else jnp.conj(picked)
     if matrix.support is None:
         return Diagonals(offsets, values)
     return Diagonals(offsets, values, _locked(inside & matrix.support[source, np.clip(columns, 0, size - 1)]))
@@ -299,17 +308,14 @@ def embedded(matrix: Diagonals, subsystems: Sequence[int], dims: Sequence[int]) 
     inside &= local_offsets[source] == local_column - local_row
     local_column = np.broadcast_to(local_column, inside.shape)
     support = inside & _support(matrix)[source, local_column]
-    values = matrix.values.at[np.where(support, source, local_offsets.size), local_column].get(
-        mode="fill", fill_value=0)
-    return Diagonals(offsets, values, _locked(support))
+    return Diagonals(offsets, _picked(matrix.values, source, local_column, support), _locked(support))
 
 
 def apply(matrix: Diagonals, columns: Any) -> Any:
     """Return the product of the matrix and a dense array of column vectors, without the dense matrix."""
     size = matrix.shape[0]
     source = np.arange(size) + np.asarray(matrix.offsets, dtype=np.int64).reshape(-1, 1)
-    source = np.where((source >= 0) & (source < size), source, size)
-    diagonal = np.arange(len(matrix.offsets))[:, None]
-    weights = matrix.values.at[diagonal, source].get(mode="fill", fill_value=0)
-    picked = jnp.asarray(columns).at[source].get(mode="fill", fill_value=0)
+    valid = (source >= 0) & (source < size)
+    weights = _picked(matrix.values, np.arange(len(matrix.offsets))[:, None], source, valid)
+    picked = jnp.asarray(columns).at[np.where(valid, source, size)].get(mode="fill", fill_value=0)
     return jnp.einsum("rn,rnm->nm", weights, picked)
