@@ -7,10 +7,7 @@ Numerical pulse, delay, and envelope values remain JAX-traceable.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
-
-from quchip.utils.batching import expand_axis_groups
 
 if TYPE_CHECKING:
     from quchip.control.sequence import QuantumSequence
@@ -81,14 +78,9 @@ class ZippedBatchAxis:
     def size(self) -> int:
         return self.axes[0].size
 
-
-def axis_metadata(axis: BatchAxis | ZippedBatchAxis) -> tuple[str, Any]:
-    """Return ``(name, values)`` for *axis*, joining zipped-axis names with ``"/"``."""
-    if isinstance(axis, ZippedBatchAxis):
-        names = tuple(member.name for member in axis.axes)
-        values = tuple({member.name: member.values[i] for member in axis.axes} for i in range(axis.size))
-        return ("/".join(names), values)
-    return (axis.name, axis.values)
+    @property
+    def _members(self) -> tuple[BatchAxis, ...]:
+        return self.axes
 
 
 class _BaseEntryHandle:
@@ -193,21 +185,3 @@ class DelayHandle(_BaseEntryHandle):
             raise ValueError("Delay entries only support varying 'duration'")
         return field
 
-
-def expand_axis_overrides(
-    axes: Sequence[BatchAxis | ZippedBatchAxis],
-) -> tuple[tuple[int, ...], list[tuple[tuple[int, ...], dict[tuple[int | None, str], Any]]]]:
-    """Expand batch axes into ``(shape, [(coord, overrides)...])``.
-
-    ``overrides`` maps ``(entry_index, field) -> value`` for entry-level axes and ``(None,
-    field) -> value`` for sequence-level axes.
-    """
-    axis_slices: list[list[dict[tuple[int | None, str], Any]]] = []
-    for axis in axes:
-        members = axis.axes if isinstance(axis, ZippedBatchAxis) else (axis,)
-        axis_slices.append([
-            {member.override_key: member.values[i] for member in members}
-            for i in range(axis.size)
-        ])
-
-    return expand_axis_groups(axis_slices)

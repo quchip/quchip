@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from quchip.control.batch import ZippedBatchAxis, axis_metadata, expand_axis_overrides
+from quchip.control.batch import ZippedBatchAxis
 from quchip.dynamics.problem import (
     build_default_frame_problems,
     build_solve_batch_from_results,
@@ -20,6 +20,7 @@ from quchip.dynamics.problem import (
 )
 from quchip.dynamics.sampling import AutomaticTimeGrid, sample_problems
 from quchip.engine.assembly import compile_hamiltonian_template, instantiate_engine_result
+from quchip.utils.batching import axis_members, axis_metadata, expand_axes
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import QuchipWarning
 
@@ -83,14 +84,13 @@ def build_batch(
 ) -> "SolveBatch":
     """Body of :meth:`quchip.control.sequence.QuantumSequence.build_batch`."""
     self._validate_axes(axes)
-    shape, expanded = expand_axis_overrides(axes)
+    # A point maps (entry index, field) to a value, with the index None for a value of the whole sequence.
+    shape, expanded = expand_axes(axes, lambda member: member.override_key)
     params_store = np.empty(shape if shape else (), dtype=object)
+    for coord, point in expand_axes(axes, lambda member: member.name)[1]:
+        params_store[coord] = point
 
-    parameter_axes = any(
-        member.target_kind == "parameter"
-        for axis in axes
-        for member in (axis.axes if isinstance(axis, ZippedBatchAxis) else (axis,))
-    )
+    parameter_axes = any(member.target_kind == "parameter" for axis in axes for member in axis_members(axis))
     point_tlists = [
         self._resolve_tlist(tlist, duration=duration, overrides=self._entry_overrides(overrides))
         for _, overrides in expanded
@@ -161,7 +161,6 @@ def build_batch(
                     _initial_states=all_states,
                 )
             )
-            params_store[coord] = self._point_params(axes, coord)
 
         if self._chip.frame is None:
             problems, builders = build_default_frame_problems(builders)
@@ -182,7 +181,7 @@ def build_batch(
             problems=tuple(assign_point_noise(problems, split_keys=True)),
             params=params_store,
             shape=shape,
-            axes=tuple(axis_metadata(axis) for axis in axes),
+            axes=axis_metadata(axes),
         )
 
     template = compile_hamiltonian_template(
@@ -209,8 +208,6 @@ def build_batch(
         engine_results.append(engine_result)
         initial_states.append(axis_initial_state if axis_initial_state is not None else initial_state)
 
-        params_store[coord] = self._point_params(axes, coord)
-
     batch = build_solve_batch_from_results(
         context, engine_results, initial_states=initial_states
     )
@@ -221,7 +218,7 @@ def build_batch(
         problems=tuple(assign_point_noise(list(batch.problems), split_keys=True)),
         params=params_store,
         shape=shape,
-        axes=tuple(axis_metadata(axis) for axis in axes),
+        axes=axis_metadata(axes),
     )
 
 

@@ -29,6 +29,65 @@ class TestZippedSweep:
         with pytest.raises(ValueError, match="at least two"):
             Sweep.zip(a)
 
+    def test_grid_is_in_c_order_with_zipped_members_paired(self):
+        """Sweep.expand() runs the last axis fastest and steps the members of a zipped axis together."""
+        axes = [Sweep([1, 2], name="a"), Sweep.zip(Sweep([3, 4], name="b"), Sweep([5, 6], name="c"))]
+        assert Sweep.expand(axes) == [
+            {"a": 1, "b": 3, "c": 5}, {"a": 1, "b": 4, "c": 6}, {"a": 2, "b": 3, "c": 5}, {"a": 2, "b": 4, "c": 6},
+        ]
+        assert Sweep.expand([]) == [{}]
+
+    def test_repeated_name_raises(self):
+        """A name that a plain axis and a member of a zipped axis share raises ValueError."""
+        axes = [Sweep([1, 2], name="a"), Sweep.zip(Sweep([3, 4], name="b"), Sweep([5, 6], name="a"))]
+        with pytest.raises(ValueError, match=r"unique across all axes; duplicated: \['a'\]"):
+            Sweep.expand(axes)
+
+
+class TestSequenceAxes:
+    def _sequence(self):
+        q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, label="q")
+        return QuantumSequence(Chip([q], frame="rotating"))
+
+    def test_batch_grid_is_in_c_order_with_zipped_members_paired(self):
+        """build_batch() records the names, the values and the C-order points of plain and zipped axes."""
+        sequence = self._sequence()
+        delay = sequence.delay("q", 4.0)
+        zipped = sequence.zip(sequence.vary("q.freq", [5.0, 5.1]), sequence.vary("q.anharmonicity", [-0.2, -0.3]))
+        batch = sequence.build_batch(delay.vary("duration", [4.0, 6.0, 8.0]), zipped, tlist=[0.0, 1.0])
+        assert batch.shape == (3, 2)
+        assert [name for name, _ in batch.axes] == ["duration", "q.freq/q.anharmonicity"]
+        np.testing.assert_array_equal(batch.axes[0][1], [4.0, 6.0, 8.0])
+        assert tuple(batch.axes[1][1]) == (
+            {"q.freq": 5.0, "q.anharmonicity": -0.2}, {"q.freq": 5.1, "q.anharmonicity": -0.3},
+        )
+        assert batch.params[2, 1] == {"duration": 8.0, "q.freq": 5.1, "q.anharmonicity": -0.3}
+        assert [float(point.chip.freq("q")) for point in batch] == [5.0, 5.1] * 3
+
+    def test_zip_checks_its_axes(self):
+        """QuantumSequence.zip() rejects no axis, unequal lengths and an axis of another sequence."""
+        sequence = self._sequence()
+        with pytest.raises(ValueError, match="at least one axis"):
+            sequence.zip()
+        with pytest.raises(ValueError, match="equal lengths"):
+            sequence.zip(sequence.vary("q.freq", [5.0, 5.1]), sequence.vary("q.anharmonicity", [-0.2]))
+        with pytest.raises(ValueError, match="must belong to this sequence"):
+            sequence.zip(self._sequence().vary("q.freq", [5.0, 5.1]))
+
+    def test_batch_rejects_a_repeated_name_and_a_stale_axis(self):
+        """build_batch() rejects two axes with one name, and an axis whose entry left its place."""
+        sequence = self._sequence()
+        first = sequence.delay("q", 4.0)
+        second = sequence.delay("q", 2.0)
+        with pytest.raises(ValueError, match="Duplicate batch axis name 'duration'"):
+            sequence.build_batch(first.vary("duration", [1.0]), second.vary("duration", [2.0]), tlist=[0.0, 1.0])
+        axis = first.vary("duration", [1.0, 2.0])
+        sequence._entries.reverse()
+        with pytest.raises(ValueError, match="no longer matches its scheduled entry"):
+            sequence.build_batch(axis, tlist=[0.0, 1.0])
+        with pytest.raises(RuntimeError, match="no longer matches"):
+            first.vary("duration", [1.0])
+
 
 class TestSimulationBatchResultAxes:
     def test_sweep_coordinates_capture_the_built_model_values(self):

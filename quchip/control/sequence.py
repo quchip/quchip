@@ -39,6 +39,7 @@ from quchip.control.envelopes import Envelope
 from quchip.control.field import CoherentInput, ControlEndpoint
 from quchip.devices.base import BaseDevice
 from quchip.control.ops import CoherentOp, ControlOp, DriveOp
+from quchip.utils.batching import axis_members
 from quchip.utils.jax_utils import (
     array_namespace,
     is_jax_array as _is_traced,
@@ -1109,8 +1110,7 @@ class QuantumSequence:
         seen_names: set[str] = set()
         seen_targets: set[tuple[int | None, str]] = set()
         for axis in axes:
-            members = axis.axes if isinstance(axis, ZippedBatchAxis) else (axis,)
-            for member in members:
+            for member in axis_members(axis):
                 if member.owner is not self:
                     raise ValueError("All batch axes must belong to this QuantumSequence")
                 if member.name in seen_names:
@@ -1226,18 +1226,6 @@ class QuantumSequence:
     def _entry_overrides(overrides: Mapping[tuple[int | None, str], Any]) -> dict[tuple[int, str], Any]:
         """Return only the per-entry (non-shared) overrides of one batch point."""
         return {(index, field): value for (index, field), value in overrides.items() if index is not None}
-
-    @staticmethod
-    def _point_params(
-        axes: Sequence[BatchAxis | ZippedBatchAxis], coord: tuple[int, ...]
-    ) -> dict[str, Any]:
-        """Return public axis values at one Cartesian coordinate."""
-        point: dict[str, Any] = {}
-        for dim, axis in enumerate(axes):
-            members = axis.axes if isinstance(axis, ZippedBatchAxis) else (axis,)
-            for member in members:
-                point[member.name] = member.values[coord[dim]]
-        return point
 
     @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def simulate(
