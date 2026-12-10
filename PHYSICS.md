@@ -216,7 +216,10 @@ backend. That backend is the one that the call names. Without it, it is the
 backend of an enclosing solver scope, then the backend of the chip, then the
 default. An enclosing scope of the kernel yields to the solver, so a solve
 that runs inside `algebra_context(array_kernel())` still builds its model on
-its solver backend, and the statics inside a solve build on the kernel. The
+its solver backend, and the statics inside a solve build on the kernel. This
+order holds when a solve is built from a chip. A prepared problem keeps the
+backend that built it: a problem prepared on QuTiP and solved inside a
+dynamiqs solver scope runs on QuTiP and returns a `Qobj`. The
 two models hold the same terms with the same frame, rates and phases. Their
 entries differ by rounding, and QuTiP removes an entry below its tidy-up
 tolerance of `1e-14`, which the kernel keeps, also in `.matrix()` with no
@@ -2139,8 +2142,10 @@ between LAPACK builds. In the run that this section quotes,
 eigensolver diagonalizes one matrix for every backend, so a chip on QuTiP and
 a chip on dynamiqs return the same level, also at a tie. For two
 eigensolvers, such as the full-space and the sector route, or numbers and
-traced values, a stable assignment guarantees the same labels and so the same
-labeled energy. At a tie their labels can agree or differ. For a
+traced values, a stable assignment guarantees the same labels. The labeled
+energy then agrees to the accuracy of the two eigensolvers when both
+diagonalize the same Hermitian matrix, which the asymmetric example above
+does not give. At a tie their labels can agree or differ. For a
 phase-sensitive matrix element they also need a stable vector, which a
 degenerate eigenspace does not give, and a stable phase anchor.
 
@@ -3487,10 +3492,16 @@ accuracy. Other engine paths avoid implicit conversion to host arrays.
 values for a chip on every backend, because the array kernel builds them
 (§2.3). `.matrix()` of their expressions does too when the call names no
 backend and runs outside every `algebra_context`, or inside the scope of an
-algebra that accepts traced values (the kernel or a backend on JAX). A matrix
-of numbers stays a number inside a JAX transformation, and the matrix is a
-traced value only when a parameter or `t` is traced. A solve with traced
-values needs a backend on JAX.
+algebra that accepts traced values (the kernel or a backend on JAX). Inside a
+JAX transformation, numbers stay numbers in one case: `.matrix()` with no
+backend argument, outside every scope, of an expression that already holds
+numbers, at a `t` that is a number. An expression that is built inside the
+transformation, a scope and a backend argument give what their algebra
+computes, which JAX traces there, so the matrix can be a traced value with
+the same entries. A `ChargeBasisTransmon(basis="eigen")` chip built inside
+`jax.jit` is an example: the JAX eigensolver of the device basis gives
+traced energies, and `chip.hamiltonian().matrix()` is traced, where v0.5.0
+raised. A solve with traced values needs a backend on JAX.
 
 ## 14. Audit pointers
 
