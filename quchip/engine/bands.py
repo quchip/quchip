@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from itertools import product
 from math import prod
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 import jax
@@ -49,7 +49,6 @@ from quchip.utils.jax_utils import (
 __all__ = [
     "decompose_bands",
     "decompose_canonical_bands",
-    "decompose_two_body_canonical_bands",
     "canonical_to_coo",
     "canonical_to_dense_array",
     "local_mode_bands",
@@ -405,33 +404,6 @@ def decompose_canonical_bands(
             canonical, (dim,), semantic_to_solver=semantic_to_solver, total_changes=total_changes,
         ).items()
     }
-
-
-def decompose_two_body_canonical_bands(
-    canonical: CanonicalOperator,
-    dims: list[int],
-    *,
-    semantic_to_solver: Any | None = None,
-) -> dict[tuple[int, int], CanonicalOperator]:
-    """Decompose a canonical two-body operator by ``(Δa, Δb)`` per-subsystem change.
-
-    *canonical* is in the product basis ``|i_a⟩ ⊗ |i_b⟩``, with mode ``b`` as
-    the fast index. ``dims`` is ``[d_a, d_b]``. Each band has a definite
-    excitation change on each mode, so assembly attaches the carrier
-    ``exp(−i (Δa · ω_a + Δb · ω_b) t)``. This is the standard rotating-frame
-    form for a bilinear coupling (see e.g. Magesan & Gambetta, *PRA* **101**,
-    052308 (2020), Eq. (2)).
-    """
-    if len(dims) != 2:
-        raise ValueError(f"dims must have exactly 2 entries, got {len(dims)}")
-    return cast(
-        dict[tuple[int, int], CanonicalOperator],
-        _decompose_product_canonical_bands(
-            canonical,
-            dims,
-            semantic_to_solver=semantic_to_solver,
-        ),
-    )
 
 
 @jax.ensure_compile_time_eval()
