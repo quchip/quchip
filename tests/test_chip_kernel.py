@@ -144,6 +144,19 @@ def test_own_calls_of_a_default_chip_load_no_solver_library() -> None:
     assert done.stdout.strip().splitlines()[-1] == "[]"
 
 
+@pytest.mark.e2e
+def test_import_of_quchip_loads_no_extra() -> None:
+    """After import quchip in a new process, sys.modules holds no extras package and no solver or plot library."""
+    script = (
+        "import sys, quchip\n"
+        "extras = ('quchip.backend', 'quchip.results', 'quchip.dynamics', 'quchip.gateset', 'quchip.viz',"
+        " 'quchip.interop.scqubits', 'quchip.interop.qutip_qip')\n"
+        "libraries = ('qutip', 'matplotlib', 'dynamiqs', 'loky')\n"
+        "print(sorted(name for name in sys.modules if name.startswith(extras) or name.split('.')[0] in libraries))\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "[]"
+
 @pytest.mark.unit
 def test_operators_and_kets_are_of_the_default_solver_or_of_the_kernel() -> None:
     """Outside every scope the helpers return objects of QuTiP, or of the kernel on an install without it."""

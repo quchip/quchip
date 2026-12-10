@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 from collections import defaultdict
 from dataclasses import dataclass
@@ -18,7 +19,14 @@ RECORD = Path(__file__).with_name("public_api.txt")
 DEEP_PATHS = "deep paths"
 FIRST_USE = "first-use"
 # The module that each extra installs, to tell a missing library from a lost name.
-EXTRA_MODULES = {"dynamiqs": "dynamiqs", "qutip-qip": "qutip_qip", "scqubits": "scqubits", "viz": "pyvis"}
+EXTRA_MODULES = {
+    "dynamics": "qutip",
+    "dynamiqs": "dynamiqs",
+    "qutip-qip": "qutip_qip",
+    "scqubits": "scqubits",
+    "viz": "matplotlib",
+}
+ROOT_SOURCE = Path(__file__).resolve().parents[1] / "quchip" / "__init__.py"
 
 
 @dataclass(frozen=True)
@@ -86,13 +94,30 @@ def resolve(path: str) -> Any:
     return value
 
 
+def import_section(module_name: str) -> ModuleType | None:
+    """Import a recorded module, or return None when it fails because the extra of each of its names is missing."""
+    try:
+        return importlib.import_module(module_name)
+    except ImportError:
+        if all(extra_missing(entry) for entry in ENTRIES if entry.section == module_name):
+            return None
+        raise
+
+
 def test_each_recorded_module_exports_exactly_its_recorded_names():
-    """The __all__ of the root and of each public subpackage matches the record, with no repeats."""
+    """The __all__ of the root and of each public subpackage matches the record, with no repeats.
+
+    A name whose extra is missing is left out of __all__, so that a star import works on every install.
+    """
     problems = []
     for module_name in MODULES:
-        module = importlib.import_module(module_name)
+        module = import_section(module_name)
+        if module is None:
+            continue
         exported = list(module.__all__)
-        recorded = {entry.name for entry in ENTRIES if entry.section == module_name}
+        recorded = {
+            entry.name for entry in ENTRIES if entry.section == module_name and not extra_missing(entry)
+        }
         repeated = sorted({name for name in exported if exported.count(name) > 1})
         problems += [f"{module_name}: {name} is repeated in __all__" for name in repeated]
         unrecorded = sorted(set(exported) - recorded)
@@ -108,8 +133,8 @@ def test_first_use_tags_match_how_each_module_binds_its_names():
     for entry in ENTRIES:
         if entry.section == DEEP_PATHS:
             continue
-        module: ModuleType = importlib.import_module(entry.section)
-        if entry.name not in module.__all__:
+        module = import_section(entry.section)
+        if module is None or entry.name not in module.__all__:
             continue  # The export check reports it.
         bound = entry.name in vars(module)
         if entry.first_use and bound:
@@ -139,3 +164,50 @@ def test_every_recorded_name_resolves_and_one_name_means_one_object():
         if len({id(value) for value in by_path.values()}) > 1:
             problems.append(f"{name} names different objects at {', '.join(sorted(by_path))}")
     assert not problems, "\n".join(problems)
+
+
+def _root_imports() -> dict[str, str]:
+    """Return each name that quchip/__init__.py imports with from-import, at run time or for type checkers."""
+    sources: dict[str, str] = {}
+    tree = ast.parse(ROOT_SOURCE.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("quchip"):
+            for alias in node.names:
+                sources[alias.asname or alias.name] = node.module
+    return sources
+
+
+def test_each_root_name_is_the_object_that_the_root_imports():
+    """Each recorded root name, bound at import or on first use, is the object of the module that the root names."""
+    import quchip
+
+    sources = _root_imports()
+    problems = []
+    for entry in ENTRIES:
+        if entry.section != "quchip" or entry.name == "__version__" or extra_missing(entry):
+            continue
+        if entry.name in vars(quchip) and entry.name not in sources:
+            continue  # Defined in the root module itself, such as enable_compilation_cache.
+        if entry.name not in sources:
+            problems.append(f"{entry.name}: the root imports it from no module")
+            continue
+        if getattr(quchip, entry.name) is not getattr(importlib.import_module(sources[entry.name]), entry.name):
+            problems.append(f"{entry.name}: not the object of {sources[entry.name]}")
+    assert not problems, "\n".join(problems)
+
+
+def test_first_use_names_match_the_type_checking_imports_and_dir():
+    """The first-use table, the imports for type checkers and dir() of the root hold the same names of the extras."""
+    import quchip
+
+    type_checking: dict[str, str] = {}
+    for node in ast.parse(ROOT_SOURCE.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.If) and isinstance(node.test, ast.Name) and node.test.id == "TYPE_CHECKING":
+            for statement in node.body:
+                assert isinstance(statement, ast.ImportFrom) and statement.module
+                type_checking.update({alias.name: statement.module for alias in statement.names})
+    table = {name: module for name, (module, _) in quchip._SOURCES.items()}
+    assert table == type_checking
+    assert set(table) <= set(dir(quchip))
+    recorded = {entry.name: entry.extra for entry in ENTRIES if entry.section == "quchip" and entry.first_use}
+    assert {name: extra for name, (_, extra) in quchip._SOURCES.items()} == recorded

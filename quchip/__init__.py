@@ -1,8 +1,10 @@
 """Public package surface for quchip.
 
-The module-level :func:`__getattr__` loads the visualization helpers and the
-optional third-party interop lazily, so ``import quchip`` stays fast and the
-core install does not force an optional dependency.
+``import quchip`` loads the core: the description of a chip, its resolution,
+the statics, the reductions and the fits. The names of the extras, which are
+the solves and their results, the pulse-level gate set, the plots and the
+adapters, load on first use through the module-level :func:`__getattr__`. A
+name whose library is missing raises ``ImportError`` with the install line.
 """
 
 from __future__ import annotations
@@ -20,8 +22,11 @@ _jax.config.update("jax_enable_x64", True)
 del _jax
 
 import os  # noqa: E402
+import sys as _sys  # noqa: E402
 from importlib import import_module  # noqa: E402
 from importlib import metadata as _metadata  # noqa: E402
+from importlib.util import find_spec as _find_spec  # noqa: E402
+from typing import TYPE_CHECKING  # noqa: E402
 
 # setuptools-scm derives the version from the git tag at install time.
 try:
@@ -45,7 +50,6 @@ from quchip.analysis import (  # noqa: E402
 from quchip.analysis.chip_analysis import KerrMatrix  # noqa: E402
 from quchip.approximations import Approximation, Exact, RWA  # noqa: E402
 from quchip.cutoff import ExcitationCutoff  # noqa: E402
-from quchip.backend import get_default_backend, set_default_backend  # noqa: E402
 from quchip.chip.effective import EffectiveTerms
 from quchip.chip import (
     Port,
@@ -81,7 +85,6 @@ from quchip.control import (
     TwoPhotonDrive,
 )
 from quchip.control.sequence import QuantumSequence
-from quchip.gateset import GateCalibration, Knob, NativeGate, PulseGateSet, cross_resonance, drag_sx  # noqa: E402
 from quchip.declarative import (
     CollapseChannel,
     CosineCoefficient,
@@ -112,41 +115,10 @@ from quchip.devices.spaces import ChargeSpace, CustomSpace, FockSpace, LocalSpac
 from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.devices.transmon.flux_tunable import FluxTunableTransmon
-from quchip.dynamics.solve import (
-    build_problem,
-    build_steadystate_problem,
-    simulate,
-    solve_many,
-    solve_problem,
-    steadystate,
-    steadystate_batch,
-)
-from quchip.dynamics.vna import PortTone, VNA
 from quchip.interop import EigenbasisDevice, ModelMapping
 from quchip.inverse_design import FitADressResult, FitParameterReport, ObservableReport, fit_a_dress
 from quchip.engine.dressing import DressedResult
 from quchip.engine.states import CompactState
-from quchip.results import (
-    ClickRecords,
-    MeasurementRecords,
-    ObservableTrace,
-    PartitionedSimulationResult,
-    SubspaceChannel,
-    Propagator,
-    SubspacePropagator,
-    SimulationBatchResult,
-    SimulationResult,
-    SteadyStateBatchResult,
-    SteadyStateResult,
-    MeanFieldResponseResult,
-    SParameterResult,
-    ResonanceResult,
-    Resonance,
-    OutputCorrelationResult,
-    OutputSpectrumResult,
-)
-from quchip.results.receiver import IQReceiver
-from quchip.results.measurement import VNAMeasurement, VNAMeasurementStatistics, VNAMeasurementSamples
 from quchip.sweep import SpectrumSweep, Sweep, ZippedSweep
 from quchip.transformations import (
     ActivePatchResult,
@@ -160,42 +132,129 @@ from quchip.transformations import (
     eliminate_spectators,
 )
 from quchip.utils.constants import Phi_0, hbar, k_B
+from quchip.utils.optional import import_optional as _import_optional
 from quchip.utils.warning_categories import AccuracyWarning, AutoChoiceWarning, QuchipWarning
 
-_LAZY_INTEROP_EXPORTS = {
-    "from_scqubits": ("quchip.interop.scqubits", "from_scqubits"),
-    "to_scqubits": ("quchip.interop.scqubits", "to_scqubits"),
-    "from_qutip_qip": ("quchip.interop.qutip_qip", "from_qutip_qip"),
-    "to_qutip_qip": ("quchip.interop.qutip_qip", "to_qutip_qip"),
+
+if TYPE_CHECKING:
+    from quchip.backend import get_default_backend, set_default_backend
+    from quchip.dynamics.monitoring import with_monitoring
+    from quchip.dynamics.solve import (
+        build_problem,
+        build_steadystate_problem,
+        simulate,
+        solve_many,
+        solve_problem,
+        steadystate,
+        steadystate_batch,
+    )
+    from quchip.dynamics.truncation import check_truncation, with_truncation
+    from quchip.dynamics.vna import PortTone, VNA
+    from quchip.gateset import GateCalibration, Knob, NativeGate, PulseGateSet, cross_resonance, drag_sx
+    from quchip.results import (
+        ClickRecords,
+        MeanFieldResponseResult,
+        MeasurementRecords,
+        ObservableTrace,
+        OutputCorrelationResult,
+        OutputSpectrumResult,
+        PartitionedSimulationResult,
+        Propagator,
+        Resonance,
+        ResonanceResult,
+        SParameterResult,
+        SimulationBatchResult,
+        SimulationResult,
+        SteadyStateBatchResult,
+        SteadyStateResult,
+        SubspaceChannel,
+        SubspacePropagator,
+    )
+    from quchip.results.measurement import VNAMeasurement, VNAMeasurementSamples, VNAMeasurementStatistics
+    from quchip.results.receiver import IQReceiver
+    from quchip.results.terminal import IQReadout, StateMeasurement, StateSamples
+    from quchip.results.trajectories import TrajectoryResult
+    from quchip.viz.chip import plot_energy_levels, plot_graph
+    from quchip.viz.control import plot_sequence
+    from quchip.viz.device import plot_wavefunction
+    from quchip.viz.network import plot_port_network
+    from quchip.viz.results import plot_expectation, plot_populations, plot_state, plot_wigner
+    from quchip.interop.scqubits import from_scqubits, to_scqubits
+    from quchip.interop.qutip_qip import from_qutip_qip, to_qutip_qip
+
+# The names that load on first use: the module that defines them, and the extra that installs their library.
+_FIRST_USE: dict[str, tuple[str, tuple[str, ...]]] = {
+    "quchip.backend": ("dynamics", ("get_default_backend", "set_default_backend")),
+    "quchip.dynamics.monitoring": ("dynamics", ("with_monitoring",)),
+    "quchip.dynamics.solve": ("dynamics", (
+        "build_problem",
+        "build_steadystate_problem",
+        "simulate",
+        "solve_many",
+        "solve_problem",
+        "steadystate",
+        "steadystate_batch",
+    )),
+    "quchip.dynamics.truncation": ("dynamics", ("check_truncation", "with_truncation")),
+    "quchip.dynamics.vna": ("dynamics", ("PortTone", "VNA")),
+    "quchip.gateset": ("dynamics", (
+        "GateCalibration",
+        "Knob",
+        "NativeGate",
+        "PulseGateSet",
+        "cross_resonance",
+        "drag_sx",
+    )),
+    "quchip.results": ("dynamics", (
+        "ClickRecords",
+        "MeanFieldResponseResult",
+        "MeasurementRecords",
+        "ObservableTrace",
+        "OutputCorrelationResult",
+        "OutputSpectrumResult",
+        "PartitionedSimulationResult",
+        "Propagator",
+        "Resonance",
+        "ResonanceResult",
+        "SParameterResult",
+        "SimulationBatchResult",
+        "SimulationResult",
+        "SteadyStateBatchResult",
+        "SteadyStateResult",
+        "SubspaceChannel",
+        "SubspacePropagator",
+    )),
+    "quchip.results.measurement": ("dynamics", ("VNAMeasurement", "VNAMeasurementSamples", "VNAMeasurementStatistics")),
+    "quchip.results.receiver": ("dynamics", ("IQReceiver",)),
+    "quchip.results.terminal": ("dynamics", ("IQReadout", "StateMeasurement", "StateSamples")),
+    "quchip.results.trajectories": ("dynamics", ("TrajectoryResult",)),
+    "quchip.viz.chip": ("viz", ("plot_energy_levels", "plot_graph")),
+    "quchip.viz.control": ("viz", ("plot_sequence",)),
+    "quchip.viz.device": ("viz", ("plot_wavefunction",)),
+    "quchip.viz.network": ("viz", ("plot_port_network",)),
+    "quchip.viz.results": ("viz", ("plot_expectation", "plot_populations", "plot_state", "plot_wigner")),
+    "quchip.interop.scqubits": ("scqubits", ("from_scqubits", "to_scqubits")),
+    "quchip.interop.qutip_qip": ("qutip-qip", ("from_qutip_qip", "to_qutip_qip")),
+}
+_SOURCES = {name: (module, extra) for module, (extra, names) in _FIRST_USE.items() for name in names}
+# The library whose absence makes each extra missing, with its name in the error message.
+_EXTRA_LIBRARIES = {
+    "dynamics": ("qutip", "QuTiP"),
+    "viz": ("matplotlib", "Matplotlib"),
+    "scqubits": ("scqubits", "scqubits"),
+    "qutip-qip": ("qutip_qip", "qutip-qip"),
 }
 
-_LAZY_VIZ_EXPORTS = {
-    "plot_energy_levels": ("quchip.viz.chip", "plot_energy_levels"),
-    "plot_expectation": ("quchip.viz.results", "plot_expectation"),
-    "plot_graph": ("quchip.viz.chip", "plot_graph"),
-    "plot_populations": ("quchip.viz.results", "plot_populations"),
-    "plot_sequence": ("quchip.viz.control", "plot_sequence"),
-    "plot_state": ("quchip.viz.results", "plot_state"),
-    "plot_wavefunction": ("quchip.viz.device", "plot_wavefunction"),
-    "plot_wigner": ("quchip.viz.results", "plot_wigner"),
-}
 
-from quchip.results.terminal import IQReadout, StateMeasurement, StateSamples
+def _installed(extra: str) -> bool:
+    """Return whether the library of an extra is installed, without importing it."""
+    library = _EXTRA_LIBRARIES[extra][0]
+    return _sys.modules.get(library) is not None or _find_spec(library) is not None
 
+
+# The names of the core, then the names of each extra that is installed.
 __all__ = [
     "CompactState",
-    "check_truncation",
-    "with_truncation",
-    "with_monitoring",
-    "TrajectoryResult",
-    "MeasurementRecords",
-    "ClickRecords",
-    "SubspaceChannel",
-    "Propagator",
-    "SubspacePropagator",
-    "IQReadout",
-    "StateMeasurement",
-    "StateSamples",
     # Version
     "__version__",
     # Engine approximation strategies
@@ -204,13 +263,6 @@ __all__ = [
     "RWA",
     # Retained-space policies
     "ExcitationCutoff",
-    # Gate sets
-    "GateCalibration",
-    "Knob",
-    "NativeGate",
-    "PulseGateSet",
-    "cross_resonance",
-    "drag_sx",
     # Declarative extension API
     "CollapseChannel",
     "EffectiveTerms",
@@ -280,35 +332,9 @@ __all__ = [
     "GaussianEdge",
     "Square",
     "SquareWithGaussianEdges",
-    # Simulation
-    "simulate",
-    "build_problem",
-    "solve_problem",
-    "solve_many",
-    "steadystate",
-    "steadystate_batch",
-    "build_steadystate_problem",
-    "ObservableTrace",
-    "SimulationBatchResult",
-    "SimulationResult",
-    "SteadyStateResult",
-    "SteadyStateBatchResult",
-    "MeanFieldResponseResult",
-    "IQReceiver",
-    "VNAMeasurement",
-    "VNAMeasurementStatistics",
-    "VNAMeasurementSamples",
-    "SParameterResult",
-    "ResonanceResult",
-    "Resonance",
-    "OutputSpectrumResult",
-    "OutputCorrelationResult",
-    "PartitionedSimulationResult",
     # Sequence
     "QuantumSequence",
-    # Backend management
-    "get_default_backend",
-    "set_default_backend",
+    # JAX compilation cache
     "enable_compilation_cache",
     # Warning categories
     "QuchipWarning",
@@ -349,27 +375,80 @@ __all__ = [
     "DispersiveReadoutResult",
     "EffectiveHamiltonianResult",
     "StaticZZResult",
-    "PortTone",
-    "VNA",
     # Third-party interop
     "ModelMapping",
     "EigenbasisDevice",
-    # Interop (lazy)
-    "from_scqubits",
-    "to_scqubits",
-    "from_qutip_qip",
-    "to_qutip_qip",
-    # Visualization (lazy)
-    "plot_energy_levels",
-    "plot_expectation",
-    "plot_graph",
-    "plot_populations",
-    "plot_sequence",
-    "plot_state",
-    "plot_wavefunction",
-    "plot_wigner",
 ]
-
+if _installed("dynamics"):
+    __all__ += [
+        "build_problem",
+        "build_steadystate_problem",
+        "check_truncation",
+        "ClickRecords",
+        "cross_resonance",
+        "drag_sx",
+        "GateCalibration",
+        "get_default_backend",
+        "IQReadout",
+        "IQReceiver",
+        "Knob",
+        "MeanFieldResponseResult",
+        "MeasurementRecords",
+        "NativeGate",
+        "ObservableTrace",
+        "OutputCorrelationResult",
+        "OutputSpectrumResult",
+        "PartitionedSimulationResult",
+        "PortTone",
+        "Propagator",
+        "PulseGateSet",
+        "Resonance",
+        "ResonanceResult",
+        "set_default_backend",
+        "simulate",
+        "SimulationBatchResult",
+        "SimulationResult",
+        "solve_many",
+        "solve_problem",
+        "SParameterResult",
+        "StateMeasurement",
+        "StateSamples",
+        "steadystate",
+        "steadystate_batch",
+        "SteadyStateBatchResult",
+        "SteadyStateResult",
+        "SubspaceChannel",
+        "SubspacePropagator",
+        "TrajectoryResult",
+        "VNA",
+        "VNAMeasurement",
+        "VNAMeasurementSamples",
+        "VNAMeasurementStatistics",
+        "with_monitoring",
+        "with_truncation",
+    ]
+if _installed("viz"):
+    __all__ += [
+        "plot_energy_levels",
+        "plot_expectation",
+        "plot_graph",
+        "plot_populations",
+        "plot_port_network",
+        "plot_sequence",
+        "plot_state",
+        "plot_wavefunction",
+        "plot_wigner",
+    ]
+if _installed("scqubits"):
+    __all__ += [
+        "from_scqubits",
+        "to_scqubits",
+    ]
+if _installed("qutip-qip"):
+    __all__ += [
+        "from_qutip_qip",
+        "to_qutip_qip",
+    ]
 
 def enable_compilation_cache(path: str | None = None, *, min_compile_time_secs: float = 0.01) -> str:
     """Enable JAX's on-disk persistent compilation cache (opt-in).
@@ -418,29 +497,16 @@ def enable_compilation_cache(path: str | None = None, *, min_compile_time_secs: 
     return cache_dir
 
 
-def __getattr__(name: str):
-    """Resolve lazy exports on first access.
-
-    The lookup order is optional third-party interop, then visualization
-    helpers. An attribute that is not in either table raises the standard
-    :class:`AttributeError`, so ``hasattr`` and ``dir`` behave correctly.
-    """
-    for lazy in (_LAZY_INTEROP_EXPORTS, _LAZY_VIZ_EXPORTS):
-        if name in lazy:
-            module_name, attr_name = lazy[name]
-            return getattr(import_module(module_name), attr_name)
-    raise AttributeError(f"module 'quchip' has no attribute {name!r}")
+def __getattr__(name: str) -> object:
+    """Import a name of an extra on first use, or raise ImportError with the install line without its library."""
+    if name not in _SOURCES:
+        raise AttributeError(f"module 'quchip' has no attribute {name!r}")
+    module, extra = _SOURCES[name]
+    library, shown = _EXTRA_LIBRARIES[extra]
+    _import_optional(library, caller=f"quchip.{name}", extra=extra, library=shown)
+    return getattr(import_module(module), name)
 
 
 def __dir__() -> list[str]:
-    """Include the lazy-export names with the eagerly bound module attributes.
-    """
-    # Without this function, `dir(quchip)` shows only the names already in
-    # `globals()`. A lazy export resolves through `__getattr__`, so `hasattr`
-    # and direct access work, but it does not appear in `dir()` or
-    # tab-completion until first access.
-    return sorted(set(globals()) | set(_LAZY_INTEROP_EXPORTS) | set(_LAZY_VIZ_EXPORTS))
-
-from quchip.dynamics.truncation import check_truncation, with_truncation
-from quchip.dynamics.monitoring import with_monitoring
-from quchip.results.trajectories import TrajectoryResult
+    """List the names of the module with every name of an extra, also one whose library is missing."""
+    return sorted(set(globals()) | set(_SOURCES))
