@@ -25,7 +25,7 @@ from __future__ import annotations
 import itertools
 import warnings
 from dataclasses import dataclass, field, replace
-from functools import partial, reduce
+from functools import partial
 from math import prod
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence, cast
 
@@ -83,6 +83,7 @@ from quchip.engine.reference import carrier_transfer, has_filter, time_shift
 from quchip.engine.network import cascade_supports, compiled_network, composed_slh, fed_ports, generated_hamiltonian
 from quchip.engine.basis import (
     BasisRecord,
+    product_map,
     resolve_local_basis,
 )
 from quchip.engine.solver_hints import _solver_hint_metadata, static_spectral_span
@@ -140,9 +141,7 @@ def support_semantic_transform(labels: Sequence[str], bases: Mapping[str, BasisR
     transforms = [bases[label].energy_to_solver() for label in labels]
     if all(transform is None for transform in transforms):
         return None
-    xp = concrete_array_module(transforms)
-    return reduce(xp.kron, [xp.eye(bases[label].resolved_dim, dtype=complex) if transform is None else transform
-                            for label, transform in zip(labels, transforms, strict=True)])
+    return product_map(concrete_array_module(transforms), transforms, [bases[label].resolved_dim for label in labels])
 
 
 def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
@@ -542,7 +541,7 @@ def _project_dense(
         matrix = backend.to_array(operator)
     vectors = [bases[label].vectors for label in labels]
     xp = concrete_array_module(matrix, vectors)
-    transform = xp.asarray(reduce(xp.kron, vectors))
+    transform = product_map(xp, vectors)
     return transform.conj().T @ xp.asarray(matrix) @ transform
 
 
@@ -1654,7 +1653,7 @@ def drive_bands(
                 # then transform each surviving band into the retained frame.
                 matrix = backend.to_array(local_band)
                 xp = concrete_array_module(matrix, [bases[label].vectors for label in pair])
-                vectors = xp.asarray(reduce(xp.kron, [bases[label].vectors for label in pair]))
+                vectors = product_map(xp, [bases[label].vectors for label in pair])
                 matrix = vectors @ xp.asarray(matrix) @ vectors.conj().T
                 # The band changes the total energy level by the sum of its charges; declaring it keeps a
                 # conserving projection's structurally empty bands out even when the drive is traced.
