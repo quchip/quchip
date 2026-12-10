@@ -847,16 +847,14 @@ class ArrayAlgebra(OperatorAlgebra):
         alpha : complex
             Dimensionless coherent-state amplitude. A traced value stays traced.
         """
-        lowering = np.diag(np.sqrt(np.arange(1.0, n)), 1)
         if contains_tracer(alpha):
             from jax.scipy.linalg import expm
 
+            lowering = np.diag(np.sqrt(np.arange(1.0, n)), 1)
             amplitude = jnp.asarray(alpha, dtype=complex)
             generator = amplitude * lowering.T - jnp.conj(amplitude) * lowering
             return ArrayOperator(expm(generator)[:, :1])
-        number = complex(alpha)
-        matrix = scipy.linalg.expm(number * lowering.T - number.conjugate() * lowering)
-        return ArrayOperator(np.ascontiguousarray(matrix[:, :1]))
+        return super().coherent(n, alpha)
 
     def state_to_dm(self, state: State) -> State:
         r"""Return a density matrix, or pass *state* through if *state* is already one.
