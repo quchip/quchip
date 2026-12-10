@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import replace
 from math import prod
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, NamedTuple, Sequence, overload
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Literal, Mapping, NamedTuple, Sequence, overload
 
 import numpy as np
 from jax.core import Tracer
@@ -1621,36 +1621,34 @@ class Chip:
 
         return clone_chip(self)
 
+    def _parameter_owners(self) -> Iterator[tuple[str, str, int, Any]]:
+        """Yield ``(path prefix, kind, index, component)`` for each component that holds values, in path order."""
+        for index, device in enumerate(self._devices):
+            yield device.label, "device", index, device
+        for index, coupling in enumerate(self._couplings):
+            yield coupling.label, "coupling", index, coupling
+        if self._control_equipment is not None:
+            for index, line in enumerate(self._control_equipment.lines):
+                yield f"drive.{line.label}", "drive", index, line
+            for index, transform in enumerate(self._control_equipment.signal_chain):
+                yield f"control.{index}", "control", index, transform
+        for index, port in enumerate(self.ports):
+            yield f"port.{port.label}", "port", index, port
+        if self._port_network is not None:
+            yield "network", "network", 0, self._port_network
+
     def parameter_targets(self) -> dict[str, tuple[str, int, str, Any]]:
         """Map public parameter paths to component-owned local values."""
         targets: dict[str, tuple[str, int, str, Any]] = {}
-
-        def add(path: str, target: tuple[str, int, str, Any]) -> None:
-            if path in targets:
-                raise ValueError(
-                    f"Parameter path {path!r} is ambiguous; give the colliding components distinct labels."
-                )
-            targets[path] = target
-
-        for index, device in enumerate(self._devices):
-            for name, value in device.parameter_values().items():
-                add(f"{device.label}.{name}", ("device", index, name, value))
-        for index, coupling in enumerate(self._couplings):
-            for name, value in coupling.parameter_values().items():
-                add(f"{coupling.label}.{name}", ("coupling", index, name, value))
-        if self._control_equipment is not None:
-            for index, line in enumerate(self._control_equipment.lines):
-                for name, value in line.parameter_values().items():
-                    add(f"drive.{line.label}.{name}", ("drive", index, name, value))
-            for index, transform in enumerate(self._control_equipment.signal_chain):
-                for name, value in transform.parameter_values().items():
-                    add(f"control.{index}.{name}", ("control", index, name, value))
-        for index, port in enumerate(self.ports):
-            for name, value in port.parameter_values().items():
-                add(f"port.{port.label}.{name}", ("port", index, name, value))
-        if self._port_network is not None:
-            for name, value in self._port_network.parameters.items():
-                add(f"network.{name}", ("network", 0, name, value))
+        for prefix, kind, index, component in self._parameter_owners():
+            values = component.parameters if kind == "network" else component.parameter_values()
+            for name, value in values.items():
+                path = f"{prefix}.{name}"
+                if path in targets:
+                    raise ValueError(
+                        f"Parameter path {path!r} is ambiguous; give the colliding components distinct labels."
+                    )
+                targets[path] = (kind, index, name, value)
         return targets
 
     @property
@@ -1732,29 +1730,21 @@ class Chip:
             )
 
         cloned = self.clone()
+        owners = {(kind, index): component for _, kind, index, component in cloned._parameter_owners()}
+        # A device takes its values in one step, and a signal transform is checked after its last value.
         device_bindings: dict[int, dict[str, Any]] = {}
         changed_transforms: dict[int, SignalTransform] = {}
         for path, value in copy_value(dict(bindings)).items():
             kind, index, name, _ = targets[path]
             if kind == "device":
                 device_bindings.setdefault(index, {})[name] = value
-            elif kind == "coupling":
-                cloned._couplings[index].set_parameter_value(name, value)
-            elif kind == "drive":
-                assert cloned._control_equipment is not None
-                cloned._control_equipment._lines[index].set_parameter_value(name, value)
             elif kind == "control":
-                assert cloned._control_equipment is not None
-                transform = cloned._control_equipment._signal_chain[index]
-                setattr(transform, name, value)
-                changed_transforms[index] = transform
-            elif kind == "network":
-                assert cloned._port_network is not None
-                cloned._port_network.set_parameter_value(name, value)
+                setattr(owners[kind, index], name, value)
+                changed_transforms[index] = owners[kind, index]
             else:
-                cloned.ports[index].set_parameter_value(name, value)
+                owners[kind, index].set_parameter_value(name, value)
         for index, local_bindings in device_bindings.items():
-            cloned._devices[index].set_parameter_values(local_bindings)
+            owners["device", index].set_parameter_values(local_bindings)
         for transform in changed_transforms.values():
             transform.validate()
         return cloned
