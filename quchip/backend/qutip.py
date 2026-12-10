@@ -845,6 +845,22 @@ def _warmup_noop(_idx: Any = None) -> None:
 class QuTiPBackend(Backend):
     """Concrete backend that uses QuTiP. ``Operator`` = ``State`` = ``qutip.Qobj``.
 
+    Notes
+    -----
+    Methods without their own docstring inherit the parameters of
+    :class:`~quchip.backend.protocol.Backend`. On QuTiP they differ as follows:
+
+    - :meth:`stationary_bytes` estimates the sparse LU factors of the stationary
+      generator, which it builds again. The estimate is low, as
+      :func:`~quchip.utils.memory.sparse_lu_bytes` says.
+    - :meth:`prepare_batch` returns a deferred batch, and :meth:`solve_batch` and
+      :meth:`parallel_solve_problems` build the ``QobjEvo`` of each element and
+      solve it in loky workers. Each element samples only its slow, carrier-free
+      envelope, as :meth:`prepare_hamiltonian` does. ``max_workers=None`` takes
+      the CPU count that loky reports, which honors ``LOKY_MAX_CPU_COUNT``, or
+      fewer when the available memory cannot hold them. ``1`` solves in this
+      process.
+
     Example
     -------
     >>> from quchip.backend.qutip import QuTiPBackend
@@ -1485,16 +1501,6 @@ class QuTiPBackend(Backend):
         )
 
     def stationary_bytes(self, engine_result: Any) -> int:
-        """Return the estimated bytes of the sparse LU factors of a stationary generator.
-
-        The method builds the generator again. The estimate is low, as
-        :func:`~quchip.utils.memory.sparse_lu_bytes` says.
-
-        Parameters
-        ----------
-        engine_result : EngineResult
-            Captured static Hamiltonian and collapse channels.
-        """
         return sparse_lu_bytes(self._scipy_liouvillian(self._stationary_liouvillian(engine_result)))
 
     def _stationary_condition_number(self, engine_result: Any) -> float:
@@ -1610,28 +1616,6 @@ class QuTiPBackend(Backend):
         progress: bool = True,
         max_workers: int | None = None,
     ) -> list[SolverResult] | None:
-        r"""Solve large, structurally heterogeneous problem lists through loky workers.
-
-        Parameters
-        ----------
-        problems
-            Problems that cannot be merged into one structural batch.
-        progress
-            Display solver progress if the backend supports it.
-        max_workers
-            Worker processes. ``None`` chooses the count, and ``1`` solves in
-            this process.
-
-        Returns
-        -------
-        list[SolverResult] | None
-            Backend results in input order, or ``None`` to keep the engine's
-            structural-group dispatch.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.parallel_solve_problems
-        """
         if len(problems) < self._PARALLEL_MIN_BATCH:
             return None
         return self._parallel_map(
@@ -1742,26 +1726,6 @@ class QuTiPBackend(Backend):
         return PreparedHamiltonian(rhs=rhs, metadata=metadata)
 
     def prepare_batch(self, batch: Any) -> DeferredBatch:
-        r"""Build a deferred-construction batch whose workers build each element's ``QobjEvo``.
-
-        Only the slow, carrier-free envelope is sampled on the user grid,
-        locally densified around each window edge, and the carriers stay
-        analytic.
-
-        Parameters
-        ----------
-        batch : SolveBatch
-            Batch of captured problems with compatible save grids.
-
-        Returns
-        -------
-        PreparedBatch
-            Eager, native-vectorized, or deferred representation selected by this backend.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.prepare_batch
-        """
         # Each unique `CanonicalOperator` is converted once and shared across
         # elements. The envelope sampling is implemented in `_assemble_qobjevo`.
         # The final `QobjEvo` assembly occurs in `solve_batch`, so loky workers
@@ -1802,28 +1766,6 @@ class QuTiPBackend(Backend):
     def solve_batch(
         self, batch: Any, *, progress: bool = True, max_workers: int | None = None,
     ) -> list[SolverResult]:
-        r"""Solve a :class:`SolveBatch`, with the ``QobjEvo`` for each element built in loky workers.
-
-        Parameters
-        ----------
-        batch : SolveBatch
-            Captured problems and batch parameter values.
-        progress : bool, default True
-            Request a batch progress display.
-        max_workers : int or None, default None
-            Worker processes. ``None`` takes the CPU count that loky reports,
-            which honors ``LOKY_MAX_CPU_COUNT``, or fewer when the available
-            memory cannot hold them. ``1`` solves in this process.
-
-        Returns
-        -------
-        list of SolverResult
-            Results in batch order.
-
-        See Also
-        --------
-        quchip.backend.protocol.Backend.solve_batch
-        """
         if any(problem.stochastic for problem in batch.problems):
             return self._parallel_map(task=self.solve_problem, items=list(batch.problems),
                                       max_workers=1, progress=progress, desc="quchip trajectories")
