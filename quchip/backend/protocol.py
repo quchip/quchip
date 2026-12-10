@@ -21,7 +21,7 @@ References
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Iterator
 
 import numpy as np
 
@@ -222,6 +222,7 @@ class Backend(OperatorAlgebra):
         """
         raise NotImplementedError(f"{type(self).__name__} must implement prepare_hamiltonian()")
 
+    @abstractmethod
     def resolve_solver_options(
         self,
         options: dict[str, Any],
@@ -229,14 +230,10 @@ class Backend(OperatorAlgebra):
         metadata: dict[str, Any],
         tlist: Any,
     ) -> dict[str, Any]:
-        r"""Merge user options with backend-side defaults and metadata heuristics.
+        """Return a copy of the solve options, with the step budgets that the backend derives from ``metadata``.
 
-        The default is a shallow copy. Concrete backends use *metadata* (for
-        example, ``spectral_bound_ghz``) to fill in integrator step budgets the
-        user did not specify. The bounds of ``metadata`` are in ordinary GHz and
-        ``tlist`` is in ns. The input mapping is not changed.
+        The bounds of ``metadata`` are in ordinary GHz and ``tlist`` is in ns.
         """
-        return dict(options)
 
     def _resolve_automatic_solver_options(
         self,
@@ -257,19 +254,13 @@ class Backend(OperatorAlgebra):
         _ = user_options, engine_result, solver_name, tlist
         return dict(options)
 
+    @abstractmethod
     def coerce_state(self, state: State, dims: tuple[int, ...] | None = None) -> State:
-        r"""Convert a foreign-native *state* into this backend's native form.
+        """Convert a state of another backend or of the array kernel into this backend's native form.
 
-        The solve boundary calls this method so that a per-call ``backend=``
-        override (see :meth:`QuantumSequence.simulate`) accepts initial states
-        built under another backend, for example a QuTiP ``Qobj`` from
-        ``chip.state(...)`` given to a dynamiqs gradient solve. Default: pass
-        through unchanged. ``dims`` are the chip's subsystem levels, for
-        backends whose state type carries tensor structure, and ``None`` lets the
-        backend infer them.
+        ``dims`` are the chip's subsystem levels, and ``None`` lets the backend
+        infer them.
         """
-        _ = dims
-        return state
 
     def _prepare_problem_hamiltonian(self, problem: "SolveProblem") -> "PreparedHamiltonian":
         """Build one problem's native Hamiltonian. A backend whose build reads solver options overrides this."""
@@ -365,9 +356,9 @@ class Backend(OperatorAlgebra):
             raise ValueError("Stationary preparation belongs to a different backend or operating point.")
         return prepared
 
-    def stationary_bytes(self, engine_result: "EngineResult") -> int | None:
-        """Return the estimated peak bytes of a stationary solve of a static model, or ``None``."""
-        return None
+    @abstractmethod
+    def stationary_bytes(self, engine_result: "EngineResult") -> int:
+        """Return the estimated peak bytes of a stationary solve of a static model."""
 
     def steadystate(
         self, problem: Any, *, prepared: PreparedStationary | None = None, guess: State | None = None,
@@ -389,45 +380,6 @@ class Backend(OperatorAlgebra):
     def coherence_response(self, problem: Any) -> CoherenceResponseSolverResult:
         """Solve a frequency response on adjacent excitation-sector coherences."""
         raise NotImplementedError(f"{type(self).__name__} must implement coherence_response()")
-
-    def sector_generator(self, sizes: Sequence[int], hamiltonian: Any, lowering: Sequence[Any],
-                         conserving: Sequence[Any]) -> Any:
-        r"""Return the truncated Lindblad generator of a conserving model on the totals ``N <= K``.
-
-        The generator solves stationary states, resolvents and regression
-        propagations matrix-free on excitation sectors. This default solves on
-        host NumPy and SciPy arrays for every backend, so it needs concrete
-        values. ``sizes`` holds the dimension of each sector ``N = 0..K``, and the
-        states are ordered by ``N``. The Hamiltonian is in rad/ns, in the lab frame
-        and relative to the vacuum energy, and the channel couplings, which lower
-        ``N`` by one or conserve it, are in ``1/sqrt(ns)``.
-        """
-        from quchip.backend._sector_stationary import SectorGenerator
-
-        return SectorGenerator(sizes, hamiltonian, lowering, conserving)
-
-    def sector_solve_bytes(self, sizes: Sequence[int], *, smallest: bool = False) -> int:
-        """Return the estimated peak bytes of a stationary solve on excitation sectors.
-
-        ``sizes`` holds the dimension of each sector ``N = 0..K``. ``smallest``
-        estimates at the shortest Krylov restart, which is the least memory that a
-        solve can run with, instead of the default restart.
-        """
-        from quchip.backend._sector_stationary import _MINIMUM_RESTART, _RESTART, sector_solve_bytes
-
-        return sector_solve_bytes(sizes, _MINIMUM_RESTART if smallest else _RESTART)
-
-    def sector_unique(self, sizes: Sequence[int], lowering: Sequence[Any]) -> bool:
-        """Return whether the lowering channels prove one stationary state on the sectors ``N <= K``.
-
-        The proof holds whatever the Hamiltonian, a probe and the conserving
-        channels. Without a probe, that state is the vacuum. ``sizes`` holds the
-        dimension of each sector ``N = 0..K``, and the lowering couplings are in
-        ``1/sqrt(ns)``.
-        """
-        from quchip.backend._sector_stationary import has_dark_state
-
-        return not has_dark_state(sizes, lowering)
 
     def stationary_resolvent(
         self,

@@ -16,5 +16,6 @@ private-name function quchip.dynamics.truncation -> quchip.results._batch
 private-name function quchip.dynamics.vna -> quchip.backend._sector_stationary
 private-name module quchip.dynamics.conditional_response -> quchip.engine.linear_response._build_vacuum_response_problem
 private-name module quchip.dynamics.measurement -> quchip.backend._sector_stationary
+private-name module quchip.dynamics.sector_stationary -> quchip.backend._sector_stationary
 private-name module quchip.interop.qutip_qip.processor -> quchip.gateset.gateset._chip_fingerprint
 private-name module quchip.interop.qutip_qip.processor -> quchip.results.propagator._frame_phases

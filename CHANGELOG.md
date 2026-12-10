@@ -20,9 +20,13 @@ This file records notable user-visible changes to quchip.
 - `quchip.analyze_static_zz()` and `quchip.analysis.analyze_static_zz()` removed: `chip.static_zz()` gives the static ZZ, and `pathways()` of an elimination result gives its virtual pathways
 - `quchip.backend.Backend.batched_mesolve()` and `quchip.backend.QuTiPBackend.batched_mesolve()` removed
 - `quchip.backend.Backend.batched_sesolve()` and `quchip.backend.QuTiPBackend.batched_sesolve()` removed
+- `quchip.backend.Backend.coerce_state()`, `quchip.backend.Backend.resolve_solver_options()` and `quchip.backend.Backend.stationary_bytes()` have no default, so a subclass of `Backend` that does not define them fails at construction
 - `quchip.backend.Backend.eigenstates()` to `quchip.backend.Backend.eigensystem_data()`
 - `quchip.backend.Backend.prepare_batch()` and `quchip.backend.Backend.solve_batch()` have no default, so a subclass of `Backend` that does not define them fails at construction
 - `quchip.backend.Backend.ptrace_over_time()` to `quchip.backend.Backend.ptrace()` on each saved state
+- `quchip.backend.Backend.sector_generator()` removed
+- `quchip.backend.Backend.sector_solve_bytes()` removed
+- `quchip.backend.Backend.sector_unique()` removed
 - `quchip.backend.compute_two_body_permutation()` removed
 - `quchip.backend.containers.EigensystemData` to `quchip.algebra.EigensystemData`
 - `quchip.backend.default_solver_steps` to `quchip.algebra.dims.default_solver_steps`
@@ -345,8 +349,9 @@ This file records notable user-visible changes to quchip.
   batch path, which solved the points of a batch one by one through
   `batched_sesolve()` and `batched_mesolve()` with an `EagerBatch` or a
   `VmappedBatch`, is removed, and each backend solves a batch with its own
-  `solve_batch()`. A custom backend defines `prepare_batch()` and
-  `solve_batch()`.
+  `solve_batch()`. The sector solve of a steady state no longer goes through
+  the backend. A custom backend defines `prepare_batch()`, `solve_batch()`,
+  `coerce_state()`, `resolve_solver_options()` and `stationary_bytes()`.
 
 #### New features
 
