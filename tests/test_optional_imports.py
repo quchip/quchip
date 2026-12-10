@@ -88,4 +88,3 @@ def test_root_name_of_a_missing_extra_raises_the_install_line(monkeypatch: pytes
     assert {"simulate", "plot_populations", "to_scqubits"} <= set(dir(quchip))
     with pytest.raises(AttributeError):
         getattr(quchip, "no_such_name")
-
