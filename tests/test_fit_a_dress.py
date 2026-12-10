@@ -295,8 +295,8 @@ def test_automatic_desired_chip_fit_rejects_a_rank_deficient_jacobian(
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
     desired = Chip([q], frame="rotating")
 
-    def only_freq(candidate, spec, evaluator):
-        del spec, evaluator
+    def only_freq(candidate, spec):
+        del spec
         return candidate["q"].freq
 
     monkeypatch.setattr(fit_module, "_evaluate_spec", only_freq)
@@ -307,7 +307,7 @@ def test_automatic_desired_chip_fit_rejects_a_rank_deficient_jacobian(
 
 def test_stopped_automatic_fit_retains_rank_deficient_candidate(monkeypatch):
     desired = Chip([DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")])
-    monkeypatch.setattr(fit_module, "_evaluate_spec", lambda candidate, spec, evaluator: candidate["q"].freq)
+    monkeypatch.setattr(fit_module, "_evaluate_spec", lambda candidate, spec: candidate["q"].freq)
 
     with pytest.warns(UserWarning, match="Jacobian rank 1 for 2 free parameters"):
         fit = fit_a_dress(desired, max_nfev=1)
@@ -326,8 +326,8 @@ def test_manual_rank_deficient_fit_returns_diagnostics_with_a_warning(
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
     desired = Chip([q], frame="rotating")
 
-    def only_freq(candidate, spec, evaluator):
-        del spec, evaluator
+    def only_freq(candidate, spec):
+        del spec
         return candidate["q"].freq
 
     monkeypatch.setattr(fit_module, "_evaluate_spec", only_freq)
