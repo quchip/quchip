@@ -126,13 +126,7 @@ class SubspacePropagator:
 
 
 def values_namespace(*values: Any) -> Any:
-    """Return ``jax.numpy`` when a value is traced or a JAX array, else ``numpy``.
-
-    Parameters
-    ----------
-    *values : object
-        Values to inspect.
-    """
+    """Return ``jax.numpy`` when a value is traced or a JAX array, else ``numpy``."""
     if contains_tracer(values) or any(type(value).__module__.startswith("jax") for value in values):
         import jax.numpy as jnp
 
@@ -192,14 +186,9 @@ def average_fidelity(matrix: Any, target: Any) -> Any:
     block's states is ``(Tr(M†M) + |Tr(V†M)|²) / (d(d + 1))``, with M the
     block (Pedersen, Møller and Mølmer, Phys. Lett. A 367, 47 (2007)).
     Leakage lowers ``Tr(M†M)``, so it lowers the fidelity. The global phase
-    of M does not change it.
-
-    Parameters
-    ----------
-    matrix : array_like, shape (d, d)
-        Propagator block, with final states in rows and initial states in columns.
-    target : array_like, shape (d, d)
-        Unitary target in the frame and state order of ``matrix``.
+    of M does not change it. Both arrays have shape ``(d, d)``, with final
+    states in rows and initial states in columns, and the target is in the
+    frame and state order of the block.
     """
     xp = values_namespace(matrix, target)
     matrix = xp.asarray(matrix)
@@ -263,13 +252,7 @@ def subspace_propagator(batch: Any, devices: tuple[str, ...], labels: tuple[tupl
 
 
 def solver_levels(engine_result: Any) -> np.ndarray:
-    """Return the level index of every device for each solver coordinate, shape ``(d, devices)``.
-
-    Parameters
-    ----------
-    engine_result : EngineResult
-        Resolved problem description whose coordinates are listed.
-    """
+    """Return the level index of every device for each solver coordinate, shape ``(d, devices)``."""
     space = engine_result.excitation_space
     if space is not None:
         return np.asarray(space.levels, dtype=int)

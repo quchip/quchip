@@ -341,18 +341,6 @@ def solve_batch(
 
     The backend converts each shared operator exactly once and stitches
     per-element coefficient data before running the parallel solve.
-
-    Parameters
-    ----------
-    batch : SolveBatch
-        Captured batch of compatible solve requests.
-    progress : bool, default=True
-        Show backend progress.
-    max_workers : int or None, default=None
-        Worker processes for a backend that solves points in parallel, such as
-        QuTiP. ``None`` takes the CPU count that loky reports, which honors
-        ``LOKY_MAX_CPU_COUNT``, or fewer when the available memory cannot hold
-        them. ``1`` solves in this process.
     """
     from quchip.results.results import SimulationBatchResult, wrap_solver_results_from_batch
 
