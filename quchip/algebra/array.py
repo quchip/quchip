@@ -605,7 +605,10 @@ class ArrayAlgebra(OperatorAlgebra):
                     diagonals.from_entries(rows, canonical.indices, canonical.values, canonical.shape[0]), dims)
             offsets, support = np.asarray(canonical.offsets, dtype=np.int64), canonical.support
             order = np.argsort(offsets)
-            stored = support[order] if support is not None else diagonals.inside(offsets[order], canonical.shape[0])
+            # A canonical operator can mark or fill a position outside the matrix, which is no entry.
+            stored = diagonals.inside(offsets[order], canonical.shape[0])
+            if support is not None:
+                stored &= np.asarray(support, dtype=bool)[order]
             kept = jnp.asarray(canonical.values, dtype=complex)
             kept = jnp.where(stored, kept if np.array_equal(order, np.arange(order.size)) else kept[order], 0.0)
             return ArrayOperator(Diagonals(offsets[order], kept, None if support is None else stored), dims)
