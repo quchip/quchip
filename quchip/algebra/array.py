@@ -6,7 +6,7 @@ objects, which hold a matrix and the subsystem dimensions of its rows and
 columns.
 """
 # Concrete operands combine on the host, so a constant operator compiles no XLA
-# program. Traced operands stay in JAX.
+# program. Traced operands stay in JAX, in the diagonal layout of quchip.algebra.diagonals.
 
 from __future__ import annotations
 
@@ -22,8 +22,10 @@ import scipy.linalg
 from scipy import sparse
 from scipy.linalg.blas import dznrm2
 
+from quchip.algebra import diagonals
 from quchip.algebra.canonical import CanonicalOperator
 from quchip.algebra.containers import EigensystemData
+from quchip.algebra.diagonals import Diagonals
 from quchip.algebra.dims import embed_array, validate_two_body_indices
 from quchip.algebra.protocol import Operator, OperatorAlgebra, State
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
@@ -114,7 +116,36 @@ def _ladder(n: int, offset: int) -> np.ndarray:
 
 def _dense(data: Any) -> Any:
     """Return the dense array of a stored matrix."""
+    if isinstance(data, Diagonals):
+        return diagonals.to_dense(data)
     return data.toarray() if sparse.issparse(data) else data
+
+
+def _traced(data: Any) -> bool:
+    """Whether a stored matrix holds traced values."""
+    return isinstance(data, Diagonals) or contains_tracer(data)
+
+
+def _structured(data: Any) -> bool:
+    """Whether the entries of a stored matrix are known: numbers, or the diagonal layout."""
+    return isinstance(data, Diagonals) or not contains_tracer(data)
+
+
+def _layout(data: Any) -> Diagonals:
+    """Return a stored square matrix in the diagonal layout. The stored entries of numbers are its support."""
+    if isinstance(data, Diagonals):
+        return data
+    if contains_tracer(data):
+        return diagonals.from_dense(data)
+    return diagonals.from_entries(*_entries(data), data.shape[0])
+
+
+def _keeps_layout(*data: Any) -> bool:
+    """Whether a combination of square operators, of which one is traced, stays in the diagonal layout.
+
+    A traced dense matrix has no structure, so its sum or product with another matrix is dense.
+    """
+    return any(_traced(matrix) for matrix in data) and all(_structured(matrix) for matrix in data)
 
 
 class ArrayOperator:
@@ -122,8 +153,9 @@ class ArrayOperator:
 
     The matrix is always two-dimensional: ``(n, n)`` for an operator,
     ``(n, 1)`` for a ket and ``(1, n)`` for a bra. It is a NumPy array, a
-    SciPy CSR array for a product-space operator with numbers, or a JAX array
-    for traced values.
+    SciPy CSR array for a product-space operator with numbers, or, for traced
+    values, a JAX array or the diagonal layout
+    :class:`~quchip.algebra.diagonals.Diagonals` of an operator.
 
     Arithmetic gives the result that the QuTiP and the dynamiqs operators both
     give, and raises :class:`TypeError` where the two differ:
@@ -221,6 +253,8 @@ class ArrayOperator:
 
     def dag(self) -> "ArrayOperator":
         """Return the Hermitian conjugate."""
+        if isinstance(self.data, Diagonals):
+            return self._with_data(diagonals.dagger(self.data))
         return ArrayOperator(self.data.conj().T, self.column_dims, self.dims)
 
     def to_array(self) -> Any:
@@ -234,6 +268,7 @@ class ArrayOperator:
     def __repr__(self) -> str:
         kind = "ket" if self.isket else "bra" if self.isbra else "operator"
         storage = "csr" if sparse.issparse(self.data) else type(self.data).__name__
+        storage = "dia" if isinstance(self.data, Diagonals) else storage
         return f"ArrayOperator({kind}, dims={self.dims}, column_dims={self.column_dims}, storage={storage})"
 
     # -- arithmetic ----------------------------------------------------
@@ -259,6 +294,8 @@ class ArrayOperator:
     def _sum(self, other: Any, sign: int, operation: str) -> "ArrayOperator":
         other = self._operand(other, operation)
         left, right = self.data, other.data
+        if self.isoper and _keeps_layout(left, right):
+            return self._with_data(diagonals.combination([(1, _layout(left)), (sign, _layout(right))]))
         if not (sparse.issparse(left) and sparse.issparse(right)):
             left, right = _dense(left), _dense(right)
         return self._with_data(left + right if sign == 1 else left - right)
@@ -280,6 +317,8 @@ class ArrayOperator:
         return -self if self._is_zero(other) else (-self)._sum(other, 1, "subtract")
 
     def __neg__(self) -> "ArrayOperator":
+        if isinstance(self.data, Diagonals):
+            return self._with_data(diagonals.scaled(self.data, -1))
         return self._with_data(-self.data)
 
     def __pos__(self) -> "ArrayOperator":
@@ -292,6 +331,8 @@ class ArrayOperator:
                 "matrix product, and dynamiqs raises for it. Write a @ b for the matrix product."
             )
         data = self.data
+        if self.isoper and _structured(data) and (isinstance(data, Diagonals) or contains_tracer(factor)):
+            return self._with_data(diagonals.scaled(_layout(data), factor, divide=divide))
         if sparse.issparse(data):
             if contains_tracer(factor):
                 data = data.toarray()
@@ -333,10 +374,16 @@ def _matmul(left: ArrayOperator, right: ArrayOperator) -> ArrayOperator:
             "dynamiqs a 1 × 1 array. Call overlap(a, b) of the algebra."
         )
     a, b = left.data, right.data
-    if sparse.issparse(a) and contains_tracer(b):
-        a = a.toarray()
-    if sparse.issparse(b) and contains_tracer(a):
-        b = b.toarray()
+    if _traced(a) or _traced(b):
+        if left.isoper and right.isoper and _keeps_layout(a, b):
+            return left._with_data(diagonals.matmul(_layout(a), _layout(b)))
+        # An operator in a sparse layout acts on a ket, or on a bra from the right, without its dense matrix.
+        if right.isket and not isinstance(a, (np.ndarray, jax.Array)):
+            return ArrayOperator(diagonals.apply(_layout(a), b), left.dims, right.column_dims)
+        if left.isbra and not isinstance(b, (np.ndarray, jax.Array)):
+            ket = diagonals.apply(diagonals.dagger(_layout(b)), a.conj().T)
+            return ArrayOperator(ket.conj().T, left.dims, right.column_dims)
+        a, b = _dense(a), _dense(b)
     return ArrayOperator(a @ b, left.dims, right.column_dims)
 
 
@@ -417,6 +464,8 @@ class ArrayAlgebra(OperatorAlgebra):
 
     def _trace(self, op: Operator) -> Any:
         data = self.coerce_operator(op).data
+        if isinstance(data, Diagonals):
+            return diagonals.trace(data)
         if sparse.issparse(data):
             return complex(data.trace())
         value = concrete_array_module(data).trace(data)
@@ -471,13 +520,17 @@ class ArrayAlgebra(OperatorAlgebra):
         entries = xp.asarray(values, dtype=complex).reshape(-1)
         if self.sparse and xp is np:
             return ArrayOperator(sparse.csr_array(sparse.diags(entries, format="csr")), rows, columns)
+        if self.sparse:
+            return ArrayOperator(Diagonals((0,), entries[None, :]), rows, columns)
         return ArrayOperator(xp.diag(entries), rows, columns)
 
     def compact_operator(self, rows: Any, columns: Any, values: Any, size: int) -> Operator:
         r"""Construct an operator on ``size`` compact excitation states from its entries.
 
-        Repeated entries add. Numbers give a CSR array. Traced values give a
-        dense array, after the memory check of the default.
+        Repeated entries add. Numbers give a CSR array. Traced values give the
+        diagonal layout. When the entries lie on as many diagonals as the
+        operator has rows, that layout stores more than the dense matrix, and
+        traced values give a dense array, after the memory check of the default.
 
         Parameters
         ----------
@@ -488,6 +541,10 @@ class ArrayAlgebra(OperatorAlgebra):
         size : int
             Number of compact states.
         """
+        if self.sparse and contains_tracer(values):
+            difference = np.asarray(columns, dtype=np.int64) - np.asarray(rows, dtype=np.int64)
+            if np.unique(difference).size < size:
+                return ArrayOperator(diagonals.from_entries(rows, columns, jnp.asarray(values), size))
         if not self.sparse or contains_tracer(values):
             return super().compact_operator(rows, columns, values, size)
         matrix = sparse.csr_array((np.asarray(values, dtype=complex), (rows, columns)), shape=(size, size))
@@ -495,7 +552,7 @@ class ArrayAlgebra(OperatorAlgebra):
         return ArrayOperator(matrix)
 
     def to_canonical_operator(self, op: Operator) -> CanonicalOperator:
-        r"""Convert a square kernel operator to the canonical form, CSR or dense as it is stored.
+        r"""Convert a square kernel operator to the canonical form: CSR, diagonals or dense, as it is stored.
 
         Parameters
         ----------
@@ -507,6 +564,11 @@ class ArrayAlgebra(OperatorAlgebra):
             raise ValueError(f"Only a square operator has a canonical form, got shape {native.shape}.")
         labels = tuple(str(index) for index in range(len(native.dims)))
         data = native.data
+        if isinstance(data, Diagonals):
+            return CanonicalOperator.from_dia(
+                data.values, np.asarray(data.offsets, dtype=int), shape=native.shape, dims=native.dims,
+                subsystem_labels=labels, support=data.support,
+            )
         if sparse.issparse(data):
             csr = sparse.csr_array(data)
             if not csr.has_canonical_format:
@@ -521,6 +583,19 @@ class ArrayAlgebra(OperatorAlgebra):
     def from_canonical_operator(self, canonical: CanonicalOperator) -> Operator:
         dims = tuple(canonical.dims)
         parts = (canonical.values, canonical.indices, canonical.indptr, canonical.offsets)
+        structure = (canonical.indices, canonical.indptr, canonical.offsets)
+        if self.sparse and canonical.layout != "dense" and contains_tracer(parts) and not contains_tracer(structure):
+            if canonical.layout == "csr":
+                indptr = np.asarray(canonical.indptr, dtype=np.int64)
+                rows = np.repeat(np.arange(canonical.shape[0]), np.diff(indptr))
+                return ArrayOperator(
+                    diagonals.from_entries(rows, canonical.indices, canonical.values, canonical.shape[0]), dims)
+            offsets, support = np.asarray(canonical.offsets, dtype=np.int64), canonical.support
+            order = np.argsort(offsets)
+            stored = support[order] if support is not None else diagonals.inside(offsets[order], canonical.shape[0])
+            values = jnp.asarray(canonical.values, dtype=complex)
+            values = jnp.where(stored, values if np.array_equal(order, np.arange(order.size)) else values[order], 0.0)
+            return ArrayOperator(Diagonals(offsets[order], values, None if support is None else stored), dims)
         if canonical.layout == "dense" or not self.sparse or contains_tracer(parts):
             dense = canonical.to_dense()
             return ArrayOperator(concrete_array_module(dense).asarray(dense, dtype=complex), dims)
@@ -550,6 +625,23 @@ class ArrayAlgebra(OperatorAlgebra):
 
     def matmul(self, a: Operator, b: Operator) -> Operator:
         return _matmul(self.coerce_operator(a), self.coerce_operator(b))
+
+    def linear_combination(self, terms: Sequence[tuple[Any, Operator]]) -> Operator:
+        r"""Return ``Σᵢ cᵢ·Aᵢ``. With a traced value, operators with known entries add in one pass.
+
+        Parameters
+        ----------
+        terms : sequence of (scalar, Operator)
+            At least one coefficient and operator pair on a common space.
+        """
+        pairs = [(coefficient, self.coerce_operator(op)) for coefficient, op in terms]
+        data = [op.data for _, op in pairs]
+        traced = any(_traced(matrix) for matrix in data) or contains_tracer([c for c, _ in pairs])
+        if (not self.sparse or not traced or not all(_structured(matrix) for matrix in data)
+                or not all(op.isoper and op.dims == pairs[0][1].dims for _, op in pairs)
+                or not all(_is_scalar(coefficient) for coefficient, _ in pairs)):
+            return super().linear_combination(pairs)
+        return pairs[0][1]._with_data(diagonals.combination([(c, _layout(op.data)) for c, op in pairs]))
 
     def eigenenergies(self, op: Operator) -> Any:
         dense = self.to_array(op)
@@ -634,8 +726,9 @@ class ArrayAlgebra(OperatorAlgebra):
     def tensor(self, *operators: Operator) -> Operator:
         r"""Return the tensor product of operators or of states, with the dimensions of every factor.
 
-        Operators with numbers give a CSR array. States and traced factors
-        give a dense array.
+        Operators with numbers give a CSR array. Operators with a traced
+        factor give the diagonal layout, unless that stores more than the
+        dense product. States give a dense array.
 
         Parameters
         ----------
@@ -651,20 +744,27 @@ class ArrayAlgebra(OperatorAlgebra):
         columns = tuple(dim for factor in factors for dim in factor.column_dims)
         data = [factor.data for factor in factors]
         square = all(factor.shape[0] == factor.shape[1] for factor in factors)
-        if self.sparse and square and not contains_tracer(data):
+        traced = any(_traced(matrix) for matrix in data)
+        if self.sparse and square and not traced:
             if prod(rows) <= _DENSE_PRODUCT_DIMENSION:
                 # A small product is cheaper as one dense array than through SciPy's sparse product.
                 product = reduce(np.kron, [np.asarray(_dense(matrix), dtype=complex) for matrix in data])
                 return ArrayOperator(_csr(*_entries(product), product.shape[0], ordered=True), rows, columns)
             product = reduce(lambda left, right: sparse.kron(left, right, format="csr"), data)
             return ArrayOperator(sparse.csr_array(product), rows, columns)
+        if self.sparse and square and traced:
+            layouts = [_layout(matrix) for matrix in data]
+            # A traced dense factor has every diagonal, and the layout must not store more than the dense product.
+            if _keeps_layout(*data) or prod(len(layout.offsets) for layout in layouts) < prod(rows):
+                return ArrayOperator(reduce(diagonals.kron, layouts), rows, columns)
         dense = [_dense(matrix) for matrix in data]
         xp = concrete_array_module(*dense)
         return ArrayOperator(reduce(xp.kron, dense), rows, columns)
 
     def embed(self, op: Operator, device_index: int, dims: Sequence[int]) -> Operator:
         local = self.coerce_operator(op)
-        if not self.sparse or contains_tracer(local.data):
+        # A traced dense operator has every diagonal, which the full space must hold in fewer rows than it has.
+        if not self.sparse or not (_structured(local.data) or 2 * local.shape[0] - 1 < prod(dims)):
             return super().embed(local, device_index, dims)
         count = len(dims)
         if device_index < 0 or device_index >= count:
@@ -673,6 +773,8 @@ class ArrayAlgebra(OperatorAlgebra):
             raise ValueError(
                 f"Operator dimension {local.shape[0]} does not match dims[{device_index}] = {dims[device_index]}"
             )
+        if _traced(local.data):
+            return ArrayOperator(diagonals.embedded(_layout(local.data), (device_index,), dims), tuple(dims))
         return ArrayOperator(_embedded_csr(local.data, (device_index,), dims), tuple(dims))
 
     def embed_two_body(self, op_ab: Operator, index_a: int, index_b: int, dims: Sequence[int]) -> Operator:
@@ -685,7 +787,10 @@ class ArrayAlgebra(OperatorAlgebra):
                 f"dims[{index_a}]*dims[{index_b}] = {expected}"
             )
         data = local.data
-        if not self.sparse or contains_tracer(data):
+        diagonal_bound = (2 * dims[index_a] - 1) * (2 * dims[index_b] - 1)
+        if self.sparse and _traced(data) and (_structured(data) or diagonal_bound < prod(dims)):
+            return ArrayOperator(diagonals.embedded(_layout(data), (index_a, index_b), dims), tuple(dims))
+        if not self.sparse or _traced(data):
             data = _dense(data)
             return ArrayOperator(embed_array(data, (index_a, index_b), dims, concrete_array_module(data)), tuple(dims))
         return ArrayOperator(_embedded_csr(data, (index_a, index_b), dims), tuple(dims))
