@@ -18,7 +18,6 @@ from quchip.analysis.sw import bare_hamiltonian
 from quchip.transformations.coordinate_change import (
     embed_on_labels, isolated_hamiltonian, labeled_eigenvectors, retain_coordinate_change,
 )
-from quchip.transformations.dispatch import EliminationTarget, _register_elimination_target
 from quchip.transformations.plumbing import reattach_equipment
 from quchip.transformations.result import EliminationResult
 from quchip.utils.labeling import LabelKeyedDict, resolve_label
@@ -103,10 +102,3 @@ def _level_diagnostics(labels: tuple[str, ...], dims: tuple[int, ...], energies:
             entry["anharmonicity"] = level(energies, {label: 2}) - 2 * freq_after - energies[0]
         params[label] = entry
     return params
-
-
-_register_elimination_target(EliminationTarget(
-    kind="effective terms",
-    claims=lambda chip, target: resolve_label(target) in {terms.label for terms in chip.effective_terms},
-    reduce=reduce_effective_terms,
-))
