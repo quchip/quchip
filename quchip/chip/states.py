@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Mapping
 
-from quchip.algebra import State
+from quchip.algebra import State, active_algebra
 from quchip.utils.jax_utils import maybe_concrete_scalar
 from quchip.utils.labeling import merge_labeled_values, resolve_label
 
@@ -153,7 +153,7 @@ def normalized_superposition(chip: "Chip", components: tuple[Any, ...], prepare:
     psi = amps[0] * kets[0]
     for amp, ket in zip(amps[1:], kets[1:]):
         psi = psi + amp * ket
-    backend = chip.backend
+    backend = active_algebra()
     norm = backend.norm(psi)
     # Backend.norm may return a traced 0-d array (dynamiqs). A concrete zero
     # norm raises. Otherwise the divisor itself must be guarded: xp.where

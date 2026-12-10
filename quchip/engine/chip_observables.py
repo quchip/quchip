@@ -1,7 +1,7 @@
 """Observable construction for :class:`~quchip.chip.chip.Chip`.
 
-These helpers turn an operator specification into a backend-native operator
-embedded on the chip's tensor-product space. The specification is a short name
+These helpers turn an operator specification into an operator of the active
+algebra, embedded on the chip's tensor-product space. The specification is a short name
 string (resolved off the device through :meth:`BaseDevice.local_operator`), a
 raw local-space operator, or a raw full-space NumPy array.
 """
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from quchip.algebra import algebra_context
+from quchip.algebra import active_algebra
 from quchip.devices.base import BaseDevice
 
 if TYPE_CHECKING:
@@ -40,14 +40,14 @@ def from_array(chip: "Chip", data: Any, device: str | BaseDevice | None = None) 
             raise ValueError(
                 f"full-space operator shape must be {(total_dim, total_dim)}, got {array.shape}"
             )
-        return chip.backend.from_array(array, dims=[list(chip.dims), list(chip.dims)])
+        return active_algebra().from_array(array, dims=[list(chip.dims), list(chip.dims)])
 
     from quchip.engine.observables import prepare_local_op
 
     idx, dev = chip.resolve_device_index(device)
-    basis = chip._resolve().bases[dev.label]
-    local = prepare_local_op(dev, array, basis, chip.backend)
-    return chip.backend.embed(local, idx, chip.dims)
+    basis = chip.resolve().bases[dev.label]
+    local = prepare_local_op(dev, array, basis, active_algebra())
+    return active_algebra().embed(local, idx, chip.dims)
 
 
 def observable(chip: "Chip", device: str | BaseDevice, op: str | Any) -> Any:
@@ -68,10 +68,9 @@ def observable(chip: "Chip", device: str | BaseDevice, op: str | Any) -> Any:
     from quchip.engine.observables import prepare_local_op
 
     idx, dev = chip.resolve_device_index(device)
-    basis = chip._resolve().bases[dev.label]
-    with algebra_context(chip.backend):
-        local_op = prepare_local_op(dev, op, basis, chip.backend)
-    return chip.backend.embed(local_op, idx, chip.dims)
+    basis = chip.resolve().bases[dev.label]
+    local_op = prepare_local_op(dev, op, basis, active_algebra())
+    return active_algebra().embed(local_op, idx, chip.dims)
 
 
 def e_ops(

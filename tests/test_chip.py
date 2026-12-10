@@ -9,6 +9,7 @@ import warnings
 import numpy as np
 import pytest
 
+from quchip.algebra import active_algebra
 from quchip.backend.protocol import Backend
 from quchip.chip.chip import Chip
 from quchip.chip.couplings import Capacitive, Coupling
@@ -105,11 +106,11 @@ class TestStateFactory:
 
         psi = chip.bare_state({q: 0, r: 1})
         dims = [3, 4]
-        n_q = backend.embed(q.number_operator(), 0, dims)
-        n_r = backend.embed(r.number_operator(), 1, dims)
+        n_q = active_algebra().embed(q.number_operator(), 0, dims)
+        n_r = active_algebra().embed(r.number_operator(), 1, dims)
 
-        assert abs(backend.expect(n_q, psi)) < 1e-12
-        assert abs(backend.expect(n_r, psi) - 1.0) < 1e-12
+        assert abs(active_algebra().expect(n_q, psi)) < 1e-12
+        assert abs(active_algebra().expect(n_r, psi) - 1.0) < 1e-12
 
     def test_multi_excitation_state(self, backend: Backend) -> None:
         """bare_state(q=2, r=1) = |2>⊗|1>, matching both device excitation numbers."""
@@ -119,11 +120,11 @@ class TestStateFactory:
 
         psi = chip.bare_state(q=2, r=1)
         dims = [3, 4]
-        n_q = backend.embed(q.number_operator(), 0, dims)
-        n_r = backend.embed(r.number_operator(), 1, dims)
+        n_q = active_algebra().embed(q.number_operator(), 0, dims)
+        n_r = active_algebra().embed(r.number_operator(), 1, dims)
 
-        assert abs(backend.expect(n_q, psi) - 2.0) < 1e-12
-        assert abs(backend.expect(n_r, psi) - 1.0) < 1e-12
+        assert abs(active_algebra().expect(n_q, psi) - 2.0) < 1e-12
+        assert abs(active_algebra().expect(n_r, psi) - 1.0) < 1e-12
 
 
 class TestStateOrderShorthand:
@@ -182,7 +183,7 @@ class TestSuperposition:
         a = chip.bare_state({"q": 0, "r": 0})
         b = chip.bare_state({"q": 1, "r": 0})
         manual = a + b
-        manual = manual / chip.backend.norm(manual)
+        manual = manual / active_algebra().norm(manual)
         psi = chip.superposition({"q": 0, "r": 0}, {"q": 1, "r": 0})
         import numpy as np
 
@@ -199,7 +200,7 @@ class TestSuperposition:
             (np.sqrt(0.7), {"q": 1, "r": 0}),
         )
         # |c_00|^2 = 0.3, |c_10|^2 = 0.7 ⇒ unit norm
-        assert abs(chip.backend.norm(psi) - 1.0) < 1e-12
+        assert abs(active_algebra().norm(psi) - 1.0) < 1e-12
 
     def test_accepts_string_shorthand(self) -> None:
         """superposition() built from string-shorthand components matches the equivalent dict-keyed components."""
@@ -242,9 +243,9 @@ class TestFromArray:
 
         local = np.diag([0.0, 1.0, 2.0]).astype(complex)
         op = chip.from_array(local, device=q)
-        expected = backend.embed(backend.from_array(local, dims=[[3], [3]]), 0, [3, 2])
+        expected = active_algebra().embed(active_algebra().from_array(local, dims=[[3], [3]]), 0, [3, 2])
 
-        assert (op - expected).norm() < 1e-12
+        assert active_algebra().norm(op - expected) < 1e-12
 
 
     def test_from_array_validates_full_space_shape(self) -> None:

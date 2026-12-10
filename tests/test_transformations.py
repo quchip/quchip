@@ -283,7 +283,7 @@ def test_eliminate_bridge_composes_sequentially_over_a_chain():
 def test_eliminate_retains_thermal_and_intrinsic_loss():
     """Independent thermal channels and intrinsic loss retain their mapped generator."""
     from quchip import eliminate
-    from qutip import lindblad_dissipator
+    from qutip import Qobj, lindblad_dissipator
 
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=2, T1=100.0, thermal_occupation=0.01, label="q")
     r = Resonator(freq=7.0, internal_quality_factor=5000.0, thermal_occupation=0.02, levels=3, label="r")
@@ -291,7 +291,8 @@ def test_eliminate_retains_thermal_and_intrinsic_loss():
     result = eliminate(chip, "r")
     before = chip.backend._collapse_operators(chip.resolve(frame="lab"))
     after = result.chip.backend._collapse_operators(result.chip.resolve(frame="lab"))
-    expected = sum(lindblad_dissipator(result.mapping.project_operator(c)) for c in before)
+    expected = sum(lindblad_dissipator(Qobj(np.asarray(result.mapping.project_operator(c)), dims=after[0].dims))
+                   for c in before)
     actual = sum(lindblad_dissipator(c) for c in after)
     np.testing.assert_allclose(actual.full(), expected.full(), atol=1e-12)
 

@@ -5,6 +5,15 @@ QuTiP is the default backend, from the `dynamics` extra
 or accelerator execution. Both solve the model as defined, with its frame,
 approximation, controls, and loss channels. The statics run on the core and need neither.
 
+The chip hands out its operators and states as `quchip.algebra.ArrayOperator`
+objects on every install: `q.lowering_operator()`, `chip.observable()`,
+`chip.state()`, `chip.bare_state()` and the kets of `chip.dress()`. A solve
+accepts them as an initial state and as observables, and its results hold the
+types of its backend: `qutip.Qobj` for QuTiP and a dynamiqs `QArray` for
+dynamiqs. `numpy.asarray()` reads an `ArrayOperator` and a `QArray`, and
+`.full()` gives the matrix of a `Qobj`. `qutip.Qobj(x)` converts an
+`ArrayOperator` for a QuTiP function.
+
 ## Choose a backend and equation
 
 ```python

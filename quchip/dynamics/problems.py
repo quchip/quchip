@@ -24,21 +24,8 @@ if TYPE_CHECKING:
 
 
 def _solver_of(chip: Any) -> Any:
-    """Return the backend that solves a problem of *chip*.
-
-    Inside one of the chip's own calls, and on an install without a solver
-    library, ``chip.backend`` is the array kernel, which has no solver. The
-    chip then names its solver backend, or raises the ``ImportError`` of the
-    missing library.
-    """
-    from quchip.algebra.array import ArrayAlgebra
-
-    backend = chip.backend
-    if isinstance(backend, ArrayAlgebra):
-        from quchip.chip.chip import solver_backend
-
-        return solver_backend(chip)
-    return backend
+    """Return the backend that solves a problem of *chip*."""
+    return chip.backend
 
 
 def _capture_chip(request: Any) -> None:
