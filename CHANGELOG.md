@@ -10,7 +10,7 @@ This file records notable user-visible changes to quchip.
 
 #### Breaking changes
 
-- `pip install quchip` installs the core without QuTiP, loky and Matplotlib. A solve needs `pip install "quchip[dynamics]"`, and a plot needs `pip install "quchip[viz]"` (#PR)
+- `pip install quchip` installs the core without QuTiP, loky and Matplotlib. A solve needs `pip install "quchip[dynamics]"`, and a plot needs `pip install "quchip[viz]"`
 - `quchip.analysis.PortTone` to `quchip.dynamics.vna.PortTone`
 - `quchip.analysis.VNA` to `quchip.dynamics.vna.VNA`
 - `quchip.analysis.vna` to `quchip.dynamics.vna`
@@ -27,37 +27,37 @@ This file records notable user-visible changes to quchip.
 - `quchip.backend.protocol.State` to `quchip.algebra.State`
 - `quchip.backend.State` to `quchip.algebra.State`
 - `quchip.backend.validate_two_body_indices` to `quchip.algebra.validate_two_body_indices`
-- `quchip.chip.active_patch()` to `quchip.transformations.active_patch()` (#PR)
-- `quchip.chip.ActivePatchResult` to `quchip.transformations.ActivePatchResult` (#PR)
-- `quchip.chip.analysis` to `quchip.analysis.chip_analysis` (#PR)
-- `quchip.chip.analysis.ChipAnalysis` to `quchip.analysis.chip_analysis.ChipAnalysis` (#PR)
-- `quchip.chip.ChipTransform` to `quchip.transformations.ChipTransform` (#PR)
-- `quchip.chip.DressedResult` to `quchip.engine.dressing.DressedResult` (#PR)
-- `quchip.chip.eliminate()` to `quchip.transformations.eliminate()` (#PR)
-- `quchip.chip.eliminate_spectators()` to `quchip.transformations.eliminate_spectators()` (#PR)
-- `quchip.chip.EliminationError` to `quchip.transformations.EliminationError` (#PR)
-- `quchip.chip.EliminationResult` to `quchip.transformations.EliminationResult` (#PR)
-- `quchip.chip.KerrMatrix` to `quchip.analysis.chip_analysis.KerrMatrix` (#PR)
-- `quchip.chip.observables` to `quchip.engine.chip_observables` (#PR)
-- `quchip.chip.partition.CrossEop` to `quchip.dynamics.partition_split.CrossEop` (#PR)
-- `quchip.chip.partition.independence_edges()` to `quchip.transformations.partition.independence_edges()` (#PR)
-- `quchip.chip.partition.LocalEop` to `quchip.dynamics.partition_split.LocalEop` (#PR)
-- `quchip.chip.partition.partition_chip()` to `quchip.transformations.partition.partition_chip()` (#PR)
-- `quchip.chip.partition.PartitionComponent` to `quchip.transformations.partition.PartitionComponent` (#PR)
-- `quchip.chip.partition.PartitionResult` to `quchip.transformations.partition.PartitionResult` (#PR)
-- `quchip.chip.partition.split_drive_ops()` to `quchip.dynamics.partition_split.split_drive_ops()` (#PR)
-- `quchip.chip.partition.split_e_ops()` to `quchip.dynamics.partition_split.split_e_ops()` (#PR)
-- `quchip.chip.partition.split_state_mapping()` to `quchip.dynamics.partition_split.split_state_mapping()` (#PR)
-- `quchip.chip.port_network.PortNetwork.dynamical_supports()` to `quchip.engine.network.cascade_supports()` (#PR)
-- `quchip.chip.port_network.PortNetwork.fed_ports()` to `quchip.engine.network.fed_ports()` (#PR)
-- `quchip.chip.port_network.PortNetwork.resolve()` to `quchip.engine.network.composed_slh()` (#PR)
-- `quchip.chip.port_network.PortNetwork.S` removed (#PR)
-- `quchip.chip.ReductionMap` to `quchip.transformations.ReductionMap` (#PR)
-- `quchip.chip.retarget` to `quchip.transformations.retarget` (#PR)
-- `quchip.chip.SpectatorEliminationResult` to `quchip.transformations.SpectatorEliminationResult` (#PR)
-- `quchip.chip.states.bare_state()` to `quchip.engine.bare_states.bare_state()` (#PR)
-- `quchip.chip.sw` to `quchip.analysis.sw` (#PR)
-- `quchip.chip.transformations` to `quchip.transformations` (#PR)
+- `quchip.chip.active_patch()` to `quchip.transformations.active_patch()`
+- `quchip.chip.ActivePatchResult` to `quchip.transformations.ActivePatchResult`
+- `quchip.chip.analysis` to `quchip.analysis.chip_analysis`
+- `quchip.chip.analysis.ChipAnalysis` to `quchip.analysis.chip_analysis.ChipAnalysis`
+- `quchip.chip.ChipTransform` to `quchip.transformations.ChipTransform`
+- `quchip.chip.DressedResult` to `quchip.engine.dressing.DressedResult`
+- `quchip.chip.eliminate()` to `quchip.transformations.eliminate()`
+- `quchip.chip.eliminate_spectators()` to `quchip.transformations.eliminate_spectators()`
+- `quchip.chip.EliminationError` to `quchip.transformations.EliminationError`
+- `quchip.chip.EliminationResult` to `quchip.transformations.EliminationResult`
+- `quchip.chip.KerrMatrix` to `quchip.analysis.chip_analysis.KerrMatrix`
+- `quchip.chip.observables` to `quchip.engine.chip_observables`
+- `quchip.chip.partition.CrossEop` to `quchip.dynamics.partition_split.CrossEop`
+- `quchip.chip.partition.independence_edges()` to `quchip.transformations.partition.independence_edges()`
+- `quchip.chip.partition.LocalEop` to `quchip.dynamics.partition_split.LocalEop`
+- `quchip.chip.partition.partition_chip()` to `quchip.transformations.partition.partition_chip()`
+- `quchip.chip.partition.PartitionComponent` to `quchip.transformations.partition.PartitionComponent`
+- `quchip.chip.partition.PartitionResult` to `quchip.transformations.partition.PartitionResult`
+- `quchip.chip.partition.split_drive_ops()` to `quchip.dynamics.partition_split.split_drive_ops()`
+- `quchip.chip.partition.split_e_ops()` to `quchip.dynamics.partition_split.split_e_ops()`
+- `quchip.chip.partition.split_state_mapping()` to `quchip.dynamics.partition_split.split_state_mapping()`
+- `quchip.chip.port_network.PortNetwork.dynamical_supports()` to `quchip.engine.network.cascade_supports()`
+- `quchip.chip.port_network.PortNetwork.fed_ports()` to `quchip.engine.network.fed_ports()`
+- `quchip.chip.port_network.PortNetwork.resolve()` to `quchip.engine.network.composed_slh()`
+- `quchip.chip.port_network.PortNetwork.S` removed
+- `quchip.chip.ReductionMap` to `quchip.transformations.ReductionMap`
+- `quchip.chip.retarget` to `quchip.transformations.retarget`
+- `quchip.chip.SpectatorEliminationResult` to `quchip.transformations.SpectatorEliminationResult`
+- `quchip.chip.states.bare_state()` to `quchip.engine.bare_states.bare_state()`
+- `quchip.chip.sw` to `quchip.analysis.sw`
+- `quchip.chip.transformations` to `quchip.transformations`
 - `quchip.control.sequence._FrameShiftEntry` to `quchip.control.sequence.FrameShiftEntry`, so a sequence that quchip 0.5 pickled does not load
 - `quchip.control.sequence._PulseEntry` to `quchip.control.sequence.PulseEntry`, so a sequence that quchip 0.5 pickled does not load
 - `quchip.engine.build_engine_result()` to `quchip.engine.assembly.build_engine_result()`
@@ -66,13 +66,13 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.engine.Carrier` to `quchip.declarative.signals.Carrier`
 - `quchip.engine.dressing.assign_argmax()` removed
-- `quchip.engine.excitation.authored_excitation_changes()` to `quchip.declarative.excitation.authored_excitation_changes()` (#PR)
-- `quchip.engine.excitation.concrete_excitation_changes()` to `quchip.declarative.excitation.concrete_excitation_changes()` (#PR)
-- `quchip.engine.excitation.excitation_sectors()` to `quchip.declarative.excitation.excitation_sectors()` (#PR)
-- `quchip.engine.field_noise.amplifier_values()` to `quchip.chip.port_network.amplifier_values()` (#PR)
-- `quchip.engine.field_noise.attenuation_value()` to `quchip.chip.port_network.attenuation_value()` (#PR)
-- `quchip.engine.field_noise.noise_parameters()` to `quchip.chip.port_network.noise_parameters()` (#PR)
-- `quchip.engine.field_noise.thermal_occupation_value()` to `quchip.chip.port_network.thermal_occupation_value()` (#PR)
+- `quchip.engine.excitation.authored_excitation_changes()` to `quchip.declarative.excitation.authored_excitation_changes()`
+- `quchip.engine.excitation.concrete_excitation_changes()` to `quchip.declarative.excitation.concrete_excitation_changes()`
+- `quchip.engine.excitation.excitation_sectors()` to `quchip.declarative.excitation.excitation_sectors()`
+- `quchip.engine.field_noise.amplifier_values()` to `quchip.chip.port_network.amplifier_values()`
+- `quchip.engine.field_noise.attenuation_value()` to `quchip.chip.port_network.attenuation_value()`
+- `quchip.engine.field_noise.noise_parameters()` to `quchip.chip.port_network.noise_parameters()`
+- `quchip.engine.field_noise.thermal_occupation_value()` to `quchip.chip.port_network.thermal_occupation_value()`
 - `quchip.engine.ir.Add` to `quchip.declarative.signals.Add`
 - `quchip.engine.ir.aggregate_batch_metadata()` to `quchip.dynamics.problems.aggregate_batch_metadata()`
 - `quchip.engine.ir.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
@@ -116,15 +116,15 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.observables.EOpKey` to `quchip.dynamics.observables.EOpKey`
 - `quchip.engine.observables.OutputMeta` to `quchip.dynamics.observables.OutputMeta`
 - `quchip.engine.observables.require_eops_mapping()` to `quchip.dynamics.observables.require_eops_mapping()`
-- `quchip.engine.reference.ReferenceAmplifier` to `quchip.chip.port_network.ReferenceAmplifier` (#PR)
-- `quchip.engine.reference.ReferenceDelay` to `quchip.chip.port_network.ReferenceDelay` (#PR)
-- `quchip.engine.reference.ReferenceElement` to `quchip.chip.port_network.ReferenceElement` (#PR)
-- `quchip.engine.reference.ReferenceFilter` to `quchip.chip.port_network.ReferenceFilter` (#PR)
-- `quchip.engine.reference.ReferenceLoss` to `quchip.chip.port_network.ReferenceLoss` (#PR)
-- `quchip.engine.reference.ReferencePlane` to `quchip.chip.port_network.ReferencePlane` (#PR)
+- `quchip.engine.reference.ReferenceAmplifier` to `quchip.chip.port_network.ReferenceAmplifier`
+- `quchip.engine.reference.ReferenceDelay` to `quchip.chip.port_network.ReferenceDelay`
+- `quchip.engine.reference.ReferenceElement` to `quchip.chip.port_network.ReferenceElement`
+- `quchip.engine.reference.ReferenceFilter` to `quchip.chip.port_network.ReferenceFilter`
+- `quchip.engine.reference.ReferenceLoss` to `quchip.chip.port_network.ReferenceLoss`
+- `quchip.engine.reference.ReferencePlane` to `quchip.chip.port_network.ReferencePlane`
 - `quchip.engine.ScalarModulation` to `quchip.declarative.signals.ScalarModulation`
 - `quchip.engine.simulate()` to `quchip.dynamics.solve.simulate()`
-- `quchip.engine.slh.ModeResponse` to `quchip.chip.port_network.ModeResponse` (#PR)
+- `quchip.engine.slh.ModeResponse` to `quchip.chip.port_network.ModeResponse`
 - `quchip.engine.solve_batch()` to `quchip.dynamics.solve.solve_batch()`
 - `quchip.engine.solve_many()` to `quchip.dynamics.solve.solve_many()`
 - `quchip.engine.solve_problem()` to `quchip.dynamics.solve.solve_problem()`
@@ -149,15 +149,15 @@ This file records notable user-visible changes to quchip.
   the adapters, and `all` every extra that PyPI can resolve. `import quchip`
   loads only the core, and the root names of an extra load on first use. A name
   or a call whose extra is missing raises `ImportError` with its install line.
-  The root also exports `plot_port_network`. (#PR)
+  The root also exports `plot_port_network`. ([#260](https://github.com/quchip/quchip/pull/260))
 - `quchip.chip` holds the description of a chip, and its modules import the
   engine only inside the methods that use it. The reductions are in
   `quchip.transformations`, and `ChipAnalysis` and the Schrieffer-Wolff code
   are in `quchip.analysis`. The root names do not change. A chip builds
-  `chip.analysis` on first use. (#PR)
+  `chip.analysis` on first use. ([#260](https://github.com/quchip/quchip/pull/260))
 - `PortNetwork` holds the definition of a network: its components, ports,
   wiring, reference sections and saved form. `quchip.engine.network` compiles
-  it, and `quchip.chip.port_network` imports no engine module. (#PR)
+  it, and `quchip.chip.port_network` imports no engine module. ([#260](https://github.com/quchip/quchip/pull/260))
 - The `check_truncation()` methods of `SimulationResult`, `TrajectoryResult`
   and `PartitionedSimulationResult` are removed, as their deprecation in 0.5
   announced. Call `quchip.check_truncation(result)`, which returns the same
@@ -335,7 +335,7 @@ This file records notable user-visible changes to quchip.
 - A port network whose channel mixes several ports, or whose ports form a
   cascade, raises `MemoryError` before it builds a dense coupling or cascade
   Hamiltonian that does not fit in memory, as the rest of the resolve does.
-  Before, the allocation itself failed or exhausted the machine. (#PR)
+  Before, the allocation itself failed or exhausted the machine. ([#260](https://github.com/quchip/quchip/pull/260))
 - The default `Backend.coherent()` now returns the state that QuTiP and
   dynamiqs return: the displacement `exp(alpha a† - alpha* a)` of the
   n-level mode on its vacuum, with norm 1. It summed the analytic series, cut
@@ -365,7 +365,7 @@ This file records notable user-visible changes to quchip.
   `tools/check_core_install.py`. The other test jobs install every extra, the
   Python 3.12 job adds qutip-qip from a pinned revision, and the docs job
   installs from the constraint file. The `test` and `docs` extras install
-  the extras that their runs need. (#PR)
+  the extras that their runs need. ([#260](https://github.com/quchip/quchip/pull/260))
 
 ## [0.5.0] - 2026-12-09 <a id="quchip-0-5-0"></a>
 
