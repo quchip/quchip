@@ -6,6 +6,9 @@
 # Example: quchip.engine.ir SolveProblem quchip.dynamics.problems 0.7.0
 quchip.analysis PortTone quchip.dynamics.vna 0.7.0
 quchip.analysis VNA quchip.dynamics.vna 0.7.0
+quchip.engine SolveBatch quchip.dynamics.problems 0.7.0
+quchip.engine SolveProblem quchip.dynamics.problems 0.7.0
+quchip.engine SteadyStateProblem quchip.dynamics.problems 0.7.0
 quchip.engine build_problem quchip.dynamics.solve 0.7.0
 quchip.engine build_steadystate_problem quchip.dynamics.solve 0.7.0
 quchip.engine simulate quchip.dynamics.solve 0.7.0
@@ -14,5 +17,10 @@ quchip.engine solve_many quchip.dynamics.solve 0.7.0
 quchip.engine solve_problem quchip.dynamics.solve 0.7.0
 quchip.engine steadystate quchip.dynamics.solve 0.7.0
 quchip.engine steadystate_batch quchip.dynamics.solve 0.7.0
+quchip.engine.ir CoherenceResponseProblem quchip.dynamics.problems 0.7.0
+quchip.engine.ir SolveBatch quchip.dynamics.problems 0.7.0
+quchip.engine.ir SolveProblem quchip.dynamics.problems 0.7.0
+quchip.engine.ir StateStorage quchip.dynamics.problems 0.7.0
+quchip.engine.ir SteadyStateProblem quchip.dynamics.problems 0.7.0
 quchip.engine.truncation BoundaryCheck quchip.dynamics.truncation 0.7.0
 quchip.engine.truncation TruncationPlan quchip.dynamics.truncation 0.7.0

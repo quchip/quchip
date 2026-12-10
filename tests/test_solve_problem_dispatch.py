@@ -22,7 +22,7 @@ from quchip.control.equipment import ControlEquipment
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
 from quchip.dynamics.solve import build_problem, simulate, solve_problem
-from quchip.engine.ir import SolveProblem
+from quchip.dynamics.problems import SolveProblem
 from quchip.control.ops import DriveOp
 
 
@@ -122,7 +122,7 @@ class TestBuildSolveProblem:
 
         from quchip.backend.qutip import QuTiPBackend
         from quchip.dynamics.solve import solve_many
-        from quchip.engine.ir import SolveBatch
+        from quchip.dynamics.problems import SolveBatch
 
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=3, label="q")
         chip = Chip([q])

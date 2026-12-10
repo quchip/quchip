@@ -84,7 +84,8 @@ from quchip.utils.warning_categories import AutoChoiceWarning
 if TYPE_CHECKING:
     from quchip.chip.transformations.active_patch import ActivePatchResult
     from quchip.declarative.expr import PhysicsExpr
-    from quchip.engine.ir import EngineResult, FrameSpec, SolveBatch, SolveProblem, StateStorage
+    from quchip.engine.ir import EngineResult, FrameSpec
+    from quchip.dynamics.problems import SolveBatch, SolveProblem, StateStorage
     from quchip.results.channel import SubspaceChannel
     from quchip.results.propagator import Propagator, SubspacePropagator
     from quchip.results.results import SimulationBatchResult, SimulationResult

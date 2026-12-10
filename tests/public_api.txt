@@ -349,12 +349,12 @@ SLHChannel
 solve_batch  first-use
 solve_many  first-use
 solve_problem  first-use
-SolveBatch
-SolveProblem
+SolveBatch  first-use
+SolveProblem  first-use
 StaticTerm
 steadystate  first-use
 steadystate_batch  first-use
-SteadyStateProblem
+SteadyStateProblem  first-use
 
 [quchip.gateset]
 CircuitRun

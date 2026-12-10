@@ -57,11 +57,8 @@ from quchip.utils.deprecation import warn_renamed
 
 if TYPE_CHECKING:
     from quchip.algebra.canonical import CanonicalOperator
-    from quchip.engine.ir import (
-        EngineResult,
-        SolveBatch,
-        SolveProblem,
-    )
+    from quchip.engine.ir import EngineResult
+    from quchip.dynamics.problems import SolveBatch, SolveProblem
 
 
 class Backend(OperatorAlgebra):

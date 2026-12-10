@@ -26,7 +26,8 @@ from quchip.results.measurement import VNAMeasurement
 from quchip.engine.output_network import output_mixing
 from quchip.engine.port_response import PortTransfers, resolve_exposure
 from quchip.engine.reference import cw_transfer, has_amplifier, ReferenceFilter, ReferenceLoss
-from quchip.engine.ir import CanonicalOperator, EngineResult, LinearResponseProblem, SteadyStateProblem
+from quchip.engine.ir import CanonicalOperator, EngineResult, LinearResponseProblem
+from quchip.dynamics.problems import SteadyStateProblem
 from quchip.engine.routes import SolveRoute, array_name, require_workflow, weak_probe_reason
 from quchip.dynamics.routes import (
     WEAK_PROBE, automatic_cutoff, largest_change, plan_sectors, sector_diagnostics, warn_cutoff,

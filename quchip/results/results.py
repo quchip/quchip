@@ -28,7 +28,8 @@ StateMode = Literal["population", "dm"]
 Frame = Literal["integration", "lab"]
 
 if TYPE_CHECKING:
-    from quchip.engine.ir import SLHChannel, SolveBatch, SolveProblem
+    from quchip.engine.ir import SLHChannel
+    from quchip.dynamics.problems import SolveBatch, SolveProblem
 
 
 @dataclass(frozen=True)
