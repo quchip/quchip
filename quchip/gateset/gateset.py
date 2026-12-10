@@ -69,7 +69,7 @@ def _most_at_once(windows: Sequence[tuple[float, float]]) -> int:
 
 def _static_problem(chip: "Chip", dissipation: bool = False) -> Any:
     """Return the lab-frame problem of the chip's own terms on its product space."""
-    from quchip.engine.problem import build_solve_problem
+    from quchip.dynamics.problem import build_solve_problem
 
     return build_solve_problem(chip, [], np.array([0.0, 1.0]), states="final", frame="lab",
                                dissipation=dissipation, _product_space=True)

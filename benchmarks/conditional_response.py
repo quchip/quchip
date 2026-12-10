@@ -58,7 +58,7 @@ def run(source: Path, repeat: int) -> dict[str, Any]:
     import numpy as np
     import quchip
     from quchip import VNA
-    from quchip.engine.conditional_response import build_conditional_response
+    from quchip.dynamics.conditional_response import build_conditional_response
 
     if not Path(quchip.__file__).resolve().is_relative_to(source.resolve()):
         raise RuntimeError(f"Imported quchip from {quchip.__file__}, not from {source}.")

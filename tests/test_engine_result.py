@@ -7,17 +7,16 @@ from quchip.approximations import RWA, Exact
 import numpy as np
 import pytest
 
-import quchip.engine.ir as ir
+import quchip.declarative.signals as sg
 from quchip.engine.ir import (
-    Carrier,
     DynamicTerm,
     EngineResult,
     ResolvedSLH,
-    ScalarModulation,
-    SolveProblem,
     StaticTerm,
 )
 from quchip.algebra.canonical import CanonicalOperator
+from quchip.dynamics.problems import SolveProblem
+from quchip.declarative.signals import Carrier, ScalarModulation
 
 
 @pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
@@ -80,17 +79,17 @@ def test_template_signal_routes_preserve_operator_identity(backend, change):
 # that each band envelope is genuinely carrier-free.
 
 
-def _reconstruct_bands(signal: ir.SignalProgram, t: np.ndarray) -> np.ndarray:
+def _reconstruct_bands(signal: sg.SignalProgram, t: np.ndarray) -> np.ndarray:
     """Sum the decomposed bands ``Σ_k env_k(t)·exp(i·freq_k·t)`` over *t*."""
     total = np.zeros_like(np.asarray(t, dtype=complex))
-    for band in ir.decompose_carrier_bands(signal):
-        env = np.asarray(ir.evaluate_signal_program(band.envelope, t, xp=np), dtype=complex)
+    for band in sg.decompose_carrier_bands(signal):
+        env = np.asarray(sg.evaluate_signal_program(band.envelope, t, xp=np), dtype=complex)
         total = total + np.broadcast_to(env.ravel(), (len(t),)) * np.exp(1j * band.freq * t)
     return total
 
 
-def _contains_carrier(signal: ir.SignalProgram) -> bool:
-    if isinstance(signal, ir.Carrier):
+def _contains_carrier(signal: sg.SignalProgram) -> bool:
+    if isinstance(signal, sg.Carrier):
         return True
     children = getattr(signal, "children", None)
     if children is not None:
@@ -102,31 +101,31 @@ def _contains_carrier(signal: ir.SignalProgram) -> bool:
 class TestCarrierBandDecomposition:
     """``decompose_carrier_bands`` must be exact and yield carrier-free envelopes."""
 
-    def _signals(self) -> dict[str, ir.SignalProgram]:
+    def _signals(self) -> dict[str, sg.SignalProgram]:
         from quchip.control.envelopes import Gaussian, Square
 
         wd = 2 * np.pi * 5.0
-        env = ir.EnvelopeRef(Square(duration=30.0, amplitude=0.02))
+        env = sg.EnvelopeRef(Square(duration=30.0, amplitude=0.02))
         # The real lab-frame charge-drive coefficient shape emitted by assembly:
         # Multiply(( RealPart(Multiply((line, Carrier(-w_d)))), phase=Carrier(0) )).
-        line = ir.Scale(ir.Shift(ir.Window(env, 0.0, 30.0), 0.0), factor=np.exp(1j * 0.3))
+        line = sg.Scale(sg.Shift(sg.Window(env, 0.0, 30.0), 0.0), factor=np.exp(1j * 0.3))
         return {
-            "carrier": ir.Carrier(freq=wd, sign=-1),
-            "real_field": ir.RealPart(ir.Multiply((line, ir.Carrier(freq=wd, sign=-1)))),
-            "conjugate": ir.Conjugate(ir.Multiply((line, ir.Carrier(freq=wd, sign=-1)))),
-            "lab_full": ir.Multiply(
-                (ir.RealPart(ir.Multiply((line, ir.Carrier(freq=wd, sign=-1)))), ir.Carrier(freq=0.0, sign=-1))
+            "carrier": sg.Carrier(freq=wd, sign=-1),
+            "real_field": sg.RealPart(sg.Multiply((line, sg.Carrier(freq=wd, sign=-1)))),
+            "conjugate": sg.Conjugate(sg.Multiply((line, sg.Carrier(freq=wd, sign=-1)))),
+            "lab_full": sg.Multiply(
+                (sg.RealPart(sg.Multiply((line, sg.Carrier(freq=wd, sign=-1)))), sg.Carrier(freq=0.0, sign=-1))
             ),
-            "polar": ir.PolarScale(ir.Multiply((line, ir.Carrier(freq=wd, sign=-1))), 2.0, 0.7),
-            "shifted_carrier": ir.Shift(
-                ir.Multiply(
-                    (ir.EnvelopeRef(Gaussian(duration=50.0, amplitude=0.005, sigmas=4)), ir.Carrier(freq=1.3, sign=-1))
+            "polar": sg.PolarScale(sg.Multiply((line, sg.Carrier(freq=wd, sign=-1))), 2.0, 0.7),
+            "shifted_carrier": sg.Shift(
+                sg.Multiply(
+                    (sg.EnvelopeRef(Gaussian(duration=50.0, amplitude=0.005, sigmas=4)), sg.Carrier(freq=1.3, sign=-1))
                 ),
                 4.0,
             ),
-            "nested": ir.RealPart(
-                ir.Multiply(
-                    (ir.Add((line, ir.Conjugate(line))), ir.Carrier(freq=wd, sign=-1), ir.Carrier(freq=0.2, sign=1))
+            "nested": sg.RealPart(
+                sg.Multiply(
+                    (sg.Add((line, sg.Conjugate(line))), sg.Carrier(freq=wd, sign=-1), sg.Carrier(freq=0.2, sign=1))
                 )
             ),
         }
@@ -135,7 +134,7 @@ class TestCarrierBandDecomposition:
         """Summing decomposed bands reproduces the original signal exactly."""
         t = np.linspace(0.0, 30.0, 257)
         for name, signal in self._signals().items():
-            reference = np.asarray(ir.evaluate_signal_program(signal, t, xp=np), dtype=complex)
+            reference = np.asarray(sg.evaluate_signal_program(signal, t, xp=np), dtype=complex)
             np.testing.assert_allclose(
                 _reconstruct_bands(signal, t),
                 reference,
@@ -147,7 +146,7 @@ class TestCarrierBandDecomposition:
     def test_band_envelopes_are_carrier_free(self) -> None:
         """Every decomposed band envelope holds no residual carrier."""
         for name, signal in self._signals().items():
-            for band in ir.decompose_carrier_bands(signal):
+            for band in sg.decompose_carrier_bands(signal):
                 assert not _contains_carrier(band.envelope), f"band envelope still holds a carrier for {name!r}"
 
 
@@ -248,7 +247,7 @@ class TestTermTypes:
 class TestPolarScale:
     def test_polar_scale_with_nonzero_theta(self):
         """Nonzero theta rotates PolarScale's output onto the imaginary axis."""
-        from quchip.engine.ir import PolarScale, Constant, evaluate_signal_program
+        from quchip.declarative.signals import PolarScale, Constant, evaluate_signal_program
 
         signal = PolarScale(child=Constant(1.0 + 0j), amplitude=0.1, theta=np.pi / 2)
         result = evaluate_signal_program(signal, np.array([0.0]))

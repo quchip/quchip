@@ -7,9 +7,7 @@ import numpy as np
 import pytest
 
 from quchip import Chip, QuantumSequence, Resonator, check_truncation, with_truncation
-from quchip.engine import solve_many, solve_problem
-
-
+from quchip.dynamics.solve import solve_many, solve_problem
 def jump_problem(backend, *, storage=None, count=16):
     """Prepare a decaying single excitation with reproducible native noise."""
     r = Resonator(freq=1.0, levels=2, label="r", T1=1.0)
@@ -147,7 +145,7 @@ def test_monitored_generator_preserves_distinct_noncommuting_channels():
     import qutip
     from quchip import CollapseChannel, with_monitoring
     from quchip.declarative import DeviceModel
-    from quchip.engine.monitoring import monitored_operators
+    from quchip.dynamics.monitoring import monitored_operators
 
     class MeasuredQubit(DeviceModel):
         def local_hamiltonian(self, op, p):

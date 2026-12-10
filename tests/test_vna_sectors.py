@@ -7,9 +7,9 @@ import pytest
 
 from scipy import sparse
 
-import quchip.analysis.measurement as measurement
-import quchip.analysis.vna as vna_analysis
-import quchip.engine.routes as routes
+import quchip.dynamics.measurement as measurement
+import quchip.dynamics.vna as vna_analysis
+import quchip.dynamics.routes as routes
 import quchip.backend._sector_stationary as sector_solver
 from quchip import (RWA, VNA, Capacitive, ChargeBasisTransmon, Chip, DuffingTransmon, ExcitationCutoff,
                     PortNetwork, Resonator)

@@ -164,8 +164,7 @@ def test_multilevel_dipole_rates_and_gradients_keep_declared_matrix_elements():
     np.testing.assert_allclose(derivative, 2 * .4 / 100, rtol=1e-12)
 
     # Compiled batches must rebind the dipole, while built problems retain it.
-    from quchip.engine import solve_problem
-
+    from quchip.dynamics.solve import solve_problem
     atom = ThreeLevelAtom(1.0, levels=3, T1=100, label="atom")
     sequence = QuantumSequence(Chip([atom], basis="eigen", frame="rotating", backend="dynamiqs"))
     problem = sequence.build_problem([0., 10.], initial_state={"atom": 2})

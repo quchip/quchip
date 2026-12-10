@@ -33,8 +33,7 @@ class TestZippedSweep:
 class TestSimulationBatchResultAxes:
     def test_sweep_coordinates_capture_the_built_model_values(self):
         """Source edits and returned metadata cannot relabel solved points."""
-        from quchip.engine import solve_batch
-
+        from quchip.dynamics.solve import solve_batch
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, label="q")
         sequence = QuantumSequence(Chip([q], frame="rotating"))
         frequencies = np.array([5.0, 6.0])

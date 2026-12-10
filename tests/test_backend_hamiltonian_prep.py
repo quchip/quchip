@@ -12,10 +12,7 @@ from quchip.control import ChargeDrive
 from quchip.control.envelopes import Square
 from quchip.control.equipment import ControlEquipment
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.engine.ir import (
-    Carrier,
-    ScalarModulation,
-)
+from quchip.declarative.signals import Carrier, ScalarModulation
 from quchip.engine.frames import resolve_frame
 from quchip.engine.assembly import build_engine_result
 
@@ -26,7 +23,7 @@ def test_shifted_square_preserves_edges_and_pulse_area(start, duration):
     import jax
     import jax.numpy as jnp
     from quchip.backend.qutip import _envelope_coefficient
-    from quchip.engine.ir import Constant, Shift, Window
+    from quchip.declarative.signals import Constant, Shift, Window
 
     signal = Shift(Window(Constant(1.), 0., duration), start)
     stop = start + duration
@@ -47,7 +44,7 @@ class TestPrepareHamiltonian:
 
     def test_simplify_signal_cancels_exact_opposing_carriers(self):
         """simplify_signal collapses opposite-sign equal-frequency carriers into their exact constant coefficient."""
-        from quchip.engine.ir import Constant, Multiply, simplify_signal
+        from quchip.declarative.signals import Constant, Multiply, simplify_signal
 
         signal = Multiply(
             (
@@ -68,7 +65,7 @@ class TestPrepareHamiltonian:
         chip.dress()
         resolved = resolve_frame(chip, chip.frame)
 
-        from quchip.engine.ir import DriveOp
+        from quchip.control.ops import DriveOp
 
         desc = build_engine_result(
             chip,
@@ -92,7 +89,7 @@ class TestPrepareHamiltonian:
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=3, label="q")
         drive = ChargeDrive(target=q)
 
-        from quchip.engine.ir import DriveOp
+        from quchip.control.ops import DriveOp
 
         drive_op = DriveOp(
             target_label="q",
@@ -178,8 +175,8 @@ class TestEnvelopeSampleGrid:
         # test_window_subgrid_coefficient_matches_exact_envelope, which
         # pins the sampling accuracy itself against an exact reference).
         from quchip.control.envelopes import Gaussian
-        from quchip.engine import simulate
-        from quchip.engine.ir import DriveOp
+        from quchip.dynamics.solve import simulate
+        from quchip.control.ops import DriveOp
 
         def final_ground_population(tlist):
             q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
@@ -207,7 +204,8 @@ class TestEnvelopeSampleGrid:
     def _windowed_gaussian_band_envelope(duration: float, start_time: float, span: float = 308.0):
         """Build the real band-decomposed envelope AST for an amplitude-1 Gaussian DriveOp."""
         from quchip.control.envelopes import Gaussian
-        from quchip.engine.ir import DriveOp, decompose_carrier_bands
+        from quchip.declarative.signals import decompose_carrier_bands
+        from quchip.control.ops import DriveOp
 
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
         drive = ChargeDrive(target=q)
@@ -238,7 +236,7 @@ class TestEnvelopeSampleGrid:
         scales with *duration*).
         """
         from quchip.backend.qutip import _envelope_coefficient
-        from quchip.engine.ir import evaluate_signal_program
+        from quchip.declarative.signals import evaluate_signal_program
 
         envelope, base_grid = self._windowed_gaussian_band_envelope(duration, start_time, span)
         coeff = _envelope_coefficient(envelope, base_grid)
@@ -291,7 +289,7 @@ def test_pulse_train_shares_one_qutip_coefficient_per_operator_and_carrier():
     """Pulses and crosstalk through one operator at one carrier share a QobjEvo part with the per-band H(t)."""
     from quchip import Capacitive, Gaussian, QuantumSequence
     from quchip.backend.qutip import _envelope_coefficient
-    from quchip.engine.ir import decompose_carrier_bands
+    from quchip.declarative.signals import decompose_carrier_bands
 
     def lowered(pulses):
         qubits = [DuffingTransmon(freq=f, anharmonicity=-0.25, levels=3, label=f"q{i}")

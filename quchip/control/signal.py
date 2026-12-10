@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from quchip.declarative.expr import PhysicsExpr
-from quchip.engine.ir import (
+from quchip.declarative.signals import (
     Add,
     Carrier,
     EnvelopeRef,

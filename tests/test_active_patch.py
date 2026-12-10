@@ -80,7 +80,7 @@ def test_active_patch_matches_full_solve_in_dispersive_regime():
     full = seq.simulate(tlist=tlist, e_ops=chip.e_ops(q0="Z"), partition=False)
     patch = seq.active_patch(hops=1)
     # e_ops takes built operators (chip.e_ops(...)), not raw name strings —
-    # decompose_eops (engine/observables.py) expects the former, and
+    # decompose_eops (dynamics/observables.py) expects the former, and
     # the patch chip has its own local Hilbert space so the operators must
     # be built against patch.chip, not chip.
     reduced = patch.simulate(tlist=tlist, e_ops=patch.chip.e_ops(q0="Z"))

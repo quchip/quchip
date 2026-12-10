@@ -8,9 +8,14 @@ from typing import Any
 import numpy as np
 
 from quchip.control.envelopes import Envelope
-from quchip.engine.ir import (
-    CoefficientRef, EnvelopeRef, Shift, Window, decompose_carrier_bands,
-    evaluate_signal_program, signal_children,
+from quchip.declarative.signals import (
+    CoefficientRef,
+    EnvelopeRef,
+    Shift,
+    Window,
+    decompose_carrier_bands,
+    evaluate_signal_program,
+    signal_children,
 )
 from quchip.engine.solver_hints import static_spectral_span, operator_norm_bound
 from quchip.utils.constants import TWO_PI
@@ -89,9 +94,9 @@ def signal_feature_times(signal: Any) -> list[np.ndarray]:
 
 def _problem_scales(problem: Any) -> tuple[float, list[tuple[float, Any]], list[np.ndarray]]:
     """Return a persistent sample rate and carrier-free dynamic band bounds."""
-    from quchip.engine.observables import BandMeta, OutputMeta
+    from quchip.dynamics.observables import BandMeta, OutputMeta
     from quchip.engine.reference import time_shift
-    from quchip.engine.truncation import boundary_sampling_frequency
+    from quchip.dynamics.truncation import boundary_sampling_frequency
 
     engine = problem.engine_result
     static = float(_concrete(static_spectral_span(engine.static_terms))) / TWO_PI
@@ -122,7 +127,7 @@ def _problem_scales(problem: Any) -> tuple[float, list[tuple[float, Any]], list[
             bands.append((norm, band))
     features = []
     if output_shifts:
-        from quchip.engine.ir import CarrierBand
+        from quchip.declarative.signals import CarrierBand
 
         for bound in engine.coherent_inputs:
             bands.extend((0.0, band) for band in decompose_carrier_bands(bound.beta))

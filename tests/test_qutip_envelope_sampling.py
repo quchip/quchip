@@ -9,7 +9,7 @@ import pytest
 
 import quchip.backend.qutip as qutip_backend
 from quchip import ChargeDrive, Chip, DuffingTransmon, Gaussian, QuantumSequence, Square
-from quchip.engine.ir import decompose_carrier_bands
+from quchip.declarative.signals import decompose_carrier_bands
 
 EXACT = {"method": "vern9", "rtol": 1e-12, "atol": 1e-14, "nsteps": 10**6}
 

@@ -12,7 +12,7 @@ import numpy as np
 from quchip.algebra.context import on_solver
 from quchip.utils.values import DeferredValue
 from quchip.backend.containers import PreparedStationary
-from quchip.engine.input_output import (
+from quchip.dynamics.input_output import (
     add_port_inputs,
     port_operators,
     reject_retained_mode_responses,
@@ -21,17 +21,19 @@ from quchip.engine.input_output import (
     stationary_frame_plan,
 )
 from quchip.engine.linear_response import response_poles, try_build_weak_probe_problem
-from quchip.engine.conditional_response import build_conditional_response
+from quchip.dynamics.conditional_response import build_conditional_response
 from quchip.results.measurement import VNAMeasurement
 from quchip.engine.output_network import output_mixing
+from quchip.engine.port_response import PortTransfers, resolve_exposure
 from quchip.engine.reference import cw_transfer, has_amplifier, ReferenceFilter, ReferenceLoss
-from quchip.engine.ir import EngineResult, LinearResponseProblem, SteadyStateProblem
+from quchip.engine.ir import EngineResult, LinearResponseProblem
 from quchip.algebra.canonical import CanonicalOperator
-from quchip.engine.routes import (
-    WEAK_PROBE, SolveRoute, array_name, automatic_cutoff, largest_change, plan_sectors, require_workflow,
-    sector_diagnostics, warn_cutoff, weak_probe_reason,
+from quchip.dynamics.problems import SteadyStateProblem
+from quchip.engine.routes import SolveRoute, array_name, require_workflow, weak_probe_reason
+from quchip.dynamics.routes import (
+    WEAK_PROBE, automatic_cutoff, largest_change, plan_sectors, sector_diagnostics, warn_cutoff,
 )
-from quchip.engine.steady_state import solve_steadystate_problem
+from quchip.dynamics.steady_state import solve_steadystate_problem
 from quchip.results.input_output import (
     MeanFieldResponseResult,
     OutputCorrelationResult,
@@ -43,9 +45,9 @@ from quchip.results.input_output import (
 from quchip.results.steady_state import SteadyStateResult
 from quchip.sweep import Sweep, ZippedSweep, axis_metadata, iter_axis_points
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar, squared_magnitude
-from quchip.utils.labeling import bare_label_from_mapping, resolve_label
+from quchip.utils.labeling import bare_label_from_mapping
 from quchip.utils.memory import fits_memory
-from quchip.engine.field_statistics import canonical as _canonical_matrix, normal_spectrum, propagate_noise
+from quchip.dynamics.field_statistics import canonical as _canonical_matrix, normal_spectrum, propagate_noise
 
 _TONE_PREFIX = "__vna_tone_"
 _VACUUM_REFERENCE = ("The when= reference is the vacuum, which is stationary, so a weak probe keeps the vacuum and "
@@ -138,22 +140,6 @@ class _ToneAxis(Sweep):
         self.public_name = public_name
 
 
-@dataclass(frozen=True)
-class _PortTransfers:
-    """Reference-plane transfers of the selected ports at given probe frequencies."""
-
-    chip: Any
-    labels: tuple[str, ...]
-
-    def __call__(self, frequencies: Any) -> tuple[Any, Any]:
-        # The route does not depend on the probe frequencies, so the rebuilt problem exists.
-        rebuilt_problem = try_build_weak_probe_problem(self.chip, frequencies, plane_labels=self.labels)
-        assert rebuilt_problem is not None
-        rebuilt = rebuilt_problem[0]
-        indices = list(rebuilt.plane_indices)
-        return rebuilt.outbound_transfer[:, indices], rebuilt.inbound_transfer[:, indices]
-
-
 class VNA:
     """Small-signal scattering between selected instrument ports of one chip.
 
@@ -181,7 +167,7 @@ class VNA:
             ports = chip.port_network.external_ports
         elif isinstance(ports, str) or not isinstance(ports, Sequence):
             raise TypeError("VNA ports must be a sequence of network ports or labels.")
-        self.ports = tuple(_resolve_exposure(chip, plane) for plane in ports)
+        self.ports = tuple(resolve_exposure(chip, plane) for plane in ports)
         if not self.ports:
             raise ValueError("VNA requires at least one port.")
         if len(set(self.ports)) != len(self.ports):
@@ -205,7 +191,7 @@ class VNA:
         PortTone
             Handle to vary the pump frequency or amplitude.
         """
-        tone = PortTone(_resolve_exposure(self.chip, port), freq, amplitude, len(self._tones), self)
+        tone = PortTone(resolve_exposure(self.chip, port), freq, amplitude, len(self._tones), self)
         self._tones.append(tone)
         return tone
 
@@ -404,7 +390,7 @@ class VNA:
             route=route,
             _eigensystem=system,
             _problem=problem,
-            _transfers=_PortTransfers(self.chip, labels),
+            _transfers=PortTransfers(self.chip, labels),
         )
 
     @on_solver("self", lambda vna: vna.chip)
@@ -473,7 +459,7 @@ class VNA:
                 raise ValueError("finite_power() requires input= when more than one port is selected.")
             input_label = self.ports[0]
         else:
-            input_label = _resolve_exposure(self.chip, input)
+            input_label = resolve_exposure(self.chip, input)
             if input_label not in self.ports:
                 raise ValueError(f"finite_power() input {input_label!r} is not a selected port {list(self.ports)}.")
         if any(tone.port == input_label for tone in self._tones):
@@ -481,7 +467,7 @@ class VNA:
                 f"Plane {input_label!r} already carries a fixed pump. The finite_power() probe must be "
                 "the only tone entering the selected input so that <b_out>/beta is unambiguous."
             )
-        from quchip.analysis.measurement import _acquire
+        from quchip.dynamics.measurement import _acquire
 
         return _acquire(self, frequencies, amplitudes, variations, labels=self.ports,
                         input_label=input_label, options=options, progress=progress)
@@ -559,7 +545,7 @@ class VNA:
         VNAMeasurement
             Means and physical noise spectra reusable by receiver processing.
         """
-        from quchip.analysis.measurement import measure
+        from quchip.dynamics.measurement import measure
         return measure(self, frequencies, amplitudes, variations, input=input, outputs=outputs,
                        noise_frequencies=noise_frequencies, options=options, progress=progress)
 
@@ -592,7 +578,7 @@ class VNA:
             stationary Liouvillian.
         """
         workflow = require_workflow(self.chip, "VNA.output_spectrum()")
-        output_port = _resolve_exposure(self.chip, output)
+        output_port = resolve_exposure(self.chip, output)
         frequency_values, _ = _axis_values(frequencies)
         sector, reason = self._sector_output(workflow, (output_port,), options, frequency_values)
         if sector is not None:
@@ -614,7 +600,7 @@ class VNA:
         mean = xp.trace(field_rho)
         intensity = xp.real(xp.einsum("ij,ij->", field.conj(), field_rho))
         coherent_flux = squared_magnitude(mean)
-        from quchip.analysis.measurement import capture_noise
+        from quchip.dynamics.measurement import capture_noise
         components, _ = capture_noise(operating, self.chip.backend, (output_port,), carrier,
                                       xp.asarray(frequency_values))
 
@@ -712,8 +698,8 @@ class VNA:
         options: dict | None,
     ) -> OutputCorrelationResult:
         workflow = require_workflow(self.chip, f"VNA.g{order}()")
-        output_port = _resolve_exposure(self.chip, output)
-        input_port = output_port if input is None else _resolve_exposure(self.chip, input)
+        output_port = resolve_exposure(self.chip, output)
+        input_port = output_port if input is None else resolve_exposure(self.chip, input)
         delay_values, _ = _axis_values(delays)
         if not contains_tracer(delay_values) and np.any(np.asarray(delay_values) < 0):
             raise ValueError("Stationary output correlations require non-negative delays.")
@@ -924,18 +910,6 @@ def _axis_values(values: Any) -> tuple[Any, bool]:
     if len(array) == 0:
         raise ValueError("VNA frequency sweep cannot be empty.")
     return array, True
-
-
-def _resolve_exposure(chip: Any, value: Any) -> str:
-    """Find an external network port by object or label."""
-    label = resolve_label(value)
-    network = chip.port_network
-    if network is None:
-        raise ValueError("VNA requires a chip with a PortNetwork.")
-    available = [exposure.label for exposure in network.external_ports]
-    if label not in available:
-        raise ValueError(f"Unknown VNA port {label!r}. Available network ports: {available}.")
-    return label
 
 
 def _exposure_reference_frequency(chip: Any, label: str) -> Any:

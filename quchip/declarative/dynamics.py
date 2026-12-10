@@ -81,7 +81,7 @@ class TimeCoefficient(Registrable, ABC, registry_root=True, metaclass=Declarativ
 
     def _signal_program(self) -> Any:
         """Convert this coefficient to the engine's private signal program."""
-        from quchip.engine.ir import CoefficientRef
+        from quchip.declarative.signals import CoefficientRef
 
         return CoefficientRef(self)
 
@@ -124,7 +124,7 @@ class CosineCoefficient(TimeCoefficient, type_key="quchip.declarative.dynamics.C
         )
 
     def _signal_program(self) -> Any:
-        from quchip.engine.ir import Carrier, PolarScale, RealPart
+        from quchip.declarative.signals import Carrier, PolarScale, RealPart
 
         return RealPart(
             PolarScale(

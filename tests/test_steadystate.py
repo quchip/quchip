@@ -73,7 +73,7 @@ def test_built_stationary_request_keeps_its_backend_and_local_context() -> None:
     """Source edits and a new default backend cannot reinterpret a built stationary solve."""
     from quchip.backend import reset_default_backend, set_default_backend
     from quchip.backend.qutip import QuTiPBackend
-    from quchip.engine.steady_state import build_steadystate_problem, solve_steadystate_problem
+    from quchip.dynamics.steady_state import build_steadystate_problem, solve_steadystate_problem
 
     class LaterBackend(QuTiPBackend):
         def steadystate(self, problem):
@@ -113,7 +113,7 @@ def test_qutip_returns_a_guess_only_when_it_is_stationary() -> None:
     """A stationary guess comes back without a solve; any other guess is solved away."""
     import qutip
 
-    from quchip.engine.steady_state import build_steadystate_problem, solve_steadystate_problem
+    from quchip.dynamics.steady_state import build_steadystate_problem, solve_steadystate_problem
 
     mode = Resonator(freq=6.0, levels=4, label="r", T1=20.0, thermal_occupation=0.2)
     problem = build_steadystate_problem(Chip([mode], frame="rotating", backend="qutip"))
@@ -135,7 +135,7 @@ def test_qutip_default_direct_solve_matches_qutip_steadystate() -> None:
     import qutip
 
     from quchip import RWA, Capacitive
-    from quchip.engine.steady_state import build_steadystate_problem, solve_steadystate_problem
+    from quchip.dynamics.steady_state import build_steadystate_problem, solve_steadystate_problem
 
     first = Resonator(freq=6.0, levels=4, label="a", T1=20.0, thermal_occupation=0.3)
     second = Resonator(freq=6.03, levels=3, label="b", T1=35.0, T2=30.0)
@@ -278,7 +278,7 @@ def test_steady_state_batch_preserves_sweep_shape_and_expectations() -> None:
 def test_conserving_chip_above_the_diagnostic_cap_matches_a_dense_stationary_solve() -> None:
     """A lossy, thermal, dephased chip conserving excitations matches a dense trace-constrained solve."""
     from quchip import RWA, Capacitive, DuffingTransmon
-    from quchip.engine.steady_state import build_steadystate_problem
+    from quchip.dynamics.steady_state import build_steadystate_problem
 
     qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, T1=300.0, T2=200.0, label="q")
     readout = Resonator(freq=5.3, levels=7, internal_quality_factor=500, thermal_occupation=0.3, label="r")

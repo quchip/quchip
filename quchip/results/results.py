@@ -28,7 +28,8 @@ StateMode = Literal["population", "dm"]
 Frame = Literal["integration", "lab"]
 
 if TYPE_CHECKING:
-    from quchip.engine.ir import SLHChannel, SolveBatch, SolveProblem
+    from quchip.engine.ir import SLHChannel
+    from quchip.dynamics.problems import SolveBatch, SolveProblem
 
 
 @dataclass(frozen=True)
@@ -331,7 +332,7 @@ class SimulationResult:
         """
         name = self._channel_key(key)
         if name not in self._jump_rate_cache:
-            from quchip.engine.observables import collapse_number_operator
+            from quchip.dynamics.observables import collapse_number_operator
 
             operator = collapse_number_operator(self._channels[name].coupling, self._backend, tag=f"flux:{name}")
             flux = self._backend.array_module.real(self._backend.expect_over_time(operator, self._stacked_states()))
@@ -429,7 +430,8 @@ class SimulationResult:
         return lifted
 
     def _target_state(self, target):
-        from quchip.engine.states import CompactState, compatible_values
+        from quchip.engine.states import CompactState
+        from quchip.dynamics.states import compatible_values
         backend = self._backend
         space = self._excitation_space
         if isinstance(target, CompactState):
@@ -1013,7 +1015,7 @@ class SimulationResult:
 class SimulationBatchResult(BatchResult[SimulationResult]):
     """Ordered, immutable batch of :class:`SimulationResult` with stacked helpers.
 
-    Returned by :func:`~quchip.engine.solve_many` and by any sweep that solves
+    Returned by :func:`~quchip.dynamics.solve.solve_many` and by any sweep that solves
     many problems in one call. The batch keeps the iteration order, so each
     per-element result maps one-to-one onto the input that produced it.
 
@@ -1235,9 +1237,9 @@ def wrap_solver_result(solver_result: SolverResult, problem: SolveProblem, backe
                        label_targets: Any = None) -> SimulationResult:
     """Wrap a raw backend :class:`SolverResult` into a user-facing :class:`SimulationResult`.
 
-    The engine-side :class:`~quchip.engine.ir.SolveProblem` carries the
+    The engine-side :class:`~quchip.dynamics.problems.SolveProblem` carries the
     metadata needed to rebuild dict-form observables
-    (:func:`~quchip.engine.observables.build_observable_traces`) and to label
+    (:func:`~quchip.dynamics.observables.build_observable_traces`) and to label
     devices for partial-trace helpers.
 
     Parameters
@@ -1257,7 +1259,7 @@ def wrap_solver_result(solver_result: SolverResult, problem: SolveProblem, backe
         from quchip.results.trajectories import TrajectoryResult
 
         return TrajectoryResult(solver_result.native, problem, label_targets=label_targets)
-    from quchip.engine.truncation import boundary_traces
+    from quchip.dynamics.truncation import boundary_traces
 
     plan = problem.truncation
     samples = None
@@ -1273,8 +1275,7 @@ def wrap_solver_result(solver_result: SolverResult, problem: SolveProblem, backe
     observable_traces = None
     output_traces = None
     if problem.e_ops_meta is not None:
-        from quchip.engine.observables import build_observable_traces
-
+        from quchip.dynamics.observables import build_observable_traces
         observable_traces, output_traces = build_observable_traces(
             solver_result,
             problem.tlist,
@@ -1332,7 +1333,7 @@ def capture_label_targets(problem: SolveProblem, captured: dict[int, list[tuple[
         ``(chip, approximation, record)`` entries already captured for this batch, by chip identity.
         The function adds new ones.
     """
-    from quchip.engine.states import LabelTargets
+    from quchip.dynamics.states import LabelTargets
 
     if problem.chip is None:
         return None

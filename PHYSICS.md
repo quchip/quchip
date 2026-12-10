@@ -403,8 +403,8 @@ share at `g = 0.025` GHz, where the rate is four times smaller.
 Sources: [`quchip/chip/ports.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/ports.py),
 [`quchip/control/field.py`](https://github.com/quchip/quchip/blob/main/quchip/control/field.py),
 [`quchip/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/observables.py),
-[`quchip/engine/input_output.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/input_output.py),
-[`quchip/analysis/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/vna.py)
+[`quchip/dynamics/input_output.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/input_output.py),
+[`quchip/dynamics/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/vna.py)
 
 A `Port` is an accessible Markovian channel. It owns a dimensionless operator
 `A_p`, an external rate `kappa_p`, and a reference-plane phase `phi_p`:
@@ -1419,10 +1419,10 @@ conditions of §9.
 
 ### 6.5 Stationary states on excitation sectors
 
-Sources: [`quchip/engine/sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/sector_stationary.py),
+Sources: [`quchip/dynamics/sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/sector_stationary.py),
 [`quchip/backend/_sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/backend/_sector_stationary.py),
-[`quchip/analysis/measurement.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/measurement.py),
-[`quchip/analysis/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/vna.py)
+[`quchip/dynamics/measurement.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/measurement.py),
+[`quchip/dynamics/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/vna.py)
 
 `steadystate()`, `VNA.finite_power()`, `VNA.measure()`,
 `VNA.output_spectrum()`, `VNA.g1()` and `VNA.g2()` solve one stationary state
@@ -1563,7 +1563,8 @@ route (§6.6).
 
 ### 6.6 Solve routes
 
-Source: [`quchip/engine/routes.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/routes.py)
+Sources: [`quchip/dynamics/routes.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/routes.py),
+[`quchip/engine/routes.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/routes.py)
 
 One planner chooses how each stationary calculation solves. Each result records
 the choice as a `SolveRoute` under `diagnostics["route"]`, and
@@ -1603,7 +1604,7 @@ out. Choose `RWA()` to remove structural first-order counter-rotating bands, or
 
 ## 8. Observables and demodulation
 
-Source: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py)
+Sources: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py), [`quchip/dynamics/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/observables.py)
 
 The engine decomposes dict-form `e_ops` into the same excitation bands as the
 frame logic. After the solve, it recombines them with the per-device
@@ -2328,7 +2329,7 @@ defined parameters of a matching edge. For example, an isolated `KerrCavity` wit
 
 ### 9.4 Subspace propagators
 
-Sources: [`quchip/results/propagator.py`](https://github.com/quchip/quchip/blob/main/quchip/results/propagator.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py)
+Sources: [`quchip/results/propagator.py`](https://github.com/quchip/quchip/blob/main/quchip/results/propagator.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py), [`quchip/dynamics/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/sequence.py)
 
 `QuantumSequence.subspace_propagator(devices, levels=(0, 1))` takes the labels
 that give each selected device one of `levels` and every other device level 0.
@@ -2376,7 +2377,7 @@ differentiable in chip and pulse parameters (§13).
 
 ### 9.5 Subspace channels
 
-Sources: [`quchip/results/channel.py`](https://github.com/quchip/quchip/blob/main/quchip/results/channel.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py)
+Sources: [`quchip/results/channel.py`](https://github.com/quchip/quchip/blob/main/quchip/results/channel.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py), [`quchip/dynamics/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/sequence.py)
 
 `QuantumSequence.subspace_channel(devices, levels=(0, 1))` gives the gate
 with the chip's collapse channels, ports included. The labels are those of
@@ -3513,7 +3514,7 @@ To audit a physics path, start here:
 
 - units and assembly boundary: [`quchip/engine/assembly.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/assembly.py)
 - frame resolution: [`quchip/engine/frames.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/frames.py)
-- observable preparation and demodulation: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py)
+- observable preparation and demodulation: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py) and [`quchip/dynamics/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/observables.py)
 - dressing and public Hamiltonian APIs: [`quchip/chip/chip.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/chip.py)
 - adiabatic elimination and χ/κ reporting: [`quchip/chip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/chip/transformations)
 - Schrieffer-Wolff kernels and the exact reduction route: [`quchip/chip/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/sw.py)

@@ -222,7 +222,7 @@ def _build_quchip(n: int, levels: int, family: str) -> tuple[Any, list[str]]:
 
 
 def _solve_quchip(model: tuple[Any, list[str]]) -> np.ndarray:
-    from quchip.engine import solve_problem
+    from quchip.dynamics.solve import solve_problem
 
     problem, labels = model
     result = solve_problem(problem)

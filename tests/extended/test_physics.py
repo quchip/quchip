@@ -33,8 +33,8 @@ from quchip.control.envelopes import Gaussian, Square
 from quchip.control.equipment import ControlEquipment
 from quchip.devices.resonator import Resonator
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.engine import simulate
-from quchip.engine.ir import DriveOp
+from quchip.dynamics.solve import simulate
+from quchip.control.ops import DriveOp
 from quchip.engine.frames import resolve_frame
 
 
@@ -515,7 +515,7 @@ class TestRabiFrequency:
 
         backend = chip.backend
         from quchip.control.signal import AnalyticSignal
-        from quchip.engine.ir import Constant
+        from quchip.declarative.signals import Constant
 
         H_c = ChargeDrive(target=q).hamiltonian(
             q,

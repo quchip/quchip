@@ -8,7 +8,7 @@ import numpy as np
 
 from quchip.devices.spaces import TruncationBoundary
 from quchip.engine.bands import local_mode_bands
-from quchip.engine.observables import BandMeta, recombine_expect
+from quchip.dynamics.observables import BandMeta, recombine_expect
 from quchip.utils.values import copy_value
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.stack import user_stacklevel
@@ -167,7 +167,7 @@ def with_truncation(problem: Any) -> Any:
     SolveProblem or SolveBatch
         Request with additional diagnostic observables. No solve occurs.
     """
-    from quchip.engine.ir import SolveBatch
+    from quchip.dynamics.problems import SolveBatch
 
     if isinstance(problem, SolveBatch):
         return replace(problem, problems=tuple(with_truncation(p) for p in problem.problems))

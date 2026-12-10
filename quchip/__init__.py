@@ -30,13 +30,13 @@ except _metadata.PackageNotFoundError:  # a source checkout that is not installe
     __version__ = "0+unknown"
 del _metadata
 
+# The chip, and with it the devices, loads before the engine, which reads the declarative signal programs.
+import quchip.chip  # noqa: E402,F401
 from quchip.analysis import (  # noqa: E402
     CRSusceptibilityResult,
     DispersiveReadoutResult,
     EffectiveHamiltonianResult,
     StaticZZResult,
-    PortTone,
-    VNA,
     analyze_cr_susceptibility,
     analyze_dispersive_readout,
     analyze_static_zz,
@@ -122,7 +122,7 @@ from quchip.devices.spaces import ChargeSpace, CustomSpace, FockSpace, LocalSpac
 from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.devices.transmon.flux_tunable import FluxTunableTransmon
-from quchip.engine import (
+from quchip.dynamics.solve import (
     build_problem,
     build_steadystate_problem,
     simulate,
@@ -131,6 +131,7 @@ from quchip.engine import (
     steadystate,
     steadystate_batch,
 )
+from quchip.dynamics.vna import PortTone, VNA
 from quchip.interop import EigenbasisDevice, ModelMapping
 from quchip.inverse_design import FitADressResult, FitParameterReport, ObservableReport, fit_a_dress
 from quchip.engine.states import CompactState
@@ -438,6 +439,6 @@ def __dir__() -> list[str]:
     # tab-completion until first access.
     return sorted(set(globals()) | set(_LAZY_INTEROP_EXPORTS) | set(_LAZY_VIZ_EXPORTS))
 
-from quchip.engine.truncation import check_truncation, with_truncation
-from quchip.engine.monitoring import with_monitoring
+from quchip.dynamics.truncation import check_truncation, with_truncation
+from quchip.dynamics.monitoring import with_monitoring
 from quchip.results.trajectories import TrajectoryResult

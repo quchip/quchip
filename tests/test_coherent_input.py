@@ -19,7 +19,8 @@ from quchip import (
 from quchip import Crosstalk, Gain
 from quchip.control.drive import BaseDrive
 from quchip.control.field import CoherentInput, ControlEndpoint
-from quchip.engine.ir import CoherentOp, evaluate_signal_program
+from quchip.declarative.signals import evaluate_signal_program
+from quchip.control.ops import CoherentOp
 
 
 def _one_port_chip(*, rate: float = 0.04, delay: float = 0.0) -> tuple[Chip, Resonator]:

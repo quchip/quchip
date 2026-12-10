@@ -7,10 +7,10 @@ from typing import Any
 
 import numpy as np
 
-from quchip.engine.field_statistics import propagate_noise, proper_spectrum, quadrature_spectrum
-from quchip.engine.routes import (
-    WORKFLOWS, SolveRoute, array_name, automatic_cutoff, largest_change, plan_sectors,
-    sector_diagnostics, warn_cutoff,
+from quchip.dynamics.field_statistics import propagate_noise, proper_spectrum, quadrature_spectrum
+from quchip.engine.routes import WORKFLOWS, SolveRoute, array_name
+from quchip.dynamics.routes import (
+    automatic_cutoff, largest_change, plan_sectors, sector_diagnostics, warn_cutoff,
 )
 from quchip.utils.memory import fits_memory
 from quchip.cutoff import active_cutoff
@@ -118,10 +118,10 @@ def measure(
     input: Any, outputs: Any, noise_frequencies: Any, options: Any, progress: bool,
 ) -> VNAMeasurement:
     """Acquire physical fields and correlations once for each probe/sweep point."""
-    from quchip.analysis.vna import _resolve_exposure
+    from quchip.engine.port_response import resolve_exposure
     if isinstance(outputs, str):
         raise TypeError("outputs must be a sequence of plane objects or labels, not a string.")
-    labels = tuple(vna.ports) if outputs is None else tuple(_resolve_exposure(vna.chip, plane) for plane in outputs)
+    labels = tuple(vna.ports) if outputs is None else tuple(resolve_exposure(vna.chip, plane) for plane in outputs)
     if not labels or len(set(labels)) != len(labels):
         raise ValueError("outputs must contain distinct exposed planes.")
     if input is None:
@@ -129,7 +129,7 @@ def measure(
             raise ValueError("measure() requires input= when more than one port is selected.")
         input_label = vna.ports[0]
     else:
-        input_label = _resolve_exposure(vna.chip, input)
+        input_label = resolve_exposure(vna.chip, input)
     if any(tone.port == input_label for tone in vna._tones):
         raise ValueError("The measurement probe must be the only tone on its input.")
     return _acquire(vna, frequencies, amplitudes, variations, labels=labels, input_label=input_label,
@@ -142,7 +142,7 @@ def _acquire(
     noise: bool = False, noise_frequencies: Any = None,
 ) -> Any:
     """Acquire one finite-probe grid, with optional noise and mode observables."""
-    from quchip.analysis.vna import _axis_values, _operating_point, _plane_means, _public_axes
+    from quchip.dynamics.vna import _axis_values, _operating_point, _plane_means, _public_axes
 
     frequency_values, frequency_axis = _axis_values(frequencies)
     amplitude_values, amplitude_axis = _axis_values(amplitudes)

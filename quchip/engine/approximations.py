@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from quchip.approximations import Approximation
-from quchip.engine.ir import Add, Carrier, ImagPart, Multiply, RealPart, Scale, SignalProgram
+from quchip.declarative.signals import Add, Carrier, ImagPart, Multiply, RealPart, Scale, SignalProgram
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import maybe_concrete_scalar
 

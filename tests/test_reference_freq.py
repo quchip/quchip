@@ -12,9 +12,7 @@ import pytest
 
 from quchip.chip.chip import Chip
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.engine import simulate
-
-
+from quchip.dynamics.solve import simulate
 def _plus(chip: Chip, q: DuffingTransmon) -> object:
     """|+> = (|0> + |1>)/sqrt(2) on the chip Hilbert space."""
     return (chip.bare_state({q: 0}) + chip.bare_state({q: 1})) / np.sqrt(2)

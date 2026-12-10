@@ -292,7 +292,7 @@ class TestDriveMatrixElements:
         assert initial is not None and final is not None
         from quchip.control.signal import AnalyticSignal
         from quchip.declarative.expr import split_dynamic_hamiltonian
-        from quchip.engine.ir import Constant
+        from quchip.declarative.signals import Constant
 
         authored = d1.hamiltonian(q1, AnalyticSignal(Constant(1.0)))
         operator = split_dynamic_hamiltonian(authored)[0][1]

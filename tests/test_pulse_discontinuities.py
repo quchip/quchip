@@ -28,16 +28,18 @@ class _MarkedSteppedEnvelope(_SteppedEnvelope):
 
 def _problem(backend, amplitude=5.0, width=0.1, start=150.17):
     from quchip.engine.ir import (
-        Constant,
         DynamicTerm,
         EngineResult,
         ResolvedSLH,
-        ScalarModulation,
-        Shift,
-        SolveProblem,
-        Window,
     )
     from quchip.algebra.canonical import CanonicalOperator
+    from quchip.dynamics.problems import SolveProblem
+    from quchip.declarative.signals import (
+        Constant,
+        ScalarModulation,
+        Shift,
+        Window,
+    )
     operator = CanonicalOperator.from_dense(np.array([[0, 1], [1, 0]], dtype=complex),
                                            dims=(2,), basis="fock", subsystem_labels=("q",))
     signal = Shift(Window(Constant(amplitude), start=0.0, stop=width), delta_t=start)
@@ -68,7 +70,7 @@ def test_short_square_pulse_is_resolved_on_two_point_grid(backend_name):
 
 def test_qutip_square_pulse_has_no_interpolation_area_outside_support():
     from quchip.backend.qutip import _envelope_coefficient
-    from quchip.engine.ir import Constant, Shift, Window
+    from quchip.declarative.signals import Constant, Shift, Window
 
     start, width = 150.17, 0.1
     signal = Shift(Window(Constant(1.0), start=0.0, stop=width), delta_t=start)
@@ -87,7 +89,7 @@ def test_qutip_square_pulse_has_no_interpolation_area_outside_support():
 def test_qutip_coefficient_keeps_pulse_edges_and_a_listed_step_sharp(envelope_type, start, delay):
     """The QuTiP coefficient equals the signal within 1 fs of the pulse edges and the listed step."""
     from quchip.backend.qutip import _envelope_coefficient
-    from quchip.engine.ir import EnvelopeRef, Shift, Window, evaluate_signal_program
+    from quchip.declarative.signals import EnvelopeRef, Shift, Window, evaluate_signal_program
 
     # At a 2.3 ns start, the adjacent float below the shifted step maps back onto the step.
     # At a 37.3 ns start, the listed neighbors of the step merge with it in absolute time.
@@ -107,7 +109,7 @@ def test_qutip_coefficient_of_a_pulse_at_zero_builds_from_negative_time_without_
     import warnings
 
     from quchip.backend.qutip import _envelope_coefficient
-    from quchip.engine.ir import Constant, Window
+    from quchip.declarative.signals import Constant, Window
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
@@ -122,7 +124,16 @@ def test_jax_pulse_signal_matches_numpy_and_its_gradients_match_central_differen
     import jax
     import jax.numpy as jnp
     from quchip import Gaussian
-    from quchip.engine.ir import Add, Carrier, EnvelopeRef, Multiply, PolarScale, Shift, Window, evaluate_signal_program
+    from quchip.declarative.signals import (
+        Add,
+        Carrier,
+        EnvelopeRef,
+        Multiply,
+        PolarScale,
+        Shift,
+        Window,
+        evaluate_signal_program,
+    )
     times = np.linspace(-1.0, 30.0, 311)  # Window edges are not differentiated, and no sample sits on one.
 
     def values(params, xp=jnp):
@@ -145,8 +156,9 @@ def test_jax_pulse_signal_matches_numpy_and_its_gradients_match_central_differen
 def test_native_batch_can_mix_absent_and_dense_static_terms():
     from dataclasses import replace
     from quchip.backend.dynamiqs import DynamiqsBackend
-    from quchip.engine.ir import ResolvedSLH, SolveBatch, StaticTerm
+    from quchip.engine.ir import ResolvedSLH, StaticTerm
     from quchip.algebra.canonical import CanonicalOperator
+    from quchip.dynamics.problems import SolveBatch
 
     backend = DynamiqsBackend()
     first = _problem(backend)

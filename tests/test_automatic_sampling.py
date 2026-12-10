@@ -86,8 +86,9 @@ def test_readout_demodulation_is_sampled_even_when_solver_state_is_stationary():
 
 
 def test_carrier_hint_uses_product_and_power_frequencies():
-    from quchip.engine.ir import Carrier, DynamicTerm, Multiply, ScalarModulation, SignalPower
+    from quchip.engine.ir import DynamicTerm
     from quchip.algebra.canonical import CanonicalOperator
+    from quchip.declarative.signals import Carrier, Multiply, ScalarModulation, SignalPower
     from quchip.engine.solver_hints import _max_abs_carrier_freq
 
     operator = CanonicalOperator.from_dense(np.eye(2), dims=(2,), basis="fock", subsystem_labels=("q",))
@@ -145,8 +146,8 @@ def test_native_cutoff_reconstruction_is_sampled_in_rotating_frame():
     q = Exchange(label="q", levels=2)
     chip = Chip([q], frame="rotating")
     from quchip import check_truncation, with_truncation
-    from quchip.engine import solve_problem
-    from quchip.engine.sampling import automatic_tlist
+    from quchip.dynamics.solve import solve_problem
+    from quchip.dynamics.sampling import automatic_tlist
 
     problem = with_truncation(QuantumSequence(chip).build_problem(
         [0.0, 1.0], initial_state=chip.backend.basis(2, 0), states="none"))

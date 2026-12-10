@@ -6,11 +6,11 @@ builds on `JAX <https://github.com/google/jax>`_) to supply:
 * **Full JAX traceability.** Every operator, state, and signal program
   evaluates inside JAX, so gradients flow through frame resolution, carrier
   phases, envelope parameters, crosstalk mixing, and dissipator strengths.
-* **Native batched solves.** A typed :class:`~quchip.engine.ir.SolveBatch` is
+* **Native batched solves.** A typed :class:`~quchip.dynamics.problems.SolveBatch` is
   stacked along a batch axis and integrated with native Dynamiqs integrators
   under ``vmap`` in :meth:`solve_batch`. Structurally heterogeneous batches
   fail loudly, with no silent sequential fallback, so the caller can regroup
-  them with :func:`quchip.engine.solve_many`.
+  them with :func:`quchip.dynamics.solve.solve_many`.
 
 References
 ----------
@@ -67,11 +67,11 @@ from quchip.algebra.containers import EigensystemData  # noqa: E402
 from quchip.algebra.protocol import is_unit  # noqa: E402
 from quchip.backend.protocol import Backend  # noqa: E402
 from quchip.algebra.protocol import Operator, State  # noqa: E402
-from quchip.engine.ir import (  # noqa: E402
+from quchip.dynamics.problems import aggregate_batch_metadata  # noqa: E402
+from quchip.declarative.signals import (  # noqa: E402
     Add,
     ScalarModulation,
     Scale,
-    aggregate_batch_metadata,
     evaluate_signal_program,
     signal_window_bounds,
 )
@@ -1306,7 +1306,7 @@ class DynamiqsBackend(Backend):
         if problem.solver in ("dssesolve", "dsmesolve") and (
             problem.monitoring is not None or problem.solver == "dssesolve"
         ):
-            from quchip.engine.monitoring import monitored_operators
+            from quchip.dynamics.monitoring import monitored_operators
 
             loss, monitored, etas = monitored_operators(problem)
             kwargs["jump_ops"] = loss + monitored
@@ -1610,7 +1610,7 @@ class DynamiqsBackend(Backend):
 
         Raises :class:`RuntimeError`, with no silent fallback, when the batch
         is not structurally homogeneous. Callers with heterogeneous inputs
-        should regroup through :func:`quchip.engine.solve_many`.
+        should regroup through :func:`quchip.dynamics.solve.solve_many`.
 
         Parameters
         ----------

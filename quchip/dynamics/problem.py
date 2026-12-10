@@ -29,24 +29,23 @@ from quchip.algebra.context import on_solver
 from quchip.backend import BatchSolveError
 from quchip.engine.states import (
     CompactState,
-    compatible_values,
-    label_state,
-    materialize_compact,
     materialize_state_spec,
 )
-from quchip.engine.ir import (
-    ControlOp,
-    EngineResult,
-    ScalarModulation,
-    SolveBatch,
-    SolveProblem,
-    StateStorage,
-    aggregate_batch_metadata,
-)
+from quchip.dynamics.states import compatible_values, label_state, materialize_compact
+from quchip.engine.ir import EngineResult
+from quchip.dynamics.problems import SolveBatch, SolveProblem, StateStorage, aggregate_batch_metadata
+from quchip.declarative.signals import ScalarModulation
+from quchip.control.ops import ControlOp
 from quchip.engine.assembly import build_engine_result
-from quchip.engine.frames import FrameMap, IncompatibleFrameError, resolve_for_operations
-from quchip.engine.observables import decompose_eops, require_eops_mapping
-from quchip.engine.sampling import AutomaticTimeGrid, sample_problems
+from quchip.engine.frames import (
+    DEFAULT_FRAME_ORDER,
+    FrameMap,
+    IncompatibleFrameError,
+    choose_default_frame,
+    resolve_for_operations,
+)
+from quchip.dynamics.observables import decompose_eops, require_eops_mapping
+from quchip.dynamics.sampling import AutomaticTimeGrid, sample_problems
 from quchip.utils.jax_utils import array_namespace, contains_tracer, maybe_concrete_scalar
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AutoChoiceWarning
@@ -65,48 +64,9 @@ DEFAULT_FRAME_WARNINGS: Mapping[str, str] = MappingProxyType({
 })
 
 
-def _name_list(names: Sequence[str]) -> str:
-    """Join names as ``'a', 'b' and 'c'``, and shorten more than four to three and a count."""
-    shown = list(names) if len(names) <= 4 else [*names[:3], f"{len(names) - 3} more"]
-    return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + f" and {shown[-1]}"
-
-
-# A solve on a chip without a frame uses the first of these frames that fits it, and a batch the first that fits
-# every point.
-DEFAULT_FRAME_ORDER = ("rotating", "auto", "lab")
-
-
 def warn_default_frame(mode: str) -> None:
     """Warn which frame a solve on a chip without a frame uses, at the first caller outside quchip."""
     warnings.warn(DEFAULT_FRAME_WARNINGS[mode], AutoChoiceWarning, stacklevel=user_stacklevel())
-
-
-def _choose_default_frame(chip: Chip, resolve: Any, resolution: Any) -> tuple[str, str | None, Any]:
-    """Resolve a chip without a frame in the first frame of :data:`DEFAULT_FRAME_ORDER` that fits it.
-
-    Returns the frame mode, the reason for a fallback (``None`` for the
-    rotating frame), and the output of ``resolve``. Raises when a dressed
-    ``0 -> 1`` reference of the rotating frame has no reliable label
-    assignment.
-    """
-    if unreliable := chip.analysis.unreliable_references(_local_resolution=resolution):
-        names = [name for name, _ in unreliable]
-        raise ValueError(
-            "The chip sets no frame, and the rotating frame of a solve needs the dressed 0 -> 1 frequency of each "
-            f"device, but the dressed label assignment is unreliable for {_name_list(names)} ({names[0]}: "
-            f"{unreliable[0][1]}). Choose a frame with Chip(frame='lab') or chip.set_frame('lab'). frame='auto' "
-            "may also work: it gives exchange-coupled devices one frequency. A reference_freq on each of these "
-            "devices gives the rotating frame its frequencies instead."
-        )
-    try:
-        return "rotating", None, resolve("rotating")
-    except IncompatibleFrameError as error:
-        reason = str(error)
-    try:
-        return "auto", reason, resolve("auto")
-    except IncompatibleFrameError as error:
-        # The planner sets frames from couplings, cascades and tones, but not from collapse operators.
-        return "lab", str(error), resolve("lab")
 
 
 def build_default_frame_problems(builders: Sequence[Any]) -> tuple[list[SolveProblem], list[Any]]:
@@ -275,7 +235,7 @@ def prepare_solve_problem_context(
     if frame is not None or chip.frame is not None:
         base_result, resolution = resolve(chip.frame if frame is None else frame)
     else:
-        mode, why, (base_result, resolution) = _choose_default_frame(chip, resolve, resolution)
+        mode, why, (base_result, resolution) = choose_default_frame(chip, resolve, resolution)
         if _default_frame_notes is None:
             warn_default_frame(mode)
         else:

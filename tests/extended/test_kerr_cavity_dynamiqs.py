@@ -14,7 +14,7 @@ from quchip.backend import set_default_backend  # noqa: E402
 from quchip.control.drives_two_photon import TwoPhotonDrive  # noqa: E402
 from quchip.control.signal import AnalyticSignal  # noqa: E402
 from quchip.devices.kerr_cavity import KerrCavity  # noqa: E402
-from quchip.engine.ir import Constant  # noqa: E402
+from quchip.declarative.signals import Constant  # noqa: E402
 
 
 @pytest.mark.validation

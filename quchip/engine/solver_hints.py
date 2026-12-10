@@ -15,11 +15,10 @@ from typing import Any
 
 import numpy as np
 
-from quchip.engine.ir import (
-    DynamicTerm,
+from quchip.engine.ir import DynamicTerm, StaticTerm
+from quchip.declarative.signals import (
     ScalarModulation,
     SignalProgram,
-    StaticTerm,
     Window,
     signal_children,
     decompose_carrier_bands,
@@ -55,9 +54,9 @@ _MAX_STEP_WIDTH_FACTOR = 0.5
 def _collect_window_widths_from_signal(signal: SignalProgram) -> tuple[list[float], bool]:
     """Recursively gather ``Window`` widths (ns) and whether any bound is traced.
 
-    Walks the AST via :func:`~quchip.engine.ir.signal_children`.
+    Walks the AST via :func:`~quchip.declarative.signals.signal_children`.
     ``Window.start``/``stop`` are local to the node: an enclosing
-    :class:`~quchip.engine.ir.Shift` only translates the pulse in time and
+    :class:`~quchip.declarative.signals.Shift` only translates the pulse in time and
     never changes its width, so no shift correction is needed here.
     Returns ``(widths, traced)``, where *traced* is ``True`` when any window
     bound anywhere in the subtree is a JAX tracer, in which case *widths*
