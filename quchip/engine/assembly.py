@@ -789,7 +789,6 @@ def _compact_network_hamiltonian(chip: "Chip", resolution: _SystemResolution, ba
     without generated pairs, and a zero matrix when every local term is below
     the round-off threshold.
     """
-    from quchip.chip.ports import Port
     from quchip.engine.sectors import generated_products
 
     pairs = () if resolution.network is None else resolution.network.generated_pairs
@@ -801,8 +800,6 @@ def _compact_network_hamiltonian(chip: "Chip", resolution: _SystemResolution, ba
         for contribution in chip.collapse_records(resolution.bases, [p for p in chip.ports if p.label in wanted]):
             operator, rate, support = contribution.operator, contribution.rate, contribution.support
             owner = contribution.owner
-            if not isinstance(owner, Port) or owner.label not in wanted:
-                continue
             local = backend.to_array(project_on_support(chip, operator, support, resolution.bases, backend))
             resolved_rate = materialize_expr(rate, backend)
             xp = concrete_array_module(local, resolved_rate, owner.phase)
