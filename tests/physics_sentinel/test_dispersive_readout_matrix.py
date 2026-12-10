@@ -49,7 +49,7 @@ def _run_readout(*, frame: str, approximation, qubit_level: int) -> tuple[np.nda
         initial_state=chip.state(q=qubit_level, r=0),
         e_ops=chip.e_ops(r="a"),
     )
-    expect = np.asarray(result.expect_values("r"), dtype=complex)
+    expect = np.asarray(result.expect("r"), dtype=complex)
     if frame == "lab":
         expect = expect * np.exp(+1j * 2 * np.pi * readout_freq * tlist)
     return tlist, expect

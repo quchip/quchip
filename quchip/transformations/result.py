@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from math import prod
 from typing import TYPE_CHECKING, Any
 
+from quchip.algebra import active_algebra
 from quchip.utils.jax_utils import concrete_array_module
 from quchip.utils.values import DeferredValue
 
@@ -27,7 +28,7 @@ class ReductionMap:
     """A captured subspace map in the source and target lab-frame solver bases.
 
     Inputs are full numerical operators, kets or density matrices, including
-    backend-native objects. Outputs use the captured backend and dimensions.
+    backend-native objects. Outputs are kernel objects with the captured dimensions.
     Projection does not renormalize, so the norm or trace it loses is the
     weight outside the retained subspace. Lifting keeps norm and trace.
 
@@ -49,15 +50,7 @@ class ReductionMap:
     source_dims: tuple[int, ...]
     target_labels: tuple[str, ...]
     target_dims: tuple[int, ...]
-    # Algebra of the returned operators and states. None stands for a reduction that selected no backend.
-    _backend: Any = field(repr=False, compare=False)
     _embedding: DeferredValue = field(repr=False, compare=False)
-
-    @property
-    def _algebra(self) -> Any:
-        from quchip.chip.chip import unselected_solver
-
-        return unselected_solver() if self._backend is None else self._backend
 
     @property
     def embedding(self) -> Any:
@@ -72,14 +65,14 @@ class ReductionMap:
         operator : array-like or backend operator
             Full source-space operator.
         """
-        array = self._algebra.to_array(operator)
+        array = active_algebra().to_array(operator)
         array = concrete_array_module(array).asarray(array)
         size = prod(self.source_dims)
         if array.shape != (size, size):
             raise ValueError(f"Source operator must have shape {(size, size)}; got {array.shape}.")
         embedding = self.embedding
         reduced = embedding.conj().T @ array @ embedding
-        return self._algebra.from_array(reduced, dims=[list(self.target_dims), list(self.target_dims)])
+        return active_algebra().from_array(reduced, dims=[list(self.target_dims), list(self.target_dims)])
 
     def project_state(self, state: Any) -> Any:
         """Project a source state without renormalizing it.
@@ -102,7 +95,7 @@ class ReductionMap:
         return self._map_state(state, self.embedding, self.target_dims, self.source_dims)
 
     def _map_state(self, state: Any, transform: Any, source: tuple[int, ...], target: tuple[int, ...]) -> Any:
-        array = self._algebra.to_array(state)
+        array = active_algebra().to_array(state)
         array = concrete_array_module(array).asarray(array)
         size = prod(source)
         if array.shape == (size,):
@@ -113,7 +106,7 @@ class ReductionMap:
             value, columns = transform @ array @ transform.conj().T, list(target)
         else:
             raise ValueError(f"State must have shape {(size,)}, {(size, 1)} or {(size, size)}; got {array.shape}.")
-        return self._algebra.from_array(value, dims=[list(target), columns])
+        return active_algebra().from_array(value, dims=[list(target), columns])
 
 
 @dataclass(frozen=True)

@@ -204,6 +204,31 @@ def test_frame_map_matches_the_exponential_of_the_frame_generator():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("namespace", ["numpy", "jax"])
+def test_frame_map_with_two_native_bases_matches_the_exponential_of_the_frame_generator(namespace):
+    """Two devices whose native bases are not their energy bases: U(t)† X U(t) and its inverse for any X."""
+    xp = np if namespace == "numpy" else pytest.importorskip("jax.numpy")
+    a = TiltedMode(levels=3, label="a")
+    b = TiltedMode(freq=4.3, mixing=0.2, levels=4, label="b")
+    chip = Chip([a, b], [Capacitive(a, b, g=0.02)], basis="native", frame={"a": 3.7, "b": 4.4})
+    resolution = chip.resolve()
+    frame_map = FrameMap.create(resolution.resolved_frame, ("a", "b"), resolution.bases, xp)
+    assert all(transform is not None for transform in frame_map.transforms)
+    levels = [record.energy_vectors @ np.diag(np.arange(size)) @ record.energy_vectors.conj().T
+              for record, size in ((resolution.bases["a"], 3), (resolution.bases["b"], 4))]
+    generator = 3.7 * np.kron(levels[0], np.eye(4)) + 4.4 * np.kron(np.eye(3), levels[1])
+    rotation = expm(2j * np.pi * 1.7 * generator)
+    rng = np.random.default_rng(5)
+    psi = rng.normal(size=12) + 1j * rng.normal(size=12)
+    stack = rng.normal(size=(2, 12, 12)) + 1j * rng.normal(size=(2, 12, 12))
+
+    np.testing.assert_allclose(frame_map.kets(xp.asarray(psi), 1.7), rotation @ psi, atol=1e-12)
+    in_frame = frame_map.operators(xp.asarray(stack), 1.7)
+    np.testing.assert_allclose(in_frame, rotation @ stack @ rotation.conj().T, atol=1e-12)
+    np.testing.assert_allclose(frame_map.operators(in_frame, 1.7, to_lab=True), stack, atol=1e-12)
+
+
+@pytest.mark.unit
 def test_frame_arguments_and_label_targets_reject_ambiguous_requests():
     """Unknown frames, labels in the lab frame and levels out of range raise; a later chip change keeps the targets."""
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=2, label="q")
@@ -219,5 +244,5 @@ def test_frame_arguments_and_label_targets_reject_ambiguous_requests():
     with pytest.raises(ValueError, match="needs integer energy levels below"):
         result.overlap({"q": 2})
     chip.couplings[0].g = 0.03
-    assert abs(chip.state(q=1).full().ravel() @ ket.full().ravel().conj()) < 0.999
+    assert abs(np.asarray(chip.state(q=1)).ravel() @ np.asarray(ket).ravel().conj()) < 0.999
     np.testing.assert_allclose(result.overlap({"q": 1}), 1.0, atol=1e-8)

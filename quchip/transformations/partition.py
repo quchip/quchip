@@ -45,7 +45,7 @@ def independence_edges(chip: "Chip", resolved: Any | None = None) -> list[tuple[
     A clique over N labels is emitted as an (N-1)-edge star, giving identical
     connected components with fewer edges.
     """
-    resolved = chip._resolve() if resolved is None else resolved
+    resolved = chip.resolve() if resolved is None else resolved
     supports = list(resolved.dynamical_supports)
     # A captured map can mix the devices it acts on even when no term couples
     # them, so its contribution and those devices stay in one solve.
@@ -207,7 +207,7 @@ def partition_chip(
 
     labels = [d.label for d in chip.devices]
     chip_order = tuple(labels)
-    resolved = chip._resolve() if resolved is None else resolved
+    resolved = chip.resolve() if resolved is None else resolved
     edges = independence_edges(chip, resolved)
     for support in extra_supports:
         edges.extend((support[0], other) for other in support[1:])

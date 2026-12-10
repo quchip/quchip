@@ -115,7 +115,7 @@ def test_compact_bare_products_take_local_kets_inside_the_cutoff():
     from quchip import ChargeBasisTransmon, ExcitationCutoff, Resonator
 
     chip = pair()
-    plus = (chip["q0"].basis_state(0) + chip["q0"].basis_state(1)).unit()
+    plus = (chip["q0"].basis_state(0) + chip["q0"].basis_state(1)) / np.sqrt(2)
     compact = chip.compact_state({"q0": plus, "q1": 1}, dressed=False)
     assert compact.space.totals == (1, 2)
     native = vector(chip, chip.bare_state(q0=plus, q1=1)).reshape(3, 3)
@@ -130,7 +130,7 @@ def test_compact_bare_products_take_local_kets_inside_the_cutoff():
     r = Resonator(freq=6.0, levels=3, label="r")
     devices = [ChargeBasisTransmon(E_C=0.25, E_J=12.0, n_g=0.1, num_basis=7, basis="native", label=f"t{i}")
                for i in range(3)]
-    plus = (r.basis_state(0) + r.basis_state(1)).unit()
+    plus = (r.basis_state(0) + r.basis_state(1)) / np.sqrt(2)
     assert Chip([r, *devices]).compact_state({"r": plus}, dressed=False).space.totals == (0, 1)
 
 

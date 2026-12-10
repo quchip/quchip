@@ -21,7 +21,7 @@ References
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import TYPE_CHECKING, Any, Callable, Iterator
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
 
 import numpy as np
 
@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from quchip.algebra.canonical import CanonicalOperator
     from quchip.algebra.protocol import Operator, State
     from quchip.engine.ir import EngineResult
+    from quchip.utils.values import DeferredValue
     from quchip.dynamics.problems import SolveBatch, SolveProblem
 
 
@@ -376,6 +377,46 @@ class Backend(OperatorAlgebra):
         """
         raise NotImplementedError(f"{type(self).__name__} must implement steadystate()")
 
+    @staticmethod
+    def _stationary_options(problem: Any) -> tuple[dict[str, Any], Any, int]:
+        """Return the native options of a stationary request, its rank tolerance and its diagnostic dimension."""
+        options = dict(problem.options)
+        rank_tolerance = options.pop("rank_tolerance", None)
+        diagnostic_max_dimension = int(options.pop("diagnostic_max_dimension", 16))
+        if diagnostic_max_dimension < 0:
+            raise ValueError("diagnostic_max_dimension must be non-negative.")
+        return options, rank_tolerance, diagnostic_max_dimension
+
+    @staticmethod
+    def _stationary_nullity(liouvillian: Any, rank_tolerance: Any, xp: Any) -> Any:
+        """Count the singular values of a dense Liouvillian at or below the rank tolerance.
+
+        The default tolerance is the largest dimension times the precision
+        times the largest singular value.
+        """
+        singular_values = xp.linalg.svd(liouvillian, compute_uv=False)
+        if rank_tolerance is None:
+            rank_tolerance = max(liouvillian.shape) * xp.finfo(xp.float64).eps * singular_values[0]
+        return xp.sum(singular_values <= rank_tolerance)
+
+    def _stationary_result(
+        self, problem: Any, state: State, *, residual: Any, nullity: Any, diagnostic_max_dimension: int,
+        stats: dict[str, Any], condition_number: DeferredValue | None,
+    ) -> SteadyStateSolverResult:
+        """Wrap a stationary state with its expectation values and diagnostics."""
+        expectations = None
+        if isinstance(problem.e_ops, list):
+            expectations = [self.expect(operator, state) for operator in problem.e_ops]
+        return SteadyStateSolverResult(
+            state=state,
+            expect=expectations,
+            stats={**stats, "uniqueness_checked": nullity is not None,
+                   "diagnostic_max_dimension": diagnostic_max_dimension},
+            residual=residual,
+            nullity=nullity,
+            _condition_number=condition_number,
+        )
+
     def linear_response(self, problem: Any) -> LinearResponseSolverResult:
         r"""Solve one passive-linear input-output problem in the backend's native arrays.
 
@@ -429,6 +470,20 @@ class Backend(OperatorAlgebra):
         and each observable name maps to an array indexed by delay.
         """
         raise NotImplementedError(f"{type(self).__name__} must implement stationary_propagate()")
+
+    @staticmethod
+    def _stationary_traces(
+        points: Any, solve: Any, sources: Sequence[Any], observables: Sequence[tuple[str, Any]], trace: Any, stack: Any,
+    ) -> dict[tuple[Any, str], Any]:
+        """Trace each observable with the response of each source that ``solve`` returns at every point."""
+        values: dict[tuple[Any, str], list[Any]] = {
+            (source, label): [] for source in sources for label, _ in observables
+        }
+        for point in points:
+            for source, response in zip(sources, solve(point)):
+                for label, observable in observables:
+                    values[(source, label)].append(trace(observable, response))
+        return {key: stack(items) for key, items in values.items()}
 
     def parallel_solve_problems(
         self,

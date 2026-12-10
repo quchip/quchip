@@ -57,6 +57,17 @@ def copy_value(value: Any, *, readonly: bool = False) -> Any:
 _T = TypeVar("_T")
 
 
+def complex_to_dict(value: Any) -> dict[str, Any]:
+    """Return the saved form ``{"real", "imag"}`` of a complex scalar or array, as nested lists of floats."""
+    array = np.asarray(value, dtype=complex)
+    return {"real": array.real.tolist(), "imag": array.imag.tolist()}
+
+
+def complex_from_dict(data: Any) -> Any:
+    """Return the complex value of a saved form that :func:`complex_to_dict` wrote."""
+    return np.asarray(data["real"]) + 1j * np.asarray(data["imag"])
+
+
 def capture_solve_input(value: Any) -> Any:
     """Copy mutable inputs and NumPy buffers, keep JAX values, and make Python scalars NumPy, strongly typed for jit."""
     return copy_value(np.asarray(value)[()] if type(value) in (float, complex) else value, readonly=True)

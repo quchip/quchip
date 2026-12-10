@@ -25,22 +25,13 @@ from quchip.declarative.parameters import (
     parameter,
     parameter_fields,
     resolve_declared_params,
-    serializable_value,
+    saved_field_names,
+    saved_fields,
     validate_sign,
 )
 from quchip.utils.jax_utils import array_namespace as _pick_namespace
 from quchip.utils.jax_utils import concrete_array_module, is_jax_array, maybe_concrete_scalar
 from quchip.utils.registry import Registrable
-
-def _synthesize_envelope_init(cls: type["Envelope"]) -> Any:
-    """Build a constructor from the envelope parameters that the class defines."""
-    signature = build_declared_signature(parameter_fields(cls))
-
-    return synthesize_init(
-        cls, signature, Envelope.__init__,
-        doc=f"Initialize {cls.__name__} from its parameters.",
-    )
-
 
 class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
     """Local complex pulse shape evaluated relative to its scheduled start.
@@ -62,7 +53,9 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         if "__init__" not in cls.__dict__:
-            cls.__init__ = _synthesize_envelope_init(cls)  # type: ignore[method-assign]
+            cls.__init__ = synthesize_init(  # type: ignore[method-assign]
+                cls, build_declared_signature(parameter_fields(cls)), Envelope.__init__,
+                doc=f"Initialize {cls.__name__} from its parameters.")
 
         def _flatten(obj: Any) -> tuple[tuple[Any, ...], tuple[str, ...]]:
             names = tuple(parameter_fields(type(obj)))
@@ -184,7 +177,7 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
         xp = _pick_namespace(local_time)
         t = xp.asarray(local_time, dtype=float)
         # A built-in formula samples NumPy times with NumPy when its parameters are concrete.
-        formula = xp is np and {"value", "_value"} <= vars(type(self)).keys()
+        formula = xp is np and "_value" in vars(type(self)) and type(self).value is _FormulaEnvelope.value
         values = self._value(t, concrete_array_module(self)) if formula else self.value(t)  # type: ignore[attr-defined]
         # Traced parameters give JAX values at NumPy times too.
         values = (_pick_namespace(values) if is_jax_array(values) else xp).asarray(values, dtype=complex)
@@ -192,21 +185,12 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the concrete type and its parameters."""
-        data = super().to_dict()
-        for name, spec in parameter_fields(type(self)).items():
-            if spec.serialize:
-                data[name] = serializable_value(getattr(self, name))
-        return data
+        return {**super().to_dict(), **saved_fields(self)}
 
     @classmethod
     def _from_dict_payload(cls, data: dict[str, Any]) -> "Envelope":
         """Reconstruct one concrete envelope from its parameters."""
-        params = {
-            name: data[name]
-            for name, spec in parameter_fields(cls).items()
-            if spec.serialize and name in data
-        }
-        return cls(**params)
+        return cls(**{name: data[name] for name in saved_field_names(cls) if name in data})
 
     def __repr__(self) -> str:
         """Return a constructor-like representation of the envelope parameters."""
@@ -214,6 +198,23 @@ class Envelope(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
             f"{name}={getattr(self, name)}" for name in parameter_fields(type(self))
         )
         return f"{type(self).__name__}({params})"
+
+
+class _FormulaEnvelope(Envelope):
+    """Base of the built-in envelopes, whose formula ``_value(t, xp)`` takes the array module to evaluate with."""
+
+    def value(self, t: Any) -> Any:
+        """Evaluate the envelope.
+
+        Parameters
+        ----------
+        t : scalar or array-like
+            Local times in ns.
+        """
+        return self._value(t, qnp)
+
+    @abstractmethod
+    def _value(self, t: Any, xp: Any) -> Any: ...
 
 
 def _gaussian_area(duration: Any, sigmas: Any, amplitude: Any) -> Any:
@@ -230,7 +231,7 @@ def _gaussian_sampling_times(duration: Any, sigmas: Any, xp: Any) -> Any:
                            xp.asarray([duration])))
 
 
-class Gaussian(Envelope, type_key="quchip.control.envelopes.Gaussian"):
+class Gaussian(_FormulaEnvelope, type_key="quchip.control.envelopes.Gaussian"):
     r"""Centered Gaussian pulse.
 
     .. math::
@@ -278,16 +279,6 @@ class Gaussian(Envelope, type_key="quchip.control.envelopes.Gaussian"):
         """Return ``A σ √(2π) erf(N_σ/√2)``, the area of the window."""
         return _gaussian_area(self.duration, self.sigmas, self.amplitude)
 
-    def value(self, t: Any) -> Any:
-        """Evaluate the centered Gaussian envelope.
-
-        Parameters
-        ----------
-        t : scalar or array-like
-            Local times in ns.
-        """
-        return self._value(t, qnp)
-
     def _value(self, t: Any, xp: Any) -> Any:
         center = self.duration / 2.0
         sigma = self.duration / (2.0 * self.sigmas)
@@ -297,7 +288,7 @@ class Gaussian(Envelope, type_key="quchip.control.envelopes.Gaussian"):
         )
 
 
-class GaussianDRAG(Envelope, type_key="quchip.control.envelopes.GaussianDRAG"):
+class GaussianDRAG(_FormulaEnvelope, type_key="quchip.control.envelopes.GaussianDRAG"):
     r"""Gaussian pulse with a derivative quadrature.
 
     .. math::
@@ -338,16 +329,6 @@ class GaussianDRAG(Envelope, type_key="quchip.control.envelopes.GaussianDRAG"):
         """Return the area of the in-phase Gaussian. The derivative quadrature integrates to zero."""
         return _gaussian_area(self.duration, self.sigmas, self.amplitude)
 
-    def value(self, t: Any) -> Any:
-        """Evaluate the DRAG envelope.
-
-        Parameters
-        ----------
-        t : scalar or array-like
-            Local times in ns.
-        """
-        return self._value(t, qnp)
-
     def _value(self, t: Any, xp: Any) -> Any:
         center = self.duration / 2.0
         sigma = self.duration / (2.0 * self.sigmas)
@@ -356,7 +337,7 @@ class GaussianDRAG(Envelope, type_key="quchip.control.envelopes.GaussianDRAG"):
         return xp.asarray(in_phase + 1j * self.beta * derivative, dtype=complex)
 
 
-class GaussianEdge(Envelope, type_key="quchip.control.envelopes.GaussianEdge"):
+class GaussianEdge(_FormulaEnvelope, type_key="quchip.control.envelopes.GaussianEdge"):
     r"""Flat-top pulse with Gaussian ramp-up and ramp-down edges.
 
     Each edge is a Gaussian of width :math:`\sigma = \tau_e / (2 N_\sigma)`
@@ -412,16 +393,6 @@ class GaussianEdge(Envelope, type_key="quchip.control.envelopes.GaussianEdge"):
         edges = edge_duration / (2.0 * self.sigmas) * qnp.sqrt(2.0 * qnp.pi) * erf(qnp.sqrt(2.0) * self.sigmas)
         return qnp.asarray(self.amplitude * (self.duration - 2.0 * edge_duration + edges), dtype=complex)
 
-    def value(self, t: Any) -> Any:
-        """Evaluate the flat-top Gaussian-edge envelope.
-
-        Parameters
-        ----------
-        t : scalar or array-like
-            Local times in ns.
-        """
-        return self._value(t, qnp)
-
     def _value(self, t: Any, xp: Any) -> Any:
         edge_duration, amplitude = self.edge_duration, self.amplitude
         sigma = edge_duration / (2.0 * self.sigmas)
@@ -433,7 +404,7 @@ class GaussianEdge(Envelope, type_key="quchip.control.envelopes.GaussianEdge"):
         return xp.asarray(out, dtype=complex)
 
 
-class SquareWithGaussianEdges(Envelope, type_key="quchip.control.envelopes.SquareWithGaussianEdges"):
+class SquareWithGaussianEdges(_FormulaEnvelope, type_key="quchip.control.envelopes.SquareWithGaussianEdges"):
     r"""Flat-top pulse with Gaussian ramp-up and ramp-down edges.
 
     Each ramp has duration :math:`\tau_e = f_e \cdot \tau` with :math:`f_e` =
@@ -477,10 +448,9 @@ class SquareWithGaussianEdges(Envelope, type_key="quchip.control.envelopes.Squar
 
     # The shape is GaussianEdge's with a derived edge_duration.
     _sampling_times, area, _value = GaussianEdge._sampling_times, GaussianEdge.area, GaussianEdge._value
-    value = GaussianEdge.value  # type: ignore[assignment]
 
 
-class LinearRamp(Envelope, type_key="quchip.control.envelopes.LinearRamp"):
+class LinearRamp(_FormulaEnvelope, type_key="quchip.control.envelopes.LinearRamp"):
     r"""Linearly rising ramp that holds at peak amplitude.
 
     The envelope rises linearly from 0 to ``amplitude`` over the first
@@ -542,22 +512,6 @@ class LinearRamp(Envelope, type_key="quchip.control.envelopes.LinearRamp"):
         """Return ``A(τ − τ_r/2)``: the ramp and the hold."""
         return qnp.asarray(self.amplitude * (self.duration - self.ramp_duration / 2.0), dtype=complex)
 
-    def value(self, t: Any) -> Any:
-        """Evaluate the linear-ramp envelope at time points *t* (ns).
-
-        Parameters
-        ----------
-        t : array-like
-            1-D array of time points in nanoseconds.
-
-        Returns
-        -------
-        array
-            Complex-valued waveform. It rises linearly over ``ramp_duration``
-            and then holds constant at ``amplitude``.
-        """
-        return self._value(t, qnp)
-
     def _value(self, t: Any, xp: Any) -> Any:
         return xp.asarray(
             self.amplitude * xp.minimum(t / self.ramp_duration, 1.0),
@@ -565,7 +519,7 @@ class LinearRamp(Envelope, type_key="quchip.control.envelopes.LinearRamp"):
         )
 
 
-class Square(Envelope, type_key="quchip.control.envelopes.Square"):
+class Square(_FormulaEnvelope, type_key="quchip.control.envelopes.Square"):
     r"""Constant-amplitude pulse.
 
     .. math::
@@ -590,22 +544,12 @@ class Square(Envelope, type_key="quchip.control.envelopes.Square"):
         """Return ``A τ``."""
         return qnp.asarray(self.amplitude * self.duration, dtype=complex)
 
-    def value(self, t: Any) -> Any:
-        """Evaluate the constant envelope.
-
-        Parameters
-        ----------
-        t : scalar or array-like
-            Local times in ns.
-        """
-        return self._value(t, qnp)
-
     def _value(self, t: Any, xp: Any) -> Any:
         return xp.ones_like(t, dtype=complex) * self.amplitude
 
 
 class CosineEnvelope(
-    Envelope,
+    _FormulaEnvelope,
     type_key="quchip.control.envelopes.CosineEnvelope",
     # quchip 0.4 saved this envelope under its former extensions module.
     type_aliases=("quchip.extensions.envelopes.CosineEnvelope",),
@@ -637,16 +581,6 @@ class CosineEnvelope(
     def area(self) -> Any:
         """Return ``A τ / 2``."""
         return qnp.asarray(0.5 * self.amplitude * self.duration, dtype=complex)
-
-    def value(self, t: Any) -> Any:
-        """Evaluate the raised-cosine envelope.
-
-        Parameters
-        ----------
-        t : scalar or array-like
-            Local times in ns.
-        """
-        return self._value(t, qnp)
 
     def _value(self, t: Any, xp: Any) -> Any:
         return xp.asarray(

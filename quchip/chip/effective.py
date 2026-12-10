@@ -13,7 +13,7 @@ from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.expr import PhysicsExpr, materialize_expr
 from quchip.declarative.excitation import authored_excitation_changes
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
-from quchip.utils.values import copy_value, value_fingerprint
+from quchip.utils.values import complex_from_dict, complex_to_dict, copy_value, value_fingerprint
 
 
 @dataclass(frozen=True, eq=False)
@@ -198,11 +198,9 @@ class OperatorProjection:
         return own if not self.parents else (own, tuple(p.fingerprint() for p in self.parents))
 
     def to_dict(self) -> dict[str, Any]:
-        matrix = np.asarray(self.embedding)
         data = dict(source_labels=list(self.source_labels), source_dims=list(self.source_dims),
                     target_labels=list(self.target_labels), target_dims=list(self.target_dims),
-                    real=matrix.real.tolist(), imag=matrix.imag.tolist(),
-                    overrides={key: p.to_dict() for key, p in self.overrides})
+                    **complex_to_dict(self.embedding), overrides={key: p.to_dict() for key, p in self.overrides})
         if self.parents:
             data["parents"] = [p.to_dict() for p in self.parents]
         if self.unchanged_labels:
@@ -215,7 +213,7 @@ class OperatorProjection:
         if not required <= set(data) <= required | {"parents", "unchanged_labels"}:
             raise ValueError("Invalid serialized OperatorProjection fields.")
         return cls(tuple(data["source_labels"]), tuple(data["source_dims"]), tuple(data["target_labels"]),
-                   tuple(data["target_dims"]), np.asarray(data["real"]) + 1j * np.asarray(data["imag"]),
+                   tuple(data["target_dims"]), complex_from_dict(data),
                    tuple((key, cls.from_dict(p)) for key, p in data["overrides"].items()),
                    tuple(cls.from_dict(p) for p in data.get("parents", ())),
                    tuple(data.get("unchanged_labels", ())))
@@ -559,18 +557,14 @@ class EffectiveTerms:
 
     def to_dict(self) -> dict[str, Any]:
         """Persist concrete retained terms without serializing a live calculation."""
-
-        def matrix(value: Any) -> dict[str, Any]:
-            array = np.asarray(value, dtype=complex)
-            return {"real": array.real.tolist(), "imag": array.imag.tolist()}
-
         data = dict(
             projection=None if self.projection is None else self.projection.to_dict(),
             label=self.label,
             labels=list(self.labels),
             dims=list(self.dims),
-            hamiltonian=matrix(self.hamiltonian),
-            channels=[dict(name=c.name, operator=matrix(c.operator), rate=float(c.rate)) for c in self.channels],
+            hamiltonian=complex_to_dict(self.hamiltonian),
+            channels=[dict(name=c.name, operator=complex_to_dict(c.operator), rate=float(c.rate))
+                      for c in self.channels],
         )
         if self.notes:
             data["notes"] = list(self.notes)
@@ -594,15 +588,11 @@ class EffectiveTerms:
         required = {"label", "labels", "dims", "hamiltonian", "channels", "projection"}
         if not required <= set(data) <= required | {"notes", "excitation_changes", "omitted_responses"}:
             raise ValueError("Invalid serialized EffectiveTerms fields.")
-
-        def matrix(value: dict[str, Any]) -> Any:
-            return np.asarray(value["real"]) + 1j * np.asarray(value["imag"])
-
         return cls(
             tuple(data["labels"]),
             tuple(data["dims"]),
-            matrix(data["hamiltonian"]),
-            tuple(CollapseChannel(matrix(c["operator"]), c["rate"], c["name"]) for c in data["channels"]),
+            complex_from_dict(data["hamiltonian"]),
+            tuple(CollapseChannel(complex_from_dict(c["operator"]), c["rate"], c["name"]) for c in data["channels"]),
             data["label"],
             None if data["projection"] is None else OperatorProjection.from_dict(data["projection"]),
             tuple(data.get("notes", ())),

@@ -28,9 +28,9 @@ def test_derived_model_retains_string_states(derive):
     assert derived.frame["q"] == pytest.approx(4.9)
     expected = source.bare_state("ab")
     actual = derived.bare_state("ab")
-    np.testing.assert_allclose(derived.backend.to_array(actual), source.backend.to_array(expected))
+    np.testing.assert_allclose(np.asarray(actual), np.asarray(expected))
     derived.set_state_order("q", "r", levels={"a": 1, "b": 0})
-    np.testing.assert_allclose(source.backend.to_array(source.bare_state("ab")), source.backend.to_array(expected))
+    np.testing.assert_allclose(np.asarray(source.bare_state("ab")), np.asarray(expected))
 
 
 def test_partition_preserves_retained_basis_and_relative_state_order():
@@ -47,8 +47,8 @@ def test_partition_preserves_retained_basis_and_relative_state_order():
         label = component.labels[0]
         assert derived.resolve().dims == (3 if label == "q" else 4,)
         np.testing.assert_allclose(
-            derived.backend.to_array(derived.bare_state("b")),
-            derived.backend.to_array(derived.bare_state({label: 1})),
+            np.asarray(derived.bare_state("b")),
+            np.asarray(derived.bare_state({label: 1})),
         )
 
 
@@ -60,8 +60,8 @@ def test_elimination_preserves_retained_basis_and_state_symbols():
     assert derived.basis == "eigen"
     assert derived.resolve().dims == (3,)
     np.testing.assert_allclose(
-        derived.backend.to_array(derived.bare_state("b")),
-        derived.backend.to_array(derived.bare_state({"q": 1})),
+        np.asarray(derived.bare_state("b")),
+        np.asarray(derived.bare_state({"q": 1})),
     )
 
 
