@@ -79,7 +79,7 @@ def test_unbound_loss_rate_keeps_the_statics_cached(monkeypatch: pytest.MonkeyPa
 @pytest.mark.e2e
 @DYNAMIQS
 def test_cached_statics_keep_no_value_of_a_trace(dynamiqs_default: None) -> None:
-    """Numbers cached before jax.jit read them as JAX arrays stay numbers after the trace ends."""
+    """Numbers cached before jax.jit read them stay NumPy numbers after the trace ends."""
     chip = _pair()
     frequency = float(chip.freq("a"))
     energies = np.asarray(chip.dress().eigenvalues)
@@ -92,7 +92,7 @@ def test_cached_statics_keep_no_value_of_a_trace(dynamiqs_default: None) -> None
     assert float(chip.freq("a")) == frequency == pytest.approx(4.998631754699323, abs=1e-12)
     assert float(chip.kerr_matrix().values[0, 1]) == pytest.approx(float(slope), abs=1e-12)
     dressed = chip.dress()
-    assert isinstance(dressed.eigenvalues, jax.Array) and not isinstance(dressed.eigenvalues, jax.core.Tracer)
+    assert isinstance(dressed.eigenvalues, np.ndarray)
     np.testing.assert_array_equal(np.asarray(dressed.eigenvalues), energies)
 
 
@@ -120,7 +120,7 @@ def test_resolved_model_keeps_no_value_of_a_trace(dynamiqs_default: None) -> Non
     for chip in (warm, cold):
         assert float(jax.jit(lambda x: x * numbers(chip))(2.0)) == pytest.approx(2 * reference, abs=1e-12)
         assert float(numbers(chip)) == reference
-        assert isinstance(chip.resolve().dress().eigenvalues, jax.Array)
+        assert isinstance(chip.resolve().dress().eigenvalues, np.ndarray)
 
 
 @pytest.mark.e2e
@@ -146,8 +146,8 @@ def test_lab_frame_propagator_of_a_cascade_runs_twice_on_dynamiqs() -> None:
 @pytest.mark.unit
 @DYNAMIQS
 @pytest.mark.parametrize("source", ["analysis.engine_result()", "resolve()"])
-def test_kernel_result_of_a_dynamiqs_chip_dresses_to_dynamiqs_kets_after_the_chip_is_gone(source: str) -> None:
-    """dress() of a kept kernel EngineResult returns the kets of the chip's backend once the chip is collected."""
+def test_kernel_result_of_a_dynamiqs_chip_dresses_to_kernel_kets_after_the_chip_is_gone(source: str) -> None:
+    """dress() of a kept kernel EngineResult returns kernel kets and NumPy energies once the chip is collected."""
     pytest.importorskip("dynamiqs")
     chip = _pair(backend="dynamiqs")
     result = chip.resolve() if source == "resolve()" else chip.analysis.engine_result()
@@ -158,5 +158,5 @@ def test_kernel_result_of_a_dynamiqs_chip_dresses_to_dynamiqs_kets_after_the_chi
     collected = result.dress()
 
     assert type(collected.eigenstates[0]) is type(alive.eigenstates[0])
-    assert type(collected.eigenstates[0]).__name__ == "MaterializedQArray"
-    assert isinstance(collected.eigenvalues, jax.Array)
+    assert type(collected.eigenstates[0]).__name__ == "ArrayOperator"
+    assert isinstance(collected.eigenvalues, np.ndarray)

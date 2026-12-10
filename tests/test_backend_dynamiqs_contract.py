@@ -14,6 +14,7 @@ import pytest
 # Establishes the quchip module import graph before quchip.results/quchip.chip.partition
 # are imported directly — importing those first hits a circular-import ordering issue.
 from quchip.chip.chip import Chip  # noqa: F401
+from quchip.algebra import active_algebra
 
 
 pytestmark = pytest.mark.optional_backend
@@ -83,7 +84,7 @@ class TestDynamiqsNormTraceability:
         @jax.jit
         def normalized_norm(amp):
             psi = chip.superposition((amp, {"q": 0}), (1.0, {"q": 1}))
-            return jnp.real(chip.backend.norm(psi))
+            return jnp.real(active_algebra().norm(psi))
 
         value = normalized_norm(jnp.asarray(0.6))
         npt.assert_allclose(value, 1.0, atol=1e-6)
@@ -106,7 +107,7 @@ class TestDynamiqsNormTraceability:
         @jax.jit
         def zero_amplitude_state(amp):
             psi = chip.superposition((amp, {"q": 0}))
-            return chip.backend.to_array(psi)
+            return psi.to_array()
 
         value = zero_amplitude_state(jnp.asarray(0.0))
         assert not bool(jnp.any(jnp.isnan(value))), f"expected the zero state, got {value!r}"

@@ -516,9 +516,6 @@ class _ResolvedDressingContext:
 
     backend: Any = field(repr=False, compare=False)
     reference: BareProductReference = field(repr=False, compare=False)
-    # Backend argument of the chip of a model that the array kernel built, or None for a chip with no
-    # backend. Such a model serves every backend, so ``dress()`` selects the backend of the call from it.
-    chip_backend: Any = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)

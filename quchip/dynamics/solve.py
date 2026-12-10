@@ -216,8 +216,8 @@ def simulate(
         :func:`build_problem`. A label of per-device energy levels, as a ``Mapping``
         or configured string shorthand, names its dressed state under the solve's
         approximation and excitation cutoff, placed in the solve frame at
-        ``tlist[0]``. ``chip.bare_state(...)`` gives a bare product. QuTiP
-        ``Qobj`` and dynamiqs ``QArray`` kets or density matrices use resolved
+        ``tlist[0]``. ``chip.bare_state(...)`` gives a bare product. Kernel objects,
+        QuTiP ``Qobj`` and dynamiqs ``QArray`` kets or density matrices use resolved
         solver coordinates. Their first dimension must match the kept dimension.
         NumPy and JAX arrays, symbolic state expressions, and callables are kets
         in the space that the devices define, with its full dimension. quchip

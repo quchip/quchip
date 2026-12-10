@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 
+from quchip.algebra import active_algebra
 from quchip.chip.chip import Chip
 from quchip.chip.couplings import Capacitive
 from quchip.devices.resonator import Resonator
@@ -23,8 +24,8 @@ R_LEVELS = 10
 
 
 def _squared_overlap(chip: Chip, left: object, right: object) -> float:
-    """Return |⟨left|right⟩|² through the active backend protocol."""
-    overlap = chip.backend.overlap(left, right)
+    """Return |⟨left|right⟩|² through the active algebra."""
+    overlap = active_algebra().overlap(left, right)
     return float(abs(overlap) ** 2)
 
 

@@ -77,7 +77,7 @@ class TestCollapseOperators:
 
         # Check rate: (0,1) element = √(1/T1) · 1.0  (from lowering op)
         expected_rate = np.sqrt(1.0 / T1)
-        c_full = c_ops[0].full()
+        c_full = np.asarray(c_ops[0])
         np.testing.assert_allclose(abs(c_full[0, 1]), expected_rate, atol=1e-12)
 
     def test_T1_T2_two_ops(self) -> None:
@@ -94,7 +94,7 @@ class TestCollapseOperators:
         # Second op is √(2·γ_φ) · n̂ — diagonal with (1,1) element = √(2·γ_φ) · 1.
         # The factor 2 makes the 0–1 coherence decay at γ_φ (not γ_φ/2), so the
         # input T2 equals the resulting coherence time.
-        dephasing_full = c_ops[1].full()
+        dephasing_full = np.asarray(c_ops[1])
         np.testing.assert_allclose(abs(dephasing_full[1, 1]), np.sqrt(2.0 * gamma_phi), atol=1e-12)
 
 
@@ -111,13 +111,13 @@ class TestCollapseOperators:
         assert len(c_ops) == 2  # downward (a) + upward (a†)
 
         # Default γ=1.0: downward rate √(n̄+1), upward rate √n̄
-        down_full = c_ops[0].full()
+        down_full = np.asarray(c_ops[0])
         np.testing.assert_allclose(
             abs(down_full[0, 1]),
             np.sqrt(n_bar + 1),
             atol=1e-12,
         )
-        up_full = c_ops[1].full()
+        up_full = np.asarray(c_ops[1])
         np.testing.assert_allclose(
             abs(up_full[1, 0]),
             np.sqrt(n_bar),
@@ -141,13 +141,13 @@ class TestCollapseOperators:
         # 2 ops: downward √((n̄+1)/T1)·a  +  upward √(n̄/T1)·a†
         assert len(c_ops) == 2
         gamma = 1.0 / T1
-        down_full = c_ops[0].full()
+        down_full = np.asarray(c_ops[0])
         np.testing.assert_allclose(
             abs(down_full[0, 1]),
             np.sqrt(gamma * (n_bar + 1)),
             atol=1e-12,
         )
-        up_full = c_ops[1].full()
+        up_full = np.asarray(c_ops[1])
         np.testing.assert_allclose(
             abs(up_full[1, 0]),
             np.sqrt(gamma * n_bar),

@@ -4,10 +4,6 @@
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
-import sys
-
 from quchip.algebra.context import scoped_algebra
 from quchip.backend.containers import (
     BatchSolveError,
@@ -109,27 +105,6 @@ def get_default_backend() -> Backend:
     if _default_backend is None:
         return coerce_backend("qutip")
     return _default_backend
-
-
-def default_backend_if_installed() -> Backend | None:
-    """Return the default backend, or None on an install without QuTiP.
-
-    The default backend is the one that :func:`set_default_backend` selected,
-    or the shared :class:`QuTiPBackend`. Unlike :func:`get_default_backend`,
-    this function reads no scope and raises no ``ImportError``.
-    """
-    return qutip_if_installed() if _default_backend is None else _default_backend
-
-
-def qutip_installed() -> bool:
-    """Return if QuTiP is installed, without loading it."""
-    # A missing library is found without a new import attempt on every call.
-    return sys.modules.get("qutip") is not None or importlib.util.find_spec("qutip") is not None
-
-
-def qutip_if_installed() -> Backend | None:
-    """Return the shared :class:`QuTiPBackend`, or None on an install without QuTiP."""
-    return coerce_backend("qutip") if qutip_installed() else None
 
 
 def selected_default_backend() -> Backend | None:

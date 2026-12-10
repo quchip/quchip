@@ -225,7 +225,7 @@ def test_traced_sector_state_matches_the_eager_state_and_central_differences():
 
     def state(g):
         bound = chip.with_params({"qr.g": g})
-        return jnp.ravel(bound.backend.to_array(bound.state(q=1)))
+        return jnp.ravel(bound.state(q=1).to_array())
 
     np.testing.assert_allclose(jax.jit(state)(0.04), state(0.04), atol=1e-12)
     _, tangent = jax.jvp(jax.jit(state), (0.04,), (1.0,))

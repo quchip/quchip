@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 import jax
 import numpy as np
 
+from quchip.algebra import active_algebra
 from quchip.approximations import require_approximation
 from quchip.engine.ir import ResolvedFrame, _is_scalar_like
 from quchip.engine.network import cascade_supports, fed_ports
@@ -295,7 +296,7 @@ def _compile_time(function: Any) -> Any:
 
     @functools.wraps(function)
     def wrapper(chip: Any, *args: Any, **kwargs: Any) -> Any:
-        with jax.ensure_compile_time_eval(), chip.backend.eager_operators():
+        with jax.ensure_compile_time_eval(), active_algebra().eager_operators():
             return function(chip, *args, **kwargs)
 
     return wrapper
@@ -407,7 +408,7 @@ def plan_frame(
     """
     from quchip.engine.assembly import resolve_system, coupling_band_records
 
-    resolution = local_resolution if local_resolution is not None else resolve_system(chip, chip.backend)
+    resolution = local_resolution if local_resolution is not None else resolve_system(chip, active_algebra())
     references = (
         resolve_reference_frequencies(chip, local_resolution=resolution)
         if reference_frequencies is None
@@ -424,7 +425,7 @@ def plan_frame(
     for group in () if network is None else cascade_supports(network, chip, _compiled=resolution.network):
         for first, second in zip(group, group[1:], strict=False):
             hard.append(_Row({first: Fraction(1), second: Fraction(-1)}, zero, None, "cascade", group, -1, False))
-    for record in coupling_band_records(chip, resolution, chip.backend):
+    for record in coupling_band_records(chip, resolution, active_algebra()):
         if (not record.retained and not approximation.keeps_operator_band(record.charges)) or not any(record.charges):
             continue
         coefficients = _normalized(zip(record.devices, record.charges, strict=True))
@@ -626,7 +627,7 @@ def frame_tones(
     for delivered in _build_delivered_signals(chip, list(operations)).values():
         drive, target = delivered.drive, delivered.target
         bands = drive_bands(chip, drive, target, resolution.bases, resolution.dims,
-                            chip.backend, approximation, embed=False)
+                            active_algebra(), approximation, embed=False)
         records = [record for record, _, _, _ in bands]
         source = f"{drive.label} → {target.label}" + (" (crosstalk)" if delivered.origin == "crosstalk" else "")
         tones += _signal_tones(delivered.signal.program, records, span, source)
@@ -683,7 +684,7 @@ def _fed_port_records(chip: "Chip", exposure: str, resolution: Any) -> list[Any]
     records: list[Any] = []
     for port, coefficient in fed:
         gain = None if contains_tracer(coefficient) else float(np.abs(np.asarray(coefficient)))
-        for record in port_band_records(chip, port, resolution, chip.backend):
+        for record in port_band_records(chip, port, resolution, active_algebra()):
             amplitude = None if gain is None or record.amplitude is None else gain * record.amplitude / TWO_PI
             records.append(replace(record, amplitude=amplitude))
     return records
@@ -800,7 +801,7 @@ def planning_resolution(chip: "Chip") -> Any:
     """
     from quchip.engine.assembly import resolve_system
 
-    return resolve_system(chip, chip.backend)
+    return resolve_system(chip, active_algebra())
 
 
 def resolve_for_operations(

@@ -227,7 +227,9 @@ entries differ by rounding, and QuTiP removes an entry below its tidy-up
 tolerance of `1e-14`, which the kernel keeps, also in `.matrix()` with no
 backend argument (§9). `EngineResult.dress()` of either model
 diagonalizes the Hamiltonian of that model, in its frame and at the given
-time, with the eigensolver of §9, and returns kets of the chip's backend.
+time, with the eigensolver of §9. Its kets are of the algebra that built the
+model: kernel kets for `Chip.resolve()`, and the solver's kets for the model
+of a solve.
 
 A coupling or a device whose operators come from Python code, such as the
 callback of `Coupling(interaction=...)`, receives the kernel and its
@@ -2060,19 +2062,16 @@ tracer. The sector route below builds only the excitation blocks that a
 calculation needs and diagonalizes each one, with `numpy.linalg.eigh` for
 numbers and `jax.numpy.linalg.eigh` for traced values.
 
-The backend of a call sets only the types of what the call returns.
-`Chip.freq()`, `Chip.energy()`, `Chip.dispersive_shift()` and the arrays of
-a `DressedResult` are NumPy numbers for QuTiP and JAX arrays for dynamiqs, and
-the kets are `Qobj` or dynamiqs kets. `Chip.kerr_matrix().values` is a JAX
-array on every chip. A chip with no backend returns what a chip on QuTiP
-returns, and loads QuTiP only when a call returns a ket or an operator. On an
-install without a solver library, a chip with no selected backend returns
-kets and operators of the kernel. Each `DressedResult` keeps the backend
-selection of the call that built it: the backend of that call, of the chip,
-or the default that `set_default_backend()` had selected then, and QuTiP when
-none was selected. Its kets are of that backend also when they are first read
-after the default changed. A reduction map (§10) keeps its selection in the
-same way.
+The statics return the same types for a chip on every backend and on every
+install. `Chip.freq()`, `Chip.energy()`, `Chip.dispersive_shift()` and the
+arrays of a `DressedResult` are NumPy numbers, and JAX arrays for traced
+values. `Chip.kerr_matrix().values` is a JAX array on every chip. The kets
+of `Chip.dress()`, `Chip.state()` and `Chip.bare_state()`, and the operators
+of a device and of `Chip.observable()`, are kernel objects
+(`quchip.algebra.ArrayOperator`), and no call of this section loads a solver
+library. A solve converts a kernel object to the type of its solver where it
+takes a state or an observable, and its results hold the types of the solver.
+A reduction map (§10) returns kernel objects too.
 
 The kernel applies no absolute tidy-up as QuTiP does. The band selection of
 the approximation and the cancellation thresholds of a port network still
@@ -3003,13 +3002,13 @@ spectrum is the second-order one, so compare its diagnostics through
 dressed analysis, so attaching them to an already resolved chip invalidates
 its cached dressing.
 
-`result.mapping` captures source and target labels, dimensions, backend and
+`result.mapping` captures source and target labels, dimensions and
 lab-frame solver coordinates, and its `embedding` maps retained coordinates
 into the source space. `project_operator(operator)` returns `B† O B`,
 `project_state(state)` returns `B† psi` or `B† rho B`, and
 `lift_state(state)` performs the reverse embedding. These methods accept full
-numerical matrices and backend-native objects and return native objects on the
-captured backend. Projection keeps the lost norm or trace, so discarded
+numerical matrices, kernel objects and solver objects, and return kernel
+objects. Projection keeps the lost norm or trace, so discarded
 population stays visible and no state is silently renormalized. Express
 rotating-frame trajectory states in lab coordinates before you use this map.
 

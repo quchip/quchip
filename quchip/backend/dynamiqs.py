@@ -51,6 +51,7 @@ from quchip.backend.containers import (  # noqa: E402
     SolverResult,
     SteadyStateSolverResult,
 )
+from quchip.algebra.array import ArrayOperator  # noqa: E402
 from quchip.algebra.containers import EigensystemData  # noqa: E402
 from quchip.algebra.protocol import is_unit  # noqa: E402
 from quchip.backend.protocol import Backend  # noqa: E402
@@ -834,6 +835,8 @@ class DynamiqsBackend(Backend):
     def coerce_state(self, state: State, dims: tuple[int, ...] | None = None) -> State:
         if hasattr(state, "full"):  # qutip.Qobj duck-type; no qutip import needed
             return dq.asqarray(state, dims=dims)
+        if isinstance(state, ArrayOperator):
+            return dq.asqarray(state.to_array(), dims=dims or state.dims)
         if len(tuple(state.shape)) == 1:  # flat native ket: dynamiqs solvers need a column
             column = jnp.asarray(state).reshape(-1, 1)
             return dq.asqarray(column, dims=dims) if dims else column
