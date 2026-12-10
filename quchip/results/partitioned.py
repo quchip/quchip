@@ -31,7 +31,7 @@ class PartitionedSimulationResult:
         *component_results* must align with ``partition.components``. The
         result at index ``i`` solves ``partition.components[i].chip``. When you
         build this object by hand instead of via
-        :func:`~quchip.engine.partitioned.maybe_simulate_partitioned`, keep
+        :func:`~quchip.dynamics.partitioned.maybe_simulate_partitioned`, keep
         that order.
         """
         if len(component_results) != len(partition.components):

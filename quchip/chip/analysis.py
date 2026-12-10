@@ -1747,7 +1747,7 @@ class ChipAnalysis:
         # (`quchip.engine.frames.resolve_frame`). The assembler performs the
         # subtraction in `assembly._build_static_h0`.
         from quchip.engine.frames import resolve_frame
-        from quchip.engine.problem import prepare_solve_problem_context
+        from quchip.dynamics.problem import prepare_solve_problem_context
 
         if self._chip.frame is not None:
             return dict(resolve_frame(self._chip, self._chip.frame).frequencies)

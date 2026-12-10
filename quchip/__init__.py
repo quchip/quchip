@@ -440,6 +440,6 @@ def __dir__() -> list[str]:
     # tab-completion until first access.
     return sorted(set(globals()) | set(_LAZY_INTEROP_EXPORTS) | set(_LAZY_VIZ_EXPORTS))
 
-from quchip.engine.truncation import check_truncation, with_truncation
-from quchip.engine.monitoring import with_monitoring
+from quchip.dynamics.truncation import check_truncation, with_truncation
+from quchip.dynamics.monitoring import with_monitoring
 from quchip.results.trajectories import TrajectoryResult

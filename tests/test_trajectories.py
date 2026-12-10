@@ -147,7 +147,7 @@ def test_monitored_generator_preserves_distinct_noncommuting_channels():
     import qutip
     from quchip import CollapseChannel, with_monitoring
     from quchip.declarative import DeviceModel
-    from quchip.engine.monitoring import monitored_operators
+    from quchip.dynamics.monitoring import monitored_operators
 
     class MeasuredQubit(DeviceModel):
         def local_hamiltonian(self, op, p):

@@ -289,7 +289,7 @@ def test_gate_set_validates_natives_and_instructions():
 def test_covariance_check_is_structural():
     """Placement reuse needs one carrier per piece, terms that turn as their charge requires, and RWA statics."""
     from quchip.control.signal import AnalyticSignal, Delay, Gain, SignalTransform
-    from quchip.engine.problem import build_solve_problem
+    from quchip.dynamics.problem import build_solve_problem
     from quchip.declarative import signals as sg
     from quchip.gateset.cache import (Delivered, DeliveredTerm, _harmonics, _Phase, _reached, lower_pulse,
                                       model_check, signal_check)

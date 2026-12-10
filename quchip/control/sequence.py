@@ -74,8 +74,8 @@ from quchip.engine.assembly import (
     instantiate_engine_result,
 )
 from quchip.engine.frames import resolve_for_operations
-from quchip.engine.sampling import AutomaticTimeGrid, interval_bounds, sample_problems
-from quchip.engine.problem import (
+from quchip.dynamics.sampling import AutomaticTimeGrid, interval_bounds, sample_problems
+from quchip.dynamics.problem import (
     build_default_frame_problems,
     build_solve_batch_from_results,
     build_solve_problem,
@@ -1397,7 +1397,7 @@ class QuantumSequence:
 
             if tlist is None:
                 problems = sample_problems(problems)
-            from quchip.engine.problem import assign_point_noise
+            from quchip.dynamics.problem import assign_point_noise
 
             return SolveBatch(
                 chip=self._chip,
@@ -1436,7 +1436,7 @@ class QuantumSequence:
         batch = build_solve_batch_from_results(
             context, engine_results, initial_states=initial_states
         )
-        from quchip.engine.problem import assign_point_noise
+        from quchip.dynamics.problem import assign_point_noise
 
         return replace(
             batch,
@@ -1744,7 +1744,7 @@ class QuantumSequence:
             Lab-frame unitary, superoperator, or block of output states or
             density matrices.
         """
-        from quchip.engine.problem import build_solve_problem
+        from quchip.dynamics.problem import build_solve_problem
         from quchip.results.propagator import Propagator
 
         if tlist is None:
