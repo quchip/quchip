@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import warnings
 from collections import defaultdict
 from dataclasses import dataclass
 from importlib.util import find_spec
@@ -81,8 +82,11 @@ def resolve(path: str) -> Any:
     parts = path.split(".")
     value: Any = importlib.import_module(parts[0])
     for depth, part in enumerate(parts[1:], start=2):
-        # A package attribute can shadow a submodule, as quchip.analysis.effective_hamiltonian does.
-        value = getattr(value, part) if hasattr(value, part) else importlib.import_module(".".join(parts[:depth]))
+        # A package attribute can shadow a submodule, as quchip.analysis.effective_hamiltonian does. A moved name
+        # warns at its old path, which the tests of each alias check.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            value = getattr(value, part) if hasattr(value, part) else importlib.import_module(".".join(parts[:depth]))
     return value
 
 
