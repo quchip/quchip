@@ -813,6 +813,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     def plot_energy_levels(self, *, ax: Any = None, **kwargs: Any) -> Any:
         """Plot the device's bare energy-level ladder.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------
@@ -826,6 +827,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     def plot_wavefunction(self, n: int, *, ax: Any = None, **kwargs: Any) -> Any:
         """Plot an eigenstate wavefunction.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------

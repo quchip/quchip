@@ -1033,6 +1033,7 @@ class QuantumSequence:
         duration: Any | None = None,
     ) -> "SolveProblem":
         """Build a single :class:`~quchip.dynamics.problems.SolveProblem` from this sequence.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Parameters
         ----------
@@ -1254,6 +1255,7 @@ class QuantumSequence:
         duration: Any | None = None,
     ) -> "SolveBatch":
         """Build a batched solve request from explicit sweep axes.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Parameters
         ----------
@@ -1360,6 +1362,7 @@ class QuantumSequence:
         frame: FrameSpec | None = None,
     ) -> "SimulationResult":
         """Build and solve one scheduled simulation.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Parameters
         ----------
@@ -1474,6 +1477,7 @@ class QuantumSequence:
         max_workers: int | None = None,
     ) -> "SimulationBatchResult":
         """Build and solve a batched sweep over pulse or sequence parameters.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Parameters
         ----------
@@ -1534,6 +1538,7 @@ class QuantumSequence:
         duration: Any | None = None,
     ) -> "Propagator":
         """Compute the propagator of this schedule, expressed in the lab frame.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         The calculation integrates the identity, or the given input states,
         once from the first to the last time. It uses every retained
@@ -1641,6 +1646,7 @@ class QuantumSequence:
         max_workers: int | None = None,
     ) -> "SubspacePropagator":
         """Return the propagator of this sequence on the dressed states of a product of levels.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         The inputs are the labels that give each selected device one of
         ``levels`` and every other device level 0, in the order of
@@ -1711,6 +1717,7 @@ class QuantumSequence:
         max_workers: int | None = None,
     ) -> "SubspaceChannel":
         """Return the channel of this sequence, with collapse channels, on the dressed states of a product of levels.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         The labels are those of :meth:`subspace_propagator`: each selected
         device takes one of ``levels`` and every other device level 0. For d
