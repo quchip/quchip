@@ -395,7 +395,7 @@ class QuantumSequence:
         frame: str | BaseDevice | None = None,
         detuning: float | None = None,
     ) -> PulseHandle:
-        exposures = [channel.key for channel in self._chip._resolve().slh.external_channels]
+        exposures = [channel.key for channel in self._chip.resolve().slh.external_channels]
         if coherent_input.exposure not in exposures:
             raise ValueError(
                 f"Unknown coherent-input exposure {coherent_input.exposure!r}. "
@@ -1015,20 +1015,18 @@ class QuantumSequence:
         on the array kernel, as :meth:`Chip.resolve <quchip.Chip.resolve>`
         does, so it needs no solver library.
         """
-        from quchip.algebra.context import kernel_scope
         from quchip.engine.assembly import build_engine_result
         from quchip.engine.frames import resolve_for_operations
 
         drive_ops = self._materialize_drive_ops()
-        with kernel_scope():
-            base_result = resolve_for_operations(self._chip, drive_ops, frame=frame, approximation=approximation)
-            return build_engine_result(
-                self._chip,
-                drive_ops,
-                resolved_frame=base_result.resolved_frame,
-                approximation=base_result.approximation,
-                _base_result=base_result,
-            )
+        base_result = resolve_for_operations(self._chip, drive_ops, frame=frame, approximation=approximation)
+        return build_engine_result(
+            self._chip,
+            drive_ops,
+            resolved_frame=base_result.resolved_frame,
+            approximation=base_result.approximation,
+            _base_result=base_result,
+        )
 
     def hamiltonian(self) -> PhysicsExpr:
         """Return this sequence's canonical time-dependent Hamiltonian."""
@@ -1288,8 +1286,9 @@ class QuantumSequence:
             ``chip.state()`` before the frame transform. At a nonzero rotating-frame start time,
             the frame transform is applied at ``tlist[0]``, so the state need not match the
             lab-frame vector returned by ``chip.state()``. ``chip.bare_state(...)`` gives a bare
-            product, and a mapping with a local ket raises. QuTiP ``Qobj`` and dynamiqs
-            ``QArray`` kets or density matrices use resolved solver coordinates. Arrays,
+            product, and a mapping with a local ket raises. Kernel objects, which the chip hands
+            out, QuTiP ``Qobj`` and dynamiqs ``QArray`` kets or density matrices use resolved solver
+            coordinates. Arrays,
             symbolic expressions, and callables are kets in the devices' own spaces, projected
             onto kept levels. A ``CompactState`` reuses captured excitation coordinates and requires the
             same local energy bases.

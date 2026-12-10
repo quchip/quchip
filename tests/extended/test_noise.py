@@ -29,7 +29,7 @@ class TestSolverRouting:
         # Dephasing op is sqrt(2*gamma_phi) * n_hat with gamma_phi = 1/T2 here
         # (T1 absent) — n_hat[1,1] = 1, so op[1,1]^2 == 2/T2. The factor 2 makes
         # the 0–1 coherence decay at gamma_phi = 1/T2 (the input coherence time).
-        mat = np.asarray(c_ops[0].full())
+        mat = np.asarray(c_ops[0])
         coeff_sq = abs(mat[1, 1]) ** 2
         expected = 2.0 / T2
         assert abs(coeff_sq - expected) < 1e-12, (

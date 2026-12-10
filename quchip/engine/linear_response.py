@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from quchip.approximations import Approximation
-from quchip.algebra import algebra_context
+from quchip.algebra import active_algebra, algebra_context
 from quchip.chip.ports import Port
 from quchip.declarative.expr import PhysicsExpr, bound_values, walk_expr, materialize_expr
 from quchip.devices.base import BaseDevice
@@ -58,8 +58,7 @@ def try_build_linear_response_problem(
 ) -> LinearResponseProblem | None:
     """Return a compact passive-linear problem, or ``None`` for fallback."""
     try:
-        with algebra_context(chip.backend):
-            return _build_linear_response_problem(chip, frequencies, plane_labels=plane_labels)
+        return _build_linear_response_problem(chip, frequencies, plane_labels=plane_labels)
     except UnsupportedLinearModel:
         return None
 
@@ -82,8 +81,7 @@ def try_build_weak_probe_problem(
     if problem is not None:
         return problem, "linear_response"
     try:
-        with algebra_context(chip.backend):
-            return _build_vacuum_response_problem(chip, frequencies, plane_labels=plane_labels), "vacuum_response"
+        return _build_vacuum_response_problem(chip, frequencies, plane_labels=plane_labels), "vacuum_response"
     except UnsupportedLinearModel:
         return None
 
@@ -262,7 +260,7 @@ def _with_mode_responses(problem: LinearResponseProblem, model: Any, order: Any)
     modes = () if network is None else network._mode_responses
     if not modes:
         return problem
-    backend = chip.backend
+    backend = active_algebra()
     xp = backend.array_module
     count, added = len(problem.mode_labels), len(modes)
     size = count + added
@@ -353,7 +351,7 @@ def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorRe
     sectors = chip.analysis.sector_model()
     if sectors is None:
         raise UnsupportedLinearModel("The static model does not conserve the total excitation N.")
-    backend = chip.backend
+    backend = active_algebra()
     labels = tuple(device.label for device in chip.devices)
     channels: list[list[tuple[Any, Any, tuple[int, ...]]]] = []
     hidden_keys: list[str] = []
@@ -429,7 +427,7 @@ def _build_linear_response_problem(
     if any(device.thermal_occupation is not None for device in chip.devices):
         raise UnsupportedLinearModel
 
-    backend = chip.backend
+    backend = active_algebra()
     xp = backend.array_module
     hamiltonian = xp.zeros((len(labels), len(labels)), dtype=complex)
     for device in chip.devices:
