@@ -27,7 +27,6 @@ import numpy as np
 from quchip.engine.dressing import (
     BareProductReference,
     Labeling,
-    assign_rowwise_greedy,
     gauge_phases,
     label_eigensystem,
 )
@@ -73,7 +72,7 @@ def _eigensystem(energies: Sequence[Any], levels: Any, operators: Sequence[Any],
     # A real symmetric block diagonalizes several times faster than a complex one.
     eigenvalues, eigenvectors = xp.linalg.eigh(matrix.real if xp is np and not np.any(matrix.imag) else matrix)
     eigenvectors = eigenvectors.astype(complex)
-    labeling = label_eigensystem(eigenvectors, BareProductReference((levels.shape[0],)), policy=assign_rowwise_greedy)
+    labeling = label_eigensystem(eigenvectors, BareProductReference((levels.shape[0],)))
     # The reference is the sector's product energy basis, so the amplitudes are the vectors.
     eigenvectors = eigenvectors * gauge_phases(eigenvectors, labeling.indices)
     return eigenvalues, eigenvectors, labeling.indices, labeling.overlaps, labeling.margins, labeling.duplicates

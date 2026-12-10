@@ -13,13 +13,10 @@ import numpy as np
 
 from quchip.engine.dressing import (
     BareProductReference,
-    EigenstateReference,
-    LabelingPath,
     assign_rowwise_greedy,
     compute_overlaps,
     gauge_phases,
     label_eigensystem,
-    track_path,
 )
 
 
@@ -39,12 +36,12 @@ def _two_qubit_H(g: jnp.ndarray) -> jnp.ndarray:
 
 
 class TestAssignmentPolicies:
-    def test_global_greedy_is_a_permutation_at_zero_coupling(self) -> None:
-        """Global-greedy assignment yields a valid permutation even with degenerate bare labels."""
+    def test_assignment_is_a_permutation_at_zero_coupling(self) -> None:
+        """The assignment yields a valid permutation even with degenerate bare labels."""
         H = jnp.diag(jnp.array([0.0, 1.0, 1.0, 2.0], dtype=jnp.float32))
         evals, evecs = jnp.linalg.eigh(H)
         labeling = label_eigensystem(evecs, BareProductReference(dims=(2, 2)))
-        # Degenerate (0,1)/(1,0) pair still assigns a permutation with global greedy.
+        # Degenerate (0,1)/(1,0) pair still assigns a permutation.
         assert sorted(labeling.indices.tolist()) == [0, 1, 2, 3]
         assert not bool(labeling.duplicates.any())
 
@@ -83,9 +80,9 @@ class TestReferences:
                                   [-1j * jnp.sin(angle), jnp.cos(angle)]])
             vectors = jnp.eye(6, dtype=complex)
             product = jnp.kron(rotation, jnp.eye(3))
-            reference = (BareProductReference((2, 3), local_vectors=(rotation, None)) if factored
-                         else EigenstateReference(product.T, keys=tuple(range(6))))
-            return jnp.sum(jnp.arange(36).reshape(6, 6) ** 2 * compute_overlaps(reference, vectors))
+            overlaps = (compute_overlaps(BareProductReference((2, 3), local_vectors=(rotation, None)), vectors)
+                        if factored else jnp.abs(product.conj().T @ vectors) ** 2)
+            return jnp.sum(jnp.arange(36).reshape(6, 6) ** 2 * overlaps)
 
         actual = jax.jit(jax.value_and_grad(lambda angle: objective(angle, True)))(0.3)
         expected = jax.jit(jax.value_and_grad(lambda angle: objective(angle, False)))(0.3)
@@ -170,36 +167,3 @@ class TestGaugePhases:
         central = (lower_state(phi + step) - lower_state(phi - step)) / (2 * step)
         np.testing.assert_allclose(tangent, central, atol=1e-8)
 
-
-class TestTrackPath:
-    def test_track_path_through_smooth_sweep(self) -> None:
-        """track_path produces no swap events across a smooth sweep below any avoided crossing."""
-        ref = BareProductReference(dims=(2, 2))
-        gs = jnp.linspace(0.0, 0.1, 6, dtype=jnp.float32)
-
-        def eig(g):
-            return jnp.linalg.eigh(_two_qubit_H(g))
-
-        evals_path, evecs_path = jax.vmap(eig)(gs)
-        path = track_path(evals_path, evecs_path, ref)
-        assert isinstance(path, LabelingPath)
-        assert path.indices.shape == (6, 4)
-        assert path.swap_events.shape == (5, 4)
-        # Smooth sweep below any avoided crossing: no swaps.
-        assert not bool(path.swap_events.any())
-
-    def test_track_path_final_matches_direct_labeling(self) -> None:
-        """track_path's final labeling matches a direct label_eigensystem call on the same eigensystem."""
-        ref = BareProductReference(dims=(2, 2))
-        gs = jnp.array([0.0, 0.05, 0.08], dtype=jnp.float32)
-
-        def eig(g):
-            return jnp.linalg.eigh(_two_qubit_H(g))
-
-        evals_path, evecs_path = jax.vmap(eig)(gs)
-        path = track_path(evals_path, evecs_path, ref)
-
-        direct = label_eigensystem(evecs_path[-1], ref)
-        # Path's final step and a direct labeling of the final eigensystem
-        # should agree in the smooth (non-crossing) regime.
-        assert path.final.indices.tolist() == direct.indices.tolist()

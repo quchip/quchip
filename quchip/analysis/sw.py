@@ -31,7 +31,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from quchip.engine.excitation import sector_eigh
-from quchip.engine.dressing import BareProductReference, Labeling, assign_rowwise_greedy, label_eigensystem
+from quchip.engine.dressing import BareProductReference, Labeling, label_eigensystem
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, raise_if, squared_magnitude
 
 if TYPE_CHECKING:
@@ -299,11 +299,7 @@ def exact_eigensystem(h: Any, dims: tuple[int, ...], sectors: np.ndarray | None 
     separately.
     """
     eigenvalues, eigenvectors = _eigh(h) if sectors is None else sector_eigh(h, sectors)
-    labeling = label_eigensystem(
-        eigenvectors,
-        BareProductReference(dims),
-        policy=assign_rowwise_greedy,
-    )
+    labeling = label_eigensystem(eigenvectors, BareProductReference(dims))
     return eigenvalues, eigenvectors, labeling
 
 

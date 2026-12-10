@@ -68,6 +68,11 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.engine.Carrier` to `quchip.declarative.signals.Carrier`
 - `quchip.engine.dressing.assign_argmax()` removed
+- `quchip.engine.dressing.assign_global_greedy()` removed: the labels of every calculation come from `assign_rowwise_greedy()`
+- `quchip.engine.dressing.EigenstateReference` removed: every labeling reads a `BareProductReference`
+- `quchip.engine.dressing.label_eigensystem(policy=...)` removed: the assignment is always `assign_rowwise_greedy()`
+- `quchip.engine.dressing.LabelingPath` removed, with `track_path()`
+- `quchip.engine.dressing.track_path()` removed: `SpectrumSweep` labels each point by its overlap with the bare states
 - `quchip.engine.excitation.authored_excitation_changes()` to `quchip.declarative.excitation.authored_excitation_changes()`
 - `quchip.engine.excitation.concrete_excitation_changes()` to `quchip.declarative.excitation.concrete_excitation_changes()`
 - `quchip.engine.excitation.excitation_sectors()` to `quchip.declarative.excitation.excitation_sectors()`
