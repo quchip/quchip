@@ -304,6 +304,10 @@ This file records notable user-visible changes to quchip.
   `TypeError` for more than 21 levels. It now builds the state for every
   truncation. QuTiP and dynamiqs use their own constructors and were not
   affected. ([#258](https://github.com/quchip/quchip/pull/258))
+- A port network whose channel mixes several ports, or whose ports form a
+  cascade, raises `MemoryError` before it builds a dense coupling or cascade
+  Hamiltonian that does not fit in memory, as the rest of the resolve does.
+  Before, the allocation itself failed or exhausted the machine. (#PR)
 - The default `Backend.coherent()` now returns the state that QuTiP and
   dynamiqs return: the displacement `exp(alpha a† - alpha* a)` of the
   n-level mode on its vacuum, with norm 1. It summed the analytic series, cut

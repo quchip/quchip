@@ -27,10 +27,15 @@ from quchip.engine.reference import (
 )
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar, select_array_module
 from quchip.utils.labeling import resolve_label
+from quchip.utils.memory import dense_bytes, require_memory
 
 if TYPE_CHECKING:
     from quchip.chip.port_network import PortNetwork, SLHComponent, TerminalKey
     from quchip.engine.ir import ResolvedSLH
+
+
+# The dense network operators span the whole chip space.
+_DENSE_REMEDY = "Use ports on fewer devices or reduce the device cutoffs."
 
 
 def _strongly_connected(nodes: Mapping[Any, Any], successors: Callable[[Any], list[Any]]) -> list[list[Any]]:
@@ -760,6 +765,10 @@ def _materialize_coupling(
 
     assert operators, "a resolved PortNetwork has quantum coupling ports"
     first = next(iter(operators.values()))
+    # The sum, one dense port operator, its scaled copy and the next sum.
+    require_memory(dense_bytes(*first.shape, copies=4),
+                   task=f"The dense coupling of network channel {key!r} at dimension {first.shape[0]}",
+                   remedy=_DENSE_REMEDY)
     prefer_jax = contains_tracer((
         tuple(mapping.values()), tuple(operator.values for operator in operators.values())
     ))
@@ -788,6 +797,10 @@ def generated_hamiltonian(
         return None
     first = next(iter(operators.values()))
     if values is None:
+        # Two dense port operators per pair, and the temporaries of the sum and of its round-off scale.
+        require_memory(dense_bytes(*first.shape, copies=2 * len(pairs) + 8),
+                       task=f"The cascade Hamiltonian of network {network.label!r} at dimension {first.shape[0]}",
+                       remedy=_DENSE_REMEDY)
         values = cascade_hamiltonian([
             (operators[downstream].to_dense(), operators[upstream].to_dense(), coefficient)
             for downstream, upstream, coefficient in pairs

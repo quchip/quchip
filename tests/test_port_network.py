@@ -9,10 +9,13 @@ import warnings
 
 import numpy as np
 import pytest
+from scipy import sparse
 
 from quchip import Chip, ExcitationCutoff, PortNetwork, QuantumSequence, Resonator
 from quchip.chip.couplings import Capacitive
-from quchip.engine.network import _component_matrix
+from quchip.algebra.canonical import CanonicalOperator
+from quchip.engine.ir import CollapseTerm, ResolvedSLH
+from quchip.engine.network import _component_matrix, composed_slh, generated_hamiltonian
 
 
 def _lowering(levels: int) -> np.ndarray:
@@ -1159,3 +1162,25 @@ def test_disconnected_mode_transmission_is_transparent_at_resonance() -> None:
     with np.errstate(invalid="raise", divide="raise"):
         transfer = _mode_transmission_transfer(frequencies, freq=6.0, external_rate=0.0)
     np.testing.assert_array_equal(transfer, np.ones(3))
+
+
+@pytest.mark.unit
+def test_dense_network_operators_stop_at_the_memory_guard() -> None:
+    """A cascade at dimension 2**20 raises MemoryError before its dense coupling or Hamiltonian exists."""
+    dimension = 2**20
+    entry = sparse.csr_array(([1.0 + 0j], ([0], [1])), shape=(dimension, dimension))
+    operator = CanonicalOperator.from_csr(entry.data, entry.indices, entry.indptr, shape=(dimension, dimension),
+                                          dims=(dimension,), basis="fock", subsystem_labels=("big",))
+    big = Resonator(freq=5.0, levels=2, label="big")
+    network = PortNetwork(label="feedline")
+    ports = [network.port(label, target=big, rate=0.01) for label in ("a", "b")]
+    network.cascade(*ports)
+    network.expose("feed", input=ports[0], output=ports[-1])
+    base = ResolvedSLH.from_terms(static_terms=(), dynamic_terms=(), collapse_terms=tuple(
+        CollapseTerm(operator=operator, rate=1.0, source=label, channel="port", frame_frequency=5.0)
+        for label in ("a", "b")))
+
+    with pytest.raises(MemoryError, match="dense coupling of network channel 'feed' at dimension 1048576"):
+        composed_slh(network, base)
+    with pytest.raises(MemoryError, match="cascade Hamiltonian of network 'feedline' at dimension 1048576"):
+        generated_hamiltonian(network, [("b", "a", 1.0)], {"a": operator, "b": operator})
