@@ -26,6 +26,33 @@ This file records notable user-visible changes to quchip.
 - `quchip.backend.protocol.State` to `quchip.algebra.State`
 - `quchip.backend.State` to `quchip.algebra.State`
 - `quchip.backend.validate_two_body_indices` to `quchip.algebra.validate_two_body_indices`
+- `quchip.chip.active_patch()` to `quchip.transformations.active_patch()` (#PR)
+- `quchip.chip.ActivePatchResult` to `quchip.transformations.ActivePatchResult` (#PR)
+- `quchip.chip.analysis` to `quchip.analysis.chip_analysis` (#PR)
+- `quchip.chip.analysis.ChipAnalysis` to `quchip.analysis.chip_analysis.ChipAnalysis` (#PR)
+- `quchip.chip.ChipTransform` to `quchip.transformations.ChipTransform` (#PR)
+- `quchip.chip.DressedResult` to `quchip.engine.dressing.DressedResult` (#PR)
+- `quchip.chip.eliminate()` to `quchip.transformations.eliminate()` (#PR)
+- `quchip.chip.eliminate_spectators()` to `quchip.transformations.eliminate_spectators()` (#PR)
+- `quchip.chip.EliminationError` to `quchip.transformations.EliminationError` (#PR)
+- `quchip.chip.EliminationResult` to `quchip.transformations.EliminationResult` (#PR)
+- `quchip.chip.KerrMatrix` to `quchip.analysis.chip_analysis.KerrMatrix` (#PR)
+- `quchip.chip.observables` to `quchip.engine.chip_observables` (#PR)
+- `quchip.chip.partition.CrossEop` to `quchip.dynamics.partition_split.CrossEop` (#PR)
+- `quchip.chip.partition.independence_edges()` to `quchip.transformations.partition.independence_edges()` (#PR)
+- `quchip.chip.partition.LocalEop` to `quchip.dynamics.partition_split.LocalEop` (#PR)
+- `quchip.chip.partition.partition_chip()` to `quchip.transformations.partition.partition_chip()` (#PR)
+- `quchip.chip.partition.PartitionComponent` to `quchip.transformations.partition.PartitionComponent` (#PR)
+- `quchip.chip.partition.PartitionResult` to `quchip.transformations.partition.PartitionResult` (#PR)
+- `quchip.chip.partition.split_drive_ops()` to `quchip.dynamics.partition_split.split_drive_ops()` (#PR)
+- `quchip.chip.partition.split_e_ops()` to `quchip.dynamics.partition_split.split_e_ops()` (#PR)
+- `quchip.chip.partition.split_state_mapping()` to `quchip.dynamics.partition_split.split_state_mapping()` (#PR)
+- `quchip.chip.ReductionMap` to `quchip.transformations.ReductionMap` (#PR)
+- `quchip.chip.retarget` to `quchip.transformations.retarget` (#PR)
+- `quchip.chip.SpectatorEliminationResult` to `quchip.transformations.SpectatorEliminationResult` (#PR)
+- `quchip.chip.states.bare_state()` to `quchip.engine.bare_states.bare_state()` (#PR)
+- `quchip.chip.sw` to `quchip.analysis.sw` (#PR)
+- `quchip.chip.transformations` to `quchip.transformations` (#PR)
 - `quchip.control.sequence._FrameShiftEntry` to `quchip.control.sequence.FrameShiftEntry`, so a sequence that quchip 0.5 pickled does not load
 - `quchip.control.sequence._PulseEntry` to `quchip.control.sequence.PulseEntry`, so a sequence that quchip 0.5 pickled does not load
 - `quchip.engine.build_problem()` to `quchip.dynamics.solve.build_problem()`
@@ -33,6 +60,9 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.engine.Carrier` to `quchip.declarative.signals.Carrier`
 - `quchip.engine.dressing.assign_argmax()` removed
+- `quchip.engine.excitation.authored_excitation_changes()` to `quchip.declarative.excitation.authored_excitation_changes()` (#PR)
+- `quchip.engine.excitation.concrete_excitation_changes()` to `quchip.declarative.excitation.concrete_excitation_changes()` (#PR)
+- `quchip.engine.excitation.excitation_sectors()` to `quchip.declarative.excitation.excitation_sectors()` (#PR)
 - `quchip.engine.ir.Add` to `quchip.declarative.signals.Add`
 - `quchip.engine.ir.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.engine.ir.Carrier` to `quchip.declarative.signals.Carrier`
@@ -81,6 +111,11 @@ This file records notable user-visible changes to quchip.
 
 #### Changes and migration
 
+- `quchip.chip` holds the description of a chip, and its modules other than
+  the port network import the engine only inside the methods that use it. The
+  reductions are in `quchip.transformations`, and `ChipAnalysis` and the
+  Schrieffer-Wolff code are in `quchip.analysis`. The root names do not
+  change. A chip builds `chip.analysis` on first use. (#PR)
 - The `check_truncation()` methods of `SimulationResult`, `TrajectoryResult`
   and `PartitionedSimulationResult` are removed, as their deprecation in 0.5
   announced. Call `quchip.check_truncation(result)`, which returns the same
