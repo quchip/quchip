@@ -115,7 +115,7 @@ def composed_slh(
         if (
             exposure.label in port_channels
             and set(mapping) == {exposure.label}
-            and _is_concrete_one(mapping[exposure.label])
+            and _is_concrete(mapping[exposure.label], 1.0)
         ):
             channels.append(
                 replace(
@@ -213,7 +213,7 @@ def cascade_supports(
     }
     groups: list[tuple[str, ...]] = []
     compiled = compiled_network(network) if _compiled is None else _compiled
-    for downstream, upstream, _coefficient in _active_pairs(compiled.generated_pairs):
+    for downstream, upstream, _coefficient in active_pairs(compiled.generated_pairs):
         touched = set(supports[downstream] + supports[upstream])
         members = tuple(device.label for device in chip.devices if device.label in touched)
         if len(members) > 1 and members not in groups:
@@ -274,20 +274,15 @@ def responses_by_output(network: PortNetwork, *, recorded: bool = False) -> dict
     return reached
 
 
-def _active_pairs(
+def active_pairs(
     pairs: Sequence[tuple[str, str, Any]],
 ) -> tuple[tuple[str, str, Any], ...]:
     """Drop only generated Hamiltonian pairs known to have zero weight."""
     return tuple(
         (downstream, upstream, coefficient)
         for downstream, upstream, coefficient in pairs
-        if not _is_concrete_zero(coefficient)
+        if not _is_concrete(coefficient, 0.0)
     )
-
-
-def active_generated_pairs(network: PortNetwork) -> tuple[tuple[str, str, Any], ...]:
-    """Return quantum-port pairs that generate a series Hamiltonian."""
-    return _active_pairs(compiled_network(network).generated_pairs)
 
 
 def line_exposure(network: PortNetwork, port_label: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
@@ -446,7 +441,7 @@ def compiled_network(
                 generated_pairs.extend(
                     (local_port.label, source, coefficient)
                     for source, coefficient in upstream.items()
-                    if not _is_concrete_zero(coefficient)
+                    if not _is_concrete(coefficient, 0.0)
                 )
             output_fields[terminal] = solved_field
 
@@ -474,7 +469,7 @@ def compiled_network(
             for row in range(size)
         ]
         mixes = np.asarray(
-            [[not _is_concrete_zero(full_boundary[row, k]) for k in range(size)] for row in range(size)],
+            [[not _is_concrete(full_boundary[row, k], 0.0) for k in range(size)] for row in range(size)],
             dtype=bool,
         )
         support_matrix = (mixes.astype(int) @ support_matrix.astype(int)) > 0
@@ -640,7 +635,7 @@ def _solve_loop(
         coupling = {
             source: solution[index, size + offset]
             for offset, source in enumerate(sources)
-            if not _is_concrete_zero(solution[index, size + offset])
+            if not _is_concrete(solution[index, size + offset], 0.0)
         }
         fields[terminal] = _AffineField(
             [solution[index, column] for column in range(size)], coupling, [bool(flag) for flag in support[index]]
@@ -686,7 +681,7 @@ def _active_mapping_sources(mapping: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(
         source
         for source, coefficient in mapping.items()
-        if not _is_concrete_zero(coefficient)
+        if not _is_concrete(coefficient, 0.0)
     )
 
 
@@ -841,19 +836,11 @@ def _validate_unitary(matrix: Any) -> None:
         raise ValueError("Concrete PortNetwork scattering must be unitary.")
 
 
-def _is_concrete_one(value: Any) -> bool:
+def _is_concrete(value: Any, number: float) -> bool:
+    """Return if *value* is known to equal *number*. A traced or unreadable value is not."""
     if contains_tracer(value):
         return False
     try:
-        return bool(np.allclose(np.asarray(value), 1.0))
-    except Exception:
-        return False
-
-
-def _is_concrete_zero(value: Any) -> bool:
-    if contains_tracer(value):
-        return False
-    try:
-        return bool(np.allclose(np.asarray(value), 0.0))
+        return bool(np.allclose(np.asarray(value), number))
     except Exception:
         return False

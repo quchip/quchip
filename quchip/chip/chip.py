@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import replace
 from math import prod
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, overload
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Literal, Mapping, NamedTuple, Sequence, overload
 
 import numpy as np
 from jax.core import Tracer
@@ -136,6 +136,32 @@ def operator_cache_value(value: Any) -> Any:
     return array.shape, array.dtype.str, array.tobytes()
 
 
+class ComponentKeys(NamedTuple):
+    """Cache keys of the components of a chip, read once for the cache keys that share them."""
+
+    devices: tuple[Any, ...]
+    couplings: tuple[Any, ...]
+    effective_terms: tuple[Any, ...]
+    # Each port with its target labels and the key of its operator. The keys of its values differ by cache.
+    ports: tuple[tuple[Port, tuple[str, ...], Any], ...]
+    network: Any
+
+
+def component_keys(chip: "Chip") -> ComponentKeys:
+    """Return the keys of the components of *chip*, with a traced or opaque value keyed by identity."""
+    from quchip.declarative.parameters import component_fingerprint
+
+    network = chip.port_network
+    return ComponentKeys(
+        tuple(component_fingerprint(device, traced=True) for device in chip.devices),
+        tuple(component_fingerprint(coupling, traced=True) for coupling in chip.couplings),
+        tuple(_identity_if_opaque(terms.fingerprint, terms) for terms in chip.effective_terms),
+        tuple((port, tuple(port.resolve_targets(chip)),
+               _identity_if_opaque(lambda: operator_cache_value(port.operator), port.operator)) for port in chip.ports),
+        None if network is None else _identity_if_opaque(network.fingerprint, network),
+    )
+
+
 def _frame_cache_value(frame: Any, *, traced: bool = False) -> Any:
     """Return a stable cache key for one frame specification; see :func:`_concrete_cache_value`."""
     from quchip.engine.frames import FramePlan
@@ -160,18 +186,6 @@ def _require_unique_drive_labels(lines: Any) -> None:
     duplicates = [label for label, count in Counter(line.label for line in lines).items() if count > 1]
     if duplicates:
         raise ValueError(f"Drive labels must be unique; {duplicates} repeat.")
-
-
-def solver_backend(chip: "Chip") -> "Backend":
-    """Return the solver backend of *chip*, as :attr:`Chip.backend` documents it."""
-    from quchip.backend import get_default_backend
-    from quchip.backend.protocol import Backend
-
-    override = scoped_algebra()
-    if isinstance(override, Backend):
-        return override
-    # A scope of the array kernel selects no solver.
-    return get_default_backend() if chip._backend is None else chip._backend
 
 
 def selects_jax_solver(chip: "Chip") -> bool:
@@ -512,7 +526,6 @@ class Chip:
             build_engine_result,
         )
 
-        from quchip.declarative.parameters import component_fingerprint
         from quchip.engine.frames import static_frame
 
         frame_spec = static_frame(self, frame)
@@ -520,6 +533,7 @@ class Chip:
         equipment = self.control_equipment
         control_lines = () if equipment is None else equipment.lines
         try:
+            keys = component_keys(self)
             signature = (
                 _check_collapse_frames,
                 id(active_algebra()),
@@ -527,7 +541,7 @@ class Chip:
                 self.basis,
                 self._space,
                 _frame_cache_value(frame_spec, traced=True),
-                tuple(component_fingerprint(device, traced=True) for device in self.devices),
+                keys.devices,
                 tuple(
                     (device.label, _concrete_cache_value(device._reference_freq_override, traced=True))
                     for device in self.devices
@@ -536,8 +550,8 @@ class Chip:
                     (device.label, id(type(device).dissipation))
                     for device in self.devices
                 ),
-                tuple(component_fingerprint(coupling, traced=True) for coupling in self.couplings),
-                tuple(_identity_if_opaque(terms.fingerprint, terms) for terms in self.effective_terms),
+                keys.couplings,
+                keys.effective_terms,
                 tuple(
                     (
                         line.label,
@@ -554,16 +568,16 @@ class Chip:
                 tuple(
                     (
                         port.label,
-                        tuple(port.resolve_targets(self)),
+                        targets,
                         tuple(
                             (name, _concrete_cache_value(value, traced=True))
                             for name, value in port.parameter_values().items()
                         ),
-                        _identity_if_opaque(lambda: operator_cache_value(port.operator), port.operator),
+                        operator,
                     )
-                    for port in self.ports
+                    for port, targets, operator in keys.ports
                 ),
-                None if (network := self.port_network) is None else _identity_if_opaque(network.fingerprint, network),
+                keys.network,
             )
         except ValueError:
             signature = None
@@ -643,37 +657,6 @@ class Chip:
             )
         return out
 
-    def collapse_contributions(
-        self,
-        bases: Mapping[str, Any] | None = None,
-    ) -> list[tuple[Operator, Any, tuple[int, ...], str, str, tuple[str, ...]]]:
-        """Return every Lindblad collapse operator on the chip, with its support.
-
-        Returns ``(operator, rate, support, source, channel, parameter_paths)``
-        tuples. An operator local to a device or a drive line has one device
-        index, and a coupling's two-body operator has two. Rates are in
-        1/ns and are ready for the Lindblad equation. Each component owns its
-        rate physics, including any intrinsic 2π (for example, κ = 2π·f/Q for a
-        resonator).
-
-        Every returned operator is defined locally, and the engine transforms
-        it into the same fixed local solver bases as the Hamiltonian. This is
-        the standard local-Lindblad approximation (Breuer & Petruccione, *The
-        Theory of Open Quantum Systems*, Oxford, 2002, Ch. 3). It is not a
-        dressed-basis (polaron-frame) master equation. It applies to the full
-        chip, independent of which components have noise. See the ``"chip"``
-        entry of :meth:`physics_notes`.
-
-        Parameters
-        ----------
-        bases : mapping or None, default=None
-            Captured basis records, or ``None`` to resolve them.
-        """
-        return [
-            (c.operator, c.rate, c.support, c.source_label, c.channel_name, c.parameter_paths)
-            for c in self.collapse_records(bases)
-        ]
-
     def collapse_records(
         self,
         bases: Mapping[str, Any] | None = None,
@@ -684,8 +667,19 @@ class Chip:
         Each :class:`~quchip.declarative.dissipation.CollapseContribution`
         holds the operator, the rate in 1/ns, the support, the owner's label,
         the channel name, the parameter paths and the component that defines
-        the channel. :meth:`collapse_contributions` returns the same channels
-        as tuples without the owner.
+        the channel. An operator local to a device or a drive line has one
+        device index in its support, and a coupling's two-body operator has
+        two. A rate is ready for the Lindblad equation: each component owns
+        its rate physics, including any intrinsic 2π (for example,
+        κ = 2π·f/Q for a resonator).
+
+        Every operator is defined locally, and the engine transforms it into
+        the same fixed local solver bases as the Hamiltonian. This is the
+        standard local-Lindblad approximation (Breuer & Petruccione, *The
+        Theory of Open Quantum Systems*, Oxford, 2002, Ch. 3). It is not a
+        dressed-basis (polaron-frame) master equation. It applies to the full
+        chip, independent of which components have noise. See the ``"chip"``
+        entry of :meth:`physics_notes`.
 
         Parameters
         ----------
@@ -837,7 +831,7 @@ class Chip:
         return self._coupling_map[label]
 
     @property
-    def backend(self) -> OperatorAlgebra:
+    def backend(self) -> Backend:
         """Solver backend of the chip: per-call override, then chip-specific backend, then process default.
 
         The per-call override is the ``backend=`` argument of
@@ -859,8 +853,15 @@ class Chip:
             The solver library is not installed. The message gives the
             install line of the ``dynamics`` extra.
         """
+        from quchip.backend import get_default_backend
+        from quchip.backend.protocol import Backend
+
         # `quchip.algebra.algebra_context` sets the scope of the per-call backend override.
-        return solver_backend(self)
+        override = scoped_algebra()
+        if isinstance(override, Backend):
+            return override
+        # A scope of the array kernel selects no solver.
+        return get_default_backend() if self._backend is None else self._backend
 
     @property
     def frame(self) -> FrameSpec | None:
@@ -1540,7 +1541,7 @@ class Chip:
 
         The chip-level ``"chip"`` entry states the local-Lindblad
         approximation, under which this chip builds every collapse operator
-        (see :meth:`collapse_contributions`). The entry is always present,
+        (see :meth:`collapse_records`). The entry is always present,
         because the approximation always applies. The dict is for inspection and audit,
         not for runtime dispatch.
         """
@@ -1595,36 +1596,34 @@ class Chip:
 
         return clone_chip(self)
 
+    def _parameter_owners(self) -> Iterator[tuple[str, str, int, Any]]:
+        """Yield ``(path prefix, kind, index, component)`` for each component that holds values, in path order."""
+        for index, device in enumerate(self._devices):
+            yield device.label, "device", index, device
+        for index, coupling in enumerate(self._couplings):
+            yield coupling.label, "coupling", index, coupling
+        if self._control_equipment is not None:
+            for index, line in enumerate(self._control_equipment.lines):
+                yield f"drive.{line.label}", "drive", index, line
+            for index, transform in enumerate(self._control_equipment.signal_chain):
+                yield f"control.{index}", "control", index, transform
+        for index, port in enumerate(self.ports):
+            yield f"port.{port.label}", "port", index, port
+        if self._port_network is not None:
+            yield "network", "network", 0, self._port_network
+
     def parameter_targets(self) -> dict[str, tuple[str, int, str, Any]]:
         """Map public parameter paths to component-owned local values."""
         targets: dict[str, tuple[str, int, str, Any]] = {}
-
-        def add(path: str, target: tuple[str, int, str, Any]) -> None:
-            if path in targets:
-                raise ValueError(
-                    f"Parameter path {path!r} is ambiguous; give the colliding components distinct labels."
-                )
-            targets[path] = target
-
-        for index, device in enumerate(self._devices):
-            for name, value in device.parameter_values().items():
-                add(f"{device.label}.{name}", ("device", index, name, value))
-        for index, coupling in enumerate(self._couplings):
-            for name, value in coupling.parameter_values().items():
-                add(f"{coupling.label}.{name}", ("coupling", index, name, value))
-        if self._control_equipment is not None:
-            for index, line in enumerate(self._control_equipment.lines):
-                for name, value in line.parameter_values().items():
-                    add(f"drive.{line.label}.{name}", ("drive", index, name, value))
-            for index, transform in enumerate(self._control_equipment.signal_chain):
-                for name, value in transform.parameter_values().items():
-                    add(f"control.{index}.{name}", ("control", index, name, value))
-        for index, port in enumerate(self.ports):
-            for name, value in port.parameter_values().items():
-                add(f"port.{port.label}.{name}", ("port", index, name, value))
-        if self._port_network is not None:
-            for name, value in self._port_network.parameters.items():
-                add(f"network.{name}", ("network", 0, name, value))
+        for prefix, kind, index, component in self._parameter_owners():
+            values = component.parameters if kind == "network" else component.parameter_values()
+            for name, value in values.items():
+                path = f"{prefix}.{name}"
+                if path in targets:
+                    raise ValueError(
+                        f"Parameter path {path!r} is ambiguous; give the colliding components distinct labels."
+                    )
+                targets[path] = (kind, index, name, value)
         return targets
 
     @property
@@ -1706,29 +1705,21 @@ class Chip:
             )
 
         cloned = self.clone()
+        owners = {(kind, index): component for _, kind, index, component in cloned._parameter_owners()}
+        # A device takes its values in one step, and a signal transform is checked after its last value.
         device_bindings: dict[int, dict[str, Any]] = {}
         changed_transforms: dict[int, SignalTransform] = {}
         for path, value in copy_value(dict(bindings)).items():
             kind, index, name, _ = targets[path]
             if kind == "device":
                 device_bindings.setdefault(index, {})[name] = value
-            elif kind == "coupling":
-                cloned._couplings[index].set_parameter_value(name, value)
-            elif kind == "drive":
-                assert cloned._control_equipment is not None
-                cloned._control_equipment._lines[index].set_parameter_value(name, value)
             elif kind == "control":
-                assert cloned._control_equipment is not None
-                transform = cloned._control_equipment._signal_chain[index]
-                setattr(transform, name, value)
-                changed_transforms[index] = transform
-            elif kind == "network":
-                assert cloned._port_network is not None
-                cloned._port_network.set_parameter_value(name, value)
+                setattr(owners[kind, index], name, value)
+                changed_transforms[index] = owners[kind, index]
             else:
-                cloned.ports[index].set_parameter_value(name, value)
+                owners[kind, index].set_parameter_value(name, value)
         for index, local_bindings in device_bindings.items():
-            cloned._devices[index].set_parameter_values(local_bindings)
+            owners["device", index].set_parameter_values(local_bindings)
         for transform in changed_transforms.values():
             transform.validate()
         return cloned
@@ -1919,9 +1910,22 @@ class Chip:
         >>> chip.set_state_order(qb, tc, cr)
         >>> _ = chip.bare_state("eg1")  # {qb: 1, tc: 0, cr: 1}
         """
-        from quchip.chip.states import set_state_order
-
-        set_state_order(self, *devices, levels=levels)
+        order = tuple(resolve_label(d) for d in devices)
+        available = list(self._device_map.keys())
+        unknown = [lbl for lbl in order if lbl not in self._device_map]
+        if unknown:
+            raise ValueError(f"Unknown device(s) in state order: {unknown}. Available: {available}")
+        if len(set(order)) != len(order):
+            raise ValueError(f"Duplicate device in state order: {order}")
+        missing = sorted(set(available) - set(order))
+        if missing:
+            raise ValueError(
+                f"set_state_order must name every device; missing {missing}. "
+                f"Available: {available}"
+            )
+        self._state_order = order
+        if levels is not None:
+            self._level_symbols = dict(levels)
 
     def superposition(
         self,
@@ -1954,9 +1958,9 @@ class Chip:
         ...     (np.sqrt(0.7), {qb: 1, cr: 1}),
         ... )
         """
-        from quchip.chip.states import superposition
+        from quchip.chip.states import normalized_superposition
 
-        return superposition(self, *components)
+        return normalized_superposition(self, components, self.state)
 
     def state(
         self,

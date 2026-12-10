@@ -1,4 +1,4 @@
-"""Reduction-method registry for device elimination (extension seam).
+"""The reduction methods of a device elimination.
 
 :func:`~quchip.transformations.dispatch.eliminate`'s device path is
 method-agnostic except at a few decision points: how to extract the surviving
@@ -6,21 +6,20 @@ pair parameters, how to carry the eliminated mode's jump operator into the
 reduced frame, whether a residual ZZ and a pathway attribution are available,
 and what higher-order physics the reduction drops.
 This module puts those decision points into a :class:`ReductionMethod`
-strategy, and each strategy registers under its name.
+strategy, and :data:`REDUCTION_METHODS` holds one strategy for each name.
 
 Dispatch keys on the static ``method`` string, never on a traced value. The
 two shipped strategies, :class:`SchriefferWolffMethod` and
 :class:`ExactReduction`, are selected once by name and then operate on the
 :class:`DeviceReductionContext` that the caller computed.
 """
-# Reduction method strategies are keyed in `_REDUCTION_METHODS`.
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from collections.abc import Callable
 from functools import cached_property, partial
-from typing import Any, ClassVar
+from typing import Any
 
 from jax.scipy.linalg import expm
 import numpy as np
@@ -111,17 +110,14 @@ class DeviceReductionContext:
 class ReductionMethod:
     """Compute a retained Hamiltonian, embedding and reduction diagnostics.
 
-    A concrete strategy defines its :attr:`name` (the ``method`` string that
-    :func:`eliminate` dispatches on) and implements the hooks below. Each hook
-    receives the :class:`DeviceReductionContext` the caller assembled and uses
-    its fixed product energy coordinates.
+    A concrete strategy implements the hooks below. Each hook receives the
+    :class:`DeviceReductionContext` the caller assembled and uses its fixed
+    product energy coordinates.
 
     Every hook body runs on ``jax.grad``/``jit`` paths and must stay traceable.
     Do not use ``float()``/``int()``/``bool()`` or Python branching on a traced
     value.
     """
-
-    name: ClassVar[str]
 
     def source_approximation(self, chip: Any) -> Any:
         """Approximation strategy of the static model this route reads."""
@@ -205,8 +201,6 @@ class SchriefferWolffMethod(ReductionMethod):
     DiVincenzo & Loss, Ann. Phys. 326, 2793 (2011)).
     """
 
-    name: ClassVar[str] = "sw"
-
     def retained_hamiltonian(self, ctx: DeviceReductionContext) -> Any:
         return ctx.sw_hamiltonian
 
@@ -248,8 +242,6 @@ class ExactReduction(ReductionMethod):
     attribution is available (:func:`~quchip.analysis.sw.exact_pair_parameters`).
     """
 
-    name: ClassVar[str] = "exact"
-
     def retained_hamiltonian(self, ctx: DeviceReductionContext) -> Any:
         return ctx.exact.hamiltonian
 
@@ -273,23 +265,5 @@ class ExactReduction(ReductionMethod):
         return "."
 
 
-_REDUCTION_METHODS: dict[str, ReductionMethod] = {}
-
-
-def _register_reduction_method(method: ReductionMethod) -> None:
-    """Register a reduction strategy under its name."""
-    _REDUCTION_METHODS[method.name] = method
-
-
-def lookup_reduction_method(name: str) -> ReductionMethod | None:
-    """Return the strategy registered under ``name``, or ``None`` if none is."""
-    return _REDUCTION_METHODS.get(name)
-
-
-def reduction_method_names() -> tuple[str, ...]:
-    """The registered method names, in registration order."""
-    return tuple(_REDUCTION_METHODS)
-
-
-_register_reduction_method(SchriefferWolffMethod())
-_register_reduction_method(ExactReduction())
+# The reduction of each ``method`` string of eliminate().
+REDUCTION_METHODS: dict[str, ReductionMethod] = {"sw": SchriefferWolffMethod(), "exact": ExactReduction()}

@@ -29,6 +29,65 @@ class TestZippedSweep:
         with pytest.raises(ValueError, match="at least two"):
             Sweep.zip(a)
 
+    def test_grid_is_in_c_order_with_zipped_members_paired(self):
+        """Sweep.expand() runs the last axis fastest and steps the members of a zipped axis together."""
+        axes = [Sweep([1, 2], name="a"), Sweep.zip(Sweep([3, 4], name="b"), Sweep([5, 6], name="c"))]
+        assert Sweep.expand(axes) == [
+            {"a": 1, "b": 3, "c": 5}, {"a": 1, "b": 4, "c": 6}, {"a": 2, "b": 3, "c": 5}, {"a": 2, "b": 4, "c": 6},
+        ]
+        assert Sweep.expand([]) == [{}]
+
+    def test_repeated_name_raises(self):
+        """A name that a plain axis and a member of a zipped axis share raises ValueError."""
+        axes = [Sweep([1, 2], name="a"), Sweep.zip(Sweep([3, 4], name="b"), Sweep([5, 6], name="a"))]
+        with pytest.raises(ValueError, match=r"unique across all axes; duplicated: \['a'\]"):
+            Sweep.expand(axes)
+
+
+class TestSequenceAxes:
+    def _sequence(self):
+        q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, label="q")
+        return QuantumSequence(Chip([q], frame="rotating"))
+
+    def test_batch_grid_is_in_c_order_with_zipped_members_paired(self):
+        """build_batch() records the names, the values and the C-order points of plain and zipped axes."""
+        sequence = self._sequence()
+        delay = sequence.delay("q", 4.0)
+        zipped = sequence.zip(sequence.vary("q.freq", [5.0, 5.1]), sequence.vary("q.anharmonicity", [-0.2, -0.3]))
+        batch = sequence.build_batch(delay.vary("duration", [4.0, 6.0, 8.0]), zipped, tlist=[0.0, 1.0])
+        assert batch.shape == (3, 2)
+        assert [name for name, _ in batch.axes] == ["duration", "q.freq/q.anharmonicity"]
+        np.testing.assert_array_equal(batch.axes[0][1], [4.0, 6.0, 8.0])
+        assert tuple(batch.axes[1][1]) == (
+            {"q.freq": 5.0, "q.anharmonicity": -0.2}, {"q.freq": 5.1, "q.anharmonicity": -0.3},
+        )
+        assert batch.params[2, 1] == {"duration": 8.0, "q.freq": 5.1, "q.anharmonicity": -0.3}
+        assert [float(point.chip.freq("q")) for point in batch] == [5.0, 5.1] * 3
+
+    def test_zip_checks_its_axes(self):
+        """QuantumSequence.zip() rejects no axis, unequal lengths and an axis of another sequence."""
+        sequence = self._sequence()
+        with pytest.raises(ValueError, match="at least one axis"):
+            sequence.zip()
+        with pytest.raises(ValueError, match="equal lengths"):
+            sequence.zip(sequence.vary("q.freq", [5.0, 5.1]), sequence.vary("q.anharmonicity", [-0.2]))
+        with pytest.raises(ValueError, match="must belong to this sequence"):
+            sequence.zip(self._sequence().vary("q.freq", [5.0, 5.1]))
+
+    def test_batch_rejects_a_repeated_name_and_a_stale_axis(self):
+        """build_batch() rejects two axes with one name, and an axis whose entry left its place."""
+        sequence = self._sequence()
+        first = sequence.delay("q", 4.0)
+        second = sequence.delay("q", 2.0)
+        with pytest.raises(ValueError, match="Duplicate batch axis name 'duration'"):
+            sequence.build_batch(first.vary("duration", [1.0]), second.vary("duration", [2.0]), tlist=[0.0, 1.0])
+        axis = first.vary("duration", [1.0, 2.0])
+        sequence._entries.reverse()
+        with pytest.raises(ValueError, match="no longer matches its scheduled entry"):
+            sequence.build_batch(axis, tlist=[0.0, 1.0])
+        with pytest.raises(RuntimeError, match="no longer matches"):
+            first.vary("duration", [1.0])
+
 
 class TestSimulationBatchResultAxes:
     def test_sweep_coordinates_capture_the_built_model_values(self):
@@ -137,9 +196,14 @@ class TestSpectrumSweep:
         assert result.eigenvalues.shape == (2, 5)
         assert result.dressed_index(q=1, r=0).shape == (2,)
         assert result.energy_by_bare_label(q=0, r=0).shape == (2,)
-        components = result.state_components_at(0, {"q": 0, "r": 0}, n_components=3)
-        assert components
-        assert 0.0 < sum(components.values()) <= 1.0 + 1e-12
+        assert result.eigenvector_matrices[0].shape == (12, 5)
+        np.testing.assert_allclose(np.linalg.norm(result.eigenvector_matrices[0], axis=0), 1.0, atol=1e-12)
+        assert len(result.eigenstates[1]) == 5
+        # The label (2, 3) is the highest state, so its index is past the five stored eigenvalues.
+        assert np.all(np.isnan(result.dressed_index(q=2, r=3)))
+        assert np.all(np.isnan(result.energy_by_bare_label(q=2, r=3)))
+        with pytest.raises(ValueError, match="not present in this sweep"):
+            result.dressed_index(q=3)
 
     def test_chip_sweep_does_not_mutate_original_chip(self):
         """SpectrumSweep leaves the original chip's parameters unchanged after running."""
@@ -155,8 +219,8 @@ class TestSpectrumSweep:
 
         assert chip["r"].freq == original_freq
 
-    def test_chip_sweep_without_eigenstate_storage_rejects_component_query(self):
-        """state_components_at() raises when eigenstates were not stored during the sweep."""
+    def test_chip_sweep_without_eigenstate_storage_keeps_no_vectors(self):
+        """A sweep with store_eigenstates=False leaves the eigenvector fields of its result empty."""
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
         r = Resonator(freq=7.0, levels=4, label="r")
         chip = Chip([q, r], [Capacitive(q, r, g=0.05)])
@@ -168,8 +232,8 @@ class TestSpectrumSweep:
             store_eigenstates=False,
         ).run(progress=False)
 
-        with pytest.raises(ValueError, match="not stored"):
-            sweep_result.state_components_at(0, {"q": 0, "r": 0})
+        assert sweep_result.eigenvector_matrices is None
+        assert sweep_result.eigenstates is None
 
     def test_chip_sweep_marks_low_overlap_labels_as_nan(self):
         """SpectrumSweep marks a bare-label trajectory NaN once its dressed overlap drops too low."""
