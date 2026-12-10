@@ -1688,14 +1688,26 @@ class DynamiqsBackend(Backend):
             return per_point[0], None
         from quchip.utils.values import value_fingerprint
 
-        try:
-            keys = [tuple(value_fingerprint(self.to_array(op)) for op in ops) for ops in per_point]
-        except ValueError:
-            pass  # Traced operator values must remain point-specific.
-        else:
-            if all(key == keys[0] for key in keys[1:]):
-                return per_point[0], None
+        def equal(slot: tuple[Operator, ...]) -> bool:
+            if contains_tracer(slot):
+                return False  # Traced operator values must remain point-specific.
+            (leaves, tree), *others = (jtu.tree_flatten(op) for op in slot)
+            # Each problem holds its own copy of an observable, and the copies share their JAX buffers. Operators
+            # of one structure on the same buffers are equal, and need no dense comparison.
+            if all(isinstance(leaf, jax.Array) for leaf in leaves) and all(
+                    other_tree == tree and all(a is b for a, b in zip(leaves, other_leaves))
+                    for other_leaves, other_tree in others):
+                return True
+            keys = [value_fingerprint(self.to_array(op)) for op in slot]
+            return all(key == keys[0] for key in keys[1:])
+
         counts = {len(ops) for ops in per_point}
+        try:
+            shared = len(counts) == 1 and all(map(equal, zip(*per_point)))
+        except ValueError:
+            shared = False  # A comparison inside a JAX trace keeps the operators point-specific.
+        if shared:
+            return per_point[0], None
         if len(counts) != 1:
             raise ValueError("Every SolveBatch point must have the same number of expectation operators.")
         count = len(per_point[0])
