@@ -63,42 +63,16 @@ StateStorage: TypeAlias = Literal["all", "final", "none"]
 class SolveProblem:
     """Immutable simulation request handed from the chip pipeline to a backend.
 
-    Backend selection is captured separately from ``options``.
-    ``e_ops_meta`` reconstructs flattened band expectations into public
-    dict-keyed observables.
-
-    Attributes
-    ----------
-    chip : Chip
-        Source chip captured by the request.
-    engine_result : EngineResult
-        Frozen resolved physics.
-    initial_state : state_like
-        Initial ket or density matrix in solver coordinates.
-    tlist : array_like
-        Solver times in ns.
-    e_ops : sequence or None
-        Backend-ready expectation operators.
-    e_ops_meta : object or None
-        Metadata used to reconstruct public observables.
-    resolved_frame : ResolvedFrame
-        Captured integration and demodulation frame.
-    solver : str or None
-        Explicit solver selection.
-    options : dict
-        Backend solver options. A ``"backend"`` key is rejected.
-    run_args : dict
-        Native trajectory call keywords, separate from integrator options.
-    monitoring : dict or None
-        Captured channel-index to (efficiency, phase) selection. Prepare it with with_monitoring().
-    truncation : object or None
-        Captured boundary-population plan.
-    states : {"all", "final", "none"} or None
-        None keeps native stochastic defaults. Deterministic requests resolve it to all.
-    backend : Backend
-        Captured backend owner.
-    device_info : tuple
-        Device labels and computational flags in subsystem order.
+    Backend selection is captured separately from ``options``, which reject a
+    ``"backend"`` key. ``e_ops_meta`` reconstructs flattened band expectations
+    into public dict-keyed observables. ``initial_state`` is in solver
+    coordinates and ``tlist`` in ns. ``run_args`` holds the keywords of a native
+    trajectory call, apart from the integrator options. ``monitoring`` maps a
+    channel index to its ``(efficiency, phase)``, as ``with_monitoring()``
+    prepares it, and ``truncation`` is the boundary-population plan.
+    ``states=None`` keeps the native stochastic defaults, and a deterministic
+    request resolves it to ``"all"``. ``device_info`` holds the device labels
+    and computational flags in subsystem order.
     """
 
     chip: Any  # Chip (typed as Any to avoid runtime import cycles)
@@ -133,11 +107,6 @@ class SolveProblem:
         An explicit ``solver`` takes precedence, but ``sesolve`` is rejected for a density
         matrix. Otherwise, select ``sesolve`` only for a ket with no collapse terms, and
         ``mesolve`` for a density matrix or any problem with collapse terms.
-
-        Parameters
-        ----------
-        backend : Backend
-            Backend used to classify the initial state.
         """
         is_ket = backend.is_ket(self.initial_state)
         if self.solver is not None:
@@ -218,24 +187,8 @@ class CoherenceResponseProblem:
 class SteadyStateProblem:
     """Immutable static Lindblad request handed from a chip to its backend.
 
-    Attributes
-    ----------
-    chip : Chip
-        Source chip captured by the request.
-    engine_result : EngineResult
-        Frozen static resolved physics.
-    e_ops : sequence or None
-        Backend-ready expectation operators.
-    e_ops_meta : object or None
-        Metadata used to reconstruct public observables.
-    resolved_frame : ResolvedFrame
-        Captured stationary frame.
-    options : dict
-        Backend solver options.
-    backend : Backend
-        Captured backend owner.
-    device_info : tuple
-        Device labels and computational flags in subsystem order.
+    ``device_info`` holds the device labels and computational flags in
+    subsystem order.
     """
 
     chip: Any
@@ -266,18 +219,8 @@ class SteadyStateProblem:
 class SolveBatch:
     """Explicit solve problems sharing one dispatch owner and sweep shape.
 
-    Attributes
-    ----------
-    chip : Chip
-        Source chip for the batch.
-    problems : tuple of SolveProblem
-        Compatible frozen requests in flat sweep order.
-    params : array_like or None
-        Bound parameter mappings on the sweep grid.
-    shape : tuple of int
-        Sweep-grid shape.
-    axes : tuple
-        Named sweep-axis metadata.
+    ``problems`` are in flat sweep order, and ``params`` holds the bound
+    parameter mappings on the sweep grid of ``shape``.
     """
 
     chip: Any
@@ -336,13 +279,7 @@ class SolveBatch:
         return self.problems[0].tlist
 
     def signals_for(self, slot: int) -> tuple[ScalarModulation, ...]:
-        """Return one dynamic slot across all batch points.
-
-        Parameters
-        ----------
-        slot : int
-            Dynamic-term index.
-        """
+        """Return one dynamic slot across all batch points."""
         return tuple(
             problem.engine_result.dynamic_terms[slot].time_dependence
             for problem in self.problems
@@ -361,13 +298,7 @@ class SolveBatch:
         return self.element(item)
 
     def params_at(self, point: int | tuple[int, ...]) -> dict[str, Any]:
-        """Return sweep values at one grid coordinate.
-
-        Parameters
-        ----------
-        point : int or tuple of int
-            Flat index or multidimensional sweep coordinate.
-        """
+        """Return sweep values at one grid coordinate, a flat index or a multidimensional sweep coordinate."""
         if self.params is None:
             return {}
         if self.shape == ():
@@ -378,13 +309,7 @@ class SolveBatch:
         return dict(self.params[coordinate].items())
 
     def element(self, index: int) -> SolveProblem:
-        """Return one solve request by flat batch index.
-
-        Parameters
-        ----------
-        index : int
-            Flat batch index.
-        """
+        """Return one solve request by flat batch index."""
         return self.problems[index]
 
 
