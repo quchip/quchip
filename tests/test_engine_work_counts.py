@@ -8,6 +8,7 @@ import pytest
 from quchip import Capacitive, Chip, DuffingTransmon, Resonator
 from quchip.algebra.array import ArrayAlgebra
 from quchip.algebra.canonical import CanonicalOperator
+from quchip.engine.bands import decompose_canonical_bands
 from quchip.engine.ir import CollapseTerm, HamiltonianProgram, ResolvedSLH, SLHChannel
 from quchip.sweep import SpectrumSweep, Sweep
 
@@ -92,3 +93,54 @@ def test_thermal_channels_build_each_coupling_operator_once(monkeypatch: pytest.
         np.testing.assert_allclose(emission.operator.to_dense(), through, atol=1e-15)
         np.testing.assert_allclose(absorption.operator.to_dense(), through.conj().T, atol=1e-15)
         assert emission.operator.tag == f"thermal:c{index}:emission"
+
+
+def _csr(matrix: np.ndarray) -> CanonicalOperator:
+    """The nonzero entries of a single-mode matrix as a CSR operator."""
+    mask = matrix != 0
+    return CanonicalOperator(layout="csr", values=matrix[mask].astype(complex), indices=np.nonzero(mask)[1],
+                             indptr=np.concatenate(([0], np.cumsum(mask.sum(axis=1)))), shape=matrix.shape,
+                             dims=(matrix.shape[0],), subsystem_labels=("m",))
+
+
+@pytest.mark.unit
+def test_band_grouping_scans_the_entries_once_for_any_number_of_bands(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The band decomposition sorts the entries of an operator once, for three bands and for thirty-nine."""
+    dim = 20
+    rng = np.random.default_rng(5)
+    full = rng.normal(size=(dim, dim)) + 1j * rng.normal(size=(dim, dim))
+    row, column = np.indices((dim, dim))
+    scanned: list[int] = []
+    sorts: list[int] = []
+    test_all, test_any, lexsort = np.all, np.any, np.lexsort
+
+    def counted(function):
+        def wrapper(array, *args, **options):
+            if np.ndim(array) == 2:
+                scanned.append(np.shape(array)[0])
+            return function(array, *args, **options)
+        return wrapper
+
+    def counted_lexsort(keys, *args, **options):
+        sorts.append(len(keys[0]))
+        return lexsort(keys, *args, **options)
+
+    for reach in (1, dim - 1):
+        matrix = np.where(abs(column - row) <= reach, full, 0)
+        canonical = _csr(matrix)
+        scanned.clear()
+        sorts.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(np, "all", counted(test_all))
+            patch.setattr(np, "any", counted(test_any))
+            patch.setattr(np, "lexsort", counted_lexsort)
+            bands = decompose_canonical_bands(canonical, dim)
+        entries = int(np.count_nonzero(matrix))
+        assert sorts == [entries]
+        assert sum(scanned) <= entries
+        assert list(bands) == list(range(-reach, reach + 1))
+        for weight, band in bands.items():
+            np.testing.assert_array_equal(band.to_dense(), np.where(column - row == weight, matrix, 0))
+    # A band whose norm is under 1e-12 of the norm of the operator is no band.
+    faint = _csr(np.eye(dim) + np.where(column - row == 1, 1e-13, 0))
+    assert list(decompose_canonical_bands(faint, dim)) == [0]
