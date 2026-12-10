@@ -1224,6 +1224,7 @@ class Chip:
         **kwargs: Any,
     ) -> str:
         """Render the chip topology through :mod:`quchip.viz.chip`.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------
@@ -1251,6 +1252,7 @@ class Chip:
 
     def plot_energy_levels(self, *, ax: Any = None, **kwargs: Any) -> Any:
         """Render the dressed spectrum through :mod:`quchip.viz.chip`.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------
@@ -2200,6 +2202,7 @@ class Chip:
 
     def set_pulse_gateset(self, pulse_gateset: PulseGateSet | None) -> None:
         """Keep a gate set for :meth:`run`, or remove the kept one with ``None``.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Parameters
         ----------
@@ -2223,6 +2226,7 @@ class Chip:
 
     def calibrate(self, *selection: Any, **options: Any) -> PulseGateSet:
         """Calibrate the chip's gate set, built first when the chip has none, and return it.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Without a gate set, or with arguments of :meth:`PulseGateSet.standard
         <quchip.gateset.PulseGateSet.standard>`, this builds a standard gate set and
@@ -2263,6 +2267,7 @@ class Chip:
 
     def run(self, circuit: Any, initial: Any = None, **options: Any) -> CircuitRun:
         """Run a circuit with the chip's gate set and return the computational state.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         This calls :meth:`PulseGateSet.run <quchip.gateset.PulseGateSet.run>` of
         :attr:`pulse_gateset`. To run another gate set on this chip, call its
@@ -2486,6 +2491,7 @@ class Chip:
 
     def solve(self, problem: "SolveProblem") -> "SimulationResult":
         """Solve a typed :class:`SolveProblem` through this chip's backend.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Call :func:`quchip.check_truncation` to inspect saved boundary samples.
 
@@ -2502,6 +2508,7 @@ class Chip:
         self, batch_or_problems: Any, *, progress: bool = True, max_workers: int | None = None,
     ) -> "SimulationBatchResult":
         """Solve a :class:`SolveBatch` or list of problems.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Chip-level validation checks only what uses ``self`` (every input was
         built for *this* chip).
@@ -2542,6 +2549,7 @@ class Chip:
         approximation: Approximation | None = None,
     ) -> "SteadyStateResult":
         """Solve this chip's unique static Lindblad steady state.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         A chip that conserves the total excitation ``N`` and has an
         :class:`~quchip.ExcitationCutoff` or more than 64 product states needs
@@ -2585,6 +2593,7 @@ class Chip:
         progress: bool = True,
     ) -> Any:
         """Solve static Lindblad steady states over parameter sweep axes.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Parameters
         ----------
