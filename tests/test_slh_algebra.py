@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 
 from quchip.engine import concatenate, feedback_reduce, series_product
-from quchip.engine.ir import CanonicalOperator, CollapseTerm, HamiltonianProgram, ResolvedSLH, SLHChannel, StaticTerm
+from quchip.engine.ir import CollapseTerm, HamiltonianProgram, ResolvedSLH, SLHChannel, StaticTerm
+from quchip.algebra.canonical import CanonicalOperator
 
 _DIM = 3
 

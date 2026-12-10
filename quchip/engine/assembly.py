@@ -54,7 +54,6 @@ from quchip.declarative.expr import (
 from quchip.engine.ir import HamiltonianTemplate
 from quchip.engine.ir import (
     BoundCoherentInput,
-    CanonicalOperator,
     Carrier,
     CollapseTerm,
     CoherentOp,
@@ -76,6 +75,7 @@ from quchip.engine.ir import (
     TermOrigin,
     _as_time_coefficient,
 )
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.ir import simplify_signal as _simplify_signal
 from quchip.engine.approximations import resolve_drive_program
 from quchip.engine.reference import carrier_transfer, has_filter, time_shift

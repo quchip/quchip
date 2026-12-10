@@ -42,7 +42,8 @@ from quchip.chip.chip import Chip
 from quchip.declarative.expr import as_operator_expr, materialize_expr
 from quchip.devices.base import BaseDevice
 from quchip.engine.basis import BasisRecord
-from quchip.engine.ir import CanonicalOperator, ResolvedFrame
+from quchip.engine.ir import ResolvedFrame
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.reference import carrier_transfer, has_filter, time_shift
 from quchip.observables import OutputField, is_output_field
 from quchip.results.results import ObservableTrace, OutputFieldTrace

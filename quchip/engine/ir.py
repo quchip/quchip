@@ -12,7 +12,7 @@ defines four families of immutable, JAX-pytree-friendly types:
    frequencies) is a pytree leaf, so the whole program is differentiable
    through JAX.
 
-2. :class:`CanonicalOperator`: backend-free operator storage in dense / CSR /
+2. :class:`~quchip.algebra.canonical.CanonicalOperator`: backend-free operator storage in dense / CSR /
    DIA layouts plus subsystem metadata. Backends convert to and from this
    format.
 
@@ -39,7 +39,6 @@ import jax.numpy as jnp
 import jax.tree_util as jtu
 import numpy as np
 
-from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.reference import FieldChannel, ReferencePlane
 from quchip.utils.jax_utils import (
     array_namespace,
@@ -52,6 +51,7 @@ from quchip.utils.constants import TWO_PI
 from quchip.utils.values import capture_solve_input
 
 if TYPE_CHECKING:
+    from quchip.algebra.canonical import CanonicalOperator
     from quchip.engine.dressing import BareProductReference
     from quchip.control.envelopes import Envelope
     from quchip.control.signal import SignalKey
@@ -1094,6 +1094,8 @@ class ResolvedSLH:
                    if channel.input_occupation is not None]
         if not thermal:
             return tuple(terms)
+        from quchip.algebra.canonical import CanonicalOperator
+
         xp = select_array_module(contains_tracer((self.S, *(c.input_occupation for _, c in thermal),
                                                   *(operator.values for operator in self.L))))
         operators = xp.stack([xp.asarray(operator.to_dense()) for operator in self.L])

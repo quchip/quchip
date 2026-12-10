@@ -25,7 +25,8 @@ from quchip.engine.conditional_response import build_conditional_response
 from quchip.results.measurement import VNAMeasurement
 from quchip.engine.output_network import output_mixing
 from quchip.engine.reference import cw_transfer, has_amplifier, ReferenceFilter, ReferenceLoss
-from quchip.engine.ir import CanonicalOperator, EngineResult, LinearResponseProblem, SteadyStateProblem
+from quchip.engine.ir import EngineResult, LinearResponseProblem, SteadyStateProblem
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.routes import (
     WEAK_PROBE, SolveRoute, array_name, automatic_cutoff, largest_change, plan_sectors, require_workflow,
     sector_diagnostics, warn_cutoff, weak_probe_reason,

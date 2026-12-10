@@ -227,7 +227,7 @@ def test_zero_entries_at_resonance_do_not_produce_nan_or_false_warnings():
 
     from quchip.engine.assembly import _band_diagnostics, _dropped_band_advisory
     from quchip.engine.bands import canonical_to_coo
-    from quchip.engine.ir import CanonicalOperator
+    from quchip.algebra.canonical import CanonicalOperator
 
     def diagnostics(value):
         operator = CanonicalOperator.from_dense(

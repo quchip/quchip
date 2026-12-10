@@ -37,9 +37,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
 
 import numpy as np
 
-from quchip.algebra.protocol import Operator as Operator
 from quchip.algebra.protocol import OperatorAlgebra
-from quchip.algebra.protocol import State as State
 from quchip.backend.containers import (
     _DEFAULT_SOLVE_OPTIONS,
     DeferredBatch,
@@ -56,6 +54,7 @@ from quchip.backend.containers import (
 
 if TYPE_CHECKING:
     from quchip.algebra.canonical import CanonicalOperator
+    from quchip.algebra.protocol import Operator, State
     from quchip.engine.ir import (
         EngineResult,
         SolveBatch,

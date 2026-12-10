@@ -7,7 +7,8 @@ import pytest
 
 from quchip import Chip, DuffingTransmon, QuantumSequence
 from quchip.engine import solve_batch
-from quchip.engine.ir import CanonicalOperator, SolveBatch, StaticTerm
+from quchip.engine.ir import SolveBatch, StaticTerm
+from quchip.algebra.canonical import CanonicalOperator
 
 
 @pytest.mark.validation
