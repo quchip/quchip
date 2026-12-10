@@ -212,6 +212,10 @@ class ChipAnalysis:
     write to a device that another chip shares. The first calculation that uses a cached static model
     reports its approximation advisories once.
 
+    A method that a method of :class:`~quchip.chip.chip.Chip` with the same name
+    calls states what that method does not, and the method of ``Chip`` documents
+    the parameters.
+
     Parameters
     ----------
     chip : Chip
@@ -888,15 +892,6 @@ class ChipAnalysis:
         :meth:`dispersive_shift`, or :meth:`state`, which go directly through
         the array kernel.
 
-        Parameters
-        ----------
-        overlap_threshold : float
-            Confidence cutoff for the greedy assignment.
-        force : bool
-            Force a new calculation even if the signature matches.
-        labeling : str
-            Currently only ``"DE"`` is implemented.
-
         Returns
         -------
         DressedResult
@@ -968,13 +963,6 @@ class ChipAnalysis:
         safe in ``jax.jit``/``grad``/``vmap``, and gradients flow through
         ``eigenvalues[labeling.indices[bare_idx]]`` to all traced chip
         parameters.
-
-        Parameters
-        ----------
-        device_states : mapping or None, default=None
-            Bare product-state levels. Unspecified devices use level zero.
-        **device_state_kwargs : int
-            Per-device energy levels keyed by label.
         """
         resolved = normalize_device_state_mapping(self._chip, device_states, device_state_kwargs)
         label_t = self._label_from_plain_mapping(resolved)
@@ -1067,26 +1055,12 @@ class ChipAnalysis:
         /,
         **device_state_kwargs: int,
     ) -> int | None:
-        """Return the dressed index assigned to a bare label.
-
-        Parameters
-        ----------
-        device_states : mapping or None, default=None
-            Bare product-state levels. Unspecified devices use level zero.
-        **device_state_kwargs : int
-            Per-device energy levels keyed by label.
-        """
+        """Return the dressed index assigned to a bare label."""
         label = self._state_label_from_mapping(device_states, **device_state_kwargs)
         return self.ensure_dressed().state_map.get(label)
 
     def bare_label(self, dressed_index: int) -> tuple[int, ...]:
-        """Return the bare label assigned to a dressed index.
-
-        Parameters
-        ----------
-        dressed_index : int
-            Index in ascending order of dressed energy.
-        """
+        """Return the bare label assigned to a dressed index."""
         if isinstance(dressed_index, bool) or not isinstance(dressed_index, int):
             raise TypeError(f"dressed_index must be an integer, got {type(dressed_index).__name__}")
         try:
@@ -1172,15 +1146,6 @@ class ChipAnalysis:
         defined signal-chain phasors. This weak-drive projection gives
         effective driven-Hamiltonian coefficients. See Magesan and Gambetta,
         Phys. Rev. A 101, 052308 (2020), DOI 10.1103/PhysRevA.101.052308.
-
-        Parameters
-        ----------
-        transition : str, BaseDevice, or tuple[mapping, mapping]
-            Device shorthand, or ``(initial, final)`` bare-state mappings.
-            Unspecified devices in each mapping default to level zero.
-        drives : sequence[str or BaseDrive], optional
-            Wired control lines to evaluate. ``None`` evaluates every line.
-            Original or rebound drive objects resolve by label.
 
         Returns
         -------
@@ -1351,18 +1316,8 @@ class ChipAnalysis:
         counter-rotating terms under ``Exact()``, a phase that changes during
         the pulse, and differential delays between interfering paths all
         change the rotation, so the value is a starting point for a
-        calibration, not a calibrated gate.
-
-        Parameters
-        ----------
-        transition : str, BaseDevice, or tuple[mapping, mapping]
-            Transition as for :meth:`drive_matrix_elements`.
-        line : str or BaseDrive
-            Wired device-target line that plays the pulse.
-        envelope : Envelope
-            Pulse shape with an ``amplitude`` field. The field's present value is ignored.
-        angle : scalar, default=pi
-            Rotation angle in rad.
+        calibration, not a calibrated gate. The present value of the
+        envelope's ``amplitude`` field is ignored.
 
         Raises
         ------
@@ -1405,20 +1360,7 @@ class ChipAnalysis:
         n_components: int = 5,
         **device_state_kwargs: int,
     ) -> dict[tuple[int, ...], float]:
-        """Leading bare-basis probabilities ``|⟨bare|dressed⟩|²`` of a dressed eigenstate.
-
-        ``state`` can be an ``int`` (direct dressed index) or a mapping of
-        ``{device: Fock}`` (dressed index resolved through label matching).
-
-        Parameters
-        ----------
-        state : int, mapping, or None, default=None
-            Dressed index or bare label. ``None`` uses keyword levels.
-        n_components : int, default=5
-            Maximum number of components returned.
-        **device_state_kwargs : int
-            Per-device energy levels keyed by label.
-        """
+        """Leading bare-basis probabilities ``|⟨bare|dressed⟩|²`` of a dressed eigenstate."""
         if n_components <= 0:
             raise ValueError(f"n_components must be positive, got {n_components}")
         dressed = self.ensure_dressed()
@@ -1446,11 +1388,6 @@ class ChipAnalysis:
         Equivalent to the static ZZ interaction strength between the two
         devices, with all other devices grounded. See Blais et al., RMP 93,
         025005 (2021), §IV.C.
-
-        Parameters
-        ----------
-        device_a, device_b : str or BaseDevice
-            Devices whose cross-Kerr shift is evaluated.
 
         Examples
         --------
@@ -1536,12 +1473,6 @@ class ChipAnalysis:
         energies into the off-diagonal elements. The method connects full-chip
         dressed physics to the low-dimensional effective models of dispersive
         gate design and state-transfer analysis.
-
-        Parameters
-        ----------
-        states : sequence of mapping or tuple[int, ...]
-            Bare-state labels spanning the subspace, each a
-            ``{device: energy_level}`` mapping or a full chip-ordered level tuple.
         """
         # Every label of a sector has an assignment, so the sector route needs no dressed view.
         state_map = None if self.sector_model() is not None else self.ensure_dressed().state_map
@@ -1592,13 +1523,7 @@ class ChipAnalysis:
         return exact_subspace(eigenvalues, evecs, bare_idx_list, dressed_idx).hamiltonian
 
     def dressed_anharmonicity(self, device: str | BaseDevice) -> float:
-        """Return the dressed anharmonicity in GHz.
-
-        Parameters
-        ----------
-        device : str or BaseDevice
-            Device label or object. All other devices are grounded.
-        """
+        """Return the dressed anharmonicity in GHz."""
         index, _ = self._chip.resolve_device_index(device)
         return _kerr_coefficient(index, index, self._semantic_dims(), self._energy_lookup())
 
@@ -1613,15 +1538,6 @@ class ChipAnalysis:
 
         Unspecified spectators are grounded. The target cannot appear in
         ``when``. Traceable under ``jit``/``grad``/``vmap``.
-
-        Parameters
-        ----------
-        target : str or BaseDevice
-            Device whose transition is measured.
-        lower, upper : int
-            Lower and upper local energy levels.
-        when : dict or None, default=None
-            Conditioning levels for spectator devices.
         """
         idx_target, target_device = self._chip.resolve_device_index(target)
         validate_level_pair(lower, upper, self._semantic_dims()[idx_target])
@@ -1662,17 +1578,7 @@ class ChipAnalysis:
         target: str | BaseDevice | None = None,
         when: dict[str | BaseDevice, int] | None = None,
     ) -> dict[str, Any] | Any:
-        """All dressed 0→1 frequencies (GHz), or one conditional transition.
-
-        Parameters
-        ----------
-        target : str or BaseDevice, optional
-            Device whose 0→1 transition is returned. ``None`` returns the
-            full ``{device_label: frequency}`` dict for every device.
-        when : dict[str | BaseDevice, int], optional
-            Spectator Fock indices held fixed while the transition is
-            evaluated. Unlisted devices stay in their ground state.
-        """
+        """All dressed 0→1 frequencies (GHz), or one conditional transition."""
         if target is None:
             return self.dressed_frequencies()
         return self.transition_frequency(target, 0, 1, when=when)
@@ -1721,30 +1627,7 @@ class ChipAnalysis:
         /,
         **device_state_kwargs: int,
     ) -> State:
-        """Dressed eigenstate for local-energy product-state labels.
-
-        Validates the mapping (rejects ``bool``, non-int, and out-of-range
-        indices) and returns the assigned dressed eigenvector. After
-        :meth:`Chip.set_state_order`, a ``str`` shorthand (e.g. ``"eg1"``) is
-        parsed via :func:`~quchip.chip.states.normalize_device_state_mapping`.
-        Use :meth:`Chip.bare_state` for arbitrary kets.
-
-        If the requested label's assignment overlap is low, the method warns
-        and names :meth:`Chip.bare_state` as the product-state alternative.
-
-        Safe in ``jax.jit``/``grad``/``vmap``. Under tracing, the method
-        selects the eigenvector column through the array kernel, so a dressed
-        initial state is differentiable end-to-end. The state's amplitude on
-        its assigned product state is real and nonnegative
-        (:func:`~quchip.engine.dressing.gauge_phases`).
-
-        Parameters
-        ----------
-        device_states : mapping, str, or None, default=None
-            Bare product-state label used for dressed assignment.
-        **device_state_kwargs : int
-            Per-device energy levels keyed by label.
-        """
+        """Dressed eigenstate for local-energy product-state labels."""
         resolved = normalize_device_state_mapping(self._chip, device_states, device_state_kwargs)
         self._label_from_resolved(resolved)
         return self._dressed_state(**resolved)
