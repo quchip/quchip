@@ -219,10 +219,10 @@ kernel yields to the solver, so a solve that runs inside
 `algebra_context(array_kernel())` still builds its model on its solver
 backend, and the statics inside a solve build on the kernel. This order holds
 when a solve is built from a chip. A prepared problem keeps the backend that
-built it: for a problem prepared on QuTiP, `solve_problem()` inside a
-dynamiqs scope runs on QuTiP and returns a `SimulationResult` whose final
-state is a `Qobj`. The two models hold the same terms with the same frame,
-rates and phases. Their
+built it. For a problem prepared on QuTiP, `solve_problem()` inside a
+dynamiqs scope runs on QuTiP and returns a `SimulationResult`. If the solve
+keeps the final state, `final_state` is a `Qobj`. The two models hold the
+same terms with the same frame, rates and phases. Their
 entries differ by rounding, and QuTiP removes an entry below its tidy-up
 tolerance of `1e-14`, which the kernel keeps, also in `.matrix()` with no
 backend argument (§9). `EngineResult.dress()` of either model
