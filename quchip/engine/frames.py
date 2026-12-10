@@ -351,6 +351,45 @@ def resolve_reference_frequencies(chip: Any, *, local_resolution: Any = None) ->
     }
 
 
+def _name_list(names: Sequence[str]) -> str:
+    """Join names as ``'a', 'b' and 'c'``, and shorten more than four to three and a count."""
+    shown = list(names) if len(names) <= 4 else [*names[:3], f"{len(names) - 3} more"]
+    return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + f" and {shown[-1]}"
+
+
+# A solve on a chip without a frame uses the first of these frames that fits it, and a batch the first that fits
+# every point.
+DEFAULT_FRAME_ORDER = ("rotating", "auto", "lab")
+
+
+def choose_default_frame(chip: Chip, resolve: Any, resolution: Any) -> tuple[str, str | None, Any]:
+    """Resolve a chip without a frame in the first frame of :data:`DEFAULT_FRAME_ORDER` that fits it.
+
+    Returns the frame mode, the reason for a fallback (``None`` for the
+    rotating frame), and the output of ``resolve``. Raises when a dressed
+    ``0 -> 1`` reference of the rotating frame has no reliable label
+    assignment.
+    """
+    if unreliable := chip.analysis.unreliable_references(_local_resolution=resolution):
+        names = [name for name, _ in unreliable]
+        raise ValueError(
+            "The chip sets no frame, and the rotating frame of a solve needs the dressed 0 -> 1 frequency of each "
+            f"device, but the dressed label assignment is unreliable for {_name_list(names)} ({names[0]}: "
+            f"{unreliable[0][1]}). Choose a frame with Chip(frame='lab') or chip.set_frame('lab'). frame='auto' "
+            "may also work: it gives exchange-coupled devices one frequency. A reference_freq on each of these "
+            "devices gives the rotating frame its frequencies instead."
+        )
+    try:
+        return "rotating", None, resolve("rotating")
+    except IncompatibleFrameError as error:
+        reason = str(error)
+    try:
+        return "auto", reason, resolve("auto")
+    except IncompatibleFrameError as error:
+        # The planner sets frames from couplings, cascades and tones, but not from collapse operators.
+        return "lab", str(error), resolve("lab")
+
+
 def _warn_unreliable_references(chip: Any, local_resolution: Any) -> None:
     """Warn when the rotating frame takes a dressed reference whose label assignment is unreliable.
 
@@ -358,8 +397,6 @@ def _warn_unreliable_references(chip: Any, local_resolution: Any) -> None:
     rotating frame. An explicit ``frame="rotating"`` keeps the frame and warns.
     """
     import warnings
-
-    from quchip.dynamics.problem import _name_list
 
     if not (unreliable := chip.analysis.unreliable_references(_local_resolution=local_resolution)):
         return
