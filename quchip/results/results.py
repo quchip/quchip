@@ -245,9 +245,6 @@ class SimulationResult:
         """
         return self._resolve_trace(key, index).values[-1]
 
-    # Alias: reads nicely at call sites that say "give me the values array".
-    expect_values = expect
-
     # ------------------------------------------------------------------
     # External fields
     # ------------------------------------------------------------------
