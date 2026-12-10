@@ -56,7 +56,6 @@ from quchip.algebra.dims import (  # noqa: E402
 )
 from quchip.backend.containers import (  # noqa: E402
     DeferredBatch,
-    EigensystemData,
     PreparedHamiltonian,
     PreparedStationary,
     LinearResponseSolverResult,
@@ -64,8 +63,10 @@ from quchip.backend.containers import (  # noqa: E402
     SolverResult,
     SteadyStateSolverResult,
 )
+from quchip.algebra.containers import EigensystemData  # noqa: E402
 from quchip.algebra.protocol import is_unit  # noqa: E402
-from quchip.backend.protocol import Backend, Operator, State  # noqa: E402
+from quchip.backend.protocol import Backend  # noqa: E402
+from quchip.algebra.protocol import Operator, State  # noqa: E402
 from quchip.engine.ir import (  # noqa: E402
     Add,
     ScalarModulation,
@@ -546,7 +547,7 @@ class DynamiqsBackend(Backend):
         return dq.asqarray(array, dims=dims_tuple)
 
     def to_canonical_operator(self, op: Operator) -> Any:
-        from quchip.engine.ir import CanonicalOperator
+        from quchip.algebra.canonical import CanonicalOperator
 
         # getattr's default must stay lazy: to_array densifies a SparseDIA
         # operator (dim² allocation) just to read a shape that is discarded

@@ -167,7 +167,7 @@ class TestSuperoperatorMemory:
 
     def test_mostly_zero_dense_payloads_are_stored_sparse(self) -> None:
         """Dense payloads at most a quarter nonzero become CSR without changing their values."""
-        from quchip.engine.ir import CanonicalOperator
+        from quchip.algebra.canonical import CanonicalOperator
 
         def stored(values: np.ndarray) -> object:
             canonical = CanonicalOperator.from_dense(values, dims=(4,), basis="fock", subsystem_labels=("0",))

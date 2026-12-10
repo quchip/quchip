@@ -39,7 +39,7 @@ from typing import Any, cast
 import numpy as np
 import jax
 
-from quchip.engine.ir import CanonicalOperator
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.utils.jax_utils import (
     array_namespace as _array_namespace,
     contains_tracer,

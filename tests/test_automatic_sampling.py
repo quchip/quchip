@@ -33,7 +33,8 @@ def test_automatic_idle_grid_resolves_fast_population_exchange():
 
 def test_sparse_spectral_span_covers_off_diagonal_and_ignores_energy_origin():
     from scipy import sparse
-    from quchip.engine.ir import CanonicalOperator, StaticTerm
+    from quchip.engine.ir import StaticTerm
+    from quchip.algebra.canonical import CanonicalOperator
     from quchip.engine.solver_hints import static_spectral_span
 
     matrix = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=complex)
@@ -85,7 +86,8 @@ def test_readout_demodulation_is_sampled_even_when_solver_state_is_stationary():
 
 
 def test_carrier_hint_uses_product_and_power_frequencies():
-    from quchip.engine.ir import CanonicalOperator, Carrier, DynamicTerm, Multiply, ScalarModulation, SignalPower
+    from quchip.engine.ir import Carrier, DynamicTerm, Multiply, ScalarModulation, SignalPower
+    from quchip.algebra.canonical import CanonicalOperator
     from quchip.engine.solver_hints import _max_abs_carrier_freq
 
     operator = CanonicalOperator.from_dense(np.eye(2), dims=(2,), basis="fock", subsystem_labels=("q",))
@@ -96,7 +98,8 @@ def test_carrier_hint_uses_product_and_power_frequencies():
 
 
 def test_large_sparse_spectral_bound_does_not_need_dense_materialization(monkeypatch):
-    from quchip.engine.ir import CanonicalOperator, StaticTerm
+    from quchip.engine.ir import StaticTerm
+    from quchip.algebra.canonical import CanonicalOperator
     from quchip.engine.solver_hints import static_spectral_span
 
     size = 4096

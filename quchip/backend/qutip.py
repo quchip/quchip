@@ -45,7 +45,6 @@ from quchip.algebra.dims import (
 from quchip.backend.containers import (
     BatchSolveError,
     _DEFAULT_SOLVE_OPTIONS,
-    EigensystemData,
     DeferredBatch,
     PreparedHamiltonian,
     PreparedStationary,
@@ -54,7 +53,9 @@ from quchip.backend.containers import (
     SolverResult,
     SteadyStateSolverResult,
 )
-from quchip.backend.protocol import Backend, Operator, State
+from quchip.algebra.containers import EigensystemData
+from quchip.backend.protocol import Backend
+from quchip.algebra.protocol import Operator, State
 from quchip.engine.ir import (
     decompose_carrier_bands,
     evaluate_signal_program,
@@ -951,7 +952,7 @@ class QuTiPBackend(Backend):
         return Qobj(data, dims=dims)
 
     def compact_operator(self, rows: Any, columns: Any, values: Any, size: int) -> Operator:
-        from quchip.engine.ir import CanonicalOperator
+        from quchip.algebra.canonical import CanonicalOperator
 
         matrix = sparse.csr_matrix((np.asarray(values, dtype=complex), (rows, columns)), shape=(size, size))
         matrix.eliminate_zeros()
@@ -973,7 +974,7 @@ class QuTiPBackend(Backend):
         return super()._collapse_operators(engine_result)
 
     def to_canonical_operator(self, op: Operator) -> Any:
-        from quchip.engine.ir import CanonicalOperator
+        from quchip.algebra.canonical import CanonicalOperator
 
         if isinstance(op, Qobj):
             dims = tuple(op.dims[0])

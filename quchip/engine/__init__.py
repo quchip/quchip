@@ -45,7 +45,6 @@ if TYPE_CHECKING:
     from quchip.results.results import SimulationBatchResult, SimulationResult
 
 from quchip.engine.ir import (
-    CanonicalOperator,
     CollapseTerm,
     Carrier,
     DroppedTerm,
@@ -79,7 +78,6 @@ __all__ = [
     "solve_many",
     "solve_batch",
     "build_engine_result",
-    "CanonicalOperator",
     "CollapseTerm",
     "Carrier",
     "DroppedTerm",
