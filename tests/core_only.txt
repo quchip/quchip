@@ -17,6 +17,7 @@ tests/test_charge_basis_transmon.py
 tests/test_chip_coupling_map.py
 tests/test_chip_kernel.py
 tests/test_ci_classification.py
+tests/test_compilation_cache.py
 tests/test_convenience.py
 tests/test_core_basics.py
 tests/test_declarative_coupling_compile.py
