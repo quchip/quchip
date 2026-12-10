@@ -1691,7 +1691,8 @@ class DynamiqsBackend(Backend):
         def equal(slot: tuple[Operator, ...]) -> bool:
             if contains_tracer(slot):
                 return False  # Traced operator values must remain point-specific.
-            (leaves, tree), *others = (jtu.tree_flatten(op) for op in slot)
+            flattened: list[tuple[list[Any], Any]] = [jtu.tree_flatten(op) for op in slot]
+            (leaves, tree), *others = flattened
             # Each problem holds its own copy of an observable, and the copies share their JAX buffers. Operators
             # of one structure on the same buffers are equal, and need no dense comparison.
             if all(isinstance(leaf, jax.Array) for leaf in leaves) and all(
