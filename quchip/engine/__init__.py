@@ -34,8 +34,6 @@ The solve calls (``simulate``, ``build_problem``, ``solve_problem``,
 
 from __future__ import annotations
 
-from typing import Any
-
 from quchip.engine.ir import (
     CollapseTerm,
     DroppedTerm,
@@ -56,7 +54,6 @@ __all__ = [
     "FrameResidual",
     "FrameTone",
     "plan_frame",
-    "build_engine_result",
     "CollapseTerm",
     "DroppedTerm",
     "DynamicTerm",
@@ -72,36 +69,3 @@ __all__ = [
     "feedback_reduce",
 ]
 
-
-# Wrapper bodies defer the heavy imports so package import stays cheap and
-# order-tolerant. ``chip.analysis`` (pulled by ``quchip.chip.__init__``)
-# imports :func:`resolve_frame` from ``engine.frames``, which triggers
-# this ``engine/__init__`` while ``quchip.chip`` is still partially
-# initialized. ``assembly`` / ``problem`` import ``Chip`` only
-# under TYPE_CHECKING, but they pull the backend and control stacks;
-# deferring those into the wrapper bodies keeps their cost off the
-# package-import path.
-
-
-def build_engine_result(chip: Any, drive_ops: list, **kwargs: Any) -> EngineResult:
-    """Assemble a :class:`EngineResult` for a resolved frame.
-
-    Parameters
-    ----------
-    chip : Chip
-        The chip whose device, coupling, and drive Hamiltonians are assembled.
-    drive_ops : list of ControlOp
-        Scheduled classical-drive or coherent-field operations to embed as dynamic terms.
-    **kwargs
-        Forwarded to
-        :func:`quchip.engine.assembly.build_engine_result`
-        (notably ``resolved_frame``).
-
-    Returns
-    -------
-    EngineResult
-        Static and dynamic terms plus dropped-term records.
-    """
-    from quchip.engine.assembly import build_engine_result as _build
-
-    return _build(chip, drive_ops, **kwargs)
