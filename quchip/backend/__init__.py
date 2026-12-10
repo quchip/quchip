@@ -28,7 +28,6 @@ from contextvars import ContextVar
 from typing import Iterator
 
 from quchip.backend._dims import (
-    compute_two_body_permutation,
     default_solver_steps,
     normalize_dims_from_list,
     validate_two_body_indices,
@@ -60,7 +59,6 @@ __all__ = [
     "VmappedBatch",
     "DeferredBatch",
     "EigensystemData",
-    "compute_two_body_permutation",
     "default_solver_steps",
     "normalize_dims_from_list",
     "validate_two_body_indices",
