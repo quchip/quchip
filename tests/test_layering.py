@@ -18,8 +18,6 @@ module under quchip/ with ast and applies these rules:
 5. Among the extras, backend, results and dynamics import each other, gateset
    also imports those three, viz also imports results, and the qutip-qip
    adapter also imports gateset and the packages under it.
-6. A one-release alias is the other exception to rules 1 and 2: a module
-   __getattr__ that returns a moved name. layering_aliases.txt lists each one.
 
 An import under TYPE_CHECKING loads nothing, so only rule 4 applies to it.
 
@@ -47,7 +45,6 @@ pytestmark = pytest.mark.unit
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
 KNOWN_FILE = TESTS / "layering_known.txt"
-ALIASES_FILE = TESTS / "layering_aliases.txt"
 CORE_ONLY_FILE = TESTS / "core_only.txt"
 BLOCKER_FILE = TESTS / "block_extras.py"
 
@@ -164,7 +161,6 @@ class Import:
     module: str  # absolute dotted name of the module that the statement names
     name: str | None  # the name after "import" of a from-import
     kind: str  # "module", "function" or "typing"
-    in_module_getattr: bool
     line: int
 
     @property
@@ -200,30 +196,29 @@ def imports_in(source: str, module: str, *, is_package: bool = False) -> list[Im
     package = module if is_package else module.rpartition(".")[0]
     found: list[Import] = []
 
-    def visit(node: ast.AST, kind: str, in_getattr: bool, top: bool) -> None:
+    def visit(node: ast.AST, kind: str) -> None:
         if isinstance(node, ast.Import):
-            found.extend(Import(module, alias.name, None, kind, in_getattr, node.lineno) for alias in node.names)
+            found.extend(Import(module, alias.name, None, kind, node.lineno) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
             base = node.module or ""
             if node.level:
                 parent = package.split(".")[: len(package.split(".")) - node.level + 1]
                 base = ".".join([*parent, base] if base else parent)
-            found.extend(Import(module, base, alias.name, kind, in_getattr, node.lineno) for alias in node.names)
+            found.extend(Import(module, base, alias.name, kind, node.lineno) for alias in node.names)
         elif isinstance(node, ast.Call) and (literal := _literal_import(node)) is not None:
-            found.append(Import(module, literal, None, kind, in_getattr, node.lineno))
+            found.append(Import(module, literal, None, kind, node.lineno))
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            in_getattr = in_getattr or (top and getattr(node, "name", None) == "__getattr__")
             kind = "function"
         if isinstance(node, ast.If) and kind == "module" and _is_type_checking(node.test):
             for child in node.body:
-                visit(child, "typing", in_getattr, False)
+                visit(child, "typing")
             for child in node.orelse:
-                visit(child, kind, in_getattr, False)
+                visit(child, kind)
             return
         for child in ast.iter_child_nodes(node):
-            visit(child, kind, in_getattr, isinstance(node, ast.Module))
+            visit(child, kind)
 
-    visit(ast.parse(source), "module", False, False)
+    visit(ast.parse(source), "module")
     return found
 
 
@@ -277,28 +272,14 @@ def private_name(found: Import) -> str | None:
     return None
 
 
-@lru_cache(maxsize=None)
-def aliases() -> tuple[tuple[str, str, str, str], ...]:
-    """Return the rows of layering_aliases.txt: old module, name, new module, removal release."""
-    rows = []
-    for line in _data_lines(ALIASES_FILE):
-        old, name, new, removal = line.split()
-        rows.append((old, name, new, removal))
-    return tuple(rows)
-
-
 def _data_lines(path: Path) -> list[str]:
     lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
     return [line for line in lines if line and not line.startswith("#")]
 
 
 def _excused(found: Import) -> bool:
-    """Return whether rule 3 or rule 6 allows an import that rule 1, 2 or 5 forbids."""
-    if found.kind == "function" and found.importer in FACADES:
-        return True
-    return found.in_module_getattr and any(
-        found.importer == old and found.module == new and found.name in (None, name) for old, name, new, _ in aliases()
-    )
+    """Return whether rule 3 allows an import that rule 1, 2 or 5 forbids."""
+    return found.kind == "function" and found.importer in FACADES
 
 
 def violations(imports: tuple[Import, ...] | None = None) -> set[str]:
@@ -323,26 +304,6 @@ def violations(imports: tuple[Import, ...] | None = None) -> set[str]:
         if in_quchip and target != source and (private := private_name(found)) is not None:
             lines.add(f"private-name {found.kind} {found.importer} -> {private}")
     return lines
-
-
-def _bound_names(module: str) -> set[str]:
-    """Return the names that a module binds at module level when it runs."""
-    names = set()
-
-    def visit(node: ast.AST) -> None:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            names.add(node.name)
-            return
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            names.update((alias.asname or alias.name).split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-            names.add(node.id)
-        typing_only = isinstance(node, ast.If) and _is_type_checking(node.test)
-        for child in node.orelse if typing_only else ast.iter_child_nodes(node):
-            visit(child)
-
-    visit(ast.parse(quchip_modules()[module].read_text(encoding="utf-8")))
-    return names
 
 
 def test_every_module_has_a_package():
@@ -370,25 +331,6 @@ def test_imports_follow_the_layering_rules():
     assert not message, "\n".join(message)
 
 
-def test_aliases_load_their_target_only_on_a_moved_name():
-    """Each listed alias is a moved name behind a module __getattr__ that no quchip module reads from its old path."""
-    rows = aliases()
-    assert list(rows) == sorted(set(rows)), "layering_aliases.txt must be sorted, with no repeated line"
-    modules = quchip_modules()
-    for old, name, new, removal in rows:
-        row = f"{old} {name} {new} {removal}"
-        assert re.fullmatch(r"\d+\.\d+(\.\d+)?", removal), f"{row}: the last field is the removal release"
-        assert old in modules and new in modules, f"{row}: both modules must exist"
-        old_names = _bound_names(old)
-        # Python calls a module __getattr__ only for a name that the module does not bind. An import of
-        # quchip, or a read of a name that stayed, therefore never reaches the import of the new module.
-        assert "__getattr__" in old_names and name not in old_names, f"{row}: the old module must not bind the name"
-        assert name in _bound_names(new), f"{row}: the new module does not define the name"
-    moved = {(old, name) for old, name, _, _ in rows}
-    users = [f"{i.importer}:{i.line}" for i in quchip_imports() if (i.module, i.name) in moved]
-    assert not users, f"quchip modules import a moved name from its old path: {users}"
-
-
 def test_scanner_tells_the_three_kinds_of_import():
     """The scanner resolves relative imports and separates module-level, function-level and typing imports."""
     source = """
@@ -404,27 +346,24 @@ class Model:
     def solve(self):
         from quchip.backend import get_default_backend
         return importlib.import_module("quchip.viz.chip")
-def __getattr__(name):
-    from quchip.dynamics.problems import SolveProblem
 """
-    found = {(i.module, i.name, i.kind, i.in_module_getattr) for i in imports_in(source, "quchip.chip.example")}
+    found = {(i.module, i.name, i.kind) for i in imports_in(source, "quchip.chip.example")}
     assert found == {
-        ("typing", "TYPE_CHECKING", "module", False),
-        ("qutip.core", None, "module", False),
-        ("quchip.chip", "sibling", "module", False),
-        ("quchip.engine.ir", "_Private", "module", False),
-        ("quchip.results", "Result", "typing", False),
-        ("loky", None, "module", False),
-        ("quchip.backend", "get_default_backend", "function", False),
-        ("quchip.viz.chip", None, "function", False),
-        ("quchip.dynamics.problems", "SolveProblem", "function", True),
+        ("typing", "TYPE_CHECKING", "module"),
+        ("qutip.core", None, "module"),
+        ("quchip.chip", "sibling", "module"),
+        ("quchip.engine.ir", "_Private", "module"),
+        ("quchip.results", "Result", "typing"),
+        ("loky", None, "module"),
+        ("quchip.backend", "get_default_backend", "function"),
+        ("quchip.viz.chip", None, "function"),
     }
     in_package = imports_in("from .chip import Chip", "quchip.chip", is_package=True)
     assert [(i.module, i.name) for i in in_package] == [("quchip.chip.chip", "Chip")]
 
 
-def test_rules_flag_each_forbidden_import(monkeypatch):
-    """Each rule flags its import, and only a facade function or a listed alias can import an upper package."""
+def test_rules_flag_each_forbidden_import():
+    """Each rule flags its import, and only a facade function can import an upper package."""
 
     def lines(importer: str, source: str) -> set[str]:
         return violations(tuple(imports_in(source, importer)))
@@ -452,14 +391,6 @@ def test_rules_flag_each_forbidden_import(monkeypatch):
     assert lines("quchip.engine.bands", "from quchip.utils.values import _as_float\nfrom ._hidden import x") == {
         "private-name module quchip.engine.bands -> quchip.utils.values._as_float"
     }
-    alias = "def __getattr__(name):\n    from quchip.dynamics.problems import SolveProblem"
-    flagged = {"core-imports-extra function quchip.engine.ir -> quchip.dynamics.problems"}
-    assert lines("quchip.engine.ir", alias) == flagged
-    row = ("quchip.engine.ir", "SolveProblem", "quchip.dynamics.problems", "0.7.0")
-    monkeypatch.setattr(sys.modules[__name__], "aliases", lambda: (row,))
-    assert lines("quchip.engine.ir", alias) == set()
-    assert lines("quchip.engine.ir", alias.replace("SolveProblem", "simulate")) == flagged
-    assert lines("quchip.engine.ir", alias.replace("__getattr__", "build")) == flagged
     assert lines("quchip.results.channel", "if TYPE_CHECKING:\n    from quchip.backend._dims import Dims") == {
         "private-name typing quchip.results.channel -> quchip.backend._dims"
     }
