@@ -10,7 +10,7 @@ from quchip.utils.values import DeferredValue
 from quchip.backend import Backend, SteadyStateSolverResult
 from quchip.devices.base import BaseDevice
 from quchip.results._batch import BatchResult
-from quchip.utils.labeling import resolve_label
+from quchip.utils.labeling import observable_entry, observable_key, resolve_label
 
 
 @dataclass(frozen=True)
@@ -109,17 +109,7 @@ class SteadyStateResult:
         index : int or None, optional
             Entry of a list-valued observable.
         """
-        resolved = tuple(resolve_label(item) for item in key) if isinstance(key, tuple) else resolve_label(key)
-        value = self._expectations[resolved]
-        if isinstance(value, tuple):
-            if index is None:
-                raise ValueError(
-                    f"expect[{key!r}] contains {len(value)} values; specify index=0..{len(value) - 1}"
-                )
-            return value[index]
-        if index is not None:
-            raise ValueError(f"expect[{key!r}] is a single value; drop the index argument")
-        return value
+        return observable_entry(self._expectations[observable_key(key)], key, index, "value")
 
     def reduced_state(self, device: str | BaseDevice) -> Any:
         """Partial-trace the stationary state down to one device.

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from quchip.utils.labeling import resolve_label
+from quchip.utils.labeling import observable_key, resolve_label
 
 class PartitionedSimulationResult:
     """Result of one partitioned solve: K component results plus a key plan.
@@ -93,9 +93,6 @@ class PartitionedSimulationResult:
         """
         return self._partition.chip_order
 
-    def _normalize_key(self, key: Any) -> Any:
-        return tuple(resolve_label(k) for k in key) if isinstance(key, tuple) else resolve_label(key)
-
     def _local_values(self, entry: Any, index: int | None) -> Any:
         effective = entry.index if entry.index is not None else index
         return self._results[entry.component].expect(entry.key, effective)
@@ -110,7 +107,7 @@ class PartitionedSimulationResult:
         index : int or None, optional
             Entry of a list-valued observable.
         """
-        entry = self._key_plan.get(self._normalize_key(key))
+        entry = self._key_plan.get(observable_key(key))
         if entry is None:
             raise KeyError(f"No observable {key!r} in this partitioned result. Known: {list(self._key_plan)}")
         from quchip.dynamics.partition_split import CrossEop
