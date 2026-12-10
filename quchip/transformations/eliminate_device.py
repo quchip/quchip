@@ -629,24 +629,11 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     """Adiabatically eliminate a far-detuned device and fold its effect into the survivors.
 
     See :func:`~quchip.transformations.dispatch.eliminate` for the full
-    description of the physics and the meaning of ``method``.
-
-    Parameters
-    ----------
-    chip
-        Source chip (never mutated).
-    target
-        The device to eliminate, as a label string or object.
-    method
-        The reduction route (``"sw"`` or ``"exact"``), already validated.
-    local
-        Compute the generator on the patch around the device. The removed
-        mode's reference section also reads spectator transitions from local
-        Hamiltonian terms, without assembling the full product space.
-
-    Returns
-    -------
-    EliminationResult
+    description of the physics and the meaning of ``method``. The source chip
+    is never mutated. With ``local``, the generator acts on the patch around
+    the device, and the removed mode's reference section also reads spectator
+    transitions from local Hamiltonian terms, without assembling the full
+    product space.
     """
     # The registry guarantees that `target` names a device on `chip`, and
     # `eliminate` already validated `method`.
