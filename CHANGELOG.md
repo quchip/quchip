@@ -11,6 +11,7 @@ This file records notable user-visible changes to quchip.
 #### Breaking changes
 
 - `pip install quchip` installs the core without QuTiP, loky and Matplotlib. A solve needs `pip install "quchip[dynamics]"`, and a plot needs `pip install "quchip[viz]"`
+- `quchip.algebra.CanonicalOperator.basis` removed, with the `basis` argument of `CanonicalOperator()`, `from_dense()`, `from_csr()`, `from_dia()` and `with_metadata()`
 - `quchip.analysis.dispersive_readout` removed
 - `quchip.analysis.PortTone` to `quchip.dynamics.vna.PortTone`
 - `quchip.analysis.VNA` to `quchip.dynamics.vna.VNA`

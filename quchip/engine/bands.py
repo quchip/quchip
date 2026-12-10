@@ -151,7 +151,6 @@ def prune_zero_diagonals(canonical: CanonicalOperator) -> CanonicalOperator:
         np.asarray(canonical.offsets, dtype=int)[keep_idx],
         shape=canonical.shape,
         dims=canonical.dims,
-        basis=canonical.basis,
         subsystem_labels=canonical.subsystem_labels,
         tag=canonical.tag,
     )
@@ -311,7 +310,6 @@ def _canonical_from_csr(
     *,
     shape: tuple[int, int],
     dims: tuple[int, ...],
-    basis: str,
     subsystem_labels: tuple[str, ...],
     tag: str | None,
 ) -> CanonicalOperator:
@@ -332,7 +330,6 @@ def _canonical_from_csr(
         indptr,
         shape=shape,
         dims=dims,
-        basis=basis,
         subsystem_labels=subsystem_labels,
         tag=tag,
     )
@@ -345,7 +342,6 @@ def _canonical_band_from_single_weight(
     *,
     shape: tuple[int, int],
     dims: tuple[int, ...],
-    basis: str,
     subsystem_labels: tuple[str, ...],
     tag: str | None,
 ) -> CanonicalOperator:
@@ -362,7 +358,6 @@ def _canonical_band_from_single_weight(
         np.asarray([weight], dtype=int),
         shape=shape,
         dims=dims,
-        basis=basis,
         subsystem_labels=subsystem_labels,
         tag=tag,
     )
@@ -373,7 +368,6 @@ def _sandwich_canonical(canonical: CanonicalOperator, left: Any, right: Any) -> 
     return CanonicalOperator.from_dense(
         left @ canonical_to_dense_array(canonical) @ right,
         dims=canonical.dims,
-        basis=canonical.basis,
         subsystem_labels=canonical.subsystem_labels,
         tag=canonical.tag,
     )
@@ -396,7 +390,7 @@ def decompose_canonical_bands(
     * Dense operators, or sparse operators with traced structure, take
       :func:`decompose_bands` and emit dense bands.
 
-    Copies the subsystem metadata (``dims``, ``basis``, ``subsystem_labels``,
+    Copies the subsystem metadata (``dims``, ``subsystem_labels``,
     ``tag``) onto every band, so downstream engine operations can still find each
     band's subsystem. ``total_changes`` optionally gives the weights the
     operator can carry, and the function skips other weights as structural zeros.
@@ -477,7 +471,7 @@ def _decompose_product_canonical_bands(
     if canonical.layout == "dense" or _canonical_has_nonconcrete_structure(canonical):
         return {
             weights: CanonicalOperator.from_dense(
-                values, dims=canonical.dims, basis=canonical.basis,
+                values, dims=canonical.dims,
                 subsystem_labels=canonical.subsystem_labels, tag=canonical.tag,
             )
             for weights, values in _decompose_dense_bands(
@@ -494,7 +488,7 @@ def _decompose_product_canonical_bands(
     changes = column_states - row_states
 
     bands: dict[tuple[int, ...], CanonicalOperator] = {}
-    metadata: dict[str, Any] = dict(shape=canonical.shape, dims=canonical.dims, basis=canonical.basis,
+    metadata: dict[str, Any] = dict(shape=canonical.shape, dims=canonical.dims,
                                     subsystem_labels=canonical.subsystem_labels, tag=canonical.tag)
     groups: list[tuple[tuple[int, ...], np.ndarray]] = []
     for weights in sorted({tuple(int(value) for value in change) for change in changes}):

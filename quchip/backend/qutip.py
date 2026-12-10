@@ -962,7 +962,7 @@ class QuTiPBackend(Backend):
         matrix = sparse.csr_matrix((np.asarray(values, dtype=complex), (rows, columns)), shape=(size, size))
         matrix.eliminate_zeros()
         return self.from_canonical_operator(CanonicalOperator.from_csr(
-            matrix.data, matrix.indices, matrix.indptr, shape=matrix.shape, dims=(size,), basis="fock",
+            matrix.data, matrix.indices, matrix.indptr, shape=matrix.shape, dims=(size,),
             subsystem_labels=("0",),
         ))
 
@@ -988,16 +988,16 @@ class QuTiPBackend(Backend):
                 csr = op.to("CSR").data_as("csr_matrix")
                 return CanonicalOperator.from_csr(
                     csr.data, csr.indices, csr.indptr,
-                    shape=op.shape, dims=dims, basis="fock", subsystem_labels=labels,
+                    shape=op.shape, dims=dims, subsystem_labels=labels,
                 )
             return CanonicalOperator.from_dense(
                 np.asarray(op.full(), dtype=complex),
-                dims=dims, basis="fock", subsystem_labels=labels,
+                dims=dims, subsystem_labels=labels,
             )
 
         arr = np.asarray(op, dtype=complex)
         return CanonicalOperator.from_dense(
-            arr, dims=(arr.shape[0],), basis="fock", subsystem_labels=("0",),
+            arr, dims=(arr.shape[0],), subsystem_labels=("0",),
         )
 
     def from_canonical_operator(self, canonical: Any) -> Operator:

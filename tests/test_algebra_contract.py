@@ -81,13 +81,13 @@ def _canonical(layout: str) -> CanonicalOperator:
     banded = np.diag(np.arange(1.0, 7.0)) + np.diag(np.arange(1.0, 5.0) * 1j, 2) + np.diag(np.arange(2.0, 5.0), -3)
     labels = ("0", "1")
     if layout == "dense":
-        return CanonicalOperator.from_dense(banded.astype(complex), dims=DIMS2, basis="fock", subsystem_labels=labels)
+        return CanonicalOperator.from_dense(banded.astype(complex), dims=DIMS2, subsystem_labels=labels)
     if layout == "csr":
         csr = sparse.csr_array(banded.astype(complex))
-        return CanonicalOperator.from_csr(csr.data, csr.indices, csr.indptr, shape=(6, 6), dims=DIMS2, basis="fock",
+        return CanonicalOperator.from_csr(csr.data, csr.indices, csr.indptr, shape=(6, 6), dims=DIMS2,
                                           subsystem_labels=labels)
     dia = sparse.dia_array(banded.astype(complex))
-    return CanonicalOperator.from_dia(dia.data, dia.offsets, shape=(6, 6), dims=DIMS2, basis="fock",
+    return CanonicalOperator.from_dia(dia.data, dia.offsets, shape=(6, 6), dims=DIMS2,
                                       subsystem_labels=labels)
 
 

@@ -546,17 +546,17 @@ class DynamiqsBackend(Backend):
             return CanonicalOperator.from_dia(
                 jnp.asarray(op.data.diags, dtype=jnp.complex128),
                 np.asarray(op.data.offsets, dtype=int),
-                shape=op.shape, dims=dims, basis="fock", subsystem_labels=labels,
+                shape=op.shape, dims=dims, subsystem_labels=labels,
             )
         if isinstance(op, QArray):
             return CanonicalOperator.from_dense(
                 jnp.asarray(op.to_jax(), dtype=jnp.complex128),
-                dims=dims, basis="fock", subsystem_labels=labels,
+                dims=dims, subsystem_labels=labels,
             )
 
         arr = jnp.asarray(op, dtype=jnp.complex128)
         return CanonicalOperator.from_dense(
-            arr, dims=(arr.shape[0],), basis="fock", subsystem_labels=("0",),
+            arr, dims=(arr.shape[0],), subsystem_labels=("0",),
         )
 
     def from_canonical_operator(self, canonical: Any) -> Operator:

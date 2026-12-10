@@ -842,7 +842,6 @@ def _concrete_port_resolution(
     return CanonicalOperator.from_dense(
         values,
         dims=tuple(records[label].resolved_dim for label in labels),
-        basis="semantic",
         subsystem_labels=labels,
         tag=f"port:{port.label}",
     )
@@ -1888,7 +1887,6 @@ def _compile_coherent_terms(
             raising = CanonicalOperator.from_dense(
                 xp.conj(xp.swapaxes(dense, -1, -2)),
                 dims=lowering.dims,
-                basis=lowering.basis,
                 subsystem_labels=lowering.subsystem_labels,
                 tag=f"coherent_input:{operation.exposure}:{channel.key}:Ldagger",
             )
