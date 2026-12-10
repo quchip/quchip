@@ -305,6 +305,31 @@ def test_layout_passes_through_jit_grad_and_vmap_with_its_structure_as_numbers()
     assert compiled(Diagonals((0, 1), layout.values, None)).support is None and seen == [True] * 4
 
 
+@pytest.mark.e2e
+def test_operator_in_the_layout_passes_through_jit_grad_and_vmap_and_shows_its_traced_values() -> None:
+    """A kernel operator in the layout enters and leaves jit, grad and vmap, and the tracer check sees its values."""
+    support = np.array([[True, True, False, True, True, False], [False, True, True, False, True, True]])
+    operator = ArrayOperator(Diagonals((0, 1), jnp.asarray(np.where(support, 1.5, 0.0)), support), (2, 3))
+    assert jax.tree_util.tree_leaves(operator) == [operator.data.values]
+    assert not contains_tracer(operator)
+    seen = []
+
+    def doubled(op: ArrayOperator) -> ArrayOperator:
+        seen.append(contains_tracer(op) and contains_tracer({"cache": (op,)}) and _tracers(op) != [])
+        return 2.0 * (op @ op)
+
+    wanted = 2.0 * np.asarray(operator.to_array()) @ np.asarray(operator.to_array())
+    result = jax.jit(doubled)(operator)
+    assert isinstance(result.data, Diagonals) and result.data.offsets == (0, 1, 2) and result.dims == (2, 3)
+    np.testing.assert_allclose(np.asarray(result.to_array()), wanted, atol=1e-14)
+    batch = jax.vmap(lambda s: doubled(s * operator))(jnp.arange(3.0))
+    assert isinstance(batch.data, Diagonals) and batch.data.values.shape == (3, 3, 6)
+    np.testing.assert_allclose(np.asarray(batch.data.values[2]), 4.0 * np.asarray(result.data.values), atol=1e-13)
+    slope = jax.grad(lambda op: jnp.real(jnp.sum(doubled(op).to_array())))(operator)
+    assert isinstance(slope.data, Diagonals) and slope.data.support is support and slope.dims == (2, 3)
+    assert seen == [True] * 3 and _tracers(result) == []
+
+
 def _tracers(root: Any) -> list[str]:
     """The paths of the traced values that an object of quchip holds, through its attributes and containers."""
     found: list[str] = []
