@@ -693,14 +693,14 @@ def dress_engine_result(
         raise RuntimeError(DRESS_TRACING_ERROR)
     eigenvalues, eigenvector_matrix, kernel_labeling = _labeled_kernel_eigensystem(
         hamiltonian, result.dims, context.reference)
-    selected, default = backend, None
+    selected = backend
     if isinstance(backend, ArrayAlgebra):
         # A model of the kernel serves every backend of its chip, so the call selects the kets.
-        from quchip.chip.chip import selected_algebra_for, unselected_solver
+        from quchip.chip.chip import selected_algebra_for
 
         # The result keeps the selection of this call, also when its kets are first read later.
-        selected, default = selected_algebra_for(context.chip_backend), unselected_solver
-    eigensystem = native_eigensystem(eigenvalues, eigenvector_matrix, result.dims, selected, default)
+        selected = selected_algebra_for(context.chip_backend)
+    eigensystem = native_eigensystem(eigenvalues, eigenvector_matrix, result.dims, selected)
     if result.excitation_space is not None:
         from dataclasses import replace
         kernel_labeling = replace(kernel_labeling, keys=tuple(map(tuple, result.excitation_space.levels.tolist())))
@@ -734,8 +734,8 @@ def _labeled_kernel_eigensystem(matrix: Any, dims: Sequence[int], reference: Any
     return eigensystem.eigenvalues, xp.asarray(raw) * phases, labeling
 
 
-def native_eigensystem(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence[int], algebra: Any,
-                       default: Callable[[], Any] | None = None) -> EigensystemData:
+def native_eigensystem(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence[int],
+                       algebra: Any) -> EigensystemData:
     """Return a kernel eigensystem as the record of one algebra, with that algebra's kets.
 
     The numbers take the array type of the algebra
@@ -752,20 +752,19 @@ def native_eigensystem(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence
     dims : sequence of int
         Subsystem dimensions of the kets.
     algebra : OperatorAlgebra or None
-        Algebra of the call, or None for the default backend.
-    default : callable or None, default=None
-        Returns the default backend, which builds the kets when *algebra* is None.
+        Algebra of the call, or None for a call that selected no backend. The
+        kets are then those of :func:`~quchip.chip.chip.unselected_solver`.
     """
     dims = list(dims)
     eigenvalues = numbers_for(algebra, eigenvalues)
     eigenvector_matrix = numbers_for(algebra, eigenvector_matrix)
 
     def build_states() -> list[Any]:
-        if algebra is None:
-            assert default is not None, "a call on the default backend names it"
-            backend = default()
-        else:
-            backend = algebra
+        backend = algebra
+        if backend is None:
+            from quchip.chip.chip import unselected_solver
+
+            backend = unselected_solver()
         ket_dims = [dims, [1] * len(dims)]
         return [backend.from_array(eigenvector_matrix[:, index:index + 1], dims=ket_dims)
                 for index in range(eigenvector_matrix.shape[1])]
