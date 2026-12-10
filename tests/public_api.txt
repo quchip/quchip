@@ -231,7 +231,6 @@ Chip
 ComponentPort
 Coupling
 CrossKerr
-DressedResult
 NetworkPort
 Port
 PortNetwork

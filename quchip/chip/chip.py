@@ -38,8 +38,6 @@ from quchip.control.signal import Crosstalk, SignalTransform
 from quchip.declarative.dissipation import CollapseContribution
 from quchip.declarative.expr import PhysicsExpr
 from quchip.devices.base import BaseDevice
-from quchip.engine.dressing import DressedResult
-from quchip.engine.frames import FramePlan, static_frame
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.labeling import LabelKeyedDict, resolve_label
 from quchip.utils.stack import user_stacklevel
@@ -49,6 +47,7 @@ from quchip.utils.warning_categories import AccuracyWarning
 if TYPE_CHECKING:
     from quchip.algebra import OperatorAlgebra
     from quchip.analysis.chip_analysis import ChipAnalysis, KerrMatrix
+    from quchip.engine.dressing import DressedResult
     from quchip.backend.protocol import Backend
     from quchip.transformations.partition import PartitionResult
     from quchip.engine.excitation import ExcitationStructure
@@ -157,6 +156,8 @@ def operator_cache_value(value: Any) -> Any:
 
 def _frame_cache_value(frame: Any, *, traced: bool = False) -> Any:
     """Return a stable cache key for one frame specification; see :func:`_concrete_cache_value`."""
+    from quchip.engine.frames import FramePlan
+
     if isinstance(frame, str):
         return frame
     if isinstance(frame, FramePlan):
@@ -622,6 +623,7 @@ class Chip:
         )
 
         from quchip.declarative.parameters import component_fingerprint
+        from quchip.engine.frames import static_frame
 
         frame_spec = static_frame(self, frame)
         strategy = self.approximation if approximation is None else require_approximation(approximation)

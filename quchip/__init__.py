@@ -56,7 +56,6 @@ from quchip.chip import (
     Chip,
     Coupling,
     CrossKerr,
-    DressedResult,
     TunableCapacitive,
 )
 from quchip.control import (
@@ -125,6 +124,7 @@ from quchip.dynamics.solve import (
 from quchip.dynamics.vna import PortTone, VNA
 from quchip.interop import EigenbasisDevice, ModelMapping
 from quchip.inverse_design import FitADressResult, FitParameterReport, ObservableReport, fit_a_dress
+from quchip.engine.dressing import DressedResult
 from quchip.engine.states import CompactState
 from quchip.results import (
     ClickRecords,
