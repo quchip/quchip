@@ -3501,7 +3501,8 @@ computes, which JAX traces there, so the matrix can be a traced value with
 the same entries. A `ChargeBasisTransmon(basis="eigen")` chip built inside
 `jax.jit` is an example: the JAX eigensolver of the device basis gives
 traced energies, and `chip.hamiltonian().matrix()` is traced, where v0.5.0
-raised. A solve with traced values needs a backend on JAX.
+raised while QuTiP was the default backend. A solve with traced values needs
+a backend on JAX.
 
 ## 14. Audit pointers
 

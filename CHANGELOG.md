@@ -67,9 +67,9 @@ This file records notable user-visible changes to quchip.
   `QuantumSequence.resolve()`, `hamiltonian()` and `describe()`.
   `ArrayAlgebra` builds the resolved model for a chip on every backend, with
   NumPy values and its sparse terms in the CSR layout, and a chip with no
-  backend no longer loads
-  QuTiP for these calls. The terms, rates, phases and frame are those of the
-  model that the backend built, to rounding. For a chip on dynamiqs, the
+  backend no longer loads QuTiP for these calls. The terms, rates, phases and
+  frame are those of the model that the backend built, to rounding. For a
+  chip on dynamiqs, the
   operators of `chip.resolve()` are now NumPy arrays, with the sparse terms
   in the CSR layout, where they were JAX arrays with the sparse terms in the
   DIA layout, and `chip.resolve().dress()` gives a
@@ -91,8 +91,10 @@ This file records notable user-visible changes to quchip.
   transformation, the matrix of an expression that was built before it is
   such a number. An expression that is built inside the transformation, for
   example of a chip whose device diagonalizes its own basis, gives a traced
-  matrix with the same entries, where v0.5.0 raised. This matrix keeps an element below `1e-14` GHz, which
-  QuTiP removed: for the detuned pair above, `<01|H|10>` of
+  matrix with the same entries, where v0.5.0 raised while QuTiP was the
+  default backend. The matrix that the
+  kernel builds keeps an element below `1e-14` GHz, which QuTiP removed: for
+  the detuned pair above, `<01|H|10>` of
   `chip.unresolved_hamiltonian().matrix()` is `1e-15` GHz, where it was zero,
   and `.matrix(backend=...)` with the QuTiP backend still gives zero. ([#258](https://github.com/quchip/quchip/pull/258))
 - The reductions build on the array kernel for a chip on every backend:
