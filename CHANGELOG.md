@@ -48,6 +48,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.ir.decompose_carrier_bands()` to `quchip.declarative.signals.decompose_carrier_bands()`
 - `quchip.engine.ir.DriveOp` to `quchip.control.ops.DriveOp`
 - `quchip.engine.ir.EngineResult.port_terms` removed (#PR)
+- `quchip.engine.ir.EngineResult.with_applied_hamiltonian_terms()` to `quchip.dynamics.input_output.with_applied_hamiltonian_terms()` (#PR)
 - `quchip.engine.ir.EnvelopeRef` to `quchip.declarative.signals.EnvelopeRef`
 - `quchip.engine.ir.evaluate_signal_program()` to `quchip.declarative.signals.evaluate_signal_program()`
 - `quchip.engine.ir.ImagPart` to `quchip.declarative.signals.ImagPart`
