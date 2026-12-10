@@ -42,19 +42,14 @@ from quchip.utils.labeling import auto_label
 from quchip.utils.registry import Registrable
 
 
-def _device_operator_expr(device: Any, value: Any, *, name: str) -> Any:
-    """Normalize a device capability into its local expression as the device defines it."""
-    dimension = (
-        device.local_space().dimension
-        if hasattr(device, "local_space")
-        else int(device.levels)
-    )
-    return as_operator_expr(
-        value,
-        labels=(device.label,),
-        dims=(dimension,),
-        name=name,
-    )
+def _in_phase_term(drive: Any, device: Any, signal: AnalyticSignal, protocol: type, hook: str, kind: str) -> Any:
+    """Return the in-phase signal times the device operator that ``hook`` returns."""
+    if not isinstance(device, protocol):
+        raise TypeError(f"{type(drive).__name__} requires {type(device).__name__} to define {hook}().")
+    dimension = device.local_space().dimension if hasattr(device, "local_space") else int(device.levels)
+    operator = as_operator_expr(getattr(device, hook)(), labels=(device.label,), dims=(dimension,),
+                                name=rf"\hat H_{{{kind},{device.label}}}")
+    return signal.i * operator
 
 def _synthesize_drive_init(cls: type["BaseDrive"]) -> Any:
     """Build a constructor from a target and the drive fields that the class defines."""
@@ -448,16 +443,7 @@ class ChargeDrive(DeviceDrive, type_key="quchip.control.drive.ChargeDrive"):
         signal : AnalyticSignal
             Delivered classical signal.
         """
-        if not isinstance(device, ChargeCoupled):
-            raise TypeError(
-                f"ChargeDrive requires {type(device).__name__} to define "
-                "charge_coupling_operator()."
-            )
-        return signal.i * _device_operator_expr(
-            device,
-            device.charge_coupling_operator(),
-            name=rf"\hat H_{{charge,{getattr(device, 'label')}}}",
-        )
+        return _in_phase_term(self, device, signal, ChargeCoupled, "charge_coupling_operator", "charge")
 
     def physics_notes(self) -> list[str]:
         """Describe the charge operator and delivered I-quadrature convention."""
@@ -497,16 +483,7 @@ class PhaseDrive(DeviceDrive, type_key="quchip.control.drive.PhaseDrive"):
         signal : AnalyticSignal
             Delivered classical signal.
         """
-        if not isinstance(device, PhaseCoupled):
-            raise TypeError(
-                f"PhaseDrive requires {type(device).__name__} to define "
-                "phase_coupling_operator()."
-            )
-        return signal.i * _device_operator_expr(
-            device,
-            device.phase_coupling_operator(),
-            name=rf"\hat H_{{phase,{getattr(device, 'label')}}}",
-        )
+        return _in_phase_term(self, device, signal, PhaseCoupled, "phase_coupling_operator", "phase")
 
     def physics_notes(self) -> list[str]:
         """Describe the phase operator and delivered I-quadrature convention."""
@@ -551,16 +528,7 @@ class FluxDrive(DeviceDrive, type_key="quchip.control.drive.FluxDrive"):
         signal : AnalyticSignal
             Delivered baseband flux signal.
         """
-        if not isinstance(device, FluxCoupled):
-            raise TypeError(
-                f"FluxDrive requires {type(device).__name__} to define "
-                "flux_coupling_operator()."
-            )
-        return signal.i * _device_operator_expr(
-            device,
-            device.flux_coupling_operator(),
-            name=rf"\hat H_{{flux,{getattr(device, 'label')}}}",
-        )
+        return _in_phase_term(self, device, signal, FluxCoupled, "flux_coupling_operator", "flux")
 
     def physics_notes(self) -> list[str]:
         """Describe the flux operator and delivered I-quadrature convention."""
