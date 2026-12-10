@@ -38,23 +38,20 @@ operators, and loss channels describe other systems.
 `quchip` requires Python 3.11 or newer.
 
 ```bash
-python -m pip install quchip
+python -m pip install "quchip[dynamics]"
 ```
 
-Optionally, install support for dynamiqs, graph visualization, or scqubits:
-
-```bash
-python -m pip install 'quchip[dynamiqs]'
-python -m pip install 'quchip[viz]'
-python -m pip install 'quchip[scqubits]'
-```
-
-Extras can be combined. To install the current source instead:
+`pip install quchip` installs the core, which defines chips and computes their
+dressed statics, reductions and fits. The `dynamics` extra adds QuTiP for pulse
+simulations, steady states and the VNA, as in the example below. Other extras add
+the dynamiqs backend (`dynamiqs`), plots (`viz`), scqubits (`scqubits`), or all
+of these (`all`). The [installation page](https://docs.quchip.org/get-started/installation.html)
+lists what each one installs. Extras can be combined. To install the current source instead:
 
 ```bash
 git clone https://github.com/quchip/quchip.git
 cd quchip
-python -m pip install .
+python -m pip install ".[dynamics]"
 ```
 
 ## Define and simulate a chip

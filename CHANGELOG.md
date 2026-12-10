@@ -10,6 +10,7 @@ This file records notable user-visible changes to quchip.
 
 #### Breaking changes
 
+- `pip install quchip` installs the core without QuTiP, loky and Matplotlib. A solve needs `pip install "quchip[dynamics]"`, and a plot needs `pip install "quchip[viz]"` (#PR)
 - `quchip.analysis.PortTone` to `quchip.dynamics.vna.PortTone`
 - `quchip.analysis.VNA` to `quchip.dynamics.vna.VNA`
 - `quchip.analysis.vna` to `quchip.dynamics.vna`
@@ -140,6 +141,15 @@ This file records notable user-visible changes to quchip.
 
 #### Changes and migration
 
+- `pip install quchip` installs the core: the chip definition, the resolved
+  model, the statics, the reductions and the fits, with NumPy, SciPy, JAX,
+  psutil and tqdm. The extras add the rest: `pip install "quchip[dynamics]"`
+  adds QuTiP for the solves, the results and the pulse-calibrated gate set,
+  `dynamiqs` the JAX backend, `viz` the plots, `scqubits` and `qutip-qip`
+  the adapters, and `all` every extra that PyPI can resolve. `import quchip`
+  loads only the core, and the root names of an extra load on first use. A name
+  or a call whose extra is missing raises `ImportError` with its install line.
+  The root also exports `plot_port_network`. (#PR)
 - `quchip.chip` holds the description of a chip, and its modules import the
   engine only inside the methods that use it. The reductions are in
   `quchip.transformations`, and `ChipAnalysis` and the Schrieffer-Wolff code
@@ -341,8 +351,8 @@ This file records notable user-visible changes to quchip.
   `tests/public_api.txt` records every public name, and a test checks that
   each one imports. `tools/write_refactor_references.py` writes reference
   numbers for the statics, resolve and solve paths. The `core-only` CI job
-  runs the test modules of `tests/core_only.txt` with the optional libraries
-  blocked.
+  runs the test modules of `tests/core_only.txt` without the optional
+  libraries.
   ([#255](https://github.com/quchip/quchip/pull/255))
 - The packages call each other through public names. Collapse channels come
   as `CollapseContribution` records from `Chip.collapse_records()`, and
@@ -350,6 +360,12 @@ This file records notable user-visible changes to quchip.
   missing raises one `ImportError` with the install line in quotes, as in
   `pip install "quchip[scqubits]"`.
   ([#256](https://github.com/quchip/quchip/pull/256))
+- The `core-only` CI job installs quchip with no extra and runs eight more
+  test modules, and it checks a plain `pip install .` with
+  `tools/check_core_install.py`. The other test jobs install every extra, the
+  Python 3.12 job adds qutip-qip from a pinned revision, and the docs job
+  installs from the constraint file. The `test` and `docs` extras install
+  the extras that their runs need. (#PR)
 
 ## [0.5.0] - 2026-12-09 <a id="quchip-0-5-0"></a>
 

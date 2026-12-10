@@ -10,17 +10,35 @@ python -m pip install quchip
 
 On Windows, activate with `.venv\Scripts\activate` instead.
 
-## Optional integrations
+This installs the core: the chip definition, its resolved Hamiltonian, the
+dressed statics, the reductions and `fit_a_dress()`. The core needs NumPy,
+SciPy, JAX, psutil and tqdm, and it imports no simulation library.
 
-QuTiP is the default simulation backend. Add integrations as needed:
+## Extras
+
+Pulse simulations, steady states and the VNA need a solver. Install it with
+the `dynamics` extra:
 
 ```bash
-python -m pip install 'quchip[dynamiqs]'  # JAX-native simulations
-python -m pip install 'quchip[viz]'       # Chip and control graphs
-python -m pip install 'quchip[scqubits]'  # scqubits interoperability
+python -m pip install "quchip[dynamics]"
 ```
 
-You can combine extras, for example `quchip[dynamiqs,viz]`. See
+| Extra | Installs | Gives |
+| --- | --- | --- |
+| `dynamics` | QuTiP, loky, equinox | pulse simulations, propagators and channels, steady states, the VNA, measurements, and the pulse-calibrated gate set, on the default QuTiP backend |
+| `dynamiqs` | `dynamics` and dynamiqs | the JAX backend: gradients through a solve and compiled batches |
+| `viz` | Matplotlib, pyvis | the plots of results and sequences, and the chip and port-network graphs |
+| `scqubits` | scqubits | `to_scqubits()` and `from_scqubits()` |
+| `qutip-qip` | `dynamics` and qutip-qip 0.5 or later, on Python 3.12 or later | `to_qutip_qip()`, `from_qutip_qip()` and qutip-qip circuits in the gate set |
+| `all` | every extra above except `qutip-qip` | everything that the extras give |
+
+Combine extras with commas, for example `"quchip[dynamiqs,viz]"`. The quotes
+keep a shell such as zsh from reading the brackets as a pattern. qutip-qip 0.5
+is not on PyPI yet, so install it from GitHub first, as the
+{doc}`gate-set guide <../guides/gate-sets>` shows.
+
+A call that needs a missing extra raises `ImportError` with its install line,
+for example `pip install "quchip[dynamics]"`. See
 {doc}`backend and solver options <../reference/backends-and-solvers>` for numerical settings.
 
 ## Check the installation

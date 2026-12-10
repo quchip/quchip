@@ -17,7 +17,9 @@ quchip requires Python 3.11 or newer.
 python -m pip install quchip
 ```
 
-See {doc}`installation <get-started/installation>` for optional backends and integrations.
+This installs the core, which runs the calculation below. Simulations need the
+`dynamics` extra, `python -m pip install "quchip[dynamics]"`. See
+{doc}`installation <get-started/installation>` for every extra.
 
 ## Your first calculation
 
