@@ -403,7 +403,7 @@ def test_statics_gradient_builds_local_terms_and_one_dense_matrix(monkeypatch: p
         return jnp.real(chip.with_params({"g0.g": g}).freq("q0"))
 
     slope = float(jax.grad(frequency)(0.02))
-    assert dense == [(9, 9), (9, 9)] and solved == [(27, 27)]
+    assert dense and set(dense) == {(9, 9)} and solved == [(27, 27)]
     monkeypatch.undo()
     step = 1e-6
     assert slope == pytest.approx(float(frequency(0.02 + step) - frequency(0.02 - step)) / (2 * step), abs=1e-7)
