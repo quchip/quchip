@@ -391,6 +391,10 @@ This file records notable user-visible changes to quchip.
   where a call such as `chip.dress()` or `chip.freq()` built it up to four
   times. On a cached chain of four transmons `chip.freq()` takes 0.14 ms,
   from 0.36 ms. The numbers do not change.
+- Inside `jax.jit`, a pulse solve on a QuTiP chip with a traced pulse
+  amplitude or carrier frequency raises `RuntimeError` with the `ValueError`
+  that names `backend='dynamiqs'` as its cause, as `jax.grad` does. Before,
+  `jax.jit` raised the `ValueError` itself.
 
 #### New features
 
