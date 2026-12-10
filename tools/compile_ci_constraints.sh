@@ -15,7 +15,7 @@ for py in 3.11 3.12; do
     uv pip compile pyproject.toml \
         --python-version "$py" \
         --python-platform linux \
-        --extra dev --extra test --extra dynamiqs \
+        --extra dev --extra test \
         -c ci-constraints.in \
         -o "ci-constraints-$py.txt" \
         --quiet
