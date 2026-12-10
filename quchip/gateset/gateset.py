@@ -1812,10 +1812,11 @@ class PulseGateSet:
         if outside:
             raise ValueError(f"{name} acts on {outside}, outside the qubits {list(order)}.")
         positions = [order.index(q) for q in qubits]
-        if name in IDEALS:
-            return [(ideal_unitary(name, params), positions)]
+        # A native's own ideal comes first, as when the gate set runs it.
         if (name, qubits) in self._natives:
             return [(self._natives[(name, qubits)].ideal_matrix(), positions)]
+        if name in IDEALS:
+            return [(ideal_unitary(name, params), positions)]
         rules = rule_table(self._user_rules)
         for count, expansion in rules.get(name, []):
             if count == len(qubits):

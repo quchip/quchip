@@ -437,6 +437,10 @@ This file records notable user-visible changes to quchip.
 - A `PulseGateSet` accepts a chip whose signal chain holds a transform
   without `serializable=True`, and notices a change of its parameters.
   Before, the gate set raised `TypeError` for such a chip.
+- `PulseGateSet.ideal()` of a circuit takes the ideal matrix of a native
+  gate before the matrix of the gate table under the same name, as the native
+  itself does. Before, a native named `X` with another ideal gave the X
+  matrix in `ideal()`.
 
 #### Development
 

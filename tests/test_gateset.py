@@ -826,6 +826,19 @@ def test_a_gate_set_takes_a_signal_transform_without_a_saved_form_and_notices_it
         assert gateset.calibration("SX", "q").status == "stale"
 
 
+@pytest.mark.unit
+def test_ideal_of_a_circuit_takes_the_matrix_of_the_native_before_the_gate_table():
+    """A native named X with the matrix of Z gives Z as the ideal of a circuit, as its own ideal_matrix() does."""
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=2, label="q")
+    chip = Chip([qubit])
+    chip.wire(ChargeDrive(qubit, label="xy"))
+    sequence = QuantumSequence(chip)
+    sequence.schedule("xy", envelope=Square(duration=2.0, amplitude=0.1), freq=chip.freq("q"))
+    gateset = PulseGateSet(chip, ["q"])
+    gateset.add(NativeGate("X", ("q",), sequence, ideal=np.diag([1.0, -1.0])))
+    assert np.array_equal(gateset.ideal([("X", "q")]), np.diag([1.0, -1.0]))
+
+
 @pytest.mark.e2e
 def test_a_calibrated_gate_set_runs_a_circuit_after_pickle():
     """A calibrated standard gate set goes through pickle and runs a circuit with the result of the original."""
