@@ -2,31 +2,14 @@
 
 The simulation runs in the resolved rotating frame, but user-facing observables
 are in the control frame, where detunings ``Δ = ω_drive − ω_frame`` label the
-matrix elements. This module performs the two operations that connect those
-frames:
+matrix elements. :func:`decompose_eops` splits each operator into
+excitation-change bands before the solve, and :func:`recombine_expect` gives
+each band its demodulation phase after it.
 
-* **Pre-solve (:func:`decompose_eops`):** :mod:`quchip.engine.bands` splits
-  each user operator into excitation-change bands ``w = col − row``
-  (single-mode) or ``(Δa, Δb)`` (two-mode). Each band is embedded into the full
-  product Hilbert space and carries :class:`BandMeta`, so the post-solve step
-  knows which phase to apply.
-
-* **Post-solve (:func:`recombine_expect`):** each band expectation ``⟨O_w⟩(t)``
-  is multiplied by ``exp(±i · 2π · ω_demod · w · t)`` and summed over bands.
-  The sign selects demodulation or remodulation. Physically, this inverse
-  rotating-frame transformation moves each band from the simulation frame to
-  the control frame.
-
-An external-plane output request uses a parallel path. One request builds the
-backend operators of both the resolved ``L`` and ``L dagger L`` moments before
-the solve. After the
-solve, quchip reconstructs ``S beta + L`` from the solve-bound input and
-propagates the complete field trace to the requested reference plane.
-
-Observable reconstruction reads per-device demodulation frequencies from
-:class:`~quchip.engine.ir.ResolvedFrame` and forms the demodulation phase
-``exp(i · 2π · ω · w · t)``, the inverse of the rotating-frame shift applied to
-the Hamiltonian during assembly.
+An external-plane output request builds the backend operators of both the
+resolved ``L`` and ``L dagger L`` moments before the solve. After the solve,
+quchip reconstructs ``S beta + L`` from the solve-bound input and propagates
+the complete field trace to the requested reference plane.
 """
 
 from __future__ import annotations
@@ -117,12 +100,9 @@ def decompose_eops(
       moments and the normally ordered second moments are reconstructed after
       the solve.
 
-    For each band, the returned :class:`BandMeta` records the original key, the
-    weight, and the sub-index, which identifies each entry when the user passed
-    a list of operators for one key. The backend solver can use the matching
-    ``ops`` list directly. Device operators act on the retained labels of
-    ``space``, or else of the engine result's excitation space when it has
-    one, and on the product space otherwise.
+    Device operators act on the retained labels of ``space``, or else of the
+    engine result's excitation space when it has one, and on the product space
+    otherwise.
     """
     if bases is None:
         bases = chip._resolve().bases
@@ -417,11 +397,7 @@ def build_observable_traces(
 ]:
     """Wrap solver expectations into phase-corrected :class:`ObservableTrace` objects.
 
-    Gets the flat per-band expectations from *solver_result* and calls
-    :func:`recombine_expect` with the demodulation frequencies from
-    *resolved_frame*. Returns a dict keyed by the user's original e_ops keys.
-    Each value is an :class:`ObservableTrace`, or a list when the user supplied
-    multiple operators for the same key.
+    A key holds a list of traces when the user supplied several operators for it.
     """
     raw_expect = solver_result.expect
     if isinstance(raw_expect, dict):

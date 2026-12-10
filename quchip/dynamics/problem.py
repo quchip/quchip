@@ -1,14 +1,5 @@
 """Package engine physics and solve inputs into frozen solve requests.
 
-Responsibilities
-----------------
-* Resolve the chip frame.
-* Flatten ``e_ops`` into solver-ready bands with :func:`decompose_eops`.
-* Build an :class:`EngineResult` for each variant and pack it into a single
-  :class:`SolveProblem`, or merge homogeneous variants into a
-  :class:`SolveBatch` (``N`` identical skeletons with per-element
-  :class:`ScalarModulation` signals).
-
 Collapse operators enter the standard Lindblad master equation
 ``dρ/dt = −i[H, ρ] + Σₖ D[Lₖ]ρ``. Rates are stored in 1/ns.
 """

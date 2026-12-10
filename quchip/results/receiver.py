@@ -55,21 +55,8 @@ class IQReceiver:
 def validate_samples(count: int, seed: Any, key: Any, values: Any) -> Any:
     """Validate Gaussian-shot arguments and choose NumPy or JAX arithmetic.
 
-    Parameters
-    ----------
-    count : int
-        Positive number of draws.
-    seed : int or None
-        NumPy generator seed. Do not pass together with ``key``.
-    key : jax.Array or None
-        Explicit JAX PRNG key, required to sample traced values.
-    values : object
-        Mean and covariance values used to infer the array namespace.
-
-    Returns
-    -------
-    module
-        NumPy-like namespace selected for the draw.
+    ``seed`` seeds a NumPy generator and ``key`` is a JAX PRNG key. Pass at most
+    one of them. Sampling a traced value needs a key.
     """
     if not isinstance(count, int) or isinstance(count, bool) or count < 1:
         raise ValueError("Sample count must be a positive integer.")
@@ -87,21 +74,9 @@ def validate_samples(count: int, seed: Any, key: Any, values: Any) -> Any:
 def gaussian_samples(mean: Any, covariance: Any, count: int, *, seed: Any = None, key: Any = None) -> Any:
     """Draw correlated real Gaussian vectors.
 
-    Parameters
-    ----------
-    mean : array_like
-        Mean with shape ``(..., n)``.
-    covariance : array_like
-        Positive-definite covariance with shape ``(..., n, n)``.
-    count : int
-        Number of draws.
-    seed, key : optional
-        Use ``seed`` for NumPy or ``key`` for JAX. Do not pass both.
-
-    Returns
-    -------
-    array
-        Samples with shape ``(count, ..., n)`` in the input array namespace.
+    The mean has shape ``(..., n)`` and the positive-definite covariance
+    ``(..., n, n)``. The samples have shape ``(count, ..., n)`` in the array
+    namespace of the input. Use ``seed`` for NumPy or ``key`` for JAX, not both.
     """
     xp = validate_samples(count, seed, key, (mean, covariance))
     mean, covariance = xp.asarray(mean), xp.asarray(covariance)
@@ -118,16 +93,8 @@ def gaussian_samples(mean: Any, covariance: Any, count: int, *, seed: Any = None
 def noise_grid(frequencies: Any = None) -> np.ndarray:
     """Validate or construct the two-sided spectral offset grid in GHz.
 
-    Parameters
-    ----------
-    frequencies : 1-D array_like or None, optional
-        Strictly increasing, finite, symmetric offsets that contain zero. With
-        ``None``, return the default grid spanning ``-0.1`` to ``+0.1`` GHz.
-
-    Returns
-    -------
-    numpy.ndarray
-        Validated offsets in GHz.
+    The offsets are strictly increasing, finite and symmetric, and contain zero.
+    With ``None``, the grid spans ``-0.1`` to ``+0.1`` GHz.
     """
     if frequencies is None:
         positive = np.geomspace(1e-9, 0.1, 161)
