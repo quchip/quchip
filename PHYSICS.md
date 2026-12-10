@@ -403,8 +403,8 @@ share at `g = 0.025` GHz, where the rate is four times smaller.
 Sources: [`quchip/chip/ports.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/ports.py),
 [`quchip/control/field.py`](https://github.com/quchip/quchip/blob/main/quchip/control/field.py),
 [`quchip/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/observables.py),
-[`quchip/engine/input_output.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/input_output.py),
-[`quchip/analysis/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/vna.py)
+[`quchip/dynamics/input_output.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/input_output.py),
+[`quchip/dynamics/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/vna.py)
 
 A `Port` is an accessible Markovian channel. It owns a dimensionless operator
 `A_p`, an external rate `kappa_p`, and a reference-plane phase `phi_p`:
@@ -1419,10 +1419,10 @@ conditions of §9.
 
 ### 6.5 Stationary states on excitation sectors
 
-Sources: [`quchip/engine/sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/sector_stationary.py),
+Sources: [`quchip/dynamics/sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/sector_stationary.py),
 [`quchip/backend/_sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/backend/_sector_stationary.py),
-[`quchip/analysis/measurement.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/measurement.py),
-[`quchip/analysis/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/vna.py)
+[`quchip/dynamics/measurement.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/measurement.py),
+[`quchip/dynamics/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/vna.py)
 
 `steadystate()`, `VNA.finite_power()`, `VNA.measure()`,
 `VNA.output_spectrum()`, `VNA.g1()` and `VNA.g2()` solve one stationary state
@@ -1563,7 +1563,8 @@ route (§6.6).
 
 ### 6.6 Solve routes
 
-Source: [`quchip/engine/routes.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/routes.py)
+Sources: [`quchip/dynamics/routes.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/routes.py),
+[`quchip/engine/routes.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/routes.py)
 
 One planner chooses how each stationary calculation solves. Each result records
 the choice as a `SolveRoute` under `diagnostics["route"]`, and

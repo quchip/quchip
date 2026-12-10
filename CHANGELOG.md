@@ -162,6 +162,22 @@ This file records notable user-visible changes to quchip.
   `quchip.engine.truncation`, which keeps the truncation plan of a saved result
   loadable until 0.7.0. A sequence or a result that quchip 0.5 saved with
   `pickle` loads with a `DeprecationWarning`. (#PR)
+- The steady-state, VNA and measurement code moved to `quchip.dynamics`. The
+  modules `quchip.engine.steady_state`, `sector_stationary`,
+  `conditional_response`, `field_statistics` and `input_output` are
+  `quchip.dynamics.steady_state` and the others of the same name,
+  `quchip.analysis.vna` and `quchip.analysis.measurement` are
+  `quchip.dynamics.vna` and `quchip.dynamics.measurement`, and the
+  stationary route choice of `quchip.engine.routes` is in
+  `quchip.dynamics.routes`. The solve requests `SolveProblem`, `SolveBatch`,
+  `StateStorage`, `SteadyStateProblem` and `CoherenceResponseProblem` are in
+  `quchip.dynamics.problems`, and `LinearResponseProblem` stays in
+  `quchip.engine.ir`. The root names, such as `quchip.VNA`, do not change.
+  `quchip.analysis.VNA` and `quchip.analysis.PortTone`, and the solve
+  requests at `quchip.engine.ir` and `quchip.engine`, still load with a
+  `DeprecationWarning`, and quchip 0.7.0 removes these old paths. The other
+  old module paths are gone. A resonance result or a solve problem that quchip
+  0.5 saved with `pickle` still loads. (#PR)
 
 #### New features
 

@@ -11,6 +11,7 @@ import importlib
 import inspect
 import json
 import re
+import warnings
 from collections.abc import Iterator
 from importlib.util import find_spec
 from typing import Any
@@ -67,7 +68,10 @@ def public_objects() -> Iterator[tuple[str, Any]]:
     for module_name in PUBLIC_MODULES:
         module = importlib.import_module(module_name)
         for name in module.__all__:
-            obj = getattr(module, name)
+            # A moved name warns at its old path, which the tests of each alias check.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", DeprecationWarning)
+                obj = getattr(module, name)
             if id(obj) not in seen:
                 seen.add(id(obj))
                 yield f"{module_name}.{name}", obj
