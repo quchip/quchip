@@ -26,6 +26,22 @@ def jump_problem(backend, *, storage=None, count=16):
                                   states=storage, initial_state={"r": 1}, e_ops=chip.e_ops(r="n"))
 
 
+def test_sequence_verbs_bind_trajectory_options_and_time_grids():
+    """build_problem and build_batch bind the solver, run_args, options, states, an absolute tlist and duration."""
+    r = Resonator(freq=1.0, levels=2, label="r", T1=1.0)
+    chip = Chip([r], backend="qutip", frame="rotating")
+    seq = QuantumSequence(chip)
+    seq.delay(r, 2.0)
+    request = dict(solver="mcsolve", run_args={"ntraj": 3, "seeds": 7}, options={"atol": 1e-9})
+    problem = seq.build_problem([1.0, 1.5, 2.0], states="final", initial_state={"r": 1}, **request)
+    batch = seq.build_batch(seq.vary("initial_state", [{"r": 0}, {"r": 1}]), duration=3.0, states="none", **request)
+    for item, states in ((problem, "final"), *((point, "none") for point in batch.problems)):
+        assert (item.solver, item.run_args["ntraj"], item.run_args["seeds"]) == ("mcsolve", 3, 7)
+        assert (item.options["atol"], item.states) == (1e-9, states)
+    assert (problem.tlist[0], problem.tlist[-1]) == (1.0, 2.0)
+    assert all(point.tlist[0] == 0.0 and point.tlist[-1] == 3.0 for point in batch.problems)
+
+
 @pytest.mark.validation
 def test_jump_decay_and_explicit_per_run_truncation():
     """Jump ensembles follow exponential decay and diagnostics check individual runs."""
