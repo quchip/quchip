@@ -36,16 +36,20 @@ This file records notable user-visible changes to quchip.
   chip with no backend loads QuTiP only when a call returns a ket or an
   operator. A static calculation on a chip with `backend="qutip"` or with no
   backend now accepts JAX-traced parameters, where it raised before. ([#258](https://github.com/quchip/quchip/pull/258))
-- The numbers of a chip on QuTiP do not change, apart from two cases at the
-  size of rounding. The kernel keeps a static matrix element below `1e-14`
-  GHz, which QuTiP's sparse addition removed: two identical two-level
-  resonators at 0.001 GHz with `g = 1e-15` GHz under `Exact()` had both
-  one-excitation energies at 0.001 GHz and now have `0.001 ± 1e-15` GHz, each
-  an equal mixture of the two bare states. The Hermitian solver reads the
-  lower triangle of a matrix of numbers, and `EffectiveTerms` accepts an
-  asymmetry up to `1e-12`, so such terms can move an energy by that size:
-  6.25e-13 GHz for opposite entries of 2 and `2 + 2e-12` GHz on a two-level
-  mode at 5 GHz. A traced value uses the symmetrized matrix. ([#258](https://github.com/quchip/quchip/pull/258))
+- The numbers of a chip on QuTiP do not change, apart from two cases. The
+  kernel keeps a static matrix element below `1e-14` GHz, which QuTiP's
+  sparse addition removed: two identical two-level resonators at 0.001 GHz
+  with `g = 1e-15` GHz under `Exact()` had both one-excitation energies at
+  0.001 GHz and now have `0.001 ± 1e-15` GHz, each an equal mixture of the
+  two bare states. The energies move by the size of that element, and the
+  states change wherever two levels are detuned by about as little: with the
+  second resonator at `0.001 + 2e-15` GHz, the two states mix by 14.64% in
+  probability. The Hermitian solver reads the lower triangle of a matrix of
+  numbers, and `EffectiveTerms` accepts an asymmetry of
+  `1e-12 + 1e-12 |h|`, so such terms can move an energy by the asymmetry
+  that they hold: 6.25e-13 GHz for opposite entries of 2 and `2 + 2e-12` GHz
+  on a two-level mode at 5 GHz, and 4.994e-11 GHz for 200 and
+  `200 + 1e-10` GHz. A traced value uses the symmetrized matrix. ([#258](https://github.com/quchip/quchip/pull/258))
 - A chip on dynamiqs now diagonalizes its statics with the same LAPACK solver
   as a chip on QuTiP. Its energies change only by rounding. Its dressed
   vectors and labels can change in two cases. Inside an exactly degenerate
@@ -70,17 +74,26 @@ This file records notable user-visible changes to quchip.
   tied label to the same state as on QuTiP. A solve still builds its own model
   in the layout of its backend, CSR for QuTiP and DIA for dynamiqs. These
   calls also accept JAX-traced parameters on a chip with `backend="qutip"` or
-  with no backend, where they raised before. ([#258](https://github.com/quchip/quchip/pull/258))
+  with no backend, where they raised before. `PhysicsExpr.matrix()` with no
+  `backend` argument, as in `chip.hamiltonian().matrix()`, builds on the
+  kernel outside every `algebra_context`, where it read the default backend:
+  it loads no solver library and accepts traced values, and after
+  `set_default_backend("dynamiqs")` it returns a NumPy array for numbers,
+  where it returned a JAX array. ([#258](https://github.com/quchip/quchip/pull/258))
 - The reductions build on the array kernel for a chip on every backend:
   `eliminate()`, `eliminate_spectators()`, `active_patch()` and
   `Chip.partition()`. `analyze_dispersive_readout()` does the same, and
   `chip.settings` names the backend and does not load it. A chip with no
-  backend no longer loads QuTiP for these calls, and their numbers are the
-  same as before. The reduction map of a result
-  still returns operators and states of the chip's backend, and loads that
-  backend when it builds the first one. A coupling or a device whose
-  operators come from Python code receives the kernel in a reduction, as in
-  the statics. ([#258](https://github.com/quchip/quchip/pull/258))
+  backend no longer loads QuTiP for these calls. Their numbers are the same
+  as before, apart from a matrix element below `1e-14` GHz, which a
+  reduction of a chip on QuTiP now keeps as the statics do: the exact
+  elimination of the second resonator of the detuned pair above lifts the
+  retained `|1>` to a state with 14.64% of its probability on the removed
+  resonator, where it gave zero. The reduction map of a result still returns
+  operators and states of the backend that the reduction selected, also
+  after `set_default_backend()` selects another one, and loads that backend
+  when it builds the first one. A coupling or a device whose operators come
+  from Python code receives the kernel in a reduction, as in the statics. ([#258](https://github.com/quchip/quchip/pull/258))
 - On an install without a solver library, `chip.backend` returns the array
   kernel, an `ArrayAlgebra`, and the operator and state helpers of a device
   and of the chip return its `ArrayOperator` objects. With QuTiP installed
@@ -93,15 +106,19 @@ This file records notable user-visible changes to quchip.
   `Coupling`, a custom `interaction_hamiltonian()` or the operator code of a
   custom device, receives `ArrayAlgebra` and its `ArrayOperator` objects
   during the statics and during the chip's own `resolve()`, `hamiltonian()`
-  and `describe()`, where it received the operators of the chip's backend. A
-  callback written with `algebra.tensor`, `algebra.dag`, `+`, a scalar factor
-  and `@` works unchanged. `a * b` of two operators raises `TypeError` there,
+  and `describe()`, where it received the operators of the chip's backend.
+  During a solve it receives the solver backend, as before. A callback
+  written with `algebra.tensor`, `algebra.dag`, `+`, a scalar factor
+  and `@` works unchanged. `a * b` of two operators raises `TypeError` on the kernel,
   because QuTiP reads it as the matrix product and dynamiqs as the
   elementwise product: write `a @ b`. ([#258](https://github.com/quchip/quchip/pull/258))
 - `Chip.describe()` of a chip with JAX-traced parameters shows the sector
   line on every backend, where a chip on QuTiP showed "not available". ([#258](https://github.com/quchip/quchip/pull/258))
-- A static quantity depends on no loss rate, apart from the rates of the ports
-  in a cascade or a feedback loop, which generate a Hamiltonian term. A chip
+- With the Hamiltonian as defined held fixed, a static quantity depends on no
+  loss rate, apart from the rates of the ports in a cascade or a feedback
+  loop, which generate a Hamiltonian term. A custom device that uses a loss
+  parameter in its own Hamiltonian is the other case, and the statics follow
+  that parameter. A chip
   under `Exact()` with `T1=UNBOUND` on a device now returns its dressed
   frequencies, where it raised a `TypeError`. ([#258](https://github.com/quchip/quchip/pull/258))
 

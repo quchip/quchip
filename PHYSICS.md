@@ -206,11 +206,16 @@ scheduled drive and crosstalk terms.
 this section build their operators on the array kernel
 (`quchip.algebra.ArrayAlgebra`), which needs no solver library. The resolved
 model stores numbers as NumPy arrays in the CSR layout and traced values as
-dense JAX arrays. A solve resolves the same terms again on its own backend, in
-the CSR layout for QuTiP and in the DIA layout for dynamiqs. The two models
-hold the same terms with the same frame, rates and phases. Their entries
-differ by rounding, and QuTiP removes an entry below its tidy-up tolerance of
-`1e-14`, which the kernel keeps. `EngineResult.dress()` of either model
+dense JAX arrays. `.matrix()` of a Hamiltonian expression builds on the kernel
+too when the call names no backend and no scope is open. A solve resolves the
+same terms again on its own backend, in the CSR layout for QuTiP and in the
+DIA layout for dynamiqs. Every solve builds its model, its states and its
+observables in the scope of its solver backend. One of these methods that a
+solve calls then builds on that backend, and a solve that runs inside
+`algebra_context(array_kernel())` still builds its model on its solver
+backend. The two models hold the same terms with the same frame, rates and
+phases. Their entries differ by rounding, and QuTiP removes an entry below its
+tidy-up tolerance of `1e-14`, which the kernel keeps. `EngineResult.dress()` of either model
 diagonalizes the Hamiltonian of that model, in its frame and at the given
 time, with the eigensolver of §9, and returns kets of the chip's backend.
 
@@ -2018,41 +2023,66 @@ the chip, so it needs no solver library. On the full-space route, a matrix of
 numbers goes to LAPACK's Hermitian solver through `scipy.linalg.eigh`, which
 reads the lower triangle, and each eigenvector is scaled to unit BLAS norm. A
 traced matrix goes to `jax.numpy.linalg.eigh`, which symmetrizes its input to
-`(H + H†)/2`. The two agree for a Hermitian matrix. `EffectiveTerms` accepts
-an asymmetry up to `1e-12`, so a number and a traced value, or this route and
-v0.5.0, can differ by that size: for a two-level mode at 5 GHz with opposite
-entries of 2 and `2 + 2e-12` GHz, the upper level of the symmetrized matrix
-is 6.25e-13 GHz above that of the lower triangle. The chip keeps one
-full-space eigensystem as numbers: the eigenvalues, the eigenvector matrix and
-the labels. The sector route below diagonalizes each excitation block, with
-`numpy.linalg.eigh` for numbers and `jax.numpy.linalg.eigh` for traced
-values.
+`(H + H†)/2`. For a Hermitian matrix the two agree to rounding in the
+energies and in the projector onto each eigenspace. The Hermiticity check of
+`EffectiveTerms` accepts `|h_ij - conj(h_ji)| <= 1e-12 + 1e-12 |h_ji|`, so
+its window grows with the entries, and a number and a traced value, or this
+route and v0.5.0, can differ by the accepted asymmetry. For a two-level mode
+at 5 GHz with opposite entries of 2 and `2 + 2e-12` GHz, the upper level of
+the symmetrized matrix is 6.25e-13 GHz above that of the lower triangle. With
+opposite entries of 200 and `200 + 1e-10` GHz, which the check also accepts,
+it is 4.994e-11 GHz above. The chip caches one full-space eigensystem: the
+eigenvalues, the eigenvector matrix and the labels. An eigensystem of numbers
+serves every later call. A traced eigensystem is kept with the identity of
+its trace and is reused only inside that trace. The JAX arrays that a
+dynamiqs call reads from the cached numbers are kept only when they hold no
+tracer. The sector route below builds only the excitation blocks that a
+calculation needs and diagonalizes each one, with `numpy.linalg.eigh` for
+numbers and `jax.numpy.linalg.eigh` for traced values.
 
 The backend of a call sets only the types of what the call returns.
 `Chip.freq()`, `Chip.energy()`, `Chip.dispersive_shift()` and the arrays of
 a `DressedResult` are NumPy numbers for QuTiP and JAX arrays for dynamiqs, and
 the kets are `Qobj` or dynamiqs kets. `Chip.kerr_matrix().values` is a JAX
 array on every chip. A chip with no backend returns what a chip on QuTiP
-returns, and loads QuTiP only when a call returns a ket or an operator. Each
-`DressedResult` keeps the kets of the backend that built it.
+returns, and loads QuTiP only when a call returns a ket or an operator. On an
+install without a solver library, a chip with no selected backend returns
+kets and operators of the kernel. Each `DressedResult` keeps the backend
+selection of the call that built it: the backend of that call, of the chip,
+or the default that `set_default_backend()` had selected then, and QuTiP when
+none was selected. Its kets are of that backend also when they are first read
+after the default changed. A reduction map (§10) keeps its selection in the
+same way.
 
-The kernel keeps every matrix element. QuTiP's sparse addition removes a
-stored entry below its `auto_tidyup_atol` of `1e-14` in absolute value, so up
-to v0.5.0 a chip on QuTiP dropped a static matrix element below `1e-14` GHz.
-Two identical two-level resonators at 0.001 GHz with `g = 1e-15` GHz under
-`Exact()` had both one-excitation energies at 0.001 GHz, each on one bare
-state. They are now at `0.001 ± 1e-15` GHz, each an equal mixture of the two
-bare states.
+The kernel applies no absolute tidy-up as QuTiP does. The band selection of
+the approximation and the cancellation thresholds of a port network still
+apply. QuTiP's sparse addition removes a stored entry below its
+`auto_tidyup_atol` of `1e-14` in absolute value, so up to v0.5.0 a chip on
+QuTiP dropped a static matrix element below `1e-14` GHz. Two identical
+two-level resonators at 0.001 GHz with `g = 1e-15` GHz under `Exact()` had
+both one-excitation energies at 0.001 GHz, each on one bare state. They are
+now at `0.001 ± 1e-15` GHz, each an equal mixture of the two bare states.
+Such an element matters whenever the detuning of the two levels is of its
+own size, not only at an exact degeneracy: with the second resonator at
+`0.001 + 2e-15` GHz, the two states mix by
+`(1 - |D|/sqrt(D² + 4g²))/2 = 14.64%` in probability, where `D` is the
+detuning. The reductions of §10 build on the kernel too, so the difference
+reaches them. The exact elimination of the second resonator of that detuned
+pair lifts the retained `|1>` to a state with 14.64% of its probability on
+the removed resonator, where the reduction of a QuTiP chip gave zero up to
+v0.5.0.
 
 The static Hamiltonian holds the terms of the devices and the couplings, the
 coherent part of retained `EffectiveTerms`, and the Hamiltonian that a
 connection between ports generates (§3.3.2): a cascade of two ports or a
 feedback loop of one port. The static model holds no collapse term. The build
 forms the couplings `L_p` of the connected ports only to compute the
-generated Hamiltonian. A static quantity depends on the rates of the ports in
-those connections and on no other loss rate. `T1`, `T2`, the loss of a
-coupling and the rate of an unconnected port generate no Hamiltonian term, so
-they can stay unbound.
+generated Hamiltonian. With the Hamiltonian as defined held fixed, only the
+ports of those connections add a coherent term that depends on a rate. `T1`,
+`T2`, the loss of a coupling and the rate of an unconnected port generate no
+Hamiltonian term, so they can stay unbound. A custom device can use a loss
+parameter in its own Hamiltonian. A static quantity then depends on it, and
+the key of the statics cache holds it.
 
 `Chip.dress()` is always intrinsic static lab-frame analysis and is not part of
 the runtime frame transform. A resolved `EngineResult` also provides `dress()`,
@@ -2092,11 +2122,12 @@ eigenvectors decides which label each one receives, so the choice can differ
 between LAPACK builds. In the run that this section quotes,
 `energy({a: 1, b: 2})` is 14.730020534 GHz, and the other tied level is at
 14.770020492 GHz. quchip guarantees only that the backends agree: one
-eigensolver serves every backend, so a chip on QuTiP and a chip on dynamiqs
-return the same level. A labeled energy agrees between backends, between the
-full-space and the sector route, and between numbers and traced values only
-when the assignment is stable. A phase-sensitive matrix element also needs a
-stable phase anchor.
+eigensolver diagonalizes one matrix for every backend, so a chip on QuTiP and
+a chip on dynamiqs return the same level, also at a tie. Two eigensolvers,
+such as the full-space and the sector route, or numbers and traced values,
+agree on a labeled energy only when the assignment is stable. For a
+phase-sensitive matrix element they also need a stable vector, which a
+degenerate eigenspace does not give, and a stable phase anchor.
 
 `Chip.freq()` evaluates dressed `0 -> 1` frequencies through a traceable
 labeled eigensystem, and `DressedResult` does not store them. Frequencies,
@@ -2127,8 +2158,9 @@ The sector assignment keeps each label in its own sector. It agrees with the
 full-space assignment when the assigned overlaps are nonzero, the eigenvalue
 gaps are resolved and the assignment has no tie. At a tie the two routes can
 give one label to different eigenstates: for the identical transmons above
-under `RWA()`, `Chip.energy({a: 0, b: 2})` is 9.748410111 GHz, and
-`Chip.dress()` assigns that label to the level at 9.750000000 GHz. At an
+under `RWA()`, in the run that this section quotes,
+`Chip.energy({a: 0, b: 2})` is 9.748410111 GHz, and `Chip.dress()` assigns
+that label to the level at 9.750000000 GHz. At an
 exact degeneracy between sectors, the sector state is an eigenstate of both
 `H` and `N`. Memory checks precede local
 projection, sector enumeration and the full-space fallback. Traced blocks use
@@ -2146,8 +2178,10 @@ the `initial_state` of a solve, as a target of `overlap()` and
 `amplitude_array()` (§4.2), and in `Chip.superposition()` and
 `Chip.compact_state()`. `Chip.bare_state()` gives the bare product state, and
 its `(amplitude, label)` pairs give bare superpositions. Operators stay local:
-`population(q, k)` is the projector on level `k` of device `q`, so on a
-dressed state it reads less than the overlap with the state's label.
+`population(q, k)` is the projector on level `k` of device `q` and sums over
+the states of the other devices. On a dressed state it therefore reads less
+than one, and at least the probability of the bare product state of the
+state's label.
 
 A label `initial_state`, or an omitted one, uses the eigenstate of the undriven
 static lab-frame Hamiltonian that the solve's approximation keeps, with the
@@ -3435,7 +3469,8 @@ accuracy. Other engine paths avoid implicit conversion to host arrays.
 
 `Chip.resolve()`, `Chip.hamiltonian()` and their sequence forms accept traced
 values for a chip on every backend, because the array kernel builds them
-(§2.3). A solve with traced values needs a backend on JAX.
+(§2.3). `.matrix()` of their expressions does too when the call names no
+backend. A solve with traced values needs a backend on JAX.
 
 ## 14. Audit pointers
 
