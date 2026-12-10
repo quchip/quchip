@@ -1170,7 +1170,7 @@ def test_dense_network_operators_stop_at_the_memory_guard() -> None:
     dimension = 2**20
     entry = sparse.csr_array(([1.0 + 0j], ([0], [1])), shape=(dimension, dimension))
     operator = CanonicalOperator.from_csr(entry.data, entry.indices, entry.indptr, shape=(dimension, dimension),
-                                          dims=(dimension,), basis="fock", subsystem_labels=("big",))
+                                          dims=(dimension,), subsystem_labels=("big",))
     big = Resonator(freq=5.0, levels=2, label="big")
     network = PortNetwork(label="feedline")
     ports = [network.port(label, target=big, rate=0.01) for label in ("a", "b")]

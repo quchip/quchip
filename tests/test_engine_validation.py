@@ -243,7 +243,6 @@ class TestRelativeBandPruning:
             np.array([1], dtype=int),
             shape=(dim, dim),
             dims=(dim,),
-            basis="fock",
             subsystem_labels=("q0",),
         )
         bands = decompose_canonical_bands(canonical, dim)
@@ -258,7 +257,7 @@ class TestSolverHintsMaxStep:
         from quchip.algebra.canonical import CanonicalOperator
         from quchip.declarative.signals import Constant, ScalarModulation, Window
 
-        op = CanonicalOperator.from_dense(np.eye(2, dtype=complex), dims=(2,), basis="fock", subsystem_labels=("q0",))
+        op = CanonicalOperator.from_dense(np.eye(2, dtype=complex), dims=(2,), subsystem_labels=("q0",))
         window = Window(child=Constant(1.0 + 0j), start=start, stop=stop)
         return DynamicTerm(operator=op, time_dependence=ScalarModulation(signal=window), origin="drive")
 

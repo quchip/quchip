@@ -149,7 +149,7 @@ class OperatorAlgebra(ABC):
         """
         n = data.shape[0]
         return self.from_canonical_operator(
-            CanonicalOperator.from_dense(data, dims=(n,), basis="fock", subsystem_labels=("0",))
+            CanonicalOperator.from_dense(data, dims=(n,), subsystem_labels=("0",))
         )
 
     def eager_operators(self) -> Any:
@@ -229,7 +229,7 @@ class OperatorAlgebra(ABC):
         dim_tuple = normalize_dims_from_list(dims, arr.shape[0])
         labels = tuple(str(i) for i in range(len(dim_tuple)))
         return self.from_canonical_operator(
-            CanonicalOperator.from_dense(arr, dims=dim_tuple, basis="fock", subsystem_labels=labels)
+            CanonicalOperator.from_dense(arr, dims=dim_tuple, subsystem_labels=labels)
         )
 
     def diag(self, values: Any, dims: list[list[int]] | None = None) -> Operator:
@@ -256,7 +256,6 @@ class OperatorAlgebra(ABC):
                 np.array([0], dtype=int),
                 shape=(arr.shape[0], arr.shape[0]),
                 dims=dim_tuple,
-                basis="fock",
                 subsystem_labels=labels,
             )
         )

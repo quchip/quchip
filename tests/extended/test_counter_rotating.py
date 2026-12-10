@@ -51,7 +51,7 @@ def _rwa_coupling(d_a: int, d_b: int) -> np.ndarray:
 
 def _two_body_canonical(matrix: np.ndarray, d_a: int, d_b: int) -> CanonicalOperator:
     """Wrap a dense product-basis matrix as a two-mode CanonicalOperator."""
-    return CanonicalOperator.from_dense(matrix, dims=(d_a, d_b), basis="fock", subsystem_labels=("a", "b"))
+    return CanonicalOperator.from_dense(matrix, dims=(d_a, d_b), subsystem_labels=("a", "b"))
 
 
 def _decompose(matrix: np.ndarray, d_a: int, d_b: int) -> dict[tuple[int, int], np.ndarray]:
@@ -137,7 +137,7 @@ class TestDecomposition:
 
         @jax.jit
         def reconstruct(op):
-            canonical = CanonicalOperator.from_dense(op, dims=(2, 3), basis="fock", subsystem_labels=("a", "b"))
+            canonical = CanonicalOperator.from_dense(op, dims=(2, 3), subsystem_labels=("a", "b"))
             bands = decompose_two_body_canonical_bands(canonical, [2, 3])
             return sum(canonical_to_dense_array(c) for c in bands.values())
 
@@ -373,7 +373,6 @@ class TestConcreteZeroBandDrop:
             np.asarray(offsets, dtype=int),
             shape=(d * d, d * d),
             dims=(d, d),
-            basis="fock",
             subsystem_labels=("a", "b"),
         )
         bands = decompose_two_body_canonical_bands(canonical, [d, d])
@@ -428,7 +427,6 @@ class TestConcreteZeroBandDrop:
                 np.asarray([1], dtype=int),
                 shape=(3, 3),
                 dims=(3,),
-                basis="fock",
                 subsystem_labels=("q",),
             )
             bands = decompose_canonical_bands(canonical, 3)
@@ -452,7 +450,6 @@ class TestConcreteZeroBandDrop:
                 np.asarray([3], dtype=int),
                 shape=(4, 4),
                 dims=(2, 2),
-                basis="fock",
                 subsystem_labels=("a", "b"),
             )
             bands = decompose_two_body_canonical_bands(canonical, [2, 2])
@@ -483,7 +480,6 @@ class TestPruneZeroDiagonals:
             np.asarray(offsets, dtype=int),
             shape=(3, 3),
             dims=(3,),
-            basis="fock",
             subsystem_labels=("q",),
         )
         return prune_zero_diagonals(canonical)
@@ -519,7 +515,6 @@ class TestPruneZeroDiagonals:
                 np.asarray([0, 1], dtype=int),
                 shape=(3, 3),
                 dims=(3,),
-                basis="fock",
                 subsystem_labels=("q",),
             )
             pruned = prune_zero_diagonals(canonical)
