@@ -21,25 +21,6 @@ class CanonicalOperator:
     nonzero value array paired with ``indices``/``indptr``. For ``dia``, it is
     a 2D ``(n_diags, n_cols)`` array paired with ``offsets``. ``dims`` must
     multiply to ``shape[0]`` and ``subsystem_labels`` names each subsystem.
-
-    Attributes
-    ----------
-    layout : {"dense", "csr", "dia"}
-        Storage layout of ``values``.
-    values : array_like
-        Matrix or sparse-layout values.
-    shape : tuple of int
-        Square operator shape.
-    dims : tuple of int
-        Subsystem dimensions.
-    basis : str
-        Basis convention for ``values``.
-    subsystem_labels : tuple of str
-        Labels matching ``dims``.
-    indices, indptr, offsets : array_like or None
-        Sparse CSR/DIA metadata.
-    tag : str or None
-        Optional diagnostic label.
     """
 
     layout: CanonicalLayout
@@ -122,21 +103,7 @@ class CanonicalOperator:
         subsystem_labels: tuple[str, ...],
         tag: str | None = None,
     ) -> "CanonicalOperator":
-        """Build a dense canonical operator.
-
-        Parameters
-        ----------
-        values : array_like
-            Square dense matrix.
-        dims : tuple of int
-            Subsystem dimensions.
-        basis : str
-            Basis convention for ``values``.
-        subsystem_labels : tuple of str
-            Labels matching ``dims``.
-        tag : str or None, optional
-            Diagnostic label.
-        """
+        """Build a dense canonical operator."""
         shape = tuple(values.shape)
         return cls(
             layout="dense",
@@ -161,23 +128,7 @@ class CanonicalOperator:
         subsystem_labels: tuple[str, ...],
         tag: str | None = None,
     ) -> "CanonicalOperator":
-        """Build a CSR canonical operator.
-
-        Parameters
-        ----------
-        values, indices, indptr : array_like
-            CSR arrays.
-        shape : tuple of int
-            Square matrix shape.
-        dims : tuple of int
-            Subsystem dimensions.
-        basis : str
-            Basis convention for ``values``.
-        subsystem_labels : tuple of str
-            Labels matching ``dims``.
-        tag : str or None, optional
-            Diagnostic label.
-        """
+        """Build a CSR canonical operator."""
         return cls(
             layout="csr",
             values=values,
@@ -202,23 +153,7 @@ class CanonicalOperator:
         subsystem_labels: tuple[str, ...],
         tag: str | None = None,
     ) -> "CanonicalOperator":
-        """Build a DIA canonical operator.
-
-        Parameters
-        ----------
-        values, offsets : array_like
-            Stored diagonals and integer offsets.
-        shape : tuple of int
-            Square matrix shape.
-        dims : tuple of int
-            Subsystem dimensions.
-        basis : str
-            Basis convention for ``values``.
-        subsystem_labels : tuple of str
-            Labels matching ``dims``.
-        tag : str or None, optional
-            Diagnostic label.
-        """
+        """Build a DIA canonical operator."""
         return cls(
             layout="dia",
             values=values,
@@ -238,19 +173,7 @@ class CanonicalOperator:
         subsystem_labels: tuple[str, ...] | None = None,
         tag: str | None = None,
     ) -> "CanonicalOperator":
-        """Return a metadata-adjusted copy with unchanged values.
-
-        Parameters
-        ----------
-        dims : tuple of int or None, optional
-            Replacement subsystem dimensions.
-        basis : str or None, optional
-            Replacement basis convention.
-        subsystem_labels : tuple of str or None, optional
-            Replacement subsystem labels.
-        tag : str or None, optional
-            Replacement diagnostic label.
-        """
+        """Return a metadata-adjusted copy with unchanged values."""
         return replace(
             self,
             dims=self.dims if dims is None else dims,
@@ -260,15 +183,7 @@ class CanonicalOperator:
         )
 
     def scaled(self, factor: Any, *, tag: str | None = None) -> "CanonicalOperator":
-        """Return a scalar multiple without changing the operator layout.
-
-        Parameters
-        ----------
-        factor : scalar
-            Multiplier applied to ``values``.
-        tag : str or None, optional
-            Replacement diagnostic label.
-        """
+        """Return a scalar multiple without changing the operator layout."""
         return replace(
             self,
             values=self.values * factor,

@@ -183,13 +183,6 @@ def resolution_on(resolution: _SystemResolution, algebra: OperatorAlgebra) -> _S
     The basis records, the retained space, the compiled network and the
     excitation records hold arrays and no native operator, so both
     resolutions share them.
-
-    Parameters
-    ----------
-    resolution : object
-        Result of :func:`resolve_system` on any algebra.
-    algebra : OperatorAlgebra
-        Algebra of the calculation that reads the local Hamiltonians.
     """
     hamiltonians = tuple(algebra.coerce_operator(local) for local in resolution.hamiltonians)
     if all(new is old for new, old in zip(hamiltonians, resolution.hamiltonians, strict=True)):
@@ -223,20 +216,10 @@ def retained_operator_on_support(chip: "Chip", operator: Any, support: tuple[int
                        bases: Mapping[str, BasisRecord] | None = None) -> tuple[Any, tuple[int, ...]]:
     """Apply a retained model's captured coordinates to a surviving physical operator.
 
-    Parameters
-    ----------
-    chip : Chip
-        Chip that holds the devices and the retained models.
-    operator : expression or backend operator
-        Local operator as its component defines it.
-    support : tuple[int, ...]
-        Device indices in the operator's tensor order.
-    backend : OperatorAlgebra
-        Backend that builds the operator.
-    owner_key : str or None, default=None
-        Key of the operator in the captured maps, such as ``"port:<label>"``.
-    bases : mapping or None, default=None
-        Resolved basis record of each device, or ``None`` to resolve them.
+    *operator* is the local operator as its component defines it, and *support*
+    holds its device indices in the operator's tensor order. *owner_key* is the key
+    of the operator in the captured maps, such as ``"port:<label>"``. Without
+    *bases*, the basis record of each device is resolved here.
     """
     labels = tuple(chip.devices[i].label for i in support)
     projected = retained_operator(chip, operator, labels, backend, owner_key, bases=bases)
@@ -2436,24 +2419,7 @@ def build_engine_result(
     Equivalent to :func:`compile_hamiltonian_template` followed by
     :func:`instantiate_engine_result` with the same ``drive_ops``. Prefer the
     two-step form when you solve many variants that share the same chip
-    topology.
-
-    Parameters
-    ----------
-    chip : Chip
-        The chip whose device, coupling, and drive Hamiltonians are
-        assembled (2π applied at this boundary).
-    drive_ops : list of ControlOp
-        Scheduled classical-drive or coherent-field operations to embed as dynamic terms.
-    resolved_frame : ResolvedFrame
-        Resolved frame carrying the per-device frame frequencies,
-        demodulation frequencies, and frame mode.
-
-    Returns
-    -------
-    EngineResult
-        Static terms, dynamic terms, and dropped-term records for the
-        single variant.
+    topology. The chip's Hamiltonians are scaled by 2π at this boundary.
     """
     template = compile_hamiltonian_template(
         chip,

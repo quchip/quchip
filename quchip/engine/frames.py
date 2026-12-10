@@ -90,18 +90,7 @@ class FrameTone:
 
     ``coefficients`` pairs each device label with its energy-index weight
     ``k_d = column - row``. Lowering has positive weight, opposite to the level
-    change. ``weight`` is ``|h_band|² ∫|envelope|² dt`` when available.
-
-    Attributes
-    ----------
-    coefficients : tuple of (str, int)
-        Device labels and energy-index weights ``column - row``.
-    freq : scalar
-        Constraint frequency in GHz.
-    weight : float or None
-        Integrated constraint weight, when available.
-    source : str
-        Description of the originating term or tone.
+    change. ``freq`` is in GHz. ``weight`` is ``|h_band|² ∫|envelope|² dt`` when available.
     """
 
     coefficients: tuple[tuple[str, int], ...]
@@ -114,21 +103,10 @@ class FrameTone:
 class FrameResidual:
     """Describe a rejected constraint that remains time dependent.
 
-    ``frequency`` is its residual oscillation frequency, ``Σ_d k_d ω_d`` for
+    ``frequency`` is its residual oscillation frequency in GHz, ``Σ_d k_d ω_d`` for
     a static coupling or ``Σ_d k_d ω_d - freq`` for a tone. ``source`` and
     ``devices`` identify its origin, and ``weight`` records its
     integrated strength when available.
-
-    Attributes
-    ----------
-    source : str
-        Description of the rejected constraint.
-    devices : tuple of str
-        Devices participating in the constraint.
-    frequency : scalar
-        Residual frequency in GHz.
-    weight : float or None
-        Integrated constraint weight, when available.
     """
 
     source: str
@@ -148,18 +126,7 @@ class FramePlan:
     accepted tone constraints that fixed driven clusters, including each tone's
     source, charge coefficients, frequency, and weight.
 
-    Attributes
-    ----------
-    frequencies : mapping
-        Frame frequency in GHz for each device label.
-    clusters : tuple of tuple of str
-        Device groups linked by accepted constraints.
-    pins : tuple of (str, scalar)
-        Reference frequencies in GHz used for free variables.
-    residuals : tuple of FrameResidual
-        Rejected constraints that remain time dependent.
-    tones : tuple of FrameTone
-        Accepted driven constraints.
+    ``frequencies`` and ``pins`` are in GHz.
     """
 
     frequencies: Mapping[str, Any]
@@ -171,10 +138,7 @@ class FramePlan:
     def concrete_key(self) -> tuple[Any, ...]:
         """Return a hashable key for concrete frame content.
 
-        Raises
-        ------
-        ValueError
-            If a frame, pin, residual, or tone frequency is traced.
+        Raises ``ValueError`` when a frame, pin, residual or tone frequency is traced.
         """
 
         def scalar(value: Any) -> float:
@@ -431,38 +395,15 @@ def plan_frame(
     Coupling bands whose integer weights sum to a nonzero value cannot override these choices.
     Rejected constraints become residual oscillations.
 
-    Parameters
-    ----------
-    chip : Chip
-        The chip whose devices receive frame frequencies.
-    tones : sequence of FrameTone
-        Charge-vector constraints requested by scheduled or stationary tones.
-    approximation : Approximation
-        Decides which coupling bands are retained.
-    strict : bool
-        Apply stationary ordering when true: the planner must satisfy, in
-        order, cascade constraints, exchange coupling bands with nonzero charge
-        vectors summing to zero, and tones. Raise :class:`FrameConflict` when a
-        tone conflicts. Only non-exchange coupling bands can remain as
-        residuals.
-    solve_duration : float, optional
-        Integration-window duration used for the static-coupling weight
-        ``|h_band|² solve_duration``. If omitted or traced, static-coupling
-        weights remain unknown.
-    reference_frequencies : mapping, optional
-        Per-device reference frequencies for pins, defaulting to the devices'.
-    local_resolution : optional
-        Resolved local bases from assembly, reused when already calculated.
-
-    Returns
-    -------
-    FramePlan
-        Frequencies, clusters, pins, and residuals.
-
-    Raises
-    ------
-    FrameConflict
-        In strict mode, when a tone cannot be made static.
+    With ``strict``, the planner applies stationary ordering: it must satisfy, in
+    order, cascade constraints, exchange coupling bands with nonzero charge
+    vectors summing to zero, and tones. It raises :class:`FrameConflict` when a
+    tone conflicts, and only non-exchange coupling bands can remain as
+    residuals. ``solve_duration`` sets the static-coupling weight
+    ``|h_band|² solve_duration``. If it is omitted or traced, static-coupling
+    weights remain unknown. ``reference_frequencies`` gives the pins of each
+    device and defaults to the devices' references. ``local_resolution`` reuses
+    the local bases that assembly resolved.
     """
     from quchip.engine.assembly import resolve_system, coupling_band_records
 
@@ -1014,16 +955,11 @@ class FrameMap:
     each device applies its energy-to-solver map. A Hamiltonian also gains
     ``−2π Σᵢ fᵢ nᵢ``, which assembly adds.
 
-    Attributes
-    ----------
-    frequencies : tuple
-        Frame frequency of each device, in GHz.
-    energies : array_like, shape (N,)
-        Frame energy ``Σᵢ fᵢ nᵢ`` of each coordinate, in GHz.
-    dims : tuple of int
-        Tensor factors of the coordinates.
-    transforms : tuple
-        Energy-to-solver map of each factor, or None where the factor uses energy coordinates.
+    ``frequencies`` holds the frame frequency of each device and ``energies`` the
+    frame energy ``Σᵢ fᵢ nᵢ`` of each coordinate, with shape ``(N,)``, both in GHz.
+    ``dims`` holds the tensor factors of the coordinates, and ``transforms`` the
+    energy-to-solver map of each factor, or None where the factor uses energy
+    coordinates.
     """
 
     frequencies: tuple[Any, ...]
@@ -1036,18 +972,8 @@ class FrameMap:
                space: Any = None) -> "FrameMap":
         """Return the map of product solver coordinates, or of the energy rows of an excitation space.
 
-        Parameters
-        ----------
-        frame : ResolvedFrame
-            Integration frame of the solve.
-        labels : sequence of str
-            Device labels in tensor order.
-        bases : mapping
-            Resolved basis record of each device.
-        xp : module
-            Array module of the states.
-        space : PulseSpace or None, optional
-            Excitation space whose rows are energy levels. None selects product solver coordinates.
+        ``labels`` are in tensor order. ``space`` is an excitation space whose rows
+        are energy levels, and None selects product solver coordinates.
         """
         frequencies = tuple(frame.frequencies.get(label, 0.0) for label in labels)
         xp = jax.numpy if contains_tracer(frequencies) else xp
@@ -1066,22 +992,13 @@ class FrameMap:
         return cls(frequencies, energies, tuple(bases[label].resolved_dim for label in labels), tuple(transforms))
 
     def label_energy(self, levels: Sequence[int]) -> Any:
-        """Return the frame energy ``Σᵢ fᵢ kᵢ`` of a product label k, in GHz.
-
-        Parameters
-        ----------
-        levels : sequence of int
-            Energy level of each device.
-        """
+        """Return the frame energy ``Σᵢ fᵢ kᵢ`` of a product label k, in GHz."""
         return sum(frequency * level for frequency, level in zip(self.frequencies, levels))
 
     def phases(self, t: Any) -> Any:
         """Return the diagonal ``exp(i 2π t E)`` of ``U(t)†``, with shape ``(N,)`` or ``(T, N)``.
 
-        Parameters
-        ----------
-        t : scalar or array_like, shape (T,)
-            Absolute time or times in ns.
+        ``t`` is the absolute time in ns, a scalar or an array of shape ``(T,)``.
         """
         xp = array_namespace(self.energies) if not contains_tracer(t) else jax.numpy
         return xp.exp(1j * TWO_PI * xp.asarray(t)[..., None] * self.energies)
@@ -1090,15 +1007,9 @@ class FrameMap:
         """Map kets on the last axis from the lab frame into the integration frame, or back.
 
         A ket of shape ``(N,)`` and a time array of shape ``(T,)`` give one ket per time.
-
-        Parameters
-        ----------
-        values : array_like, shape (..., N)
-            Kets in the coordinates of this map.
-        t : scalar or array_like
-            Absolute time or times in ns.
-        to_lab : bool, default=False
-            Map from the integration frame into the lab frame.
+        ``values`` has shape ``(..., N)`` in the coordinates of this map, and ``t`` is
+        the absolute time in ns. ``to_lab`` maps from the integration frame into the
+        lab frame.
         """
         if maybe_concrete_scalar(t) == 0.0:
             return values
@@ -1110,14 +1021,9 @@ class FrameMap:
     def operators(self, values: Any, t: Any, *, to_lab: bool = False) -> Any:
         """Map density matrices or observables on the last two axes: ``U† X U``, or ``U X U†`` back.
 
-        Parameters
-        ----------
-        values : array_like, shape (..., N, N)
-            Operators in the coordinates of this map.
-        t : scalar or array_like
-            Absolute time or times in ns.
-        to_lab : bool, default=False
-            Map from the integration frame into the lab frame.
+        ``values`` has shape ``(..., N, N)`` in the coordinates of this map, and ``t``
+        is the absolute time in ns. ``to_lab`` maps from the integration frame into
+        the lab frame.
         """
         if maybe_concrete_scalar(t) == 0.0:
             return values

@@ -166,18 +166,11 @@ def response_drift(problem: LinearResponseProblem) -> Any:
 class ResponsePoles:
     """Eigensystem of a weak-probe drift, with the poles in increasing frequency.
 
-    Attributes
-    ----------
-    values : array_like
-        Eigenvalues ``λ_p`` of the drift in rad/ns. They stay differentiable on
-        a fixed structure away from degenerate poles.
-    vectors : array_like
-        Right eigenvectors as columns, with the derivative stopped, for
-        discrete choices and checks.
-    inverse : array_like
-        Inverse of ``vectors``. Its rows are the left eigenvectors.
-    drift : array_like
-        The drift ``A`` in rad/ns.
+    ``values`` holds the eigenvalues ``λ_p`` of the drift ``drift`` (``A``), both in
+    rad/ns. They stay differentiable on a fixed structure away from degenerate
+    poles. ``vectors`` holds the right eigenvectors as columns, with the derivative
+    stopped, for discrete choices and checks. The rows of ``inverse``, the inverse
+    of ``vectors``, are the left eigenvectors.
     """
 
     values: Any
