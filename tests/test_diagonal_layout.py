@@ -192,8 +192,8 @@ REFERENCE_CHIPS = {
 
 
 @pytest.mark.parametrize("name", [
-    pytest.param("two_transmons", marks=pytest.mark.e2e),
-    pytest.param("ported_resonator", marks=pytest.mark.validation),
+    pytest.param("two_transmons", marks=pytest.mark.validation),
+    pytest.param("ported_resonator", marks=pytest.mark.e2e),
     pytest.param("transmon_resonator", marks=pytest.mark.validation),
     pytest.param("charge_transmon", marks=pytest.mark.validation),
     pytest.param("bus_pair", marks=pytest.mark.validation),
