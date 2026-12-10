@@ -1064,6 +1064,32 @@ def test_automatic_cutoff_recalibrates_until_the_gate_converges():
     assert calibration.cutoff_difference is None or calibration.cutoff_difference <= gateset.cutoff_tolerance
 
 
+@pytest.mark.unit
+def test_cutoff_trials_reuse_the_block_at_the_larger_cutoff(monkeypatch):
+    """m cutoff comparisons propagate a block m + 1 times for each background, and keep the accepted cutoff."""
+    from quchip import Square
+
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.01, levels=4, label="q")
+    spectator = DuffingTransmon(freq=5.2, anharmonicity=-0.3, levels=2, label="s")
+    chip = Chip([qubit, spectator, Resonator(freq=7.0, levels=9, label="r")])
+    chip.wire(ChargeDrive(qubit, label="xy"))
+    element = complex(chip.drive_matrix_elements("q")["xy"])
+    seq = QuantumSequence(chip)
+    pulse = seq.schedule("xy", envelope=Square(duration=2.0, amplitude=1.0), freq=chip.freq("q"),
+                         phase=-float(np.angle(element)))
+    gateset = PulseGateSet(chip, ["q", "s"], spectators="none")
+    gateset.add(NativeGate("SX", ("q",), seq, knobs={"amplitude": Knob(pulse, "amplitude", scale=0.1)}, ideal="SX",
+                           free_z=("q",)))
+    cutoffs = []
+    block = PulseGateSet._block
+    monkeypatch.setattr(PulseGateSet, "_block", lambda self, *args, chip=None, **kwargs: cutoffs.append(
+        chip.space.max_total) or block(self, *args, chip=chip, **kwargs))
+    start = gateset.cutoff
+    with pytest.warns(UserWarning, match=r"ExcitationCutoff\(max_total=4\)"):
+        gateset._check_cutoff([("SX", ("q",))])
+    comparisons = gateset.cutoff - start + 1
+    assert comparisons == 2 and sorted(cutoffs) == [3, 3, 4, 4, 5, 5]
+
 @pytest.mark.parametrize("spectators", ["all", "none"])
 def test_cutoff_checks_include_excited_spectators(spectators):
     """The cutoff rises until the gate with the other qubit excited matches the full space, in or out of the block."""
