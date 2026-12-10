@@ -160,7 +160,8 @@ This file records notable user-visible changes to quchip.
   still load from `quchip.engine` with a `DeprecationWarning`, and quchip 0.7.0
   removes these old paths. The other old module paths are gone, apart from
   `quchip.engine.truncation`, which keeps the truncation plan of a saved result
-  loadable until 0.7.0. (#PR)
+  loadable until 0.7.0. A sequence or a result that quchip 0.5 saved with
+  `pickle` loads with a `DeprecationWarning`. (#PR)
 
 #### New features
 

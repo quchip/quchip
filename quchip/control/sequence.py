@@ -69,6 +69,7 @@ from quchip.control.ops import CoherentOp, ControlOp, DriveOp
 from quchip.engine.assembly import build_engine_result
 from quchip.engine.frames import resolve_for_operations
 from quchip.dynamics.sampling import AutomaticTimeGrid, interval_bounds
+from quchip.utils.deprecation import warn_renamed
 from quchip.utils.jax_utils import (
     array_namespace,
     is_jax_array as _is_traced,
@@ -155,6 +156,18 @@ class FrameShiftEntry:
     """
     device_label: str
     angle: Any
+
+
+# A sequence saved with quchip 0.5 names these classes with a leading underscore.
+_NAMES_OF_0_5 = {"_PulseEntry": "PulseEntry", "_FrameShiftEntry": "FrameShiftEntry"}
+
+
+def __getattr__(name: str) -> Any:
+    """Return a class by its name of quchip 0.5, with a ``DeprecationWarning``, so that a saved sequence loads."""
+    if name not in _NAMES_OF_0_5:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    warn_renamed(f"{__name__}.{name}", f"{__name__}.{_NAMES_OF_0_5[name]}", removal="0.7.0")
+    return globals()[_NAMES_OF_0_5[name]]
 
 
 def _require_positive_duration(duration: Any) -> None:
