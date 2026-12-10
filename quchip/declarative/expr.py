@@ -394,11 +394,12 @@ class PhysicsExpr:
             number, is a number also inside a JAX transformation. It has the
             array type of the default that
             :func:`~quchip.backend.set_default_backend` selected, a JAX array
-            for a backend on JAX and a NumPy array otherwise. An expression
-            that is built inside a transformation, a scope and a ``backend``
-            argument give what their algebra computes, which JAX traces
-            inside a transformation. A device that diagonalizes its own
-            basis, built inside ``jax.jit``, gives such a traced matrix.
+            for a backend on JAX and a NumPy array otherwise. In every other
+            case (an expression that is built inside the transformation, an
+            open scope, a ``backend`` argument) the matrix can hold numbers
+            or traced values, because JAX traces what it computes inside a
+            transformation. A device with ``basis="eigen"`` that is built
+            inside ``jax.jit`` gives a traced matrix, for example.
         """
         if backend is None:
             from quchip.algebra import scoped_algebra

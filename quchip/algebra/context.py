@@ -80,9 +80,10 @@ def solver_scope(target: Any, backend: Any = None) -> Iterator[None]:
 
     A solve builds its model, its states and its observables in this scope.
     The solver is the backend that the call names. Without it, the solver is
-    that of an enclosing solver scope, then the backend of the chip, then the
-    default. An enclosing scope of the array kernel yields to the solver, and
-    the statics inside a solve still build on the kernel. This order holds
+    that of the scope that is open around the call, when that scope selects a
+    solver, then the backend of the chip, then the default. An open scope of
+    the array kernel yields to the solver, and the statics inside a solve
+    still build on the kernel. This order holds
     when a solve is built from a chip. A prepared problem keeps the backend
     that built it, and its solve opens the scope of that backend inside every
     other scope.

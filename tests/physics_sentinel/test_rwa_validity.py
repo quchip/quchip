@@ -16,7 +16,7 @@ F_A, F_B = 5.0, 5.1  # GHz
 
 def _coupling_shift(g: float) -> float:
     """Exact 0→1 splitting change when the counter-rotating coupling is kept."""
-    # Counter-rotating g(ab + a-dag b-dag) shifts 0->1 by +g^2/(f_a+f_b) at second order
+    # The capacitive term -g(ab + a-dag b-dag) shifts 0->1 by +g^2/(f_a+f_b) at second order
     # (Bloch & Siegert 1940; Zueco et al., PRA 80, 033846 (2009)).
     splitting = {}
     for approximation in (RWA(), Exact()):
