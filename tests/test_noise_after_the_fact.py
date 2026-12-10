@@ -222,7 +222,7 @@ def test_set_noise_matches_equivalent_attribute_writes():
     ra.internal_quality_factor = 5_000.0
     chip_b.set_noise({qb: dict(T1=51_600.0), rb: dict(internal_quality_factor=5_000.0)})
 
-    assert len(chip_a.collapse_contributions()) == len(chip_b.collapse_contributions()) == 2
+    assert len(chip_a.collapse_records()) == len(chip_b.collapse_records()) == 2
     e_ops_a = {qa: qa.number_operator(), ra: ra.number_operator()}
     e_ops_b = {qb: qb.number_operator(), rb: rb.number_operator()}
     a = simulate(chip_a, [], TLIST, initial_state=chip_a.bare_state({qa: 1, ra: 1}), e_ops=e_ops_a)
@@ -280,4 +280,4 @@ def test_set_noise_covers_declared_custom_channel_params():
     q = LeakyTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="lq")
     chip = Chip([q])
     chip.set_noise({q: dict(leakage_rate=0.01)})
-    assert len(chip.collapse_contributions()) == 1
+    assert len(chip.collapse_records()) == 1
