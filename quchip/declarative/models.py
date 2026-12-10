@@ -81,6 +81,8 @@ def _normalize_time_term(
 
 
 _MISSING = object()
+# Basis choices that a user can write on any device after construction (BaseDevice.basis, .projection_levels).
+_BASIS_SETTINGS = ("basis", "projection_levels")
 
 
 def _validate_explicit_tunable_param_names(
@@ -250,7 +252,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
         param_names: tuple[str, ...] = tuple(param_fields.keys())
         children_names: tuple[str, ...] = param_names + ("_reference_freq_override",)
         setting_names = tuple(
-            dict.fromkeys((*cls.structural_setting_names, *setting_fields(cls)))
+            dict.fromkeys((*cls.structural_setting_names, *setting_fields(cls), *_BASIS_SETTINGS))
         )
 
         def _flatten(obj: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
@@ -417,8 +419,15 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
         return expression.with_bindings(parameter_bindings(self))
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize common device state and defined parameter values."""
-        return {**super().to_dict(), **saved_fields(self, skip_unbound=True)}
+        """Serialize common device state, defined parameter values, and a basis choice written on the device."""
+        data = {**super().to_dict(), **saved_fields(self, skip_unbound=True)}
+        # A class that names these structural settings saves them in its own to_dict.
+        if not set(_BASIS_SETTINGS) & set(type(self).structural_setting_names):
+            if self.basis is not None:
+                data["basis"] = self.basis
+            if self.projection_levels is not None:
+                data["projection_levels"] = int(self.projection_levels)
+        return data
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "DeviceModel":
@@ -430,7 +439,11 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
             Serialized device record.
         """
         saved = {name: d[name] for name in saved_field_names(cls) if name in d}
-        return cls(levels=d.get("levels", 2), label=d.get("label"), **saved)._restore_reference_freq(d)
+        device = cls(levels=d.get("levels", 2), label=d.get("label"), **saved)._restore_reference_freq(d)
+        for name in _BASIS_SETTINGS:
+            if name in d:
+                setattr(device, name, d[name])
+        return device
 
     def physics_notes(self) -> list[str]:
         """Return base device notes plus the defined approximation, if any."""

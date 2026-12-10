@@ -430,6 +430,11 @@ This file records notable user-visible changes to quchip.
 - A `chip.wire()` that a coupling rejects, such as a `ParametricDrive` on a
   static `Capacitive`, leaves the chip with the control equipment that it
   had. Before, the rejected line stayed attached.
+- A `basis` or `projection_levels` written on a device with a Fock space,
+  such as a `Resonator` or a `DuffingTransmon`, survives `to_dict()`,
+  `Chip.from_dict()` and a JAX pytree round trip. Before, the device came back
+  with its full Fock dimension. The saved form of a device that sets neither
+  attribute does not change.
 
 #### Development
 
