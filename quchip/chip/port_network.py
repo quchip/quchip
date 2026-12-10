@@ -669,12 +669,6 @@ class PortNetwork:
             f"{[candidate.label for candidate in exposures]}"
         )
 
-    @property
-    def S(self) -> Any:
-        """Return the composed instantaneous scalar scattering matrix."""
-        from quchip.engine.network import compiled_network
-
-        return compiled_network(self).scattering
 
     @property
     def parameters(self) -> Mapping[str, Any]:
