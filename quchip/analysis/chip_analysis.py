@@ -50,7 +50,7 @@ from quchip.engine.dressing import (
     ambiguous_assignment,
     warn_weak_assignment,
 )
-from quchip.engine.network import active_generated_pairs, compiled_network
+from quchip.engine.network import active_pairs, compiled_network
 from quchip.chip.states import normalize_device_state_mapping
 from quchip.devices.base import BaseDevice, validate_level_pair
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar
@@ -251,8 +251,7 @@ class ChipAnalysis:
         reads no other port. Traced values are keyed by identity, so their
         results are reused only inside the trace that produced them.
         """
-        from quchip.chip.chip import operator_cache_value
-        from quchip.declarative.parameters import component_fingerprint
+        from quchip.chip.chip import component_keys
 
         chip = self._chip
 
@@ -260,67 +259,55 @@ class ChipAnalysis:
             concrete = maybe_concrete_scalar(value)
             return TracedKey(id(value)) if concrete is None else concrete
 
-        def operator(value: Any) -> Any:
-            try:
-                return operator_cache_value(value)
-            except ValueError:
-                return TracedKey(id(value))
-
-        def terms_key(terms: Any) -> Any:
-            try:
-                return terms.fingerprint()
-            except ValueError:
-                return TracedKey(id(terms))
-
+        keys = component_keys(chip)
         network = chip.port_network
-        try:
-            network_key: Any = None if network is None else network.fingerprint()
-        except ValueError:
-            network_key = TracedKey(id(network))
         paired: frozenset[str] = frozenset()
         if network is not None:
-            if self._pair_ports is None or self._pair_ports[0] != network_key:
+            if self._pair_ports is None or self._pair_ports[0] != keys.network:
                 pairs = compiled_network(network).generated_pairs
-                self._pair_ports = (network_key, frozenset(
+                self._pair_ports = (keys.network, frozenset(
                     label for downstream, upstream, _ in pairs for label in (downstream, upstream)))
             paired = self._pair_ports[1]
         return (
             chip.basis,
             chip.approximation,
             chip.space,
-            tuple(component_fingerprint(device, traced=True) for device in chip.devices),
+            keys.devices,
             tuple(
                 (
                     f"{type(coupling).__module__}.{type(coupling).__qualname__}",
                     coupling.device_a_label,
                     coupling.device_b_label,
-                    component_fingerprint(coupling, traced=True),
+                    key,
                 )
-                for coupling in chip.couplings
+                for coupling, key in zip(chip.couplings, keys.couplings, strict=True)
             ),
-            tuple(terms_key(terms) for terms in chip.effective_terms),
+            keys.effective_terms,
             tuple(
                 (
                     port.label,
-                    tuple(port.resolve_targets(chip)),
+                    targets,
                     tuple((name, scalar(value)) for name, value in port.parameter_values().items())
                     if port.label in paired else (),
-                    operator(port.operator),
+                    operator,
                 )
-                for port in chip.ports
+                for port, targets, operator in keys.ports
             ),
-            network_key,
+            keys.network,
         )
 
-    def engine_result(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> EngineResult:
+    def engine_result(
+        self, *, _local_resolution: Any | None = None, _advise: bool = True, _signature: Any = None,
+    ) -> EngineResult:
         """Return the resolved static lab-frame engine result used by analysis.
 
         The array kernel builds the result, whatever the backend of the chip.
+        A caller that built the signature of the statics in the same call passes it as ``_signature``.
         """
         from quchip.engine.assembly import build_static_analysis_result, resolution_on
 
         self._require_full_space()
-        signature = self._analysis_signature()
+        signature = self._analysis_signature() if _signature is None else _signature
         cache = self._engine_result_cache
         if scoped_hit(cache, signature):
             return _reported(cache[2], _advise)
@@ -408,6 +395,7 @@ class ChipAnalysis:
     def _compute_array_labeled(
         self,
         engine_result: EngineResult | None = None,
+        signature: Any = None,
     ) -> tuple[Any, Any, Labeling]:
         """Return the eigenvalues, the eigenvector matrix and the labeling of the full static model.
 
@@ -415,12 +403,13 @@ class ChipAnalysis:
         Traced results are reused only inside their trace.
         """
         self._require_full_space()
-        signature = self._analysis_signature()
+        if signature is None:
+            signature = self._analysis_signature()
         if scoped_hit(self._array_cache, signature):
             return self._array_cache[2]
 
         if engine_result is None:
-            engine_result = self.engine_result()
+            engine_result = self.engine_result(_signature=signature)
         elif not scoped_hit(self._engine_result_cache, signature):
             self._engine_result_cache = scoped_entry(
                 signature, (engine_result, []), traced=engine_result._contains_tracer())
@@ -438,14 +427,16 @@ class ChipAnalysis:
         if policy is not None:
             raise ValueError(_CUTOFF_SPECTRUM_ERROR.format(max_total=policy.max_total))
 
-    def sector_model(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> SectorModel | None:
+    def sector_model(
+        self, *, _local_resolution: Any | None = None, _advise: bool = True, _signature: Any = None,
+    ) -> SectorModel | None:
         """Return the chip's block model, or ``None`` when it needs the full static eigensystem."""
         from quchip.engine.assembly import resolution_on, resolve_system
         from quchip.engine.excitation import excitation_structure, round_off_advisory
         from quchip.engine.routes import static_route
         from quchip.engine.sectors import SectorModel
 
-        signature = self._analysis_signature()
+        signature = self._analysis_signature() if _signature is None else _signature
         if scoped_hit(self._sector_cache, signature):
             return _reported(self._sector_cache[2], _advise)
         chip = self._chip
@@ -499,7 +490,8 @@ class ChipAnalysis:
         states beyond the levels of a truncated device warns once for this
         lookup.
         """
-        model = self.sector_model(_local_resolution=_local_resolution, _advise=_advise)
+        signature = self._analysis_signature()
+        model = self.sector_model(_local_resolution=_local_resolution, _advise=_advise, _signature=signature)
         entry: Callable[[tuple[int, ...]], tuple[Any, Any, Any]]
         if model is not None:
             bases = model.bases
@@ -512,9 +504,10 @@ class ChipAnalysis:
 
             entry = sector_entry
         else:
-            engine_result = self.engine_result(_local_resolution=_local_resolution, _advise=_advise)
+            engine_result = self.engine_result(
+                _local_resolution=_local_resolution, _advise=_advise, _signature=signature)
             bases = engine_result.bases
-            eigenvalues, _, labeling = self._compute_array_labeled(engine_result)
+            eigenvalues, _, labeling = self._compute_array_labeled(engine_result, signature)
 
             def full_entry(label: tuple[int, ...]) -> tuple[Any, Any, Any]:
                 row = self._bare_label_index(label)
@@ -522,7 +515,7 @@ class ChipAnalysis:
                 return energy, labeling.overlaps[row], labeling.margins[row]
 
             entry = full_entry
-        check = self._truncation_check(bases) if _advise else None
+        check = self._truncation_check(bases, signature) if _advise else None
         if check is None:
             return entry
 
@@ -536,7 +529,9 @@ class ChipAnalysis:
 
         return checked_entry
 
-    def _truncation_check(self, bases: Mapping[str, Any]) -> Callable[[tuple[int, ...]], str | None] | None:
+    def _truncation_check(
+        self, bases: Mapping[str, Any], signature: Any,
+    ) -> Callable[[tuple[int, ...]], str | None] | None:
         """Return a check for labels that mix with states beyond the levels of a truncated device.
 
         The check is an advisory for nondegenerate, dispersive couplings. For
@@ -582,7 +577,6 @@ class ChipAnalysis:
         def structure() -> tuple[list[dict[int, int]], list[int | None]]:
             nonlocal moves
             if moves is None:
-                signature = self._analysis_signature()
                 if not scoped_hit(self._moves_cache, signature):
                     with algebra_context(array_kernel()):
                         found = self._excitation_moves(bases)
@@ -665,7 +659,7 @@ class ChipAnalysis:
                     not term.retained and keeps_zero_total_only(chip.approximation))
         network = chip.port_network
         if network is not None:
-            pairs = active_generated_pairs(network)
+            pairs = active_pairs(compiled_network(network).generated_pairs)
             ports = {port.label: port for port in network.ports}
             port_changes = {}
             for label in {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}:
@@ -863,9 +857,10 @@ class ChipAnalysis:
         ):
             return cached
 
-        eigenvalues, eigenvector_matrix, kernel_labeling = self._compute_array_labeled()
+        eigenvalues, eigenvector_matrix, kernel_labeling = self._compute_array_labeled(signature=signature)
         eigensystem = eigensystem_with_kets(
-            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False).dims, array_kernel())
+            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False, _signature=signature).dims,
+            array_kernel())
         result = materialize_dressed_result(
             eigensystem.eigenvalues,
             eigensystem.eigenvector_matrix,

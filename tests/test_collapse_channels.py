@@ -139,21 +139,17 @@ def test_drive_and_coupling_channels_keep_owner_and_support_in_engine_terms():
     chip = Chip([a, b], couplings=[coupling])
     chip.wire(drive)
 
-    contributions = chip.collapse_contributions()
-    drive_term = next(term for term in contributions if term[3] == "xy")
-    coupling_term = next(term for term in contributions if term[3] == "shared_line")
+    rows = {
+        record.source_label: (record.support, record.channel_name, record.parameter_paths)
+        for record in chip.collapse_records()
+    }
 
-    assert drive_term[2:] == ((0,), "xy", "line_relaxation", ("drive.xy.line_loss_rate",))
-    assert coupling_term[2:] == (
-        (0, 1),
-        "shared_line",
-        "collective_decay",
-        ("shared_line.decay_rate",),
-    )
+    assert rows["xy"] == ((0,), "line_relaxation", ("drive.xy.line_loss_rate",))
+    assert rows["shared_line"] == ((0, 1), "collective_decay", ("shared_line.decay_rate",))
 
 
-def test_collapse_records_name_each_owner_and_match_the_tuples():
-    """collapse_records returns the channels of collapse_contributions by field, with the owner."""
+def test_collapse_records_name_each_owner():
+    """collapse_records returns each channel with its owner, and owners= selects the channels of a component."""
     a = _transmon("a")
     b = _transmon("b")
     drive = LossyChargeDrive(a, line_loss_rate=0.004, label="xy")
@@ -162,12 +158,8 @@ def test_collapse_records_name_each_owner_and_match_the_tuples():
     chip.wire(drive)
 
     records = chip.collapse_records()
-    tuples = chip.collapse_contributions()
 
     assert [record.owner for record in records] == [drive, coupling]
-    assert len(tuples) == len(records)
-    for record, row in zip(records, tuples, strict=True):
-        assert row[2:] == (record.support, record.source_label, record.channel_name, record.parameter_paths)
     assert [record.owner for record in chip.collapse_records(owners=[coupling])] == [coupling]
     with pytest.raises(FrozenInstanceError):
         records[0].rate = 0.0

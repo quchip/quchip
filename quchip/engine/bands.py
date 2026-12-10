@@ -544,7 +544,7 @@ def embed_on_support(backend: Any, op: Any, support: tuple[int, ...], dims: Any)
     """
     # The engine uses this single arity dispatch for chip component
     # contributions (`Chip.dynamic_contributions` /
-    # `Chip.collapse_contributions`).
+    # `Chip.collapse_records`).
     if len(support) == 0:
         return op
     if len(support) == 1:
