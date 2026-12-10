@@ -191,6 +191,27 @@ def test_matrix_with_no_backend_argument_is_differentiable_on_every_chip(options
 
 
 @pytest.mark.e2e
+def test_matrix_with_no_backend_argument_has_the_array_type_of_the_selected_default() -> None:
+    """.matrix() returns a NumPy array, and after set_default_backend("dynamiqs") a JAX array that is no tracer."""
+    chip, _ = _pair()
+    numbers = chip.hamiltonian().matrix()
+    assert isinstance(numbers, np.ndarray)
+    try:
+        set_default_backend("dynamiqs")
+        selected = chip.hamiltonian().matrix()
+        inside = jax.jit(lambda x: (kept.append(chip.hamiltonian().matrix()), x)[1])
+        kept: list = []
+        inside(1.0)
+    finally:
+        reset_default_backend()
+    assert isinstance(selected, jax.Array) and isinstance(kept[0], jax.Array)
+    assert not isinstance(kept[0], jax.core.Tracer)
+    np.testing.assert_array_equal(np.asarray(selected), numbers)
+    np.testing.assert_array_equal(np.asarray(kept[0]), numbers)
+    assert isinstance(chip.hamiltonian().matrix(), np.ndarray)
+
+
+@pytest.mark.e2e
 def test_results_keep_the_backend_selection_of_the_call_that_built_them() -> None:
     """A reduction map and a DressedResult built with no selection return Qobj after dynamiqs becomes the default."""
     chip, _ = _pair()

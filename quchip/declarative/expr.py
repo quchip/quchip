@@ -385,16 +385,24 @@ class PhysicsExpr:
             Time for signal evaluation.
         backend : backend or None, keyword-only
             Algebra that builds the operators. ``None`` selects the algebra of
-            the nearest :func:`~quchip.algebra.algebra_context`, or the array
-            kernel outside every scope, which needs no solver library and
-            accepts JAX-traced values.
+            the nearest :func:`~quchip.algebra.algebra_context`. Outside every
+            scope the array kernel builds them, which needs no solver library
+            and accepts JAX-traced values, and the array has the type of the
+            default that :func:`~quchip.backend.set_default_backend` selected:
+            a JAX array for a backend on JAX, and a NumPy array otherwise.
         """
         if backend is None:
             from quchip.algebra import scoped_algebra
-            from quchip.algebra.array import array_kernel
 
-            # The result is a dense array, so no solver backend is needed to build it.
-            backend = scoped_algebra() or array_kernel()
+            backend = scoped_algebra()
+        if backend is None:
+            from quchip.algebra.array import array_kernel, numbers_for
+            from quchip.algebra.context import selected_default_algebra
+
+            # The result is a dense array, so the kernel builds it and no solver backend is loaded.
+            kernel = array_kernel()
+            dense = kernel.to_array(materialize_expr(self, kernel, bindings=bindings, t=t))
+            return numbers_for(selected_default_algebra(), dense)
         native = materialize_expr(
             self,
             backend,

@@ -77,9 +77,9 @@ This file records notable user-visible changes to quchip.
   with no backend, where they raised before. `PhysicsExpr.matrix()` with no
   `backend` argument, as in `chip.hamiltonian().matrix()`, builds on the
   kernel outside every `algebra_context`, where it read the default backend:
-  it loads no solver library and accepts traced values, and after
-  `set_default_backend("dynamiqs")` it returns a NumPy array for numbers,
-  where it returned a JAX array. ([#258](https://github.com/quchip/quchip/pull/258))
+  it loads no solver library and accepts traced values. The array has the
+  type of the selected default as before, a JAX array after
+  `set_default_backend("dynamiqs")` and a NumPy array otherwise. ([#258](https://github.com/quchip/quchip/pull/258))
 - The reductions build on the array kernel for a chip on every backend:
   `eliminate()`, `eliminate_spectators()`, `active_patch()` and
   `Chip.partition()`. `analyze_dispersive_readout()` does the same, and
