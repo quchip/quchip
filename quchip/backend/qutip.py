@@ -36,7 +36,7 @@ from qutip.solver.sesolve import SESolver
 from scipy import sparse
 
 from quchip.utils.memory import dense_bytes, fits_memory, require_memory, sparse_lu_bytes
-from quchip.backend._response import coherence_response, linear_response, stationary_condition_number
+from quchip.backend._response import stationary_condition_number
 from quchip.utils.values import DeferredValue
 from quchip.algebra.dims import (
     default_solver_steps,
@@ -48,8 +48,6 @@ from quchip.backend.containers import (
     DeferredBatch,
     PreparedHamiltonian,
     PreparedStationary,
-    LinearResponseSolverResult,
-    CoherenceResponseSolverResult,
     SolverResult,
     SteadyStateSolverResult,
 )
@@ -1464,12 +1462,6 @@ class QuTiPBackend(Backend):
     def _stationary_condition_number(self, engine_result: Any) -> float:
         liouvillian = self._scipy_liouvillian(self._stationary_liouvillian(engine_result)).toarray()
         return float(stationary_condition_number(liouvillian, math.prod(engine_result.dims), xp=np))
-
-    def linear_response(self, problem: Any) -> LinearResponseSolverResult:
-        return linear_response(problem, xp=np)
-
-    def coherence_response(self, problem: Any) -> CoherenceResponseSolverResult:
-        return coherence_response(problem, xp=np)
 
     def stationary_resolvent(
         self,

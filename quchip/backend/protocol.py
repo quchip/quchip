@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator
 import numpy as np
 
 from quchip.algebra.protocol import OperatorAlgebra
+from quchip.backend._response import coherence_response, linear_response
 from quchip.backend.containers import (
     _DEFAULT_SOLVE_OPTIONS,
     DeferredBatch,
@@ -375,11 +376,11 @@ class Backend(OperatorAlgebra):
 
     def linear_response(self, problem: Any) -> LinearResponseSolverResult:
         r"""Solve one passive-linear input-output problem in the backend's native arrays."""
-        raise NotImplementedError(f"{type(self).__name__} must implement linear_response()")
+        return linear_response(problem, xp=self.array_module)
 
     def coherence_response(self, problem: Any) -> CoherenceResponseSolverResult:
         """Solve a frequency response on adjacent excitation-sector coherences."""
-        raise NotImplementedError(f"{type(self).__name__} must implement coherence_response()")
+        return coherence_response(problem, xp=self.array_module)
 
     def stationary_resolvent(
         self,
