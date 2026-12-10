@@ -13,7 +13,7 @@ import pytest
 import scipy.sparse
 
 from quchip import RWA, Capacitive, Chip, DuffingTransmon, Exact, Resonator
-from quchip.algebra import ArrayAlgebra, ArrayOperator, diagonals
+from quchip.algebra import ArrayAlgebra, ArrayOperator, CanonicalOperator, diagonals
 from quchip.algebra.diagonals import Diagonals
 from quchip.algebra.dims import embed_array
 from quchip.engine.bands import _decompose_product_canonical_bands
@@ -256,6 +256,31 @@ def test_support_of_each_rule_is_the_entries_of_the_dense_rule(name: str) -> Non
         found[rows, columns] = True
         np.testing.assert_array_equal(found, wanted)
         assert found.sum() == support.sum()
+
+
+@pytest.mark.unit
+def test_import_of_a_canonical_operator_keeps_no_entry_outside_the_matrix() -> None:
+    """A traced dia operator that marks or fills a position outside the matrix gives the dense matrix of its form."""
+    seen: list[Diagonals] = []
+
+    def dense(values: Any, marked: bool) -> Any:
+        canonical = CanonicalOperator.from_dia(
+            values, np.asarray([1]), shape=(2, 2), dims=(2,), subsystem_labels=("0",),
+            support=np.array([[True, True]]) if marked else None)
+        operator = KERNEL.from_canonical_operator(canonical)
+        seen.append(operator.data)
+        return jnp.stack([operator.to_array(), canonical.to_dense()])
+
+    for marked in (True, False):
+        kernel, canonical = jax.jit(lambda values: dense(values, marked))(jnp.asarray([[7.0, 1.0]], dtype=complex))
+        np.testing.assert_array_equal(np.asarray(kernel), [[0.0, 1.0], [0.0, 0.0]])
+        np.testing.assert_array_equal(np.asarray(kernel), np.asarray(canonical))
+    np.testing.assert_array_equal(seen[0].support, [[False, True]])
+    assert seen[1].support is None
+    slope = jax.grad(lambda values: jnp.real(jnp.sum(KERNEL.to_canonical_operator(KERNEL.from_canonical_operator(
+        CanonicalOperator.from_dia(values, np.asarray([1]), shape=(2, 2), dims=(2,), subsystem_labels=("0",),
+                                   support=np.array([[True, True]])))).values)))(jnp.asarray([[7.0, 1.0]]))
+    np.testing.assert_array_equal(np.asarray(slope), [[0.0, 1.0]])
 
 
 @pytest.mark.unit
