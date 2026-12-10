@@ -29,7 +29,7 @@ from quchip.devices.base import BaseDevice
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.labeling import LabelKeyedDict, resolve_label
 from quchip.utils.stack import user_stacklevel
-from quchip.utils.values import TracedKey, copy_value, scoped_entry, scoped_hit
+from quchip.utils.values import TracedKey, copy_value, numbers_of, scoped_entry, scoped_hit
 from quchip.utils.warning_categories import AccuracyWarning
 
 if TYPE_CHECKING:
@@ -586,25 +586,30 @@ class Chip:
         if signature is not None and scoped_hit(cache, signature):
             return cache[2]
 
-        local_resolution, resolved_frame = prepare_engine_assembly(self, frame_spec, strategy, resolution=_resolution)
-        policy = active_cutoff(self)
-        if policy is not None:
-            from dataclasses import replace
+        def build() -> EngineResult:
+            local_resolution, resolved_frame = prepare_engine_assembly(
+                self, frame_spec, strategy, resolution=_resolution)
+            policy = active_cutoff(self)
+            if policy is not None:
+                from dataclasses import replace
 
-            from quchip.engine.pulse_space import PulseSpace
+                from quchip.engine.pulse_space import PulseSpace
 
-            # The contract of a chip with an active cutoff lives on every label with N <= K.
-            space = PulseSpace.create(local_resolution.dims, tuple(device.label for device in self.devices),
-                                      range(policy.max_total + 1), local_resolution.bases)
-            local_resolution = replace(local_resolution, space=space)
-        result = build_engine_result(
-            self,
-            [],
-            resolved_frame=resolved_frame,
-            approximation=strategy,
-            _local_resolution=local_resolution,
-            _check_collapse_frames=_check_collapse_frames,
-        )
+                # The contract of a chip with an active cutoff lives on every label with N <= K.
+                space = PulseSpace.create(local_resolution.dims, tuple(device.label for device in self.devices),
+                                          range(policy.max_total + 1), local_resolution.bases)
+                local_resolution = replace(local_resolution, space=space)
+            return build_engine_result(
+                self,
+                [],
+                resolved_frame=resolved_frame,
+                approximation=strategy,
+                _local_resolution=local_resolution,
+                _check_collapse_frames=_check_collapse_frames,
+            )
+
+        # A chip with numbers resolves outside a trace that holds it, so that the cached model holds numbers.
+        result = numbers_of(signature, build) if signature is not None and _resolution is None else build()
         if signature is not None:
             # A traced resolution is reused only inside the JAX trace that produced it.
             self._resolved_result_cache = scoped_entry(signature, result, traced=result._contains_tracer())
