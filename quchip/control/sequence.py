@@ -324,7 +324,7 @@ class QuantumSequence:
         its device or coupling target. The label is the only name that
         survives when a line's original target has been eliminated (a retarget
         rule preserves the line's label, see
-        :func:`~quchip.chip.transformations.eliminate`).
+        :func:`~quchip.transformations.eliminate`).
         """
         equipment = self._chip.control_equipment
         lines = [] if equipment is None else [line for line in equipment.lines if line.label == label]
@@ -509,7 +509,7 @@ class QuantumSequence:
               label, scheduled directly on that line. This third fallback lets
               a caller schedule by a drive's label after its device or coupling
               target is eliminated. See the retarget registry of
-              :func:`~quchip.chip.transformations.eliminate`, which keeps a
+              :func:`~quchip.transformations.eliminate`, which keeps a
               converted line's label. A control-line label that collides with a
               device/coupling label is shadowed by the device/coupling
               resolution.
@@ -1783,7 +1783,7 @@ class QuantumSequence:
                      order: Any | None = None) -> "ActivePatchResult":
         """Reduce the chip to this schedule's active patch (spectators eliminated).
 
-        Convenience for :func:`quchip.chip.transformations.active_patch`.
+        Convenience for :func:`quchip.transformations.active_patch`.
         See it for the activity rule, elimination order, and validity
         reporting.
 
@@ -1798,7 +1798,7 @@ class QuantumSequence:
             generator on the patch around the eliminated device.
         order : sequence of devices or labels, optional
             Spectators to eliminate, in this order. By default, quchip chooses
-            the order as :func:`~quchip.chip.transformations.eliminate_spectators`
+            the order as :func:`~quchip.transformations.eliminate_spectators`
             does.
         """
         from quchip.transformations import active_patch as _active_patch

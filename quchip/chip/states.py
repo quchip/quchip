@@ -137,7 +137,7 @@ def superposition(
     is a dict keyed by device or label, or a string after you call
     :func:`set_state_order`, and names the dressed state that
     :meth:`~quchip.Chip.state` returns. The weights are uniform by default,
-    and the result is normalized to unit norm. :func:`bare_state` takes the
+    and the result is normalized to unit norm. :meth:`~quchip.Chip.bare_state` takes the
     same components for a superposition of bare products.
 
     Examples

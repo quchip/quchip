@@ -78,7 +78,7 @@ def _warn_on_poor_validity(step: "EliminationResult", target: str, caller: str) 
     a kept section or response, indicates low approximation quality for that
     fold. ``is_valid`` can be a traced JAX
     boolean when ``eliminate`` runs under ``jit``/``grad``
-    (:class:`~quchip.chip.transformations.result.EliminationResult`'s
+    (:class:`~quchip.transformations.result.EliminationResult`'s
     ``validity`` docstring). Branching a Python ``if`` on a tracer would
     concretize it, so the check is skipped entirely under tracing rather
     than forcing a concrete comparison.
@@ -150,8 +150,8 @@ class SpectatorEliminationResult(_EliminationChain):
     eliminated_labels
         Device labels that were folded away, in elimination order.
     steps
-        The :class:`~quchip.chip.transformations.result.EliminationResult` of
-        each :func:`~quchip.chip.transformations.eliminate` call, verbatim and
+        The :class:`~quchip.transformations.result.EliminationResult` of
+        each :func:`~quchip.transformations.eliminate` call, verbatim and
         in :attr:`eliminated_labels` order. Read ``.validity`` and
         ``.effective_params`` of all steps through the properties below.
     notes
@@ -200,8 +200,8 @@ class ActivePatchResult(_EliminationChain):
     eliminated_labels
         Device labels that were folded away, in elimination order.
     steps
-        The :class:`~quchip.chip.transformations.result.EliminationResult` from
-        each successful :func:`~quchip.chip.transformations.eliminate` call,
+        The :class:`~quchip.transformations.result.EliminationResult` from
+        each successful :func:`~quchip.transformations.eliminate` call,
         verbatim and in :attr:`eliminated_labels` order. Do not reshape them
         here. Read ``.validity``/``.effective_params`` from the step objects
         through the convenience properties below.
@@ -386,7 +386,7 @@ def eliminate_spectators(
 ) -> SpectatorEliminationResult:
     """Reduce a chip to the kept devices by eliminating the other devices one at a time.
 
-    Each step is one :func:`~quchip.chip.transformations.eliminate` call, so
+    Each step is one :func:`~quchip.transformations.eliminate` call, so
     each keeps second-order terms in its own couplings. The order of the steps
     sets which fourth-order terms the chain keeps and, with ``local=True``, how
     far the operators of the kept devices spread along the captured maps
@@ -419,9 +419,9 @@ def eliminate_spectators(
         ``jax.jit`` or ``jax.grad`` with traced device parameters, pass the
         ``eliminated_labels`` of a call without tracing.
     method
-        Forwarded to every :func:`~quchip.chip.transformations.eliminate` call.
+        Forwarded to every :func:`~quchip.transformations.eliminate` call.
     local
-        Forwarded to every :func:`~quchip.chip.transformations.eliminate`
+        Forwarded to every :func:`~quchip.transformations.eliminate`
         call. Each step then computes its generator on the patch around the
         eliminated device.
 
@@ -509,7 +509,7 @@ def active_patch(
     """Reduce a chip to its schedule-active patch by eliminating spectators.
 
     The spectators are eliminated one at a time through
-    :func:`~quchip.chip.transformations.eliminate`, in the default order of
+    :func:`~quchip.transformations.eliminate`, in the default order of
     :func:`eliminate_spectators` with the active devices kept. The result keeps
     every step's validity metrics unchanged. A kept device next to an active
     device, such as a coupler with ``hops=1``, can link a removed spectator to
@@ -538,10 +538,10 @@ def active_patch(
         Coupling-graph hops by which the active set expands beyond the
         scheduled targets (see :func:`active_labels`).
     method
-        Forwarded to :func:`~quchip.chip.transformations.eliminate` for
+        Forwarded to :func:`~quchip.transformations.eliminate` for
         every device elimination.
     local
-        Forwarded to :func:`~quchip.chip.transformations.eliminate`. Each
+        Forwarded to :func:`~quchip.transformations.eliminate`. Each
         step then computes its generator on the patch around the eliminated
         device.
     order

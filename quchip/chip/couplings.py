@@ -62,7 +62,7 @@ class Capacitive(CouplingModel, type_key="quchip.chip.couplings.Capacitive"):
     differs from the dispersive condition ``|ω_a − ω_b| ≫ g``, which determines
     whether the *retained* exchange term ``g · (a†b + a b†)`` can be treated
     perturbatively (see :class:`TunableCapacitive` /
-    :func:`~quchip.chip.transformations.eliminate` for the dispersive
+    :func:`~quchip.transformations.eliminate` for the dispersive
     reduction). You select the approximation on the chip or for one solve,
     never on the coupling.
 

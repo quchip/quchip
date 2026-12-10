@@ -63,7 +63,7 @@ def observable(chip: "Chip", device: str | BaseDevice, op: str | Any) -> Any:
 
     This function is for manual full-space operator construction and analysis.
     It is the named-operator counterpart of :func:`from_array`, together with
-    :meth:`~quchip.chip.analysis.ChipAnalysis.operator_in_dressed_basis`. It is
+    :meth:`~quchip.analysis.chip_analysis.ChipAnalysis.operator_in_dressed_basis`. It is
     *not* a solver ``e_op``. :func:`e_ops` (``Chip.e_ops``) is the solver
     surface, and it keeps operators *local* so the demodulation pipeline can
     band-decompose and embed them correctly. If you pass this embedded operator
