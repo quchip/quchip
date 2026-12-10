@@ -2328,7 +2328,7 @@ defined parameters of a matching edge. For example, an isolated `KerrCavity` wit
 
 ### 9.4 Subspace propagators
 
-Sources: [`quchip/results/propagator.py`](https://github.com/quchip/quchip/blob/main/quchip/results/propagator.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py)
+Sources: [`quchip/results/propagator.py`](https://github.com/quchip/quchip/blob/main/quchip/results/propagator.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py), [`quchip/dynamics/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/sequence.py)
 
 `QuantumSequence.subspace_propagator(devices, levels=(0, 1))` takes the labels
 that give each selected device one of `levels` and every other device level 0.
@@ -2376,7 +2376,7 @@ differentiable in chip and pulse parameters (§13).
 
 ### 9.5 Subspace channels
 
-Sources: [`quchip/results/channel.py`](https://github.com/quchip/quchip/blob/main/quchip/results/channel.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py)
+Sources: [`quchip/results/channel.py`](https://github.com/quchip/quchip/blob/main/quchip/results/channel.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py), [`quchip/dynamics/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/sequence.py)
 
 `QuantumSequence.subspace_channel(devices, levels=(0, 1))` gives the gate
 with the chip's collapse channels, ports included. The labels are those of
