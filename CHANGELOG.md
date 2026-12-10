@@ -431,6 +431,9 @@ This file records notable user-visible changes to quchip.
   natives, calibrated or not, goes through `pickle`, so a script can save a
   calibration and load it again. Before, `pickle` refused the local functions
   that these natives kept.
+- An instruction that no native gate and no rule of a `PulseGateSet` gives
+  raises a `KeyError` whose message prints without quotes. The type of the
+  error is the same.
 
 #### Development
 

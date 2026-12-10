@@ -205,6 +205,10 @@ def _automatic_pairs(
 class _Unresolved(KeyError):
     """No native or rule gives an instruction."""
 
+    def __str__(self) -> str:
+        # KeyError prints its message as a repr, inside quotes.
+        return str(self.args[0]) if self.args else ""
+
 
 def _value(value: Any) -> Any:
     """Return a concrete number as a float and keep a traced one, so circuit angles can be traced."""

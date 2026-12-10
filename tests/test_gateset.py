@@ -781,6 +781,17 @@ def test_chip_calibrate_keeps_the_standard_gate_set_and_calibrates_it_again():
     assert chip.pulse_gateset is single and single.qubits == ("q0",)
 
 
+@pytest.mark.unit
+def test_an_instruction_that_no_native_or_rule_gives_raises_a_key_error_with_a_plain_message():
+    """A gate that no native or rule gives raises a KeyError whose message prints without quotes."""
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q")
+    chip = Chip([qubit])
+    chip.wire(ChargeDrive(qubit, label="xy"))
+    with pytest.raises(KeyError) as raised:
+        PulseGateSet(chip, ["q"]).unitary([("CZ_NOPE", "q")])
+    assert str(raised.value) == "No native or rule gives CZ_NOPE on ('q',)."
+
+
 @pytest.mark.e2e
 def test_a_calibrated_gate_set_runs_a_circuit_after_pickle():
     """A calibrated standard gate set goes through pickle and runs a circuit with the result of the original."""
