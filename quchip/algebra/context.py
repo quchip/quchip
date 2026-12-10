@@ -78,16 +78,18 @@ def kernel_scope() -> Iterator[None]:
 def solver_scope(target: Any, backend: Any = None) -> Iterator[None]:
     """Make the solver backend of a solve the active algebra inside the ``with`` block.
 
-    A solve builds its model, its states and its observables in this scope, so
-    each of the chip's own calls that it makes builds on the solver backend,
-    and a surrounding scope of another algebra does not reach the solver.
+    A solve builds its model, its states and its observables in this scope.
+    The solver is the backend that the call names. Without it, the solver is
+    that of an enclosing solver scope, then the backend of the chip, then the
+    default. An enclosing scope of the array kernel yields to the solver, and
+    the statics inside a solve still build on the kernel.
 
     Parameters
     ----------
     target : Chip or Backend
         Chip of the solve, or the backend that a prepared problem holds.
     backend : str or Backend, optional
-        Backend that the call names. It comes before the backend of *target*.
+        Backend that the call names.
     """
     from quchip.backend import coerce_backend
     from quchip.backend.protocol import Backend
@@ -114,15 +116,63 @@ def solver_scope(target: Any, backend: Any = None) -> Iterator[None]:
         yield
 
 
-def on_solver(target_of: Callable[..., Any]) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
-    """Run the decorated solve entry inside :func:`solver_scope` of what *target_of* returns for its arguments."""
+# Qualified names of the solve entries that `on_solver` decorated.
+_solver_entries: list[str] = []
+
+
+def solver_entries() -> tuple[str, ...]:
+    """Return the qualified name of every solve entry that :func:`on_solver` decorated in a loaded module."""
+    return tuple(_solver_entries)
+
+
+def on_solver(
+    parameter: str, read: Callable[[Any], Any] | None = None, *, backend: str | None = None,
+) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
+    """Run the decorated solve entry inside :func:`solver_scope`.
+
+    The decorator reads the target and the backend from the named parameters
+    of the entry, so a caller can pass each one by position or by keyword.
+
+    Parameters
+    ----------
+    parameter : str
+        Name of the parameter that holds the target of the solve.
+    read : callable, optional
+        Function that returns the chip or the backend from the value of
+        *parameter*. Without it, the value is the target.
+    backend : str, optional
+        Name of the parameter that holds the backend of the call.
+    """
 
     def decorate(function: Callable[_P, _R]) -> Callable[_P, _R]:
+        import inspect
+
+        parameters = inspect.signature(function).parameters
+        positions = {name: index for index, name in enumerate(parameters)}
+        for name in (parameter, backend):
+            if name is not None and parameters[name].kind not in (
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY):
+                raise TypeError(f"on_solver cannot read the parameter '{name}' of {function.__qualname__}.")
+
+        def value(name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
+            if name in kwargs:
+                return kwargs[name]
+            index, declared = positions[name], parameters[name]
+            if declared.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD and index < len(args):
+                return args[index]
+            # A missing required argument raises the TypeError of the entry itself.
+            return None if declared.default is inspect.Parameter.empty else declared.default
+
         @wraps(function)
         def scoped(*args: _P.args, **kwargs: _P.kwargs) -> _R:
-            with solver_scope(target_of(*args, **kwargs)):
+            target = value(parameter, args, kwargs)
+            if read is not None and target is not None:
+                target = read(target)
+            named = None if backend is None else value(backend, args, kwargs)
+            with solver_scope(target, named):
                 return function(*args, **kwargs)
 
+        _solver_entries.append(f"{function.__module__}.{function.__qualname__}")
         return scoped
 
     return decorate
