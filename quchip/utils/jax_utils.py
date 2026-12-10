@@ -24,9 +24,6 @@ T = TypeVar("T")
 def contains_tracer(pytree: Any) -> bool:
     """Return ``True`` if *pytree* has a :class:`jax.core.Tracer` leaf.
 
-    It uses :func:`jax.tree_util.tree_leaves`, so it traverses nested tuples,
-    lists, dicts, and custom registered pytrees correctly.
-
     It covers all built-in JAX transforms, because ``jit``, ``vmap``, ``grad``,
     ``linearize``, ``pmap``, and their composition all make subclasses of
     :class:`jax.core.Tracer`.
@@ -45,15 +42,6 @@ def raise_if(invalid: Any, error: Callable[..., Exception], *values: Any) -> Non
     ``error`` as concrete arrays there. Inside ``jit``, the exception reaches
     the caller as a JAX runtime error with the same message, so only an eager
     check raises the type that ``error`` returns.
-
-    Parameters
-    ----------
-    invalid : bool or array_like
-        Scalar condition, concrete or traced.
-    error : callable
-        Returns the exception for the concrete ``values``.
-    *values : array_like
-        Diagnostic values for the exception.
     """
     def check(flag: Any, *concrete: Any) -> None:
         if bool(flag):
@@ -68,10 +56,7 @@ def raise_if(invalid: Any, error: Callable[..., Exception], *values: Any) -> Non
 
 
 def array_namespace(array: Any) -> Any:
-    """Return the namespace of the array (``jax.numpy`` or ``numpy``).
-
-    It uses ``__array_namespace__`` when available and falls back to NumPy.
-    """
+    """Return the namespace of the array (``jax.numpy`` or ``numpy``)."""
     # As the single source of truth for array-namespace dispatch,
     # array_namespace keeps the dispatch logic the same in the engine, control,
     # and analysis layers.
@@ -119,11 +104,10 @@ def concrete_array_module(*values: Any) -> Any:
 def maybe_concrete_scalar(value: Any) -> float | None:
     """Return a Python ``float`` if *value* is a concrete, real-valued 0-d scalar, else ``None``.
 
-    It examines a parameter that can be a JAX tracer. For a tracer, a
-    non-scalar, or a complex or other value that cannot convert to float, it
-    returns ``None`` instead of a ``float`` or an error. Callers therefore
-    treat complex-valued input like traced input, and skip the concrete
-    validation check rather than run it on a lossy cast.
+    For a tracer, a non-scalar, or a complex or other value that cannot convert
+    to float, it returns ``None`` instead of a ``float`` or an error. Callers
+    therefore treat complex-valued input like traced input, and skip the
+    concrete validation check rather than run it on a lossy cast.
     """
     # Device, drive, and envelope constructors use maybe_concrete_scalar to
     # examine parameters that can be JAX tracers.

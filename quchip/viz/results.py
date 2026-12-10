@@ -155,14 +155,7 @@ def _collect_expectation_traces(
     never misread as a list-trace selector. Only when a two-element
     tuple does not itself resolve to a registered key is it interpreted
     as a ``(key, index)`` pair selecting one element of a list-valued
-    observable.
-
-    Raises
-    ------
-    KeyError
-        An entry in *keys* is neither a registered
-        ``observable_traces`` key (raw or resolved) nor a valid
-        ``(key, index)`` list-trace selector.
+    observable. An entry that is neither raises ``KeyError``.
     """
     traces_dict = result.observable_traces
     traces: list[tuple[str, np.ndarray]] = []

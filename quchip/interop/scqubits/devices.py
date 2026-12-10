@@ -47,9 +47,9 @@ def _export_levels(device: Any) -> int:
 def _concrete_params(device: Any, names: tuple[str, ...]) -> dict[str, float]:
     """Read named device attributes as concrete floats, or raise on a tracer.
 
-    Returns a name -> value dict. Raises :class:`ValueError` when any value is
-    a JAX tracer (``maybe_concrete_scalar`` returns ``None``), so export never
-    silently drops a swept or differentiated parameter.
+    Raises :class:`ValueError` when any value is a JAX tracer
+    (``maybe_concrete_scalar`` returns ``None``), so export never silently drops
+    a swept or differentiated parameter.
     """
     vals = {name: maybe_concrete_scalar(getattr(device, name)) for name in names}
     if any(v is None for v in vals.values()):

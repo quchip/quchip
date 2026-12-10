@@ -63,13 +63,7 @@ class Registrable:
         type_aliases: tuple[str, ...] = (),
         **kwargs: Any,
     ) -> None:
-        """Register *cls*, or start a new registry when *registry_root* is set.
-
-        ``registry_root=True`` installs a new :attr:`_registry` on *cls* and
-        excludes *cls* from that registry. Otherwise, a concrete subclass
-        registers under its key (:meth:`_type_key`) and under each of
-        *type_aliases*. Abstract subclasses are skipped.
-        """
+        """Register *cls*, or start a new registry when *registry_root* is set."""
         super().__init_subclass__(**kwargs)
         if registry_root:
             if type_key is not None or type_aliases:

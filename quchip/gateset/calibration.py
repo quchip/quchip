@@ -457,31 +457,14 @@ def fit_block(
 ) -> FitOutcome:
     """Fit knobs, free Z phases, and the global phase to the ideal.
 
-    Parameters
-    ----------
-    evaluate : callable
-        Knob values -> ``(block, leaked, unitarity_defect)`` of the gate.
-    ideal : numpy.ndarray
-        Ideal unitary.
-    z_bits : numpy.ndarray
-        ``(2^n, n_free_z)`` bit of each free-Z qubit in each computational state.
-    knobs : sequence of ResolvedKnob
-        Resolved knobs in fit order.
-    starts : sequence of (values, provenance)
-        Knob vectors to start from.
-    max_nfev : int
-        Bound on residual evaluations of each fit, finite differences excluded.
-        ``0`` skips the knob search: the best start keeps its knobs, and only
-        the phases are fitted.
-    explore : bool
-        Run a Nelder-Mead stage on ``|r|²`` before the fits.
-    phase_names : sequence of str
-        Labels of the free-Z qubits.
-    screened : sequence of (values, provenance), default ()
-        Knob vectors that cost one solve each, with only the phases fitted.
-        The ``keep`` best become starts, and with ``max_nfev=0`` all compete.
-    keep : int, default 2
-        Number of screened vectors to fit from.
+    ``evaluate`` maps knob values to ``(block, leaked, unitarity_defect)`` of the
+    gate. ``z_bits`` is the ``(2^n, n_free_z)`` bit of each free-Z qubit in each
+    computational state. ``max_nfev`` bounds the residual evaluations of each
+    fit, finite differences excluded, and ``0`` skips the knob search: the best
+    start keeps its knobs, and only the phases are fitted. ``explore`` runs a
+    Nelder-Mead stage on ``|r|²`` before the fits. Each ``screened`` knob vector
+    costs one solve, with only the phases fitted. The ``keep`` best become
+    starts, and with ``max_nfev=0`` all compete.
     """
     began = time.perf_counter()
     residual = _Residual(evaluate, ideal, z_bits, knobs)
