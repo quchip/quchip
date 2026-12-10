@@ -23,7 +23,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Literal
 
-from quchip.algebra.context import kernel_scope
 from quchip.transformations.methods import reduction_method_names
 from quchip.transformations.result import EliminationResult
 from quchip.utils.labeling import resolve_label
@@ -175,9 +174,7 @@ def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw
             reduce = spec.reduce_local if local else spec.reduce
             if reduce is None:
                 raise NotImplementedError(f"local=True does not support {spec.kind} targets.")
-            # The result holds a chip and numbers, so the reduction builds on the array kernel.
-            with kernel_scope():
-                return reduce(chip, target, method)
+            return reduce(chip, target, method)
     raise KeyError(
         f"'{resolve_label(target)}' names no device, coupling or effective terms on chip '{chip.label}'."
     )

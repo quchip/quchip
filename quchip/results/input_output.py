@@ -39,6 +39,21 @@ class LazyDiagnostics(Mapping[str, Any]):
         return LazyDiagnostics, ({key: self[key] for key in self._values},)
 
 
+def _wrap_diagnostics(result: Any) -> None:
+    """Give a frozen result one lazy mapping of diagnostics for each point."""
+    object.__setattr__(result, "diagnostics", tuple(
+        item if isinstance(item, LazyDiagnostics) else LazyDiagnostics(item) for item in result.diagnostics))
+
+
+def _port_index(ports: tuple[str, ...], plane: Any) -> int:
+    """Return the position of a port in a result, or raise ``KeyError`` for a port that it does not hold."""
+    label = resolve_label(plane)
+    try:
+        return ports.index(label)
+    except ValueError:
+        raise KeyError(f"Port {label!r} is not in this result. Available: {list(ports)}") from None
+
+
 @dataclass(frozen=True)
 class SParameterResult:
     """Complete selected-port small-signal scattering over a sweep grid.
@@ -81,11 +96,7 @@ class SParameterResult:
     conjugate_matrix: Any
 
     def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "diagnostics",
-            tuple(item if isinstance(item, LazyDiagnostics) else LazyDiagnostics(item) for item in self.diagnostics),
-        )
+        _wrap_diagnostics(self)
 
     @property
     def axis_names(self) -> tuple[str, ...]:
@@ -100,7 +111,7 @@ class SParameterResult:
         output, input : port object or str
             Output row and input column.
         """
-        return self.matrix[..., self._index(output), self._index(input)]
+        return self.matrix[..., _port_index(self.ports, output), _port_index(self.ports, input)]
 
     def t(self, output: Any, input: Any) -> Any:
         """Return phase-conjugating ``T(output, input)`` over the sweep grid.
@@ -110,7 +121,7 @@ class SParameterResult:
         output, input : port object or str
             Output row and input column.
         """
-        return self.conjugate_matrix[..., self._index(output), self._index(input)]
+        return self.conjugate_matrix[..., _port_index(self.ports, output), _port_index(self.ports, input)]
 
     @property
     def s11(self) -> Any:
@@ -123,13 +134,6 @@ class SParameterResult:
         if len(self.ports) < 2:
             raise AttributeError("s21 requires at least two ports.")
         return self.matrix[..., 1, 0]
-
-    def _index(self, plane: Any) -> int:
-        label = resolve_label(plane)
-        try:
-            return self.ports.index(label)
-        except ValueError:
-            raise KeyError(f"Port {label!r} is not in this result. Available: {list(self.ports)}") from None
 
     def __array__(self) -> np.ndarray:
         return np.asarray(self.matrix)
@@ -427,11 +431,7 @@ class MeanFieldResponseResult:
     incident: Any
 
     def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "diagnostics",
-            tuple(item if isinstance(item, LazyDiagnostics) else LazyDiagnostics(item) for item in self.diagnostics),
-        )
+        _wrap_diagnostics(self)
 
     @property
     def axis_names(self) -> tuple[str, ...]:
@@ -446,11 +446,7 @@ class MeanFieldResponseResult:
         plane : port object or str
             Output reference plane.
         """
-        label = resolve_label(plane)
-        try:
-            return self.values[..., self.ports.index(label)]
-        except ValueError:
-            raise KeyError(f"Port {label!r} is not in this result. Available: {list(self.ports)}") from None
+        return self.values[..., _port_index(self.ports, plane)]
 
     def ratio(self, plane: Any) -> Any:
         """Return the stationary ``<b_out>/beta`` at ``plane`` with shape ``shape``.

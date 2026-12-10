@@ -11,6 +11,7 @@ import numpy as np
 from quchip.declarative.dissipation import CollapseChannel, normalize_dissipation
 from quchip.utils.jax_utils import maybe_concrete_scalar
 from quchip.utils.labeling import auto_label, resolve_label
+from quchip.utils.values import complex_from_dict, complex_to_dict
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
@@ -250,12 +251,7 @@ class Port:
                 operator = operator.to_jax()
             elif hasattr(operator, "full"):
                 operator = operator.full()
-            array = np.asarray(operator, dtype=complex)
-            operator = {
-                "kind": "dense",
-                "real": array.real.tolist(),
-                "imag": array.imag.tolist(),
-            }
+            operator = {"kind": "dense", **complex_to_dict(operator)}
         elif isinstance(operator, str):
             operator = {"kind": "named", "name": operator}
         omitted = {"omitted_responses": list(self._omitted_responses)} if self._omitted_responses else {}
@@ -285,7 +281,7 @@ class Port:
             if operator.get("kind") == "named":
                 operator = operator["name"]
             elif operator.get("kind") == "dense":
-                operator = np.asarray(operator["real"]) + 1j * np.asarray(operator["imag"])
+                operator = complex_from_dict(operator)
             else:
                 raise TypeError(f"Unknown serialized Port operator kind: {operator.get('kind')!r}")
         port = cls(

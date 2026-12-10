@@ -25,6 +25,7 @@ from __future__ import annotations
 import numpy as np
 import numpy.testing as npt
 
+from quchip.algebra import active_algebra
 from quchip.backend.protocol import Backend
 from quchip.chip.chip import Chip
 from quchip.chip.couplings import Capacitive
@@ -301,9 +302,9 @@ class TestCoherentState:
         for n in range(5):
             p_poisson = np.exp(-n_bar) * n_bar**n / math.factorial(n)
 
-            fock_n = backend.basis(20, n)
-            proj = backend.matmul(fock_n, backend.dag(fock_n))
-            p_measured = float(np.real(complex(backend.expect(proj, psi))))
+            fock_n = active_algebra().basis(20, n)
+            proj = active_algebra().matmul(fock_n, active_algebra().dag(fock_n))
+            p_measured = float(np.real(complex(active_algebra().expect(proj, psi))))
 
             npt.assert_allclose(
                 p_measured,
@@ -585,7 +586,7 @@ class TestFluxDrivePhase:
     def test_flux_drive_matrix_element(self) -> None:
         """The number operator is diagonal: ⟨n|n̂|m⟩ = n·δ_{nm}."""
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=5, label="q")
-        backend = Chip([q]).backend
+        backend = active_algebra()
         n_op = q.number_operator()
 
         for n in range(5):

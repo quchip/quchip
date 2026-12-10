@@ -40,7 +40,7 @@ def drag_pulse(seq, chip, line="xy0", qubit="q0", detuning=0.001):
 
 
 def ket(state):
-    return np.asarray(state.full()).reshape(-1)
+    return np.asarray(state.full() if hasattr(state, "full") else state).reshape(-1)
 
 
 def computational_block(propagator, qubits):

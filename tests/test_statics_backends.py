@@ -11,7 +11,7 @@ import pytest
 
 import quchip
 from quchip import Chip, Exact
-from quchip.algebra import ArrayAlgebra, algebra_context
+from quchip.algebra import ArrayAlgebra, ArrayOperator, algebra_context
 from quchip.algebra.array import array_kernel
 from tests.physics_sentinel.test_refactor_references import assert_matches
 from tools.write_refactor_references import (
@@ -83,10 +83,8 @@ def test_kernel_basis_of_a_degenerate_ring_is_the_basis_of_qutip() -> None:
 @pytest.mark.unit
 @DYNAMIQS
 def test_one_diagonalization_serves_two_default_backends(monkeypatch: pytest.MonkeyPatch) -> None:
-    """dress() with QuTiP and then with dynamiqs as the default diagonalizes once, and each result keeps its kets."""
+    """dress() with QuTiP and then with dynamiqs as the default diagonalizes once and returns one result."""
     pytest.importorskip("dynamiqs")
-    import qutip
-
     solved = []
     solve = ArrayAlgebra.eigensystem_data
     monkeypatch.setattr(ArrayAlgebra, "eigensystem_data", lambda self, op: solved.append(1) or solve(self, op))
@@ -98,13 +96,11 @@ def test_one_diagonalization_serves_two_default_backends(monkeypatch: pytest.Mon
     quchip.set_default_backend("dynamiqs")
     on_dynamiqs = chip.dress()
 
-    assert len(solved) == 1
-    assert isinstance(first_ket, qutip.Qobj) and first_ket.dims == [[3, 3], [1]]
-    assert type(on_dynamiqs.eigenstates[1]).__name__ == "MaterializedQArray"
-    assert on_qutip.eigenstates[1] is first_ket
-    assert isinstance(on_qutip.eigenvalues, np.ndarray) and isinstance(on_dynamiqs.eigenvalues, jax.Array)
-    np.testing.assert_array_equal(np.asarray(on_dynamiqs.eigenvector_matrix), on_qutip.eigenvector_matrix)
-    np.testing.assert_array_equal(np.asarray(on_dynamiqs.eigenstates[1].to_jax()), first_ket.full())
+    assert len(solved) == 1 and on_dynamiqs is on_qutip
+    assert isinstance(first_ket, ArrayOperator) and first_ket.dims == (3, 3)
+    assert on_dynamiqs.eigenstates[1] is first_ket
+    assert isinstance(on_qutip.eigenvalues, np.ndarray)
+    np.testing.assert_array_equal(np.asarray(first_ket), on_qutip.eigenvector_matrix[:, 1:2])
 
 
 @pytest.mark.validation

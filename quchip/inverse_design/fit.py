@@ -44,9 +44,8 @@ import numpy as np
 from scipy.optimize import brentq, least_squares
 
 from quchip.analysis.effective_hamiltonian import effective_hamiltonian_between_states
-from quchip.algebra import algebra_context
 from quchip.chip import Chip
-from quchip.chip.chip import selected_algebra
+from quchip.chip.chip import selects_jax_solver
 from quchip.chip.serialization import serialize_chip
 from quchip.cutoff import active_cutoff
 from quchip.declarative.models import CouplingModel, DeviceModel
@@ -452,13 +451,13 @@ class _FitStructure:
 
     def __init__(self, chip: Chip) -> None:
         components: tuple[Any, ...] = (*chip.devices, *chip.couplings)
-        self.chip, self.backend, self.key = weakref.ref(chip), selected_algebra(chip), None
+        self.chip, self.key = weakref.ref(chip), None
         self.values = {f"{c.label}.{name}": getattr(c, name) for c in components for name in parameter_fields(type(c))}
         if all(isinstance(component, (DeviceModel, CouplingModel)) for component in components):
             data = serialize_chip(chip)
             for record, component in zip((*data["devices"], *data["couplings"]), components, strict=True):
                 record.update(dict.fromkeys(parameter_fields(type(component))))
-            self.key = (self.backend, repr(data))
+            self.key = repr(data)
 
     def __hash__(self) -> int:
         return hash(self.key)
@@ -473,10 +472,9 @@ def _fit_residuals(values, stored, targets, scales, structure, names, specs, eva
     for component in (*candidate.devices, *candidate.couplings):
         for name in parameter_fields(type(component)):
             object.__setattr__(component, name, stored[f"{component.label}.{name}"])
-    with algebra_context(structure.backend):
-        candidate = candidate.with_params(dict(zip(names, values, strict=True)))
-        observed = jnp.stack([jnp.asarray(_evaluate_checked_spec(candidate, spec, evaluator, max_hilbert_dim))
-                              for spec in specs])
+    candidate = candidate.with_params(dict(zip(names, values, strict=True)))
+    observed = jnp.stack([jnp.asarray(_evaluate_checked_spec(candidate, spec, evaluator, max_hilbert_dim))
+                          for spec in specs])
     return (observed - targets) / scales
 
 
@@ -709,9 +707,7 @@ def fit_a_dress(
     residuals = concrete_residuals
     jacobian: Any = "2-point"
     # A chip whose backend is on JAX takes JAX derivatives. Any other chip takes finite differences.
-    selected = selected_algebra(chip)
-    # Unlike takes_jax_numbers, this test also counts the array kernel of a kernel scope.
-    if selected is not None and selected.array_module is jnp:
+    if selects_jax_solver(chip):
         structure = _FitStructure(chip)
         specs = tuple(TargetSpec(spec.kind, spec.label, 0.0) for spec in target_specs)
         arguments = (structure.values, targets_arr, scales, structure, tuple(names), specs, evaluator, max_hilbert_dim)

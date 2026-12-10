@@ -26,11 +26,13 @@ from quchip.declarative.parameters import (
     synthesize_init,
     KeywordOnlyDeclarativeMeta,
     Parameter,
+    build_declared_signature,
     constructor_field,
+    field_arguments,
     parameter_fields,
-    resolve_declared_params,
-    resolve_declared_settings,
-    serializable_value,
+    resolve_declared_fields,
+    saved_field_names,
+    saved_fields,
     setting_fields,
     validate_declared_fields,
     validate_sign,
@@ -41,48 +43,24 @@ from quchip.utils.labeling import auto_label
 from quchip.utils.registry import Registrable
 
 
-def _device_operator_expr(device: Any, value: Any, *, name: str) -> Any:
-    """Normalize a device capability into its local expression as the device defines it."""
-    dimension = (
-        device.local_space().dimension
-        if hasattr(device, "local_space")
-        else int(device.levels)
-    )
-    return as_operator_expr(
-        value,
-        labels=(device.label,),
-        dims=(dimension,),
-        name=name,
-    )
+def _in_phase_term(drive: Any, device: Any, signal: AnalyticSignal, protocol: Any, hook: str, kind: str) -> Any:
+    """Return the in-phase signal times the device operator that ``hook`` returns."""
+    if not isinstance(device, protocol):
+        raise TypeError(f"{type(drive).__name__} requires {type(device).__name__} to define {hook}().")
+    dimension = device.local_space().dimension if hasattr(device, "local_space") else int(device.levels)
+    operator = as_operator_expr(getattr(device, hook)(), labels=(device.label,), dims=(dimension,),
+                                name=rf"\hat H_{{{kind},{device.label}}}")
+    return signal.i * operator
 
 def _synthesize_drive_init(cls: type["BaseDrive"]) -> Any:
     """Build a constructor from a target and the drive fields that the class defines."""
-    trailing = tuple(
-        inspect.Parameter(
-            name,
-            inspect.Parameter.KEYWORD_ONLY,
-            default=inspect.Parameter.empty if spec.required else spec.default,
-        )
-        for name, spec in parameter_fields(cls).items()
-    ) + tuple(
-        inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY,
-                          default=inspect.Parameter.empty if spec.required else spec.default)
-        for name, spec in setting_fields(cls).items()
-    ) + (
-        inspect.Parameter("label", inspect.Parameter.KEYWORD_ONLY, default=None),
+    signature = build_declared_signature(
+        {}, leading=(inspect.Parameter("target", inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None),),
+        trailing=(*field_arguments(parameter_fields(cls)), *field_arguments(setting_fields(cls)),
+                  inspect.Parameter("label", inspect.Parameter.KEYWORD_ONLY, default=None)),
     )
-    signature = inspect.Signature(
-        (
-            inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD),
-            inspect.Parameter("target", inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None),
-            *trailing,
-        )
-    )
-
-    return synthesize_init(
-        cls, signature, BaseDrive.__init__,
-        doc=f"Initialize {cls.__name__} from its target and fields.",
-    )
+    return synthesize_init(cls, signature, BaseDrive.__init__,
+                           doc=f"Initialize {cls.__name__} from its target and fields.")
 
 
 class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativeMeta):
@@ -146,15 +124,9 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
         label: str | None = None,
         **params: Any,
     ) -> None:
-        params = dict(params)
-        settings = resolve_declared_settings(type(self), params)
-        values = resolve_declared_params(
-            type(self), params, fields=type(self).__quchip_param_fields__
-        )
+        values = resolve_declared_fields(type(self), dict(params), fields=type(self).__quchip_param_fields__)
         self.label = label if label is not None else auto_label(type(self)._type_prefix)
         self._target: Any | str | None = None
-        for name, value in settings.items():
-            setattr(self, name, value)
         for name, value in values.items():
             setattr(self, name, value)
         if target is not None:
@@ -314,13 +286,7 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize into a JSON-safe dictionary."""
-        data = super().to_dict()
-        for name, spec in type(self).__quchip_param_fields__.items():
-            if spec.serialize:
-                data[name] = serializable_value(getattr(self, name))
-        for name, setting_spec in setting_fields(type(self)).items():
-            if setting_spec.serialize:
-                data[name] = getattr(self, name)
+        data = {**super().to_dict(), **saved_fields(self)}
         data["target_label"] = self.target_label
         data["label"] = self.label
         return data
@@ -335,34 +301,14 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
 
         Subclasses with extra serialized state override :meth:`from_dict`.
         """
-        allowed = {"type", "target_label", "label"}
-        allowed.update(
-            name
-            for name, spec in cls.__quchip_param_fields__.items()
-            if spec.serialize
-        )
-        allowed.update(
-            name
-            for name, spec in setting_fields(cls).items()
-            if spec.serialize
-        )
-        unexpected = set(d) - allowed
+        names = saved_field_names(cls)
+        unexpected = set(d) - {"type", "target_label", "label", *names}
         if unexpected:
             raise TypeError(
                 f"Unsupported serialized fields for {cls.__name__}: "
                 + ", ".join(sorted(unexpected))
             )
-        params = {
-            name: d[name]
-            for name, spec in cls.__quchip_param_fields__.items()
-            if spec.serialize and name in d
-        }
-        settings = {
-            name: d[name]
-            for name, spec in setting_fields(cls).items()
-            if spec.serialize and name in d
-        }
-        return cls(target=target, label=d.get("label"), **params, **settings)
+        return cls(target=target, label=d.get("label"), **{name: d[name] for name in names if name in d})
 
     def __repr__(self) -> str:
         attrs = []
@@ -473,16 +419,7 @@ class ChargeDrive(DeviceDrive, type_key="quchip.control.drive.ChargeDrive"):
         signal : AnalyticSignal
             Delivered classical signal.
         """
-        if not isinstance(device, ChargeCoupled):
-            raise TypeError(
-                f"ChargeDrive requires {type(device).__name__} to define "
-                "charge_coupling_operator()."
-            )
-        return signal.i * _device_operator_expr(
-            device,
-            device.charge_coupling_operator(),
-            name=rf"\hat H_{{charge,{getattr(device, 'label')}}}",
-        )
+        return _in_phase_term(self, device, signal, ChargeCoupled, "charge_coupling_operator", "charge")
 
     def physics_notes(self) -> list[str]:
         """Describe the charge operator and delivered I-quadrature convention."""
@@ -522,16 +459,7 @@ class PhaseDrive(DeviceDrive, type_key="quchip.control.drive.PhaseDrive"):
         signal : AnalyticSignal
             Delivered classical signal.
         """
-        if not isinstance(device, PhaseCoupled):
-            raise TypeError(
-                f"PhaseDrive requires {type(device).__name__} to define "
-                "phase_coupling_operator()."
-            )
-        return signal.i * _device_operator_expr(
-            device,
-            device.phase_coupling_operator(),
-            name=rf"\hat H_{{phase,{getattr(device, 'label')}}}",
-        )
+        return _in_phase_term(self, device, signal, PhaseCoupled, "phase_coupling_operator", "phase")
 
     def physics_notes(self) -> list[str]:
         """Describe the phase operator and delivered I-quadrature convention."""
@@ -576,16 +504,7 @@ class FluxDrive(DeviceDrive, type_key="quchip.control.drive.FluxDrive"):
         signal : AnalyticSignal
             Delivered baseband flux signal.
         """
-        if not isinstance(device, FluxCoupled):
-            raise TypeError(
-                f"FluxDrive requires {type(device).__name__} to define "
-                "flux_coupling_operator()."
-            )
-        return signal.i * _device_operator_expr(
-            device,
-            device.flux_coupling_operator(),
-            name=rf"\hat H_{{flux,{getattr(device, 'label')}}}",
-        )
+        return _in_phase_term(self, device, signal, FluxCoupled, "flux_coupling_operator", "flux")
 
     def physics_notes(self) -> list[str]:
         """Describe the flux operator and delivered I-quadrature convention."""

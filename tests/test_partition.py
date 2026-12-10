@@ -287,7 +287,7 @@ def test_split_e_ops_object_key_matches_joint_solve_by_object_and_label():
     """Both an object-keyed and a label-keyed lookup on a partitioned result succeed and match the joint solve."""
     # B1: split_e_ops previously keyed `plan` by the raw user key in the
     # same-component and local (PASS 2) branches, while
-    # PartitionedSimulationResult._normalize_key always resolves lookups to
+    # PartitionedSimulationResult.expect always resolves lookups to
     # labels. An object-keyed e_ops dict (the UX-favored form) landed a plan
     # entry under the *object*, so both expect(q0) and expect("q0") raised
     # KeyError. Both forms must now work and match the joint solve.

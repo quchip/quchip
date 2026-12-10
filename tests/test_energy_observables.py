@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from quchip import Chip, QuantumSequence
+from quchip.algebra import active_algebra
 from quchip.declarative import DeviceModel, Scalar, parameter
 
 
@@ -113,7 +114,7 @@ def test_local_energy_states_and_default_paulis_agree(basis, backend):
     expected = {"Z": [1, -1, 0, 0, 0, 0], "X": [0, 0, 1, -1, 0, 0], "Y": [0, 0, 0, 0, 1, 0]}
     for name, values in expected.items():
         operator = chip.observable(q, name)
-        actual = [chip.backend.expect(operator, state) for state in states]
+        actual = [active_algebra().expect(operator, state) for state in states]
         np.testing.assert_allclose(actual, values, atol=1e-10)
     record = chip.resolve().bases["q"]
     authored_ground = np.asarray(record.vectors @ chip.backend.to_array(zero).reshape(-1))
@@ -125,14 +126,14 @@ def test_default_paulis_follow_parameter_changes_without_stale_caches(name):
     """A changed local Hamiltonian rotates the computational projectors immediately."""
     q = TiltedMode(levels=3, label="q")
     operator = getattr(q, name)
-    before = operator.full()
+    before = np.asarray(operator)
     operator.data = (123.0 * operator).data
-    np.testing.assert_allclose(getattr(q, name).full(), before, atol=1e-12)
+    np.testing.assert_allclose(np.asarray(getattr(q, name)), before, atol=1e-12)
     q.mixing = 0.8
-    after = getattr(q, name).full()
+    after = np.asarray(getattr(q, name))
     assert np.linalg.norm(after - before) > 0.1
     fresh = TiltedMode(mixing=0.8, levels=3, label="fresh")
-    np.testing.assert_allclose(after, getattr(fresh, name).full(), atol=1e-12)
+    np.testing.assert_allclose(after, np.asarray(getattr(fresh, name)), atol=1e-12)
 
 
 @pytest.mark.validation
@@ -177,7 +178,7 @@ def test_named_operator_keeps_the_component_definition():
     q = WeightedNumber(levels=3, label="q")
     chip = Chip([q], basis="eigen")
     np.testing.assert_allclose(
-        chip.observable(q, "n").full(), chip.observable(q, q.number_operator()).full(), atol=1e-12,
+        np.asarray(chip.observable(q, "n")), np.asarray(chip.observable(q, q.number_operator())), atol=1e-12,
     )
 
 
@@ -191,9 +192,10 @@ def test_named_physical_operator_respects_custom_lookup_and_flux_definition():
 
     q = CustomReadout(freq=5.0, anharmonicity=-0.2, levels=3, label="q")
     chip = Chip([q])
-    np.testing.assert_allclose(chip.observable(q, "charge").full(), q.number_operator().full(), atol=1e-12)
+    np.testing.assert_allclose(np.asarray(chip.observable(q, "charge")), np.asarray(q.number_operator()), atol=1e-12)
     np.testing.assert_allclose(
-        chip.observable(q, "flux").full(), chip.observable(q, q.flux_coupling_operator()).full(), atol=1e-12,
+        np.asarray(chip.observable(q, "flux")), np.asarray(chip.observable(q, q.flux_coupling_operator())),
+        atol=1e-12,
     )
 
 

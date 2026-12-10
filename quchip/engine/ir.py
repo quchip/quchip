@@ -31,6 +31,7 @@ from quchip.chip.port_network import ReferencePlane
 from quchip.engine.reference import FieldChannel
 from quchip.utils.jax_utils import (
     array_namespace,
+    concrete_array_module,
     contains_tracer,
     is_jax_namespace,
     maybe_concrete_scalar,
@@ -516,9 +517,6 @@ class _ResolvedDressingContext:
 
     backend: Any = field(repr=False, compare=False)
     reference: BareProductReference = field(repr=False, compare=False)
-    # Backend argument of the chip of a model that the array kernel built, or None for a chip with no
-    # backend. Such a model serves every backend, so ``dress()`` selects the backend of the call from it.
-    chip_backend: Any = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -874,3 +872,13 @@ class LinearResponseProblem:
     inbound_transfer: Any
     outbound_transfer: Any
     field_channels: tuple[FieldChannel, ...] = ()
+
+    def drift(self, xp: Any = None) -> Any:
+        """Return the drift ``A = -iH - C†C/2`` in rad/ns, as arrays of ``xp`` or of the concrete module.
+
+        The backends solve ``S(f) = S_d + C (-i 2π f - A)^-1 (-C† S_d)`` with this
+        drift, so its eigenvalues are the poles of the response.
+        """
+        xp = concrete_array_module(self.hamiltonian, self.couplings) if xp is None else xp
+        couplings = xp.asarray(self.couplings, dtype=complex)
+        return -1j * xp.asarray(self.hamiltonian, dtype=complex) - 0.5 * couplings.conj().T @ couplings

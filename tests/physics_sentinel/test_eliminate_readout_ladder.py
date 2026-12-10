@@ -52,7 +52,8 @@ def _probe_pointer(chip: Chip, readout_freq: float, initial_state, observable) -
         initial_state=initial_state,
         states="final",
     )
-    return complex(chip.backend.expect(observable, result.final_state))
+    rho = np.asarray(chip.backend.to_array(chip.backend.state_to_dm(result.final_state)))
+    return complex(np.trace(np.asarray(observable) @ rho))
 
 
 def test_readout_pointer_separation_agrees_full_vs_reduced():

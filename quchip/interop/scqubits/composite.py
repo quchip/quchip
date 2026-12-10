@@ -36,6 +36,7 @@ from typing import Any, Callable
 
 import numpy as np
 
+from quchip.algebra import active_algebra
 from quchip.chip.chip import Chip
 from quchip.chip.coupling_base import BaseCoupling
 from quchip.chip.couplings import Capacitive, Coupling, CrossKerr, TunableCapacitive
@@ -414,8 +415,8 @@ def export_chip(chip: Chip, **opts: Any) -> Any:
     label_to_subsys = {device.label: subsys for device, subsys in zip(chip.devices, subsystems)}
 
     hs = scqubits.HilbertSpace(subsystems)
-    backend = chip.backend
-    bases = chip._resolve().bases
+    backend = active_algebra()
+    bases = chip.resolve().bases
     for coupling in chip.couplings:
         _check_approximation_exportable(chip, coupling)
         g, matrix_a, matrix_b = _coupling_product_factors(coupling, backend, bases)
