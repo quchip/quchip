@@ -52,13 +52,6 @@ class EliminationOrder:
     rule can make a patch larger than the local route's, and a larger patch
     can change later choices. The model reads no reduced chip, so
     ``local=True`` and ``local=False`` get the same order.
-
-    Parameters
-    ----------
-    chip
-        The source chip.
-    kept
-        Labels of the devices that the chain keeps.
     """
 
     def __init__(self, chip: "Chip", kept: tuple[str, ...]) -> None:

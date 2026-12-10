@@ -202,21 +202,9 @@ def import_hilbertspace(hs: Any, **opts: Any) -> Chip:
     Each subsystem is frozen at its source truncation, keeping its order and
     ``id_str``. Each ``InteractionTerm`` becomes a callable-form
     :class:`~quchip.chip.couplings.Coupling` in the same eigenbasis gauge.
-
-    Parameters
-    ----------
-    hs : scqubits.HilbertSpace
-        Composite system to import.
-    **opts
-        ``frame`` and ``approximation`` are forwarded to :class:`Chip`, but
-        device-level options are not. Every subsystem imports at its own
-        ``truncated_dim`` and native noise defaults.
-
-    Raises
-    ------
-    NotImplementedError
-        A string-expression (``InteractionTermStr``) or non-pairwise
-        interaction term is present.
+    ``frame`` and ``approximation`` in ``opts`` are forwarded to :class:`Chip`,
+    but device-level options are not: every subsystem imports at its own
+    ``truncated_dim`` and native noise defaults.
     """
     _require_sparse_array_support()
     subsystems = list(hs.subsystem_list)
@@ -383,34 +371,12 @@ def export_chip(chip: Chip, **opts: Any) -> Any:
     scqubits models neither drives nor dissipation. The export drops it with
     one :class:`~quchip.AccuracyWarning`.
 
-    Parameters
-    ----------
-    chip : Chip
-        The composite system to export. Coupling strengths must be concrete,
-        and a strength carrying a JAX tracer raises :class:`ValueError`.
-
-    Raises
-    ------
-    NotImplementedError
-        The chip has a PortNetwork, retained effective terms, or intrinsic
-        time-dependent Hamiltonians, or a coupling is not a
-        :class:`~quchip.chip.couplings.Capacitive`,
-        :class:`~quchip.chip.couplings.TunableCapacitive`,
-        :class:`~quchip.chip.couplings.CrossKerr`, or product-form
-        :class:`~quchip.chip.couplings.Coupling`.
-    ValueError
-        A coupling strength is a JAX tracer rather than a concrete value, or
-        :class:`~quchip.approximations.RWA` filters a
-        Capacitive/TunableCapacitive/product-form Coupling (see above).
-    LookupError
-        A device has no registered scqubits export mapping.
-    TypeError
-        You pass an unexpected keyword option (composite export accepts none).
-
-    Other Parameters
-    ----------------
-    **opts
-        Any supplied key raises ``TypeError``.
+    Coupling strengths must be concrete: a JAX tracer raises ``ValueError``. A
+    chip with a PortNetwork, retained effective terms or intrinsic time-dependent
+    Hamiltonians raises ``NotImplementedError``, and so does a coupling that is
+    not a Capacitive, TunableCapacitive, CrossKerr or product-form Coupling. A
+    device with no registered scqubits export mapping raises ``LookupError``, and
+    any keyword option raises ``TypeError``.
     """
     # Each Coupling is factorized into a scalar strength and two device
     # operators by `_coupling_product_factors`.
