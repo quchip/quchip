@@ -33,7 +33,7 @@ import jax.scipy.linalg as jsp_linalg  # noqa: E402
 import jax.tree_util as jtu  # noqa: E402
 
 from quchip.utils.memory import dense_bytes, require_memory
-from quchip.backend._response import coherence_response, linear_response, stationary_condition_number
+from quchip.backend._response import coherence_response, linear_response, stationary_condition_number, trace_row
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.values import DeferredValue
 from quchip.algebra.dims import (  # noqa: E402
@@ -88,6 +88,11 @@ def _shared_operator_slots(results: Sequence[Any]) -> list[list[int]]:
     for slot in range(len(results[0].dynamic_terms)):
         groups.setdefault(tuple(id(result.dynamic_terms[slot].operator) for result in results), []).append(slot)
     return list(groups.values())
+
+
+def _trace_product(observable: Any, response: Any) -> Any:
+    """Return the trace of the product of two dense matrices."""
+    return jnp.einsum("ij,ji->", observable, response)
 
 
 def _summed_modulation(modulations: Sequence[Any]) -> Any:
@@ -969,14 +974,10 @@ class DynamiqsBackend(Backend):
         a nearly singular one an unreliable state. ``rank_tolerance`` applies
         only when ``diagnostic_max_dimension`` is at least the dimension.
         """
-        options = dict(problem.options)
+        options, rank_tolerance, diagnostic_max_dimension = self._stationary_options(problem)
         method = options.pop("method", "direct")
         if method != "direct":
             raise ValueError("Dynamiqs steady states support only method='direct'.")
-        rank_tolerance = options.pop("rank_tolerance", None)
-        diagnostic_max_dimension = int(options.pop("diagnostic_max_dimension", 16))
-        if diagnostic_max_dimension < 0:
-            raise ValueError("diagnostic_max_dimension must be non-negative.")
         if options:
             raise ValueError(
                 "Unknown Dynamiqs steady-state options: " + ", ".join(sorted(options))
@@ -986,8 +987,7 @@ class DynamiqsBackend(Backend):
         _require_dense_solve_memory(dimension, _STEADY_STATE_COPIES + (prepared is None), "stationary solve")
         liouvillian = self.prepare_stationary(problem.engine_result, prepared=prepared).liouvillian
 
-        trace_row = jnp.eye(dimension, dtype=jnp.complex128).reshape(-1)
-        constrained = liouvillian.at[-1, :].set(trace_row)
+        constrained = liouvillian.at[-1, :].set(trace_row(dimension, jnp.complex128, jnp))
         target = jnp.zeros((dimension * dimension,), dtype=jnp.complex128)
         target = target.at[-1].set(1.0)
         state_vector = jnp.linalg.solve(constrained, target)
@@ -995,25 +995,13 @@ class DynamiqsBackend(Backend):
         state_array = jnp.reshape(state_vector, (dimension, dimension)).T
         nullity = None
         if dimension <= diagnostic_max_dimension:
-            singular_values = jnp.linalg.svd(liouvillian, compute_uv=False)
-            if rank_tolerance is None:
-                rank_tolerance = max(liouvillian.shape) * jnp.finfo(jnp.float64).eps * singular_values[0]
-            nullity = jnp.sum(singular_values <= rank_tolerance)
+            nullity = self._stationary_nullity(liouvillian, rank_tolerance, jnp)
             state_array = jnp.where(nullity == 1, state_array, jnp.full_like(state_array, jnp.nan + 0.0j))
         state = dq.asqarray(state_array, dims=tuple(problem.engine_result.dims))
-        residual = jnp.linalg.norm(liouvillian @ state_vector)
-        expectations = None
-        if isinstance(problem.e_ops, list):
-            expectations = [dq.expect(operator, state) for operator in problem.e_ops]
-
-        return SteadyStateSolverResult(
-            state=state,
-            expect=expectations,
-            stats={"method": method, "uniqueness_checked": nullity is not None,
-                   "diagnostic_max_dimension": diagnostic_max_dimension},
-            residual=residual,
-            nullity=nullity,
-            _condition_number=DeferredValue(partial(self._stationary_condition_number, problem.engine_result)),
+        return self._stationary_result(
+            problem, state, residual=jnp.linalg.norm(liouvillian @ state_vector), nullity=nullity,
+            diagnostic_max_dimension=diagnostic_max_dimension, stats={"method": method},
+            condition_number=DeferredValue(partial(self._stationary_condition_number, problem.engine_result)),
         )
 
     def stationary_bytes(self, engine_result: Any) -> int:
@@ -1050,26 +1038,19 @@ class DynamiqsBackend(Backend):
             axis=1,
         )
         targets = targets.at[-1, :].set(0.0)
-        trace_row = jnp.eye(dimension, dtype=jnp.complex128).reshape(-1)
+        row = trace_row(dimension, jnp.complex128, jnp)
         diagonal = jnp.arange(dimension * dimension)
-        native_observables = tuple(
-            (label, jnp.asarray(operator.to_dense(), dtype=jnp.complex128))
-            for label, operator in observables
-        )
-        values: dict[tuple[str, str], list[Any]] = {
-            (source_label, label): [] for source_label, _ in sources for label, _ in observables
-        }
 
-        for frequency in jnp.atleast_1d(jnp.asarray(frequencies, dtype=float)):
+        def solve(frequency: Any) -> Any:
             shift = 1j * (2.0 * jnp.pi) * frequency
-            constrained = liouvillian.at[diagonal, diagonal].add(shift).at[-1, :].set(trace_row)
+            constrained = liouvillian.at[diagonal, diagonal].add(shift).at[-1, :].set(row)
             solutions = jnp.linalg.solve(constrained, targets)
-            for column, (source_label, _) in enumerate(sources):
-                response = solutions[:, column].reshape((dimension, dimension)).T
-                for label, observable in native_observables:
-                    values[(source_label, label)].append(jnp.einsum("ij,ji->", observable, response))
+            return (solutions[:, column].reshape((dimension, dimension)).T for column in range(len(sources)))
 
-        return {key: jnp.asarray(items) for key, items in values.items()}
+        return self._stationary_traces(
+            jnp.atleast_1d(jnp.asarray(frequencies, dtype=float)), solve, [label for label, _ in sources],
+            self._dense_observables(observables), _trace_product, jnp.asarray,
+        )
 
     def stationary_propagate(
         self,
@@ -1083,20 +1064,17 @@ class DynamiqsBackend(Backend):
         liouvillian = self.prepare_stationary(engine_result, prepared=prepared).liouvillian
         dimension = math.prod(engine_result.dims)
         initial_vector = jnp.asarray(initial.to_dense(), dtype=jnp.complex128).T.reshape(-1)
-        native_observables = tuple(
-            (label, jnp.asarray(operator.to_dense(), dtype=jnp.complex128))
-            for label, operator in observables
-        )
-        values: dict[str, list[Any]] = {label: [] for label, _ in observables}
 
-        for time in jnp.atleast_1d(jnp.asarray(times, dtype=float)):
-            evolved = (jsp_linalg.expm(liouvillian * time) @ initial_vector).reshape(
-                (dimension, dimension)
-            ).T
-            for label, observable in native_observables:
-                values[label].append(jnp.einsum("ij,ji->", observable, evolved))
+        def evolve(time: Any) -> Any:
+            return ((jsp_linalg.expm(liouvillian * time) @ initial_vector).reshape((dimension, dimension)).T,)
 
-        return {label: jnp.asarray(items) for label, items in values.items()}
+        traces = self._stationary_traces(jnp.atleast_1d(jnp.asarray(times, dtype=float)), evolve, (None,),
+                                         self._dense_observables(observables), _trace_product, jnp.asarray)
+        return {label: value for (_, label), value in traces.items()}
+
+    @staticmethod
+    def _dense_observables(observables: tuple[tuple[str, Any], ...]) -> tuple[tuple[str, Any], ...]:
+        return tuple((label, jnp.asarray(operator.to_dense(), dtype=jnp.complex128)) for label, operator in observables)
 
     # Build H inside jit from stable quchip pytrees, avoiding ephemeral Dynamiqs closure keys.
     # Cache only callables and static solver configuration; pass all physics data (operators,
