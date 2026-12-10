@@ -282,22 +282,11 @@ class SLHChannel:
 class ResolvedSLH:
     """Immutable, input-free normal form for resolved Markovian physics.
 
-    Attributes
-    ----------
-    scattering : array_like
-        Unitary scalar channel matrix ``S``.
-    hamiltonian : HamiltonianProgram
-        Resolved Hamiltonian ``H``.
-    channels : tuple of SLHChannel
-        Coupling channels ``L`` in scattering order.
-    support : array_like or None
-        Boolean structural reachability matrix.
-    output_network : object or None
-        Captured external output processing.
-
-    Notes
-    -----
-    See :doc:`/physics` for the SLH composition and channel conventions.
+    ``scattering`` is the unitary scalar channel matrix ``S``, ``hamiltonian`` the
+    resolved ``H``, and ``channels`` the coupling channels ``L`` in scattering
+    order. ``support`` is the boolean structural reachability matrix, and
+    ``output_network`` the captured external output processing. See
+    :doc:`/physics` for the SLH composition and channel conventions.
     """
 
     scattering: Any
@@ -362,17 +351,7 @@ class ResolvedSLH:
         dynamic_terms: tuple[DynamicTerm, ...],
         collapse_terms: tuple[CollapseTerm, ...],
     ) -> "ResolvedSLH":
-        """Build an identity-scattering model from engine terms.
-
-        Parameters
-        ----------
-        static_terms : tuple of StaticTerm
-            Static Hamiltonian contributions.
-        dynamic_terms : tuple of DynamicTerm
-            Dynamic Hamiltonian contributions.
-        collapse_terms : tuple of CollapseTerm
-            Lindblad channels that the components define.
-        """
+        """Build an identity-scattering model from engine terms."""
         exposed: list[SLHChannel] = []
         hidden: list[SLHChannel] = []
         key_counts: dict[str, int] = {}
@@ -409,10 +388,7 @@ class ResolvedSLH:
     def feeds(self, output_index: int, input_index: int) -> bool:
         """Return if one input structurally reaches one output.
 
-        Parameters
-        ----------
-        output_index, input_index : int
-            Output row and input column in channel order.
+        The indices are an output row and an input column in channel order.
         """
         return bool(self.support[output_index, input_index])
 

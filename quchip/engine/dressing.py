@@ -241,12 +241,9 @@ def warn_weak_assignment(analysis: Any, label: tuple[int, ...], overlap: Any) ->
 def gauge_phases(amplitudes: Any, indices: Any) -> Any:
     """Return the phase factor that makes each column's assigned reference amplitude real and nonnegative.
 
-    Parameters
-    ----------
-    amplitudes : array_like
-        ``(n_labels, n_dressed)`` amplitudes ``<ref_k|psi_j>`` of the dressed columns.
-    indices : array_like
-        Column assigned to each reference label.
+    ``amplitudes`` holds ``<ref_k|psi_j>`` of the dressed columns, with shape
+    ``(n_labels, n_dressed)``, and ``indices`` the column assigned to each
+    reference label.
 
     Notes
     -----
@@ -287,17 +284,10 @@ def gauge_phases(amplitudes: Any, indices: Any) -> Any:
 def label_eigensystem(evecs: jnp.ndarray, reference: Any) -> Labeling:
     """Pure-JAX labeling kernel.
 
-    Parameters
-    ----------
-    evecs : jnp.ndarray
-        ``(dim, n_dressed)`` eigenvectors as columns.
-    reference : object
-        :class:`BareProductReference` defining what label keys mean.
-
-    Notes
-    -----
-    The assignment is :func:`assign_rowwise_greedy`. The caller gets energies
-    as ``evals[labeling.indices[k]]``.
+    ``evecs`` holds the eigenvectors as columns, with shape ``(dim, n_dressed)``,
+    and ``reference`` is the :class:`BareProductReference` that defines what label
+    keys mean. The assignment is :func:`assign_rowwise_greedy`. The caller gets
+    energies as ``evals[labeling.indices[k]]``.
     """
     overlaps = compute_overlaps(reference, evecs)
     arrays = _labeling_arrays(overlaps)
