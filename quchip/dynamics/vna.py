@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
-from functools import partial
+from functools import cached_property, partial
 from typing import Any
 
 import numpy as np
@@ -166,23 +166,28 @@ def _weak_probe_key(chip: Any) -> Any:
 class PortTransfers:
     """Reference-plane transfers of the selected ports at given probe frequencies.
 
-    ``references`` holds the reference planes of the ports for the chip with the key ``key``. A chip that was
-    edited since then has another key, and its weak-probe model is built again.
+    ``key`` is the key of the chip whose weak-probe model exists. While the chip keeps that key, its reference
+    planes give the transfers. A chip that was edited since then has another key, and its weak-probe model is built
+    again.
     """
 
     chip: Any
     labels: tuple[str, ...]
-    references: tuple[Any, ...] = ()
     key: Any = None
 
     @classmethod
     def read(cls, chip: Any, labels: tuple[str, ...]) -> "PortTransfers":
-        """Read the reference planes of a chip whose weak-probe model exists."""
-        return cls(chip, labels, tuple(plane_references(chip, labels)), _weak_probe_key(chip))
+        """Keep the key of a chip whose weak-probe model exists."""
+        return cls(chip, labels, _weak_probe_key(chip))
+
+    @cached_property
+    def _references(self) -> list[Any]:
+        """The reference planes of the ports, read once while the chip keeps its key."""
+        return plane_references(self.chip, self.labels)
 
     def __call__(self, frequencies: Any) -> tuple[Any, Any]:
         if self.key is not None and self.key == _weak_probe_key(self.chip):
-            inbound, outbound = reference_transfers(list(self.references), frequencies)
+            inbound, outbound = reference_transfers(self._references, frequencies)
             return outbound, inbound
         # The route does not depend on the probe frequencies, so the rebuilt problem exists.
         rebuilt_problem = try_build_weak_probe_problem(self.chip, frequencies, plane_labels=self.labels)
