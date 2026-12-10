@@ -46,7 +46,6 @@ TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
 KNOWN_FILE = TESTS / "layering_known.txt"
 CORE_ONLY_FILE = TESTS / "core_only.txt"
-BLOCKER_FILE = TESTS / "block_extras.py"
 
 DESCRIPTION = frozenset({"utils", "algebra", "declarative", "devices", "control", "chip"})
 UPPER = frozenset({"engine", "analysis", "transformations", "inverse_design"})
@@ -405,18 +404,6 @@ def test_core_only_lane_imports_no_extras():
         imports = imports_in(path.read_text(encoding="utf-8"), module)
         found += [f"{entry}:{i.line} -> {i.target}" for i in imports if i.kind != "typing" and is_extra(i.target)]
     assert not found, "remove these modules from core_only.txt or move the imports out:\n" + "\n".join(found)
-
-
-def test_blocker_blocks_the_optional_libraries():
-    """block_extras.py blocks exactly the optional libraries, read without importing it, since an import blocks them."""
-    tree = ast.parse(BLOCKER_FILE.read_text(encoding="utf-8"))
-    values = [
-        node.value
-        for node in tree.body
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "BLOCKED" for t in node.targets)
-    ]
-    assert len(values) == 1
-    assert set(ast.literal_eval(values[0])) == OPTIONAL_LIBRARIES
 
 
 def report() -> str:

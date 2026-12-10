@@ -219,7 +219,7 @@ EagerBatch
 get_default_backend
 PreparedBatch
 PreparedHamiltonian
-QuTiPBackend  first-use
+QuTiPBackend  first-use  extra=dynamics
 reset_default_backend
 set_default_backend
 SolverResult

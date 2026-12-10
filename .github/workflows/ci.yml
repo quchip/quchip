@@ -71,7 +71,7 @@ jobs:
       - if: ${{ needs.changes.outputs.full_ci == 'true' }}
         run: uv venv --python 3.11
       - if: ${{ needs.changes.outputs.full_ci == 'true' }}
-        run: uv pip install -e '.[dev,test,dynamiqs]' -c ci-constraints-3.11.txt
+        run: uv pip install -e '.[dev,test]' -c ci-constraints-3.11.txt
       - if: ${{ needs.changes.outputs.full_ci == 'true' }}
         run: uv run --no-sync ruff check .
       - if: ${{ needs.changes.outputs.full_ci == 'true' }}
@@ -105,8 +105,16 @@ jobs:
             ci-constraints-*.txt
       - run: uv venv --python ${{ matrix.python }}
         if: ${{ needs.changes.outputs.full_ci == 'true' }}
-      - run: uv pip install -e '.[test,dynamiqs]' -c ci-constraints-${{ matrix.python }}.txt
+      # The test extra installs every extra that PyPI can resolve.
+      - run: uv pip install -e '.[test]' -c ci-constraints-${{ matrix.python }}.txt
         if: ${{ needs.changes.outputs.full_ci == 'true' }}
+      # No release of qutip-qip on PyPI has the circuit API that the adapter uses, so this job
+      # installs a pinned revision. It needs Python 3.12.
+      - name: Install qutip-qip from a pinned revision
+        if: ${{ needs.changes.outputs.full_ci == 'true' && matrix.python == '3.12' }}
+        run: uv pip install "qutip-qip @ git+https://github.com/qutip/qutip-qip.git@${QUTIP_QIP_REVISION}" -c ci-constraints-3.12.txt
+        env:
+          QUTIP_QIP_REVISION: 1ee9916e987056e9b8a4ba6ba15445a0ca4aa2c4
       # Each run saves a new entry and restores the latest one for the same locked dependencies.
       - uses: actions/cache@v4
         if: ${{ needs.changes.outputs.full_ci == 'true' }}
@@ -143,10 +151,19 @@ jobs:
             ci-constraints-*.txt
       - run: uv venv --python 3.11
         if: ${{ needs.changes.outputs.full_ci == 'true' }}
-      - run: uv pip install -e '.[test,dynamiqs]' -c ci-constraints-3.11.txt
+      # The core install, with no extra: no solver, plot or adapter library is present.
+      - run: uv pip install -e . pytest -c ci-constraints-3.11.txt
         if: ${{ needs.changes.outputs.full_ci == 'true' }}
-      # The plugin makes the optional libraries fail to import, although they are installed.
-      - name: Core tests without the optional libraries
+      - name: Core tests without the extras
         if: ${{ needs.changes.outputs.full_ci == 'true' }}
         timeout-minutes: 2
-        run: grep -Ev '^(#|$)' tests/core_only.txt | xargs uv run --no-sync python -m pytest -p tests.block_extras -m "unit or e2e" --durations=10
+        run: grep -Ev '^(#|$)' tests/core_only.txt | xargs uv run --no-sync python -m pytest -m "unit or e2e" --durations=10
+      # A plain pip install of the package, outside the source tree, as a user gets it.
+      - name: Statics from a plain install
+        if: ${{ needs.changes.outputs.full_ci == 'true' }}
+        timeout-minutes: 5
+        run: |
+          uv venv --python 3.11 "$RUNNER_TEMP/plain"
+          uv pip install --python "$RUNNER_TEMP/plain/bin/python" . -c ci-constraints-3.11.txt
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/plain/bin/python" "$GITHUB_WORKSPACE/tools/check_core_install.py" "$GITHUB_WORKSPACE/docs/get-started/first-chip.md"

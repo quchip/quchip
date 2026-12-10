@@ -115,14 +115,14 @@ def test_each_recorded_module_exports_exactly_its_recorded_names():
         if module is None:
             continue
         exported = list(module.__all__)
-        recorded = {
-            entry.name for entry in ENTRIES if entry.section == module_name and not extra_missing(entry)
-        }
+        section = [entry for entry in ENTRIES if entry.section == module_name]
+        recorded = {entry.name for entry in section}
+        available = {entry.name for entry in section if not extra_missing(entry)}
         repeated = sorted({name for name in exported if exported.count(name) > 1})
         problems += [f"{module_name}: {name} is repeated in __all__" for name in repeated]
         unrecorded = sorted(set(exported) - recorded)
         problems += [f"[{module_name}] {name} is exported but not recorded" for name in unrecorded]
-        lost = sorted(recorded - set(exported))
+        lost = sorted(available - set(exported))
         problems += [f"[{module_name}] {name} is recorded but no longer exported" for name in lost]
     assert not problems, "\n".join(problems)
 
