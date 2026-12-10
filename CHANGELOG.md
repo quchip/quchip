@@ -66,24 +66,32 @@ This file records notable user-visible changes to quchip.
   `describe()` and `status()` need no solver library, and neither do
   `QuantumSequence.resolve()`, `hamiltonian()` and `describe()`.
   `ArrayAlgebra` builds the resolved model for a chip on every backend, with
-  NumPy values in the CSR layout, and a chip with no backend no longer loads
+  NumPy values and its sparse terms in the CSR layout, and a chip with no
+  backend no longer loads
   QuTiP for these calls. The terms, rates, phases and frame are those of the
   model that the backend built, to rounding. For a chip on dynamiqs, the
-  operators of `chip.resolve()` are now NumPy arrays in the CSR layout, where
-  they were JAX arrays in the DIA layout, and `chip.resolve().dress()` gives a
+  operators of `chip.resolve()` are now NumPy arrays, with the sparse terms
+  in the CSR layout, where they were JAX arrays with the sparse terms in the
+  DIA layout, and `chip.resolve().dress()` gives a
   tied label to the same state as on QuTiP. A solve still builds its own model
-  in the layout of its backend, CSR for QuTiP and DIA for dynamiqs, also when
-  it runs inside `algebra_context(array_kernel())`. Its backend is the one
-  that the call names, then that of an enclosing solver scope, then the
-  backend of the chip, then the default. These
-  calls also accept JAX-traced parameters on a chip with `backend="qutip"` or
-  with no backend, where they raised before. `PhysicsExpr.matrix()` with no
+  with the sparse terms in the layout of its backend, CSR for QuTiP and DIA
+  for dynamiqs, also when it runs inside `algebra_context(array_kernel())`.
+  For a solve that is built from a chip, the backend is the one that the call
+  names, then that of an enclosing solver scope, then the backend of the
+  chip, then the default. A prepared problem keeps the backend that built it.
+  `Chip.resolve()`, `Chip.hamiltonian()`, `Chip.unresolved_hamiltonian()`,
+  `QuantumSequence.resolve()` and `QuantumSequence.hamiltonian()` also accept
+  JAX-traced parameters on a chip with `backend="qutip"` or with no backend,
+  where they raised before. `PhysicsExpr.matrix()` with no
   `backend` argument, as in `chip.hamiltonian().matrix()`, builds on the
   kernel outside every `algebra_context`, where it read the default backend:
   it loads no solver library and accepts traced values. A matrix of numbers
   has the array type of the selected default as before, a JAX array after
-  `set_default_backend("dynamiqs")` and a NumPy array otherwise, also inside a
-  JAX transformation. This matrix keeps an element below `1e-14` GHz, which
+  `set_default_backend("dynamiqs")` and a NumPy array otherwise. Inside a JAX
+  transformation, the matrix of an expression that was built before it is
+  such a number. An expression that is built inside the transformation, for
+  example of a chip whose device diagonalizes its own basis, gives a traced
+  matrix with the same entries, where v0.5.0 raised. This matrix keeps an element below `1e-14` GHz, which
   QuTiP removed: for the detuned pair above, `<01|H|10>` of
   `chip.unresolved_hamiltonian().matrix()` is `1e-15` GHz, where it was zero,
   and `.matrix(backend=...)` with the QuTiP backend still gives zero. ([#258](https://github.com/quchip/quchip/pull/258))
