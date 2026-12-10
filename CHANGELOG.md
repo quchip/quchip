@@ -435,6 +435,12 @@ This file records notable user-visible changes to quchip.
   `Chip.from_dict()` and a JAX pytree round trip. Before, the device came back
   with its full Fock dimension. The saved form of a device that sets neither
   attribute does not change.
+- `ControlEquipment.crosstalk_matrix()` adds repeated edges on one pair of
+  lines, and it raises `ValueError` when edges chain or another transform sits
+  between two crosstalk transforms, since one matrix cannot hold such a chain.
+  Before, a later edge replaced an earlier one and a chain was read edge by
+  edge. `set_crosstalk_matrix()` puts the new matrix where the first crosstalk
+  transform was, so writing back the reported matrix keeps the transfer.
 
 #### Development
 

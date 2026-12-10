@@ -7,7 +7,7 @@ import pytest
 import quchip
 
 from quchip.chip.chip import Chip
-from quchip.control import ChargeDrive, ControlEquipment, Crosstalk
+from quchip.control import ChargeDrive, ControlEquipment, Crosstalk, Gain
 from quchip.control.envelopes import Square
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.dynamics.solve import simulate
@@ -155,3 +155,37 @@ def test_set_crosstalk_matrix_list_with_traced_entry_is_differentiable():
         return jnp.sum(matrix.beta)
 
     assert float(jax.grad(leak)(jnp.asarray(0.14))) == 1.0
+
+
+def _two_line_equipment(chain):
+    a = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="a")
+    b = DuffingTransmon(freq=5.3, anharmonicity=-0.3, levels=3, label="b")
+    chip = Chip([a, b])
+    chip.wire(ChargeDrive(a, label="da"), ChargeDrive(b, label="db"), signal_chain=chain)
+    return chip.control_equipment
+
+
+def test_crosstalk_matrix_adds_repeated_edges_and_rejects_chains() -> None:
+    """Repeated edges on one pair add; chained edges and a transform between crosstalks raise."""
+    repeated = _two_line_equipment([Crosstalk("da", "db", beta=0.1), Crosstalk("da", "db", beta=0.2)])
+    assert repeated.crosstalk_matrix().beta[1, 0] == pytest.approx(0.3)
+    assert complex(repeated.tone_transfer("da", 5.0)["db"]) == pytest.approx(0.3)
+
+    chained = _two_line_equipment([Crosstalk("da", "db", beta=0.1), Crosstalk("db", "da", beta=0.5)])
+    with pytest.raises(ValueError, match="db -> da reads line 'db' after the crosstalk da -> db"):
+        chained.crosstalk_matrix()
+
+    split = _two_line_equipment([Crosstalk("da", "db", beta=0.1), Gain("db", 2.0), Crosstalk("da", "db", beta=0.1)])
+    with pytest.raises(ValueError, match=r"Gain on \['db'\] sits between two crosstalk transforms"):
+        split.crosstalk_matrix()
+
+
+def test_set_crosstalk_matrix_keeps_the_place_of_the_crosstalk() -> None:
+    """Writing back the reported matrix keeps the crosstalk before a later Gain and the transfer."""
+    equipment = _two_line_equipment([Crosstalk("da", "db", beta=0.1), Gain("db", 2.0)])
+    assert complex(equipment.tone_transfer("da", 5.0)["db"]) == pytest.approx(0.2)
+
+    equipment.set_crosstalk_matrix(equipment.crosstalk_matrix().beta)
+
+    assert [type(t).__name__ for t in equipment.signal_chain] == ["CrosstalkMatrix", "Gain"]
+    assert complex(equipment.tone_transfer("da", 5.0)["db"]) == pytest.approx(0.2)
