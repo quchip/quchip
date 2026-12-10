@@ -354,6 +354,26 @@ def test_gradient_of_the_dense_matrix_reads_no_position_outside_the_matrix() -> 
                                   [[0.0, 1.0], [0.0, 0.0]])
 
 
+@pytest.mark.unit
+def test_dagger_and_product_of_a_traced_operator_between_two_spaces_swap_and_join_the_dims() -> None:
+    """For a traced A with row dims (2, 2) and column dims (4,), A† has them swapped and A A† has (2, 2) twice."""
+    seen: list[tuple] = []
+
+    def build(z: Any) -> Any:
+        operator = ArrayOperator(Diagonals((0,), (z + 0j) * jnp.ones((1, 4), dtype=complex)), (2, 2), (4,))
+        dagger = operator.dag()
+        product = operator @ dagger
+        seen.append((dagger.dims, dagger.column_dims, product.dims, product.column_dims, type(product.data)))
+        return product.to_array()
+
+    value = jax.jit(build)(2.0)
+    numbers = ArrayOperator(2.0 * np.eye(4, dtype=complex), (2, 2), (4,))
+    wanted = (numbers.dag().dims, numbers.dag().column_dims, (numbers @ numbers.dag()).dims,
+              (numbers @ numbers.dag()).column_dims)
+    assert seen == [(*wanted, Diagonals)] and wanted == ((4,), (2, 2), (2, 2), (2, 2))
+    np.testing.assert_array_equal(np.asarray(value), 4.0 * np.eye(4))
+
+
 @pytest.mark.e2e
 def test_traced_exchange_operator_has_the_bands_of_the_eager_route() -> None:
     """|01><10| with a traced factor gives the one band (1, -1), as its numbers do, eagerly and under jit."""
