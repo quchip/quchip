@@ -21,7 +21,6 @@ active_patch
 ActivePatchResult
 analyze_cr_susceptibility
 analyze_dispersive_readout
-analyze_static_zz
 Approximation
 as_operator_expr
 as_scalar_expr
@@ -36,7 +35,6 @@ ChargeDrive
 ChargeSpace
 check_truncation  first-use  extra=dynamics
 Chip
-ChipTransform
 ClickRecords  first-use  extra=dynamics
 CollapseChannel
 CompactState
@@ -157,7 +155,6 @@ Square
 SquareWithGaussianEdges
 StateMeasurement  first-use  extra=dynamics
 StateSamples  first-use  extra=dynamics
-StaticZZResult
 steadystate  first-use  extra=dynamics
 steadystate_batch  first-use  extra=dynamics
 SteadyStateBatchResult  first-use  extra=dynamics
@@ -198,13 +195,11 @@ validate_two_body_indices
 [quchip.analysis]
 analyze_cr_susceptibility
 analyze_dispersive_readout
-analyze_static_zz
 CRSusceptibilityResult
 DispersiveReadoutResult
 effective_hamiltonian
 effective_hamiltonian_between_states
 EffectiveHamiltonianResult
-StaticZZResult
 
 [quchip.approximations]
 Approximation
@@ -379,7 +374,6 @@ wrap_solver_result
 [quchip.transformations]
 active_patch
 ActivePatchResult
-ChipTransform
 eliminate
 eliminate_spectators
 EliminationError

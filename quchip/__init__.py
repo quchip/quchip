@@ -41,10 +41,8 @@ from quchip.analysis import (  # noqa: E402
     CRSusceptibilityResult,
     DispersiveReadoutResult,
     EffectiveHamiltonianResult,
-    StaticZZResult,
     analyze_cr_susceptibility,
     analyze_dispersive_readout,
-    analyze_static_zz,
     effective_hamiltonian,
 )
 from quchip.analysis.chip_analysis import KerrMatrix  # noqa: E402
@@ -122,7 +120,6 @@ from quchip.engine.states import CompactState
 from quchip.sweep import SpectrumSweep, Sweep, ZippedSweep
 from quchip.transformations import (
     ActivePatchResult,
-    ChipTransform,
     EliminationError,
     EliminationResult,
     ReductionMap,
@@ -315,7 +312,6 @@ __all__ = [
     "PortNetwork",
     "ComponentPort",
     "NetworkPort",
-    "ChipTransform",
     "EliminationError",
     "EliminationResult",
     "ReductionMap",
@@ -369,12 +365,10 @@ __all__ = [
     # Analysis
     "analyze_cr_susceptibility",
     "analyze_dispersive_readout",
-    "analyze_static_zz",
     "effective_hamiltonian",
     "CRSusceptibilityResult",
     "DispersiveReadoutResult",
     "EffectiveHamiltonianResult",
-    "StaticZZResult",
     # Third-party interop
     "ModelMapping",
     "EigenbasisDevice",

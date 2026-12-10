@@ -1,6 +1,5 @@
 """Result and typing layer for :mod:`quchip.transformations`.
 
-:class:`ChipTransform` is the structural protocol that every transformation result satisfies.
 :class:`EliminationResult` is :func:`~quchip.transformations.dispatch.eliminate`'s return
 type. :class:`LazyEffectiveParams` is the deferred-``chi`` dict in which the result stores its
 per-survivor entries. Reduction maps capture numerical coordinates independently of the source
@@ -13,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from math import prod
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any
 
 from quchip.utils.jax_utils import concrete_array_module
 from quchip.utils.values import DeferredValue
@@ -21,14 +20,6 @@ from quchip.utils.values import DeferredValue
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
-
-
-@runtime_checkable
-class ChipTransform(Protocol):
-    """Structural protocol for any transformation result that yields a chip."""
-
-    @property
-    def chip(self) -> "Chip": ...
 
 
 @dataclass(frozen=True)
