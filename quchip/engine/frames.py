@@ -126,18 +126,7 @@ class FramePlan:
     accepted tone constraints that fixed driven clusters, including each tone's
     source, charge coefficients, frequency, and weight.
 
-    Attributes
-    ----------
-    frequencies : mapping
-        Frame frequency in GHz for each device label.
-    clusters : tuple of tuple of str
-        Device groups linked by accepted constraints.
-    pins : tuple of (str, scalar)
-        Reference frequencies in GHz used for free variables.
-    residuals : tuple of FrameResidual
-        Rejected constraints that remain time dependent.
-    tones : tuple of FrameTone
-        Accepted driven constraints.
+    ``frequencies`` and ``pins`` are in GHz.
     """
 
     frequencies: Mapping[str, Any]
@@ -149,10 +138,7 @@ class FramePlan:
     def concrete_key(self) -> tuple[Any, ...]:
         """Return a hashable key for concrete frame content.
 
-        Raises
-        ------
-        ValueError
-            If a frame, pin, residual, or tone frequency is traced.
+        Raises ``ValueError`` when a frame, pin, residual or tone frequency is traced.
         """
 
         def scalar(value: Any) -> float:

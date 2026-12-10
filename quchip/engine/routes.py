@@ -59,16 +59,11 @@ class SolveRoute:
 class Workflow:
     """What one public workflow supports.
 
-    Attributes
-    ----------
-    name : str
-        Public name of the workflow in messages.
-    cutoff : bool
-        Whether the workflow runs under an :class:`~quchip.ExcitationCutoff`.
-    sectors : bool
-        Whether the planner can solve the workflow on excitation sectors.
-        The sector route needs concrete values, because it solves on host
-        NumPy arrays. Traced values use the backend's Liouvillian.
+    ``cutoff`` says whether the workflow runs under an
+    :class:`~quchip.ExcitationCutoff`, and ``sectors`` whether the planner can
+    solve it on excitation sectors. The sector route needs concrete values,
+    because it solves on host NumPy arrays. Traced values use the backend's
+    Liouvillian.
     """
 
     name: str
