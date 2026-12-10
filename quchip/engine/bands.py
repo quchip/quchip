@@ -477,11 +477,11 @@ def _decompose_product_canonical_bands(
     sorted_changes = changes[order]
     starts = np.flatnonzero(np.concatenate(([True], np.any(sorted_changes[1:] != sorted_changes[:-1], axis=1))))
     groups: list[tuple[tuple[int, ...], np.ndarray]] = []
-    for start, stop in zip(starts, (*starts[1:], order.size)):
-        weights = tuple(int(value) for value in sorted_changes[start])
+    for first, stop in zip(starts.tolist(), [*starts[1:].tolist(), order.size]):
+        weights = tuple(int(value) for value in sorted_changes[first])
         if total_changes is not None and sum(weights) not in total_changes:
             continue
-        groups.append((weights, order[start:stop]))
+        groups.append((weights, order[first:stop]))
     if not groups:
         return bands
     # Gather every band's values at once; each band is then a static slice.
