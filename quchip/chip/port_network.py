@@ -1512,7 +1512,7 @@ class PortNetwork:
 
     def copy(self) -> "PortNetwork":
         """Return an independent structural copy with label-based port targets."""
-        return self._copy_with_port_replacements({})
+        return self._copy_graph({}, None)
 
     def restrict(self, ports: Sequence[str | Port]) -> "PortNetwork":
         """Return an independent sub-network of field-graph components reachable from ``ports``.
@@ -1675,22 +1675,6 @@ class PortNetwork:
         planes[index] = exposure
         self._exposures = planes
 
-    def _copy_with_port_replacements(
-        self,
-        replacements: Mapping[str, Port],
-    ) -> "PortNetwork":
-        """Copy this graph while replacing selected quantum coupling ports."""
-        known = {port.label for port in self._ports}
-        unknown = set(replacements) - known
-        if unknown:
-            raise KeyError(f"Cannot replace unknown PortNetwork ports: {sorted(unknown)}.")
-        for label, replacement in replacements.items():
-            if replacement.label != label:
-                raise ValueError(
-                    f"Replacement for port {label!r} must retain that label, got {replacement.label!r}."
-                )
-        return self._copy_graph(replacements, None)
-
     def _restricted_boundary(self, keep: set[str]) -> Any:
         """Return the user-defined boundary scattering limited to planes inside ``keep``."""
         authored = self._authored_scattering
@@ -1717,7 +1701,18 @@ class PortNetwork:
         raise ValueError("Matrix-form boundary scattering spans planes of different field subgraphs.")
 
     def _copy_graph(self, replacements: Mapping[str, Port], keep: set[str] | None) -> "PortNetwork":
-        """Copy the components in ``keep`` (all when ``None``) with their wiring and parameters."""
+        """Copy the components in ``keep`` (all when ``None``) with their wiring and parameters.
+
+        A port in ``replacements`` takes the place of the port with its label.
+        """
+        unknown = set(replacements) - {port.label for port in self._ports}
+        if unknown:
+            raise KeyError(f"Cannot replace unknown PortNetwork ports: {sorted(unknown)}.")
+        for label, replacement in replacements.items():
+            if replacement.label != label:
+                raise ValueError(
+                    f"Replacement for port {label!r} must retain that label, got {replacement.label!r}."
+                )
         kept = keep if keep is not None else {component.label for component in self.components}
         for mode in self._mode_responses:
             if set(mode.ports) & kept and not set(mode.ports) <= kept:
