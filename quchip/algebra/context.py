@@ -6,13 +6,17 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Iterator
+from functools import wraps
+from typing import Any, Callable, Iterator, ParamSpec, TypeVar
 
 from quchip.algebra.protocol import OperatorAlgebra
 
 _override: ContextVar[OperatorAlgebra | None] = ContextVar("quchip_algebra_override", default=None)
 # True while the nearest scope is one that `kernel_scope` opened.
 _kernel_opened: ContextVar[bool] = ContextVar("quchip_kernel_scope_opened", default=False)
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
 
 
 @contextmanager
@@ -68,6 +72,60 @@ def kernel_scope() -> Iterator[None]:
             yield
         finally:
             _kernel_opened.reset(opened)
+
+
+@contextmanager
+def solver_scope(target: Any, backend: Any = None) -> Iterator[None]:
+    """Make the solver backend of a solve the active algebra inside the ``with`` block.
+
+    A solve builds its model, its states and its observables in this scope, so
+    each of the chip's own calls that it makes builds on the solver backend,
+    and a surrounding scope of another algebra does not reach the solver.
+
+    Parameters
+    ----------
+    target : Chip or Backend
+        Chip of the solve, or the backend that a prepared problem holds.
+    backend : str or Backend, optional
+        Backend that the call names. It comes before the backend of *target*.
+    """
+    from quchip.backend import coerce_backend
+    from quchip.backend.protocol import Backend
+
+    solver: Any
+    if backend is None and target is None:
+        solver = None
+    elif backend is not None:
+        solver = coerce_backend(backend)
+    elif isinstance(target, Backend):
+        solver = target
+    else:
+        from quchip.chip.chip import solver_backend
+
+        try:
+            solver = solver_backend(target)
+        except ImportError:
+            # Without a solver library the solve raises this error where it needs the solver.
+            solver = None
+    if solver is None or _override.get() is solver:
+        yield
+        return
+    with algebra_context(solver):
+        yield
+
+
+def on_solver(target_of: Callable[..., Any]) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
+    """Run the decorated solve entry inside :func:`solver_scope` of what *target_of* returns for its arguments."""
+
+    def decorate(function: Callable[_P, _R]) -> Callable[_P, _R]:
+        @wraps(function)
+        def scoped(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+            with solver_scope(target_of(*args, **kwargs)):
+                return function(*args, **kwargs)
+
+        return scoped
+
+    return decorate
 
 
 def active_algebra() -> OperatorAlgebra:
