@@ -324,13 +324,6 @@ class ChipAnalysis:
 
         return selected_algebra(self._chip)
 
-    def _ket_algebra(self) -> OperatorAlgebra:
-        """Return the algebra that builds the kets and operators of this call."""
-        from quchip.chip.chip import default_solver
-
-        algebra = self._call_algebra()
-        return default_solver() if algebra is None else algebra
-
     def engine_result(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> EngineResult:
         """Return the resolved static lab-frame engine result used by analysis.
 
@@ -1040,7 +1033,7 @@ class ChipAnalysis:
             bare_idx = self._bare_label_index(label_t)
             column = jnp.asarray(eigenvector_matrix)[:, kernel_labeling.indices[bare_idx]]
             dims = list(engine.dims)
-            return self._ket_algebra().from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
+            return self._chip.backend.from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
 
         dressed = self.ensure_dressed()
         try:
@@ -1059,7 +1052,7 @@ class ChipAnalysis:
         Under an excitation cutoff, the ket is the assigned eigenvector of the
         truncated static model and is zero on every label outside the cutoff.
         """
-        algebra = self._ket_algebra()
+        algebra = self._chip.backend
         column = numbers_for(algebra, self._sector_column(model, label))
         dims = list(model.dims)
         return algebra.from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
@@ -1166,7 +1159,7 @@ class ChipAnalysis:
             Keep only the lowest ``truncate`` dressed levels of the result.
         """
         chip = self._chip
-        backend = self._ket_algebra()
+        backend = self._chip.backend
         dressed = self.ensure_dressed()
         from quchip.engine.observables import prepare_local_op
         from quchip.declarative.expr import materialize_expr
