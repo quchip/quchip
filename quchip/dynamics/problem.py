@@ -29,11 +29,10 @@ from quchip.algebra.context import on_solver
 from quchip.backend import BatchSolveError
 from quchip.engine.states import (
     CompactState,
-    compatible_values,
     label_state,
-    materialize_compact,
     materialize_state_spec,
 )
+from quchip.dynamics.states import compatible_values, materialize_compact
 from quchip.engine.ir import (
     EngineResult,
     SolveBatch,

@@ -173,8 +173,7 @@ def stationary_expectations(values: Any, meta: Any, frame: Any, backend: Backend
     """
     expectations: dict[Any, Any] = {}
     if meta is not None:
-        from quchip.engine.observables import recombine_expect
-
+        from quchip.dynamics.observables import recombine_expect
         xp = backend.array_module
         flat = [xp.asarray([value], dtype=complex) for value in values or ()]
         _, recombined = recombine_expect(flat, meta, xp.asarray([0.0]), frame.demod_freqs)
