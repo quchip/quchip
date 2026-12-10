@@ -137,13 +137,13 @@ def _vacuum_result(chip: Any, e_ops: dict | None, model: Any, frame: Any, route:
     The vacuum is the same in every frame, so the result resolves only the
     frame record, not the model.
     """
-    from quchip.engine.assembly import _prepare_engine_assembly
+    from quchip.engine.assembly import prepare_engine_assembly
     from quchip.engine.pulse_space import PulseSpace
 
     backend, bases = chip.backend, model.sectors.bases
     from quchip.engine.frames import static_frame
 
-    _, resolved_frame = _prepare_engine_assembly(chip, static_frame(chip, frame), chip.approximation)
+    _, resolved_frame = prepare_engine_assembly(chip, static_frame(chip, frame), chip.approximation)
     # A one-label density matrix reads as a ket in some backends, so the space keeps N = 1 as well.
     space = PulseSpace.create(model.dims, tuple(device.label for device in chip.devices), (0, 1), bases)
     vacuum = np.zeros((space.size, space.size), dtype=complex)
@@ -177,9 +177,9 @@ def steadystate_batch(
     progress: bool = True,
 ) -> SteadyStateBatchResult:
     """Solve stationary states over Cartesian or zipped parameter axes."""
-    from quchip.sweep import _axis_metadata, _iter_axis_points
+    from quchip.sweep import axis_metadata, iter_axis_points
 
-    shape, expanded = _iter_axis_points(axes)
+    shape, expanded = iter_axis_points(axes)
     iterator = expanded
     if progress:
         from tqdm import tqdm
@@ -199,5 +199,5 @@ def steadystate_batch(
     return SteadyStateBatchResult(
         results,
         shape=shape,
-        axes=_axis_metadata(axes),
+        axes=axis_metadata(axes),
     )

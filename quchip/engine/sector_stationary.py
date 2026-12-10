@@ -16,10 +16,10 @@ from typing import Any
 import numpy as np
 from scipy import sparse
 
-from quchip.engine.linear_response import _UnsupportedLinearModel, _sector_response_model
+from quchip.engine.linear_response import UnsupportedLinearModel, sector_response_model
 from quchip.engine.reference import FieldChannel, cw_transfer
 from quchip.engine.excitation import sector_levels, sector_size
-from quchip.engine.sectors import _level_pairs
+from quchip.engine.sectors import level_pairs
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.memory import dense_bytes, fits_memory
@@ -84,7 +84,7 @@ class SectorProbeModel:
 
     def _sparse(self, levels: np.ndarray, matrix: Any, support: tuple[int, ...]) -> Any:
         """Return an operator on ``support`` as a sparse matrix on the retained labels."""
-        rows, columns, local_rows, local_columns = _level_pairs(self.dims, support, levels, levels)
+        rows, columns, local_rows, local_columns = level_pairs(self.dims, support, levels, levels)
         values = np.asarray(matrix, dtype=complex)[local_rows, local_columns]
         keep = values != 0
         size = len(levels)
@@ -100,7 +100,7 @@ class SectorProbeModel:
         if cutoff in self._operators:
             return self._operators[cutoff]
         from quchip.engine.observables import prepare_local_op
-        from quchip.engine.assembly import _energy_operator
+        from quchip.engine.assembly import energy_operator
 
         sectors, levels = self.sectors, self._levels(cutoff)
         size = len(levels)
@@ -118,7 +118,7 @@ class SectorProbeModel:
         modes = []
         for label in self.modes:
             index, device = labels.index(label), self.chip.device_map[label]
-            local = [_energy_operator(prepare_local_op(device, spec, sectors.bases[label], backend), (label,),
+            local = [energy_operator(prepare_local_op(device, spec, sectors.bases[label], backend), (label,),
                                       sectors.bases, backend) for spec in ("a", "n")]
             modes.append(tuple(self._sparse(levels, matrix, (index,)) for matrix in local))
         self._operators[cutoff] = (TWO_PI * hamiltonian.tocsr(), channels, tuple(modes))
@@ -329,8 +329,8 @@ def sector_probe_model(chip: Any, labels: tuple[str, ...], inputs: tuple[str, ..
     if thermal:
         return None, f"Device {thermal[0]!r} has a thermal occupation, so its channels also raise N."
     try:
-        response = _sector_response_model(chip, labels)
-    except _UnsupportedLinearModel as error:
+        response = sector_response_model(chip, labels)
+    except UnsupportedLinearModel as error:
         return None, str(error) or "The model does not keep the excitation structure of the sector route."
     sectors = response.sectors
     references = tuple(value for reference in response.references

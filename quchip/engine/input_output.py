@@ -68,7 +68,7 @@ def resolve_stationary_engine(
     return engine
 
 
-def port_operators(engine: EngineResult, backend: Any) -> dict[str, CanonicalOperator]:
+def port_operators(engine: EngineResult) -> dict[str, CanonicalOperator]:
     """Return each resolved channel coupling ``L_p = exp(i phi) sqrt(kappa) A_p``."""
     operators: dict[str, CanonicalOperator] = {}
     for channel in engine.slh.channels:
@@ -86,7 +86,7 @@ def add_port_inputs(
         return engine
     xp = backend.array_module
     external = engine.slh.external_channels
-    operators = port_operators(engine, backend)
+    operators = port_operators(engine)
     exposure_index = {channel.key: index for index, channel in enumerate(external)}
     _validate_port_frequencies(
         engine,

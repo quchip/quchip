@@ -5,7 +5,7 @@ from typing import Any
 
 from quchip.engine.ir import CoherenceResponseProblem, LinearResponseProblem
 from quchip.engine.linear_response import (
-    _UnsupportedLinearModel, _build_vacuum_response_problem, _reference_transfers, _sector_response_model,
+    UnsupportedLinearModel, _build_vacuum_response_problem, reference_transfers, sector_response_model,
 )
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import contains_tracer, select_array_module, squared_magnitude
@@ -16,8 +16,8 @@ def build_conditional_response(
 ) -> tuple[LinearResponseProblem | CoherenceResponseProblem, dict[str, Any]]:
     """Build the closed adjacent-sector response, with the reference frozen only in its source."""
     try:
-        model = _sector_response_model(chip, labels)
-    except _UnsupportedLinearModel as error:
+        model = sector_response_model(chip, labels)
+    except UnsupportedLinearModel as error:
         raise ValueError(
             "Conditional VNA requires a static excitation-conserving model, lowering ports, "
             "lowering or conserving loss channels, vacuum inputs and no downstream output network."
@@ -99,7 +99,7 @@ def build_conditional_response(
                                                + xp.sum(squared_magnitude(escaped_derivative))),
         sector_dimensions=sizes, coherence_count=sum(sizes[n] * sizes[n - 1] for n in range(1, len(sizes))),
     )
-    inbound, outbound = _reference_transfers(model.references, frequencies)
+    inbound, outbound = reference_transfers(model.references, frequencies)
     return CoherenceResponseProblem(
         frequencies=frequencies, hamiltonians=hamiltonians, lowering=lowering, conserving=conserving,
         sources=tuple(sources), scattering=model.scattering, plane_indices=model.plane_indices,

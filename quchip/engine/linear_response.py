@@ -12,7 +12,7 @@ import numpy as np
 from quchip.approximations import Approximation
 from quchip.backend import _backend_context
 from quchip.chip.ports import Port
-from quchip.declarative.expr import PhysicsExpr, _bound_values, _walk_expr, materialize_expr
+from quchip.declarative.expr import PhysicsExpr, bound_values, walk_expr, materialize_expr
 from quchip.devices.base import BaseDevice
 from quchip.devices.spaces import FockSpace
 from quchip.engine.assembly import _apply_2pi_scalar
@@ -28,7 +28,7 @@ from quchip.utils.jax_utils import (
 _POLE_RESOLUTION = 100.0
 
 
-class _UnsupportedLinearModel(Exception):
+class UnsupportedLinearModel(Exception):
     """Signal that a valid chip requires the general stationary solver.
 
     The message, when there is one, says which part of the model the route does not support.
@@ -46,7 +46,7 @@ def is_linear_mode(device: Any, backend: Any) -> bool:
             authored = device.unresolved_hamiltonian()
         _add_hamiltonian_expr(backend.array_module.zeros((1, 1), dtype=complex),
                               authored, Exact(), {device.label: 0}, backend, local=True)
-    except _UnsupportedLinearModel:
+    except UnsupportedLinearModel:
         return False
     return True
 
@@ -61,7 +61,7 @@ def try_build_linear_response_problem(
     try:
         with _backend_context(chip.backend):
             return _build_linear_response_problem(chip, frequencies, plane_labels=plane_labels)
-    except _UnsupportedLinearModel:
+    except UnsupportedLinearModel:
         return None
 
 
@@ -89,7 +89,7 @@ def try_build_weak_probe_problem(
         with _backend_context(chip.backend):
             return _build_vacuum_response_problem(chip, frequencies, plane_labels=plane_labels,
                                                   conserving=conserving), "vacuum_response"
-    except _UnsupportedLinearModel:
+    except UnsupportedLinearModel:
         return None
 
 
@@ -112,7 +112,7 @@ def _build_vacuum_response_problem(
     false. Every block comes from the terms' local operators, so the full
     product space is never formed.
     """
-    model = _sector_response_model(chip, plane_labels)
+    model = sector_response_model(chip, plane_labels)
     sectors = model.sectors
     xp = select_array_module(sectors.traced or contains_tracer((model.channels, model.scattering)))
     labels = tuple(device.label for device in chip.devices)
@@ -130,7 +130,7 @@ def _build_vacuum_response_problem(
                 xp.conj(shift) * kept - 0.5 * squared_magnitude(shift) * identity - 0.5 * kept.conj().T @ kept
             )
         rows.append(model.channel_block(index, 0, 1)[0])
-    inbound, outbound = _reference_transfers(model.references, frequencies)
+    inbound, outbound = reference_transfers(model.references, frequencies)
     problem = LinearResponseProblem(
         frequencies=frequencies,
         mode_labels=tuple(labels[index] for index in excited[order]),
@@ -154,7 +154,7 @@ def vacuum_drift(chip: Any) -> tuple[tuple[str, ...], Any] | None:
     """
     try:
         problem = _build_vacuum_response_problem(chip, np.zeros(1), plane_labels=())
-    except _UnsupportedLinearModel:
+    except UnsupportedLinearModel:
         return None
     return problem.mode_labels, response_drift(problem)
 
@@ -347,8 +347,16 @@ class _SectorResponseModel:
 
 
 
-def _reference_transfers(references: list[Any], frequencies: Any) -> tuple[Any, Any]:
-    """Return the inbound and outbound continuous-wave transfer columns of ``references``."""
+def reference_transfers(references: list[Any], frequencies: Any) -> tuple[Any, Any]:
+    """Return the inbound and outbound continuous-wave transfer columns of ``references``.
+
+    Parameters
+    ----------
+    references : list
+        Reference planes with their inbound and outbound signal runs.
+    frequencies : array_like
+        Probe frequencies in GHz.
+    """
     xp = concrete_array_module(frequencies, tuple(element.tracked_values for reference in references
                                                   for element in (*reference.inbound, *reference.outbound)))
     values = xp.atleast_1d(xp.asarray(frequencies, dtype=float))
@@ -362,34 +370,43 @@ def _reference_transfers(references: list[Any], frequencies: Any) -> tuple[Any, 
             columns([reference.outbound for reference in references]))
 
 
-def _sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorResponseModel:
+def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorResponseModel:
     """Assemble every channel on its local support and require a conserving vacuum-input model.
 
     A chip without a port network keeps only its device channels, and then
     ``plane_labels`` must be empty.
+
+    Parameters
+    ----------
+    chip : Chip
+        Chip to read.
+    plane_labels : tuple[str, ...]
+        Labels of the exposed reference planes.
     """
     from quchip.engine.excitation import authored_excitation_changes, lowers_by_one
 
     network = chip.port_network
     if network is None and plane_labels:
-        raise _UnsupportedLinearModel("The chip has no port network.")
+        raise UnsupportedLinearModel("The chip has no port network.")
     if chip.dynamic_contributions():
-        raise _UnsupportedLinearModel("The chip has time-dependent contributions.")
-    sectors = chip.analysis._sector_model()
+        raise UnsupportedLinearModel("The chip has time-dependent contributions.")
+    sectors = chip.analysis.sector_model()
     if sectors is None:
-        raise _UnsupportedLinearModel("The static model does not conserve the total excitation N.")
+        raise UnsupportedLinearModel("The static model does not conserve the total excitation N.")
     backend = chip.backend
     labels = tuple(device.label for device in chip.devices)
     channels: list[list[tuple[Any, Any, tuple[int, ...]]]] = []
     hidden_keys: list[str] = []
     occurrences: dict[str, int] = {}
     conserving_indices = []
-    for operator, rate, support, source, name, _paths, owner in sectors.contributions:
+    for contribution in sectors.contributions:
+        operator, rate, support = contribution.operator, contribution.rate, contribution.support
+        source, name, owner = contribution.source_label, contribution.channel_name, contribution.owner
         operator_labels = tuple(labels[index] for index in support) if support else labels
         changes = authored_excitation_changes(operator, operator_labels, backend, sectors.bases)
         if maybe_concrete_scalar(_scalar_value(rate, backend)) != 0.0:
             if not lowers_by_one(changes) and (changes != {0} or isinstance(owner, Port)):
-                raise _UnsupportedLinearModel(
+                raise UnsupportedLinearModel(
                     f"Channel {name!r} of {source!r} does not lower N by one" + (
                         "." if isinstance(owner, Port) else " or conserve it."))
         if not isinstance(owner, Port):
@@ -404,11 +421,11 @@ def _sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorR
     compiled = sectors.network
     entries = () if compiled is None else compiled.channels
     if compiled is not None and compiled.output_network is not None:
-        raise _UnsupportedLinearModel("An output network mixes the outputs.")
+        raise UnsupportedLinearModel("An output network mixes the outputs.")
     if network is not None and any(
             field.input_occupation is not None and maybe_concrete_scalar(field.input_occupation) != 0.0
             for field in network._field_channels(compiled)):
-        raise _UnsupportedLinearModel("An input carries thermal noise.")
+        raise UnsupportedLinearModel("An input carries thermal noise.")
     if entries:
         ports = sectors.port_couplings()
         channels[:0] = [[(coefficient, *ports[source]) for source, coefficient in entry.coupling.items()]
@@ -436,10 +453,10 @@ def _build_linear_response_problem(
 ) -> LinearResponseProblem:
     network = chip.port_network
     if network is None:
-        raise _UnsupportedLinearModel
+        raise UnsupportedLinearModel
     # Retained mode responses enter only the vacuum weak-probe composition.
     if chip.dynamic_contributions() or chip.effective_terms or network._mode_responses:
-        raise _UnsupportedLinearModel
+        raise UnsupportedLinearModel
 
     labels = tuple(device.label for device in chip.devices)
     mode_index = {label: index for index, label in enumerate(labels)}
@@ -448,9 +465,9 @@ def _build_linear_response_problem(
         or chip.resolve_basis(device) != "native"
         for device in chip.devices
     ):
-        raise _UnsupportedLinearModel
+        raise UnsupportedLinearModel
     if any(device.thermal_occupation is not None for device in chip.devices):
-        raise _UnsupportedLinearModel
+        raise UnsupportedLinearModel
 
     backend = chip.backend
     xp = backend.array_module
@@ -479,7 +496,7 @@ def _build_linear_response_problem(
 
     compiled = network._compile()
     if compiled.output_network is not None:
-        raise _UnsupportedLinearModel
+        raise UnsupportedLinearModel
     exposure_couplings = xp.stack(
         [
             sum(
@@ -500,11 +517,11 @@ def _build_linear_response_problem(
         hamiltonian = hamiltonian + (product - xp.conj(xp.swapaxes(product, -1, -2))) / (2j)
 
     hidden_couplings: list[Any] = []
-    for operator, rate, _support, _source, _channel, _paths, owner in chip._collapse_contributions_with_owners():
-        if isinstance(owner, Port):
+    for contribution in chip.collapse_records():
+        if isinstance(contribution.owner, Port):
             continue
-        vector = _linear_operator_vector(operator, mode_index, backend)
-        resolved_rate = _scalar_value(rate, backend)
+        vector = _linear_operator_vector(contribution.operator, mode_index, backend)
+        resolved_rate = _scalar_value(contribution.rate, backend)
         hidden_couplings.append(xp.sqrt(xp.asarray(resolved_rate)) * vector)
 
     couplings = (
@@ -522,7 +539,7 @@ def _build_linear_response_problem(
         raise ValueError(
             f"Unknown linear-response exposure. Available exposures: {list(external_labels)}"
         ) from error
-    inbound_transfer, outbound_transfer = _reference_transfers(
+    inbound_transfer, outbound_transfer = reference_transfers(
         [channel.reference for channel in compiled.channels if not channel.exposure._hidden], frequencies)
     return LinearResponseProblem(
         frequencies=frequencies,
@@ -546,7 +563,7 @@ def _add_hamiltonian_expr(
     *, local: bool = False,
 ) -> Any:
     if not isinstance(expression, PhysicsExpr):
-        raise _UnsupportedLinearModel
+        raise UnsupportedLinearModel
     for coefficient, factors in _operator_terms(expression, backend):
         weights = tuple(
             sum(1 if kind == "adag" else -1 for factor_label, kind in factors if factor_label == label)
@@ -555,7 +572,7 @@ def _add_hamiltonian_expr(
         if local and sum(weights) != 0:
             # Active local terms can be stationary in their authored frame;
             # a weight-only RWA cannot prove that they are off resonance.
-            raise _UnsupportedLinearModel
+            raise UnsupportedLinearModel
         if not approximation.keeps_operator_band(weights):
             continue
         if not factors:
@@ -563,7 +580,7 @@ def _add_hamiltonian_expr(
         creators = [label for label, kind in factors if kind == "adag"]
         annihilators = [label for label, kind in factors if kind == "a"]
         if len(factors) != 2 or len(creators) != 1 or len(annihilators) != 1:
-            raise _UnsupportedLinearModel
+            raise UnsupportedLinearModel
         matrix = _add_entry(
             matrix,
             mode_index[creators[0]],
@@ -579,13 +596,13 @@ def _port_coupling_vector(port: Port, chip: Any, mode_index: dict[str, int], bac
     if port.operator is None or isinstance(port.operator, str) and port.operator == "a":
         if (len(targets) != 1
                 or type(chip[targets[0]]).lowering_operator is not BaseDevice.lowering_operator):
-            raise _UnsupportedLinearModel
+            raise UnsupportedLinearModel
         vector = xp.zeros((len(mode_index),), dtype=complex)
         vector = _add_entry(vector, mode_index[targets[0]], None, 1.0)
     elif isinstance(port.operator, PhysicsExpr):
         vector = _linear_operator_vector(port.operator, mode_index, backend)
     else:
-        raise _UnsupportedLinearModel
+        raise UnsupportedLinearModel
     return (
         xp.exp(1j * xp.asarray(_scalar_value(port.phase, backend)))
         * xp.sqrt(xp.asarray(_scalar_value(port.rate_value(chip), backend)))
@@ -595,22 +612,22 @@ def _port_coupling_vector(port: Port, chip: Any, mode_index: dict[str, int], bac
 
 def _linear_operator_vector(expression: Any, mode_index: dict[str, int], backend: Any) -> Any:
     if not isinstance(expression, PhysicsExpr):
-        raise _UnsupportedLinearModel
+        raise UnsupportedLinearModel
     xp = backend.array_module
     vector = xp.zeros((len(mode_index),), dtype=complex)
     saw_term = False
     for coefficient, factors in _operator_terms(expression, backend):
         if len(factors) != 1 or factors[0][1] != "a":
-            raise _UnsupportedLinearModel
+            raise UnsupportedLinearModel
         vector = _add_entry(vector, mode_index[factors[0][0]], None, coefficient)
         saw_term = True
     if not saw_term:
-        raise _UnsupportedLinearModel
+        raise UnsupportedLinearModel
     return vector
 
 
 def _operator_terms(expression: PhysicsExpr, backend: Any) -> list[tuple[Any, tuple[tuple[str, str], ...]]]:
-    bindings = _bound_values(expression)
+    bindings = bound_values(expression)
 
     def expand(node: PhysicsExpr) -> list[tuple[Any, tuple[tuple[str, str], ...]]]:
         if not node.labels:
@@ -618,21 +635,21 @@ def _operator_terms(expression: PhysicsExpr, backend: Any) -> list[tuple[Any, tu
         if node.kind == "level":
             hamiltonian = node.args[0]
             if not isinstance(hamiltonian, PhysicsExpr):
-                raise _UnsupportedLinearModel
+                raise UnsupportedLinearModel
             number = ((node.labels[0], "adag"), (node.labels[0], "a"))
             # Only a positive harmonic spectrum proves that energy order is
             # Fock order. Unknown or reordered spectra use the general solver.
             with jax.ensure_compile_time_eval():
                 terms = expand(hamiltonian)
                 if any(factors not in ((), number) for _, factors in terms):
-                    raise _UnsupportedLinearModel
+                    raise UnsupportedLinearModel
                 frequency = maybe_concrete_scalar(sum(coefficient for coefficient, factors in terms if factors))
             if frequency is None or not 0 < frequency < float("inf"):
-                raise _UnsupportedLinearModel
+                raise UnsupportedLinearModel
             return [(1.0, number)]
         if node.kind == "op":
             if type(node.args[1]) is not FockSpace:
-                raise _UnsupportedLinearModel
+                raise UnsupportedLinearModel
             name = node.args[0]
             factors: tuple[tuple[str, str], ...]
             if name == "a":
@@ -644,7 +661,7 @@ def _operator_terms(expression: PhysicsExpr, backend: Any) -> list[tuple[Any, tu
             elif name == "I":
                 factors = ()
             else:
-                raise _UnsupportedLinearModel
+                raise UnsupportedLinearModel
             return [(1.0, factors)]
         if node.kind == "embed":
             return expand(node.args[0])
@@ -663,7 +680,7 @@ def _operator_terms(expression: PhysicsExpr, backend: Any) -> list[tuple[Any, tu
                 for left_coefficient, left_factors in left
                 for right_coefficient, right_factors in right
             ]
-        raise _UnsupportedLinearModel
+        raise UnsupportedLinearModel
 
     return expand(expression)
 
@@ -677,8 +694,8 @@ def _scalar_value(
     value = expression
     if isinstance(expression, PhysicsExpr):
         allowed = {"literal", "parameter", "function", "add", "sub", "mul", "scale", "pow"}
-        if any(node.labels or node.kind not in allowed for node in _walk_expr(expression)):
-            raise _UnsupportedLinearModel
+        if any(node.labels or node.kind not in allowed for node in walk_expr(expression)):
+            raise UnsupportedLinearModel
         value = materialize_expr(expression, backend, bindings=bindings)
     # Compact response arrays consume scalars without constructing native operators.
     validate = getattr(backend, "_validate_input", None)

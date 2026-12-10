@@ -33,7 +33,7 @@ from scipy.optimize import least_squares, minimize
 from quchip.gateset.ideals import pauli_components
 from quchip.gateset.native import ResolvedKnob
 from quchip.results.propagator import average_fidelity
-from quchip.inverse_design.fit import _identifiability_receipt
+from quchip.inverse_design.fit import identifiability_receipt
 
 if TYPE_CHECKING:
     from quchip.results.channel import SubspaceChannel
@@ -572,7 +572,7 @@ def report(
     block = z[:, None] * outcome.block
     generator, distance = error_generator(block, ideal)
     leakage = np.real(np.sum(np.conj(outcome.leaked) * outcome.leaked, axis=0))
-    receipt = _identifiability_receipt(outcome.jacobian, outcome.names, np.ones(len(outcome.names)))
+    receipt = identifiability_receipt(outcome.jacobian, outcome.names, np.ones(len(outcome.names)))
     receipt["jacobian_step_change"] = outcome.jacobian_step_change
     fidelity = float(average_fidelity(block, ideal))
     if at_bound:

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
+
 _IMPORT_REGISTRY: dict[str, type["ModelMapping"]] = {}
 _EXPORT_REGISTRY: dict[tuple[str, type], type["ModelMapping"]] = {}
 
@@ -237,11 +238,3 @@ def export_object(device: Any, library: str, **opts: Any) -> Any:
         f"No ModelMapping registered to export {type(device).__qualname__!r} to library {library!r}. "
         f"Exportable types for {library!r}: {exportable}"
     )
-
-
-def registered_mappings() -> dict[str, type[ModelMapping]]:
-    """Return a copy of the import registry, keyed by source key.
-
-    Changing the returned dict does not affect the registration state.
-    """
-    return dict(_IMPORT_REGISTRY)

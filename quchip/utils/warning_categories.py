@@ -2,10 +2,9 @@
 
 
 class QuchipWarning(UserWarning):
-    """Base category of every quchip warning except deprecations.
+    """Base category of every quchip warning.
 
-    Renamed or removed APIs keep :class:`DeprecationWarning`. Filter this
-    category to silence every other quchip warning.
+    Filter this category to silence every quchip warning.
     """
 
 

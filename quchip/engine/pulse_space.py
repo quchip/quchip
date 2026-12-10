@@ -71,12 +71,12 @@ class PulseSpace:
 
     def entries(self, backend, operator, support):
         """Return the rows, columns and values of a resolved local operator on this space."""
-        from quchip.engine.assembly import _energy_operator
-        from quchip.engine.sectors import _level_pairs
+        from quchip.engine.assembly import energy_operator
+        from quchip.engine.sectors import level_pairs
 
         support = tuple(support) or tuple(range(len(self.dims)))
-        matrix = _energy_operator(operator, tuple(self.labels[axis] for axis in support), self.bases, backend)
-        rows, columns, local_rows, local_columns = _level_pairs(self.dims, support, self.levels, self.levels)
+        matrix = energy_operator(operator, tuple(self.labels[axis] for axis in support), self.bases, backend)
+        rows, columns, local_rows, local_columns = level_pairs(self.dims, support, self.levels, self.levels)
         return rows, columns, matrix[local_rows, local_columns]
 
     def embed(self, backend, operator, support):
@@ -101,7 +101,7 @@ class PulseSpace:
 
     def _authored_entries(self, terms, labels):
         """Return the rows, columns and values of a sum of local products, with repeated entries."""
-        from quchip.engine.sectors import _level_pairs
+        from quchip.engine.sectors import level_pairs
 
         xp = concrete_array_module(terms, tuple(self.bases[label].energy_vectors for label in labels))
         rows, columns, values = [np.zeros(0, dtype=int)], [np.zeros(0, dtype=int)], [xp.zeros(0, dtype=complex)]
@@ -117,7 +117,7 @@ class PulseSpace:
             for axis in axes:
                 vectors = xp.asarray(self.bases[self.labels[axis]].energy_vectors)
                 local = xp.kron(local, xp.conj(vectors.T) @ xp.asarray(factors[self.labels[axis]]) @ vectors)
-            pair_rows, pair_columns, local_rows, local_columns = _level_pairs(self.dims, axes, self.levels, self.levels)
+            pair_rows, pair_columns, local_rows, local_columns = level_pairs(self.dims, axes, self.levels, self.levels)
             rows.append(pair_rows)
             columns.append(pair_columns)
             values.append(coefficient * local[local_rows, local_columns])
@@ -332,8 +332,9 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
     # scattering and coherent inputs combine port channels only.
     coherent = any(isinstance(op, CoherentOp) for op in operations)
     ports = set()
-    for operator, _rate, support, *_, owner in chip._collapse_contributions_with_owners(bases):
-        port = isinstance(owner, Port)
+    for contribution in chip.collapse_records(bases):
+        operator, support = contribution.operator, contribution.support
+        port = isinstance(contribution.owner, Port)
         if not (dissipation or port and (coherent or resolution.network is not None)):
             continue
         weights = authored_excitation_changes(

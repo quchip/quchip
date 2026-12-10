@@ -35,39 +35,6 @@ def validate_two_body_indices(index_a: int, index_b: int, dims: Sequence[int]) -
             raise ValueError(f"{label} = {idx} out of range for {n_devices} devices")
 
 
-def compute_two_body_permutation(
-    idx_a: int, idx_b: int, dims: Sequence[int]
-) -> tuple[list[int], list[int]]:
-    """Compute permutations moving two subsystems to the front of a tensor product.
-
-    Returns ``(order, inverse)`` where *order* lists the original subsystem
-    positions in their reordered layout (the two target subsystems first, in
-    ascending index order, followed by spectators) and *inverse* maps each
-    original position to its new slot so ``order[inverse[i]] == i``.
-
-    Parameters
-    ----------
-    idx_a, idx_b
-        Subsystem positions the two-body operator acts on, in any order.
-    dims
-        Subsystem dimensions of the full tensor product. Only ``len(dims)``
-        is read.
-
-    Examples
-    --------
-    >>> from quchip.backend._dims import compute_two_body_permutation
-    >>> compute_two_body_permutation(2, 0, [2, 2, 2, 2])
-    ([0, 2, 1, 3], [0, 2, 1, 3])
-    """
-    first, second = sorted((idx_a, idx_b))
-    n = len(dims)
-    order = [first, second] + [i for i in range(n) if i not in (first, second)]
-    inverse = [0] * n
-    for new_pos, old_pos in enumerate(order):
-        inverse[old_pos] = new_pos
-    return order, inverse
-
-
 def _embed_array(local: Any, support: Sequence[int], dims: Sequence[int], xp: Any) -> Any:
     """Pad an ordered local tensor with spectators and restore the full subsystem order."""
     support = tuple(support)

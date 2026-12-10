@@ -344,7 +344,7 @@ def resolve_reference_frequencies(chip: Any, *, local_resolution: Any = None) ->
     # References use the chip's approximation. Its advisories stay on the cached
     # analysis for public queries, and the requested snapshot reports its own.
     dressed = (
-        chip.analysis._dressed_frequencies(_local_resolution=local_resolution, _advise=False)
+        chip.analysis.dressed_frequencies(_local_resolution=local_resolution, _advise=False)
         if any(device.reference_freq is None for device in chip.devices)
         else {}
     )
@@ -364,7 +364,7 @@ def _warn_unreliable_references(chip: Any, local_resolution: Any) -> None:
 
     from quchip.engine.problem import _name_list
 
-    if not (unreliable := chip.analysis._unreliable_references(_local_resolution=local_resolution)):
+    if not (unreliable := chip.analysis.unreliable_references(_local_resolution=local_resolution)):
         return
     names = [name for name, _ in unreliable]
     warnings.warn(
@@ -431,9 +431,9 @@ def plan_frame(
     FrameConflict
         In strict mode, when a tone cannot be made static.
     """
-    from quchip.engine.assembly import _resolve_system, coupling_band_records
+    from quchip.engine.assembly import resolve_system, coupling_band_records
 
-    resolution = local_resolution if local_resolution is not None else _resolve_system(chip, chip.backend)
+    resolution = local_resolution if local_resolution is not None else resolve_system(chip, chip.backend)
     references = (
         resolve_reference_frequencies(chip, local_resolution=resolution)
         if reference_frequencies is None
@@ -824,9 +824,9 @@ def planning_resolution(chip: "Chip") -> Any:
     Bases from constant device matrices stay concrete inside ``jit``, while
     bases that depend on traced inputs remain traced.
     """
-    from quchip.engine.assembly import _resolve_system
+    from quchip.engine.assembly import resolve_system
 
-    return _resolve_system(chip, chip.backend)
+    return resolve_system(chip, chip.backend)
 
 
 def resolve_for_operations(

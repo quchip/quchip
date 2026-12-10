@@ -68,13 +68,13 @@ class EliminationOrder:
             _holds_hamiltonian,
             _level_dependent,
         )
-        from quchip.engine.assembly import _resolve_system
+        from quchip.engine.assembly import resolve_system
 
         labels = tuple(device.label for device in chip.devices)
         self._index = {label: index for index, label in enumerate(labels)}
         self._dims = dict(zip(labels, chip.authored_dims))
         self.kept = frozenset(kept)
-        bases = _resolve_system(chip, chip.backend).bases
+        bases = resolve_system(chip, chip.backend).bases
         # Devices that share a coupling, an effective Hamiltonian or a port, and the
         # devices that a patch adds when its core holds a device.
         self._neighbours: dict[str, set[str]] = {label: set() for label in labels}

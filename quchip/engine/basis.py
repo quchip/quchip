@@ -71,26 +71,39 @@ def _masked_connection(values: Any, vectors: Any, dmatrix: Any, energies: Any, c
 
 
 @jax.custom_jvp
-def _differentiable_eigenvector(matrix: Any, energy: Any, values: Any, vectors: Any, vector: Any) -> Any:
+def differentiable_eigenvector(matrix: Any, energy: Any, values: Any, vectors: Any, vector: Any) -> Any:
     """Return ``vector``, the eigenvector of ``matrix`` at ``energy`` in ``(values, vectors)``.
 
     The derivative applies the masked rule of :func:`_differentiable_eigenpairs`
     to this column and depends on ``dH`` alone. It reuses the forward
     eigensystem, so unrelated eigenvalue ties leave the derivative finite
     instead of invoking JAX's full ``eigh`` derivative.
+
+    Parameters
+    ----------
+    matrix : array_like
+        Hermitian matrix.
+    energy : scalar
+        Eigenvalue of ``vector``.
+    values : array_like
+        Eigenvalues of ``matrix``.
+    vectors : array_like
+        Eigenvectors of ``matrix``, as columns.
+    vector : array_like
+        Eigenvector to return.
     """
     del matrix, energy, values, vectors
     return vector
 
 
-@_differentiable_eigenvector.defjvp
+@differentiable_eigenvector.defjvp
 def _eigenvector_jvp(primals: tuple[Any, ...], tangents: tuple[Any, ...]) -> tuple[Any, Any]:
     _, energy, values, vectors, vector = primals
     _, dvectors = _masked_connection(values, vectors, tangents[0], jnp.reshape(energy, (1,)), vector[:, None])
     return vector, dvectors[:, 0]
 
 
-def _lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
+def lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
     """Return the lowest ``levels`` eigenpairs without staging a constant matrix.
 
     A traced matrix uses :func:`_differentiable_eigenpairs`, which supports
@@ -98,6 +111,13 @@ def _lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
     constant matrix is solved and returned with NumPy, so it is never staged
     inside ``jit`` and compiles no device program. A custom-derivative call
     would always be staged.
+
+    Parameters
+    ----------
+    matrix : array_like
+        Hermitian matrix.
+    levels : int
+        Number of eigenpairs to keep.
     """
     if contains_tracer(matrix):
         values, vectors = _differentiable_eigenpairs(matrix, levels)
@@ -243,19 +263,19 @@ def resolve_local_basis(
     ``authored_hamiltonian`` is ``hamiltonian`` in the form that the device defines. The
     record keeps it, and its algebra can prove a diagonal matrix.
     """
-    from quchip.declarative.expr import PhysicsExpr, _authored_entry_support
+    from quchip.declarative.expr import PhysicsExpr, authored_entry_support
     from quchip.utils.values import copy_value
 
     shape = getattr(hamiltonian, "shape", None)
     if shape is None or len(shape) != 2 or shape[0] != shape[1]:
         raise ValueError(f"Local Hamiltonian must be square, got shape {shape}.")
     native_dim = shape[0]
-    support = _authored_entry_support(authored_hamiltonian)
+    support = authored_entry_support(authored_hamiltonian)
     diagonal = (support is not None and support.shape == (native_dim, native_dim)
                 and not np.any(support & ~np.eye(native_dim, dtype=bool)))
     labels = authored_hamiltonian.labels if isinstance(authored_hamiltonian, PhysicsExpr) else ()
     label = labels[0] if len(labels) == 1 else None
-    eigenpairs = partial(_diagonal_eigenpairs, label=label) if diagonal else _lowest_eigenpairs
+    eigenpairs = partial(_diagonal_eigenpairs, label=label) if diagonal else lowest_eigenpairs
     authored = (authored_hamiltonian if isinstance(authored_hamiltonian, PhysicsExpr)
                 else copy_value(authored_hamiltonian, readonly=True))
     if basis == "native":

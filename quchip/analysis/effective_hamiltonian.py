@@ -159,8 +159,8 @@ def analyze_static_zz(chip: "Chip", device_a: str | BaseDevice, device_b: str | 
     """
     zz = chip.dispersive_shift(device_a, device_b)
 
-    idx_a, dev_a = chip._resolve_device_index(device_a)
-    idx_b, dev_b = chip._resolve_device_index(device_b)
+    idx_a, dev_a = chip.resolve_device_index(device_a)
+    idx_b, dev_b = chip.resolve_device_index(device_b)
 
     h, labels, dims = bare_hamiltonian(chip)
     p_mask = _computational_p_mask(dims, idx_a, idx_b)
@@ -198,11 +198,11 @@ def _normalize_subspace(
     per_device_range: dict[int, range] = {}
     if isinstance(subspace, Mapping):
         for device_key, levels in subspace.items():
-            idx, _ = chip._resolve_device_index(device_key)
+            idx, _ = chip.resolve_device_index(device_key)
             per_device_range[idx] = range(int(levels))
     else:
         for device_key in subspace:
-            idx, _ = chip._resolve_device_index(device_key)
+            idx, _ = chip.resolve_device_index(device_key)
             per_device_range[idx] = range(2)
 
     ranges = [per_device_range.get(i, range(1)) for i in range(n)]
@@ -304,7 +304,7 @@ def effective_hamiltonian(
     # eigensystem, supplies both this function and `dispersive_shift`.
     device_labels = tuple(dev.label for dev in chip.devices)
     basis = _normalize_subspace(chip, subspace)
-    h_eff = chip._analysis.effective_hamiltonian_on_basis(basis)
+    h_eff = chip.analysis.effective_hamiltonian_on_basis(basis)
     return EffectiveHamiltonianResult(h_eff=h_eff, basis=tuple(basis), device_labels=device_labels)
 
 
@@ -349,4 +349,4 @@ def effective_hamiltonian_between_states(
     >>> h_eff.shape
     (2, 2)
     """
-    return chip._analysis.effective_hamiltonian_on_basis((state_a, state_b))
+    return chip.analysis.effective_hamiltonian_on_basis((state_a, state_b))

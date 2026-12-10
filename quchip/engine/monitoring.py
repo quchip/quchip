@@ -4,7 +4,7 @@ from dataclasses import replace
 from typing import Any, Mapping
 
 from quchip.engine.ir import SolveBatch
-from quchip.engine.slh import _index
+from quchip.engine.slh import channel_index
 from quchip.utils.jax_utils import maybe_concrete_scalar
 
 
@@ -50,9 +50,9 @@ def with_monitoring(problem: Any, efficiencies: Mapping[Any, Any], *, phases: Ma
     if not problem.dissipation:
         raise ValueError("Monitoring requires dissipation.")
     slh = problem.engine_result.slh
-    selected = {_index(slh, key): (eta, 0.0) for key, eta in efficiencies.items()}
+    selected = {channel_index(slh, key): (eta, 0.0) for key, eta in efficiencies.items()}
     for key, phase in (phases or {}).items():
-        index = _index(slh, key)
+        index = channel_index(slh, key)
         if index not in selected:
             raise ValueError("A monitor phase requires a selected channel.")
         selected[index] = (selected[index][0], phase)

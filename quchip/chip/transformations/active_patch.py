@@ -284,12 +284,12 @@ def _one_excitation_reader(chip: "Chip", method: str) -> Any:
     def read(labels: tuple[str, ...]) -> tuple[dict[str, Any], dict[tuple[str, str], Any]]:
         from quchip.chip.transformations.eliminate_device import _one_excitation_elements
         from quchip.chip.transformations.methods import lookup_reduction_method
-        from quchip.engine.assembly import _resolve_system
+        from quchip.engine.assembly import resolve_system
 
         # An unknown method leaves the chip's approximation here; eliminate() then rejects the method.
         reduction = lookup_reduction_method(method)
         approximation = chip.approximation if reduction is None else reduction.source_approximation(chip)
-        return _one_excitation_elements(chip, _resolve_system(chip, chip.backend), labels, approximation, pairs=True)
+        return _one_excitation_elements(chip, resolve_system(chip, chip.backend), labels, approximation, pairs=True)
 
     return read
 

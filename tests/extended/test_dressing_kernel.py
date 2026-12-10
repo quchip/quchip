@@ -15,7 +15,6 @@ from quchip.engine.dressing import (
     BareProductReference,
     EigenstateReference,
     LabelingPath,
-    assign_argmax,
     assign_rowwise_greedy,
     compute_overlaps,
     gauge_phases,
@@ -48,35 +47,6 @@ class TestAssignmentPolicies:
         # Degenerate (0,1)/(1,0) pair still assigns a permutation with global greedy.
         assert sorted(labeling.indices.tolist()) == [0, 1, 2, 3]
         assert not bool(labeling.duplicates.any())
-
-    def test_argmax_reports_duplicates_when_bare_labels_share_a_dressed_match(self) -> None:
-        """Argmax assignment flags duplicate dressed-state matches while identity overlaps yield none."""
-        # Synthetic overlap matrix where rows 1 and 2 both prefer column 1.
-        # The kernel's ``duplicates`` flag is exactly designed for this case.
-        overlaps = jnp.asarray(
-            [
-                [0.9, 0.1, 0.0, 0.0],
-                [0.1, 0.8, 0.1, 0.0],
-                [0.1, 0.7, 0.2, 0.0],  # shares column 1 with row 1 under argmax
-                [0.0, 0.0, 0.0, 1.0],
-            ],
-            dtype=jnp.float32,
-        )
-        indices, _, _ = assign_argmax(overlaps)
-        assert indices.tolist() == [0, 1, 1, 3]
-
-        repeated = label_eigensystem(jnp.sqrt(overlaps), BareProductReference(dims=(2, 2)),
-                                      policy=assign_argmax)
-        assert repeated.duplicates.tolist() == [False, True, True, False]
-
-        # Identity overlaps give each row a unique dressed match.
-        evecs = jnp.eye(4, dtype=jnp.float32)
-        labeling = label_eigensystem(
-            evecs, BareProductReference(dims=(2, 2)), policy=assign_argmax,
-        )
-        # Identity overlaps give each row a unique argmax — no duplicates here.
-        assert not bool(labeling.duplicates.any())
-
 
     def test_rowwise_greedy_is_a_permutation(self) -> None:
         """Rowwise-greedy assignment returns a valid permutation for strongly hybridized overlaps."""

@@ -1868,8 +1868,14 @@ class EngineResult:
         return "\n".join(lines)
 
 
-def _aggregate_batch_metadata(engine_results: list[EngineResult]) -> dict[str, Any]:
-    """Conservatively combine advisory solver hints across batch points."""
+def aggregate_batch_metadata(engine_results: list[EngineResult]) -> dict[str, Any]:
+    """Conservatively combine advisory solver hints across batch points.
+
+    Parameters
+    ----------
+    engine_results : list of EngineResult
+        Resolved models of the batch points, with at least one entry.
+    """
     metadata = dict(engine_results[0].metadata)
     for key in ("max_carrier_freq_ghz", "spectral_bound_ghz", "max_step_ns"):
         metadata.pop(key, None)

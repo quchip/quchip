@@ -115,13 +115,13 @@ def bare_hamiltonian(
     intentionally builds a dense matrix. Set ``include_network=False`` to omit terms
     that the network generates from its ports.
     """
-    from quchip.engine.assembly import _analysis_matrix_ghz
+    from quchip.engine.assembly import analysis_matrix_ghz
 
     labels = [dev.label for dev in chip.devices]
     # Dressed-state analysis retains the complete authored Hamiltonian.
     # Reduction acts on the model selected for engine use.
     result = chip.resolve(frame="lab", approximation=approximation)
-    h = _analysis_matrix_ghz(result, include_network=include_network)
+    h = analysis_matrix_ghz(result, include_network=include_network)
     records = [result.bases[device.label] for device in chip.devices]
     transforms = [record.energy_to_solver() for record in records]
     xp = concrete_array_module(h, transforms)
@@ -321,14 +321,14 @@ def _orthonormalization_error(residual: Any) -> Exception:
     )
 
 
-def _inverse_sqrt_hermitian(matrix: Any, iterations: int = 64, *, error: Any = None) -> tuple[Any, Any]:
+def _inverse_sqrt_hermitian(matrix: Any, *, error: Any = None) -> tuple[Any, Any]:
     """Return a differentiable inverse square root of a positive-definite Hermitian matrix, and its residual.
 
     The coupled Newton-Schulz iteration evaluates the matrix function through
     products and sums, and therefore avoids eigenvector derivatives, which are
     undefined when the matrix has repeated eigenvalues even though its inverse
     square root remains smooth. Eager and traced calls verify the defining
-    residual. The fixed iteration count keeps the traced path compatible with
+    residual. The fixed count of 64 iterations keeps the traced path compatible with
     reverse-mode differentiation and resolves condition numbers through ``1e8`` in
     double precision. A residual ``‖X M X − I‖`` above ``1e-9``, or a
     non-finite one, raises ``error(residual)``, by default a ``ValueError``.
@@ -339,7 +339,7 @@ def _inverse_sqrt_hermitian(matrix: Any, iterations: int = 64, *, error: Any = N
     identity = xp.eye(matrix.shape[0], dtype=matrix.dtype)
     y = matrix / scale
     z = identity
-    for _ in range(iterations):
+    for _ in range(64):
         correction = 0.5 * (3.0 * identity - z @ y)
         y = y @ correction
         z = correction @ z

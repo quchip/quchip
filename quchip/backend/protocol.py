@@ -446,17 +446,6 @@ class Backend(ABC):
         dense = np.asarray(self.to_array(op), dtype=complex)
         return np.linalg.eigvalsh(dense)
 
-    def eigenstates(self, op: Operator) -> tuple[Any, Any]:
-        r"""Return ``(eigenvalues, eigenstates)`` of a Hermitian operator, ascending.
-
-        Parameters
-        ----------
-        op : Operator
-            Hermitian operator to diagonalize.
-        """
-        data = self.eigensystem_data(op)
-        return data.eigenvalues, data.eigenstates
-
     def eigensystem_data(self, op: Operator) -> EigensystemData:
         r"""Return ascending eigenvalues, stacked eigenvector matrix, and lazy eigenstates.
 
@@ -680,37 +669,6 @@ class Backend(ABC):
         if self._is_ket_stack(arr):
             return squared_magnitude(arr[..., 0])
         return xp.real(xp.diagonal(arr, axis1=1, axis2=2))
-
-    def ptrace_over_time(self, stacked_states: Any, keep: int | list[int], dims: list[int]) -> Any:
-        r"""Reduce onto subsystem(s) *keep* at every save point, and return a ``(T, k, k)`` DM stack.
-
-        Accepts a ket or DM trajectory and uses no per-point Python loop.
-
-        Parameters
-        ----------
-        stacked_states : array_like
-            Backend-stacked saved states from stack_states.
-        keep : int or list of int
-            Subsystem positions to keep.
-        dims : list of int
-            Full tensor-product dimensions before tracing.
-        """
-        if isinstance(keep, int):
-            keep = [keep]
-        rho = np.asarray(stacked_states, dtype=complex)
-        n = len(dims)
-        if self._is_ket_stack(rho):
-            psi = rho[..., 0]
-            rho = np.einsum("ti,tj->tij", psi, np.conj(psi))
-        t_count = rho.shape[0]
-        rho = rho.reshape([t_count] + list(dims) + list(dims))
-        offset = 1  # leading time axis
-        live = n
-        for idx in reversed(sorted(set(range(n)) - set(keep))):
-            rho = np.trace(rho, axis1=offset + idx, axis2=offset + idx + live)
-            live -= 1
-        kept_dim = int(np.prod([dims[k] for k in keep]))
-        return self.array_module.asarray(rho.reshape(t_count, kept_dim, kept_dim))
 
     def embed(self, op: Operator, device_index: int, dims: Sequence[int]) -> Operator:
         """Embed a single-device operator at *device_index* into the full tensor space.

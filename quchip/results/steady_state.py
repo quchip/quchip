@@ -145,15 +145,9 @@ def build_steady_state_result(
     backend: Backend,
     *,
     diagnostics: Mapping[str, Any] | None = None,
-    space: Any = None,
 ) -> SteadyStateResult:
-    """Wrap one backend stationary solve without concretizing native arrays.
-
-    ``space`` holds the retained labels of a state that a route solved on
-    fewer labels than the engine result has. ``None`` uses the engine result's
-    excitation space.
-    """
-    space = problem.engine_result.excitation_space if space is None else space
+    """Wrap one backend stationary solve without concretizing native arrays."""
+    space = problem.engine_result.excitation_space
     return SteadyStateResult(
         state=solver_result.state,
         residual=solver_result.residual,

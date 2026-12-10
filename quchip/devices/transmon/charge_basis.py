@@ -13,7 +13,7 @@ from quchip.declarative.models import DeviceModel
 from quchip.declarative.ops import LocalOps
 from quchip.declarative.parameters import UNBOUND, Scalar, parameter
 from quchip.declarative.dissipation import CollapseChannel
-from quchip.devices.base import _energy_basis_dissipation, _validate_relaxation
+from quchip.devices.base import energy_basis_dissipation, validate_relaxation
 from quchip.devices.spaces import ChargeSpace
 from quchip.utils.jax_utils import maybe_concrete_scalar
 from quchip.utils.stack import user_stacklevel
@@ -95,7 +95,7 @@ class ChargeBasisTransmon(DeviceModel, type_key="quchip.devices.transmon.charge_
 
     def dissipation(self, op: Any, p: Any) -> tuple[CollapseChannel, ...]:
         del op
-        return _energy_basis_dissipation(self, p)
+        return energy_basis_dissipation(self, p)
 
     def __init__(
         self,
@@ -119,7 +119,7 @@ class ChargeBasisTransmon(DeviceModel, type_key="quchip.devices.transmon.charge_
             levels=levels,
             native_dimension=num_basis,
         )
-        _validate_relaxation(collapse_model, coupling_channel, noise.get("T1"), collapse_rate_threshold, ("charge",))
+        validate_relaxation(collapse_model, coupling_channel, noise.get("T1"), collapse_rate_threshold, ("charge",))
 
         self.num_basis = num_basis
         self.basis = basis

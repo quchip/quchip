@@ -130,7 +130,7 @@ class Sweep:
             Parameter mappings in C order (last axis fastest). No axes gives
             one empty mapping, and an empty axis gives no points.
         """
-        _shape, points = _iter_axis_points(axes)
+        _shape, points = iter_axis_points(axes)
         return [params for _coord, params in points]
 
 
@@ -160,18 +160,32 @@ def _check_unique_axis_names(axes: Sequence[Sweep | ZippedSweep]) -> None:
         raise ValueError(f"Sweep axis names must be unique across all axes; duplicated: {duplicates}")
 
 
-def _iter_axis_points(
+def iter_axis_points(
     axes: Sequence[Sweep | ZippedSweep],
 ) -> tuple[tuple[int, ...], list[tuple[tuple[int, ...], dict[str, Any]]]]:
-    """Yield every (N-D coordinate, param dict) pair on the sweep grid."""
+    """Yield every (N-D coordinate, param dict) pair on the sweep grid.
+
+    Parameters
+    ----------
+    axes : sequence of Sweep or ZippedSweep
+        Sweep axes with unique names.
+    """
     _check_unique_axis_names(axes)
     return expand_axis_groups(_axis_groups(axes))
 
-def _axis_metadata(
+def axis_metadata(
     axes: Sequence[Sweep | ZippedSweep],
     rename: Callable[[str], str] = str,
 ) -> tuple[tuple[str, Any], ...]:
-    """Return named grid metadata for ordinary and zipped sweep axes."""
+    """Return named grid metadata for ordinary and zipped sweep axes.
+
+    Parameters
+    ----------
+    axes : sequence of Sweep or ZippedSweep
+        Sweep axes.
+    rename : callable, default=str
+        Map from a sweep name to the name in the metadata.
+    """
     metadata: list[tuple[str, Any]] = []
     for axis in axes:
         if isinstance(axis, ZippedSweep):
@@ -495,8 +509,8 @@ class SpectrumSweep:
                     f"Sweep axis {name!r} has zero length; SpectrumSweep.run() cannot iterate an empty grid."
                 )
 
-        shape, expanded = _iter_axis_points(self.axes)
-        bare_labels = self.chip._canonical_bare_labels()
+        shape, expanded = iter_axis_points(self.axes)
+        bare_labels = self.chip.analysis.canonical_bare_labels()
         n_bare = len(bare_labels)
 
         total_dim = self.chip.total_dim

@@ -78,9 +78,6 @@ def test_duplicate_source_raises():
 
 def test_invalid_export_declaration_leaves_no_ghost_import_registration():
     """A class with a valid source but an invalid export declaration registers neither side."""
-    from quchip.interop.base import registered_mappings
-
-    ghost_source = "fakemod.GhostSource"
     with pytest.raises(TypeError, match="target"):
         # source alone would register on the import side if validated non-atomically.
         class GhostMapping(ModelMapping):
@@ -89,4 +86,9 @@ def test_invalid_export_declaration_leaves_no_ghost_import_registration():
             def export_model(self, device, **opts):
                 return None  # no 'target' set: export declaration is invalid
 
-    assert ghost_source not in registered_mappings()
+    # The rejected class left the source free, so a valid mapping can take it.
+    class ValidMapping(ModelMapping):
+        source = "fakemod.GhostSource"
+
+        def import_model(self, obj, **opts):
+            return "valid"

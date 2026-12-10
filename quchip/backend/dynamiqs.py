@@ -69,7 +69,7 @@ from quchip.engine.ir import (  # noqa: E402
     Add,
     ScalarModulation,
     Scale,
-    _aggregate_batch_metadata,
+    aggregate_batch_metadata,
     evaluate_signal_program,
     signal_window_bounds,
 )
@@ -643,11 +643,6 @@ class DynamiqsBackend(Backend):
         # they need no dynamiqs override — and overlap stays the complex
         # ⟨target|ψ⟩ amplitude (dq.overlap would square it and drop the phase).
         return jnp.asarray(dq.expect(op, stacked_states))
-
-    def ptrace_over_time(self, stacked_states: Any, keep: int | list[int], dims: list[int]) -> Any:
-        keep_arg = tuple(keep) if isinstance(keep, list) else keep
-        reduced = dq.ptrace(stacked_states, keep_arg, dims=tuple(dims))
-        return jnp.asarray(reduced.to_jax(), dtype=jnp.complex128)
 
     def matmul(self, a: Operator, b: Operator) -> Operator:
         """Multiply operators, keeping a product of sparse-DIA factors sparse.
@@ -1602,7 +1597,7 @@ class DynamiqsBackend(Backend):
                 dynamic_signals=tuple(dynamic_signals),
             ),
             batch_size=batch.batch_size,
-            metadata=_aggregate_batch_metadata(list(engine_results)),
+            metadata=aggregate_batch_metadata(list(engine_results)),
             tlist=batch.tlist,
         )
 

@@ -52,7 +52,7 @@ from quchip.control.batch import (
     DelayHandle,
     PulseHandle,
     ZippedBatchAxis,
-    _PULSE_FIELDS,
+    PULSE_FIELDS,
     _axis_metadata,
     _expand_axis_overrides,
 )
@@ -103,7 +103,32 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class _PulseEntry:
+class PulseEntry:
+    """One scheduled pulse of a sequence.
+
+    Parameters
+    ----------
+    target_label : str
+        Label of the driven device or coupling.
+    drive_label : str
+        Label of the control line.
+    envelope : Envelope
+        Pulse envelope.
+    freq : float or None
+        Carrier frequency in GHz, or ``None`` for the line's default.
+    requested_start_time : float or None
+        Start time in ns, or ``None`` to schedule the pulse after the earlier entries.
+    phase : float
+        Carrier phase in rad.
+    coherent_input : CoherentInput or None, default=None
+        Coherent field that the pulse sends into a port.
+    frame : str or None, default=None
+        Label of the frame that the carrier follows.
+    detuning : float or None, default=None
+        Offset of the carrier from the frame frequency in GHz.
+    frame_harmonic : int, default=1
+        Multiple of the frame's virtual-Z phase that the carrier takes.
+    """
     target_label: str
     drive_label: str
     envelope: Envelope
@@ -130,7 +155,16 @@ class _BarrierEntry:
 
 
 @dataclass(frozen=True)
-class _FrameShiftEntry:
+class FrameShiftEntry:
+    """One virtual-Z frame shift of a sequence.
+
+    Parameters
+    ----------
+    device_label : str
+        Label of the device whose frame shifts.
+    angle : float
+        Shift angle in rad.
+    """
     device_label: str
     angle: Any
 
@@ -238,7 +272,7 @@ class QuantumSequence:
         # ``_entries`` is the single source of truth for all timing. Cursors,
         # floors, and virtual-Z phase frames are reconstructed on demand by
         # ``_replay`` — there is no live cursor state to drift from the replay.
-        self._entries: list[_PulseEntry | _DelayEntry | _BarrierEntry | _FrameShiftEntry] = []
+        self._entries: list[PulseEntry | _DelayEntry | _BarrierEntry | FrameShiftEntry] = []
         # Control lines and devices of the chip that the entries were written
         # for, which this chip lacks, e.g. those that an active patch removed.
         # Replay keeps their cursors and frames, so delays, barriers and
@@ -380,7 +414,7 @@ class QuantumSequence:
         harmonic = drive.carrier_harmonic
         frame_harmonic = harmonic if harmonic is not None and pulse_frame == drive.target_label else 1
         self._entries.append(
-            _PulseEntry(
+            PulseEntry(
                 target_label=target_label,
                 drive_label=drive.label,
                 envelope=envelope,
@@ -441,7 +475,7 @@ class QuantumSequence:
                 f"Available exposures: {exposures}."
             )
         self._entries.append(
-            _PulseEntry(
+            PulseEntry(
                 target_label=coherent_input.exposure,
                 drive_label=coherent_input.label,
                 envelope=envelope,
@@ -762,7 +796,7 @@ class QuantumSequence:
         """
         label = resolve_label(target)
         self._validate_target(label)
-        self._entries.append(_FrameShiftEntry(device_label=label, angle=angle))
+        self._entries.append(FrameShiftEntry(device_label=label, angle=angle))
 
     def delay(self, scope: str | BaseDevice, duration: float) -> DelayHandle:
         """Insert an idle delay on all drive channels of a target.
@@ -876,14 +910,14 @@ class QuantumSequence:
         overrides = {} if overrides is None else dict(overrides)
         cursors: dict[tuple[str, str], Any] = dict.fromkeys(self._line_keys(), 0.0)
         for entry in self._entries:
-            if isinstance(entry, _PulseEntry) and entry.coherent_input is not None:
+            if isinstance(entry, PulseEntry) and entry.coherent_input is not None:
                 cursors[(entry.target_label, entry.drive_label)] = 0.0
         floors: dict[str, Any] = {}
         phases: dict[str, Any] = dict.fromkeys(self._device_labels(), 0.0)
         drive_ops: list[ControlOp] = []
 
         for entry_index, entry in enumerate(self._entries):
-            if isinstance(entry, _FrameShiftEntry):
+            if isinstance(entry, FrameShiftEntry):
                 phases[entry.device_label] = phases[entry.device_label] + entry.angle
                 continue
 
@@ -914,14 +948,14 @@ class QuantumSequence:
                         floors[label] = max_time
                 continue
 
-            if not isinstance(entry, _PulseEntry):
+            if not isinstance(entry, PulseEntry):
                 continue
 
             envelope_updates = {
                 field.removeprefix("envelope."): value
                 for (idx, field), value in overrides.items()
                 if idx == entry_index
-                and (field.startswith("envelope.") or field not in _PULSE_FIELDS)
+                and (field.startswith("envelope.") or field not in PULSE_FIELDS)
             }
             envelope = (
                 entry.envelope.with_params(envelope_updates)
@@ -1749,7 +1783,7 @@ class QuantumSequence:
             raise ValueError("extend() needs a sequence built for the same chip object.")
         targets: list[str] = []
         for entry in other._entries:
-            if isinstance(entry, _PulseEntry):
+            if isinstance(entry, PulseEntry):
                 if entry.requested_start_time is not None:
                     raise ValueError(
                         "extend() needs cursor-timed pulses. Replace start_time= with delay() in the appended sequence."
@@ -1757,7 +1791,7 @@ class QuantumSequence:
                 labels: tuple[str, ...] = (entry.target_label,)
             elif isinstance(entry, _DelayEntry):
                 labels = (entry.device_label,)
-            elif isinstance(entry, _FrameShiftEntry):
+            elif isinstance(entry, FrameShiftEntry):
                 continue
             else:
                 labels = entry.device_labels or tuple(self._device_labels())
@@ -2038,7 +2072,7 @@ class QuantumSequence:
 
     def _pulse_entry_indices(self) -> list[int]:
         """Return the entry index of each pulse, so ``pulse.<n>`` names the n-th pulse."""
-        return [index for index, entry in enumerate(self._entries) if isinstance(entry, _PulseEntry)]
+        return [index for index, entry in enumerate(self._entries) if isinstance(entry, PulseEntry)]
 
     @property
     def parameters(self) -> Mapping[str, Any]:
@@ -2049,7 +2083,7 @@ class QuantumSequence:
         move the paths of later pulses.
         """
         values = dict(self._chip.parameters)
-        pulses = [entry for entry in self._entries if isinstance(entry, _PulseEntry)]
+        pulses = [entry for entry in self._entries if isinstance(entry, PulseEntry)]
         for number, entry in enumerate(pulses):
             prefix = f"pulse.{number}"
             pulse_values = {
@@ -2066,7 +2100,7 @@ class QuantumSequence:
                 # Carrier phase and an envelope's own phase are distinct.
                 field = (
                     f"envelope.{name}"
-                    if name in _PULSE_FIELDS
+                    if name in PULSE_FIELDS
                     else name
                 )
                 path = f"{prefix}.{field}"
@@ -2115,14 +2149,14 @@ class QuantumSequence:
 
         for index, updates in pulse_bindings.items():
             entry = cloned._entries[index]
-            assert isinstance(entry, _PulseEntry)
+            assert isinstance(entry, PulseEntry)
             envelope_updates = {
                 field.removeprefix("envelope."): value
-                for field, value in updates.items() if field not in _PULSE_FIELDS
+                for field, value in updates.items() if field not in PULSE_FIELDS
             }
             entry_updates = copy_value({
                 "requested_start_time" if field == "start_time" else field: value
-                for field, value in updates.items() if field in _PULSE_FIELDS
+                for field, value in updates.items() if field in PULSE_FIELDS
             })
             if envelope_updates:
                 entry_updates["envelope"] = entry.envelope.with_params(envelope_updates)

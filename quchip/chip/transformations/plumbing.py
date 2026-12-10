@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Callable
 
+from quchip.chip.effective import replace_effective_terms
 from quchip.chip.retarget import RetargetContext, lookup_retarget_rule
 from quchip.control.equipment import ControlEquipment
 
@@ -132,12 +133,12 @@ def reattach_equipment(
             if converted.note:
                 notes.append(converted.note)
     if retargeted_lines:
-        final_chip._effective_terms = tuple(
+        replace_effective_terms(final_chip, tuple(
             replace(terms, projection=terms.projection.with_current_operators(
                 tuple(f"drive:{line.label}" for line in retargeted_lines)))
             if terms.projection is not None else terms
             for terms in final_chip.effective_terms
-        )
+        ))
     # copy() clones the surviving lines and rebinds them to the reduced
     # chip's device (and coupling) map; retargeted lines already target
     # the reduced chip and are appended as-is. The signal chain is

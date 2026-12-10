@@ -14,7 +14,7 @@ from quchip.chip.chip import Chip
 pytestmark = pytest.mark.unit
 
 
-INSTALL_HINT = "DynamiqsBackend requires dynamiqs and JAX. Install with: pip install quchip[dynamiqs]"
+INSTALL_HINT = 'DynamiqsBackend needs dynamiqs and JAX. Install it with: pip install "quchip[dynamiqs]"'
 
 
 def test_unknown_backend_name_still_raises_value_error() -> None:

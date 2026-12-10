@@ -44,15 +44,16 @@ from quchip.chip.couplings import Capacitive, TunableCapacitive
 from quchip.chip.effective import (
     EffectiveTerms,
     OperatorProjection,
-    _in_device_order,
+    in_device_order,
     lineage,
     lineage_labels,
+    replace_effective_terms,
     retained_support,
 )
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.chip.ports import Port
 from quchip.engine.bands import embed_on_support
-from quchip.engine.assembly import _analysis_matrix_ghz
+from quchip.engine.assembly import analysis_matrix_ghz
 from quchip.chip.sw import (
     _exact_eigensystem,
     bare_hamiltonian,
@@ -196,14 +197,14 @@ def _level_dependent(chip: "Chip", operator: Any, labels: tuple[str, ...], label
     devices, so it changes the Schrieffer-Wolff denominators. A diagonal that
     stays traced counts as dependent.
     """
-    from quchip.engine.assembly import _project_on_support, _support_semantic_transform
+    from quchip.engine.assembly import project_on_support, support_semantic_transform
 
     support = tuple(chip.device_index(name) for name in labels)
     backend = chip.backend
     with jax.ensure_compile_time_eval():
         local = materialize_expr(operator, backend, local_bases=bases)
-        matrix = _array(backend.to_array(_project_on_support(chip, local, support, bases, backend)))
-        transform = _support_semantic_transform(labels, bases)
+        matrix = _array(backend.to_array(project_on_support(chip, local, support, bases, backend)))
+        transform = support_semantic_transform(labels, bases)
         if transform is not None:
             matrix = transform.conj().T @ matrix @ transform
         dims = tuple(bases[name].resolved_dim for name in labels)
@@ -300,11 +301,11 @@ def _patch_chip(chip: "Chip", clone: "Chip", labels: tuple[str, ...],
     carrier = [device.label for device in chip.devices if device.label != labels[0]][:1] if len(labels) == 1 else []
     group = [device.label for device in chip.devices if device.label in (*labels, *carrier)]
     patch = _build_component_chip(chip, clone, 0, group, [], network)
-    patch._effective_terms = tuple(
+    replace_effective_terms(patch, tuple(
         replace(terms, channels=(), projection=None,
                 excitation_changes=None if terms.excitation_changes is None else {}, omitted_responses={})
         for terms in absorbed
-    )
+    ))
     return patch
 
 
@@ -314,10 +315,10 @@ def _hamiltonian_interactions(chip: "Chip", resolution: Any, approximation: Any)
     An effective term can hold only carried channels, on many devices. It adds
     no energy or coupling, so projecting it would only cost memory.
     """
-    from quchip.engine.assembly import _resolved_energy_interactions
+    from quchip.engine.assembly import resolved_energy_interactions
 
     static = tuple(terms for terms in chip.effective_terms if _holds_hamiltonian(terms))
-    return _resolved_energy_interactions(chip, resolution, approximation, effective_terms=static)
+    return resolved_energy_interactions(chip, resolution, approximation, effective_terms=static)
 
 
 def _one_excitation_elements(chip: "Chip", resolution: Any, labels: tuple[str, ...], approximation: Any,
@@ -796,9 +797,9 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     numeric, chip_bases, lone = chip, None, False
     absorbed: tuple[EffectiveTerms, ...] = ()
     if local:
-        from quchip.engine.assembly import _resolve_system
+        from quchip.engine.assembly import resolve_system
 
-        resolution = _resolve_system(chip, chip.backend)
+        resolution = resolve_system(chip, chip.backend)
         chip_bases = resolution.bases
         patch, absorbed = _local_patch(chip, mode_label, chip_bases)
         numeric = _patch_chip(chip, reduced, patch, absorbed)
@@ -889,20 +890,22 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     # captured coordinates of an earlier reduction. A local reduction reads
     # only the removed components and the mode's ports, from the full chip.
     if local:
-        contributions = chip._collapse_contributions_with_owners(
+        contributions = chip.collapse_records(
             chip_bases, owners=(chip[mode_label], *touching, *affected_ports),
         )
         contribution_labels = tuple(device.label for device in chip.devices)
         removed_owners = {id(chip[mode_label]), *(id(coupling) for coupling in touching)}
     else:
-        contributions = numeric._collapse_contributions_with_owners(source_bases)
+        contributions = numeric.collapse_records(source_bases)
         contribution_labels = tuple(labels)
         removed_owners = {id(numeric_mode), *(id(coupling) for coupling in numeric_touching)}
     affected_port_labels = {port.label for port in affected_ports}
     port_sources: dict[str, tuple[Any, tuple[str, ...]]] = {}
-    for operator, _rate, support, _source, _name, _paths, owner in contributions:
+    for contribution in contributions:
+        owner = contribution.owner
         if isinstance(owner, Port) and owner.label in affected_port_labels:
-            port_sources[owner.label] = (operator, tuple(contribution_labels[index] for index in support)
+            port_sources[owner.label] = (contribution.operator,
+                                         tuple(contribution_labels[index] for index in contribution.support)
                                          or contribution_labels)
     transformed_ports = {
         label: transform_operator(operator, support_labels)[1]
@@ -1082,7 +1085,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     # of this matrix; they must not determine which elements survive.
     retained_h = reduction.retained_hamiltonian(ctx)
     final_resolved = numeric_final.resolve(frame="lab", approximation=approximation)
-    final_matrix = _array(_analysis_matrix_ghz(final_resolved, include_network=False))
+    final_matrix = _array(analysis_matrix_ghz(final_resolved, include_network=False))
     final_lift = _kron(*(final_resolved.bases[label].vectors for label in numeric_survivors))
     correction = lift @ retained_h @ lift.conj().T - final_lift @ final_matrix @ final_lift.conj().T
     inherited_channels = []
@@ -1113,7 +1116,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     def carry(operator: Any, support_labels: tuple[str, ...], support_dims: tuple[int, ...], rate: Any,
               name: str, changes: frozenset[int] | None, omitted: tuple[str, ...]) -> None:
         assert step is not None
-        matrix, carried_labels, carried_dims = _in_device_order(
+        matrix, carried_labels, carried_dims = in_device_order(
             chip, *step._embed(_array(operator), support_labels, support_dims),
         )
         carried.append((CollapseChannel(matrix, rate, name), carried_labels, carried_dims, changes,
@@ -1184,7 +1187,9 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
                 effective_params[survivor]["kappa"] += rate * squared_magnitude(in_energy[0, excited])
 
     mode_owner = chip[mode_label] if local else numeric_mode
-    for operator, rate, support, owner_label, name, _paths, owner in contributions:
+    for contribution in contributions:
+        operator, rate, support = contribution.operator, contribution.rate, contribution.support
+        owner_label, name, owner = contribution.source_label, contribution.channel_name, contribution.owner
         if id(owner) in removed_owners or isinstance(owner, EffectiveTerms):
             support_labels = (tuple(contribution_labels[index] for index in support) if support
                               else contribution_labels)
