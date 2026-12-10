@@ -30,7 +30,6 @@ lower-imports-upper function quchip.declarative.expr -> quchip.engine.basis
 lower-imports-upper function quchip.devices.fluxonium -> quchip.engine.basis
 lower-imports-upper function quchip.devices.transmon.charge_basis -> quchip.engine.basis
 lower-imports-upper module quchip.chip -> quchip.engine.dressing
-lower-imports-upper module quchip.chip.chip -> quchip.analysis.chip_analysis
 lower-imports-upper module quchip.chip.chip -> quchip.engine.dressing
 lower-imports-upper module quchip.chip.chip -> quchip.engine.frames
 lower-imports-upper module quchip.chip.effective -> quchip.engine.excitation

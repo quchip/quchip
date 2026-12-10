@@ -27,7 +27,6 @@ from quchip.algebra.array import ArrayAlgebra
 from quchip.algebra.context import kernel_scope
 from quchip.approximations import Approximation, RWA, require_approximation
 from quchip.cutoff import ExcitationCutoff, active_cutoff, require_space
-from quchip.analysis.chip_analysis import ChipAnalysis, KerrMatrix
 from quchip.chip.effective import EffectiveTerms
 from quchip.chip.port_network import PortNetwork
 from quchip.chip.ports import Port
@@ -49,6 +48,7 @@ from quchip.utils.warning_categories import AccuracyWarning
 
 if TYPE_CHECKING:
     from quchip.algebra import OperatorAlgebra
+    from quchip.analysis.chip_analysis import ChipAnalysis, KerrMatrix
     from quchip.backend.protocol import Backend
     from quchip.transformations.partition import PartitionResult
     from quchip.engine.excitation import ExcitationStructure
@@ -429,7 +429,8 @@ class Chip:
         if approximation is None:
             # Before the couplings bind their devices, so that a warning raised as an error leaves them unbound.
             self._warn_default_rwa()
-        self._analysis = ChipAnalysis(self)
+        # chip.analysis builds the statics on first use.
+        self._analysis: ChipAnalysis | None = None
 
         for coupling in self._couplings:
             coupling._resolve_devices(self._device_map)
@@ -484,7 +485,6 @@ class Chip:
     def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__.update(state)
         self._gateset = None
-        self._analysis = ChipAnalysis(self)
 
     # ------------------------------------------------------------------
     # Hamiltonian
@@ -1328,6 +1328,10 @@ class Chip:
         :meth:`freq`, :meth:`dress`, :meth:`dispersive_shift`, … For all other
         quantities, use ``chip.analysis``.
         """
+        if self._analysis is None:
+            from quchip.analysis.chip_analysis import ChipAnalysis
+
+            self._analysis = ChipAnalysis(self)
         return self._analysis
 
     def dress(
@@ -1352,7 +1356,7 @@ class Chip:
         labeling : {"DE"}, default="DE"
             Confidence-ordered row-greedy overlap assignment.
         """
-        return self._analysis.dress(
+        return self.analysis.dress(
             overlap_threshold=overlap_threshold,
             force=force,
             labeling=labeling,
@@ -1361,7 +1365,7 @@ class Chip:
     @property
     def is_dressed(self) -> bool:
         """True if a valid dressed-state result is cached. See :attr:`ChipAnalysis.is_dressed`."""
-        return self._analysis.is_dressed
+        return self.analysis.is_dressed
 
     def energy(
         self,
@@ -1378,11 +1382,11 @@ class Chip:
         **device_state_kwargs : int
             Device-label keyword levels.
         """
-        return self._analysis.energy(device_states, **device_state_kwargs)
+        return self.analysis.energy(device_states, **device_state_kwargs)
 
     def dressed_spectrum(self) -> Any:
         """Return raw dressed eigenvalues without Python scalar coercion. See :meth:`ChipAnalysis.dressed_spectrum`."""
-        return self._analysis.dressed_spectrum()
+        return self.analysis.dressed_spectrum()
 
     def dressed_index(
         self,
@@ -1399,7 +1403,7 @@ class Chip:
         **device_state_kwargs : int
             Device-label keyword levels.
         """
-        return self._analysis.dressed_index(device_states, **device_state_kwargs)
+        return self.analysis.dressed_index(device_states, **device_state_kwargs)
 
     def bare_label(self, dressed_index: int) -> tuple[int, ...]:
         """Return the bare-state label assigned to a dressed index.
@@ -1409,7 +1413,7 @@ class Chip:
         dressed_index : int
             Dressed eigenstate index.
         """
-        return self._analysis.bare_label(dressed_index)
+        return self.analysis.bare_label(dressed_index)
 
     def operator_in_dressed_basis(
         self,
@@ -1431,7 +1435,7 @@ class Chip:
         truncate : int, optional
             Keep only the lowest dressed states.
         """
-        return self._analysis.operator_in_dressed_basis(device, op, truncate=truncate)
+        return self.analysis.operator_in_dressed_basis(device, op, truncate=truncate)
 
     def drive_matrix_elements(
         self,
@@ -1456,7 +1460,7 @@ class Chip:
             Drive labels or objects to include. The default is all wired drives.
 
         """
-        return self._analysis.drive_matrix_elements(transition, drives=drives)
+        return self.analysis.drive_matrix_elements(transition, drives=drives)
 
     def rotation_amplitude(
         self,
@@ -1483,7 +1487,7 @@ class Chip:
         angle : scalar, default=pi
             Rotation angle in rad.
         """
-        return self._analysis.rotation_amplitude(transition, line, envelope, angle)
+        return self.analysis.rotation_amplitude(transition, line, envelope, angle)
 
     def state_components(
         self,
@@ -1504,7 +1508,7 @@ class Chip:
         **device_state_kwargs : int
             Device-label keyword levels.
         """
-        return self._analysis.state_components(
+        return self.analysis.state_components(
             state,
             n_components=n_components,
             **device_state_kwargs,
@@ -1518,7 +1522,7 @@ class Chip:
         device_a, device_b : str or BaseDevice
             Devices whose dressed cross-Kerr shift is requested.
         """
-        return self._analysis.dispersive_shift(device_a, device_b)
+        return self.analysis.dispersive_shift(device_a, device_b)
 
     # ``static_zz`` is the same physics under a different name: the static ZZ
     # interaction strength equals the dressed dispersive (cross-Kerr) shift.
@@ -1532,14 +1536,14 @@ class Chip:
         excitation number, which terms break it, and the block size that
         dressed calculations diagonalize. See :meth:`ChipAnalysis.excitation_structure`.
         """
-        return self._analysis.excitation_structure()
+        return self.analysis.excitation_structure()
 
     def kerr_matrix(self) -> KerrMatrix:
         """Return the labeled dressed self-Kerr and cross-Kerr matrix in GHz.
 
         See :meth:`ChipAnalysis.kerr_matrix`.
         """
-        return self._analysis.kerr_matrix()
+        return self.analysis.kerr_matrix()
 
     def dressed_anharmonicity(self, device: str | BaseDevice) -> float:
         """Return the dressed anharmonicity of one device with the other devices grounded (GHz).
@@ -1551,7 +1555,7 @@ class Chip:
         device : str or BaseDevice
             Device label or object.
         """
-        return self._analysis.dressed_anharmonicity(device)
+        return self.analysis.dressed_anharmonicity(device)
 
     def transition_frequency(
         self,
@@ -1574,7 +1578,7 @@ class Chip:
         Unspecified spectators are in their ground state. ``target`` and
         entries in ``when`` accept either device objects or labels.
         """
-        return self._analysis.transition_frequency(
+        return self.analysis.transition_frequency(
             target,
             lower,
             upper,
@@ -1597,7 +1601,7 @@ class Chip:
         states : sequence of mappings or level tuples
             Bare labels spanning the requested subspace.
         """
-        return self._analysis.effective_subspace_hamiltonian(states)
+        return self.analysis.effective_subspace_hamiltonian(states)
 
     @overload
     def freq(
@@ -1632,11 +1636,11 @@ class Chip:
         frequency. Under ``jax.jit`` the scalar is a traced 0-d array, and the
         overload is type-only and preserves traceability.
         """
-        return self._analysis.freq(target, when=when)
+        return self.analysis.freq(target, when=when)
 
     def frame_info(self) -> dict[str, Any]:
         """Return the per-device frame reference frequency ``ω_ref,i`` (GHz). See :meth:`ChipAnalysis.frame_info`."""
-        return self._analysis.frame_info()
+        return self.analysis.frame_info()
 
     def physics_notes(self) -> dict[str, list[str]]:
         """Collect :meth:`physics_notes` from every component.
@@ -2115,7 +2119,7 @@ class Chip:
         **device_state_kwargs : int
             Per-device energy levels keyed by label.
         """
-        return self._analysis.state(device_states, **device_state_kwargs)
+        return self.analysis.state(device_states, **device_state_kwargs)
 
     def compact_state(self, *components: Any, dressed: bool = True) -> Any:
         """Prepare a reusable state without a full product-space allocation.

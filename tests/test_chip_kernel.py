@@ -80,6 +80,19 @@ def test_pair_gives_its_statics_and_its_own_calls() -> None:
 
 
 @pytest.mark.unit
+def test_two_chips_that_share_a_device_follow_a_write_to_it() -> None:
+    """Two chips that hold one device both give its new frequency after a write, also from filled caches."""
+    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
+    r = Resonator(freq=7.0, levels=3, label="r")
+    pair, alone = Chip([q, r], [Capacitive(q, r, g=0.05, label="qr")]), Chip([q])
+    before = pair.freq(q)
+    assert alone.freq(q) == pytest.approx(5.0)
+    q.freq = 5.2
+    assert alone.freq(q) == pytest.approx(5.2)
+    assert pair.freq(q) - before == pytest.approx(0.2, abs=1e-3)
+
+
+@pytest.mark.unit
 def test_status_prints_the_dressed_frequencies(capsys: pytest.CaptureFixture[str]) -> None:
     """status() prints each device with its dressed frequency."""
     chip, _, _ = _pair()
