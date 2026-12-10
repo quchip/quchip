@@ -118,10 +118,10 @@ def measure(
     input: Any, outputs: Any, noise_frequencies: Any, options: Any, progress: bool,
 ) -> VNAMeasurement:
     """Acquire physical fields and correlations once for each probe/sweep point."""
-    from quchip.analysis.vna import _resolve_exposure
+    from quchip.analysis.vna import resolve_exposure
     if isinstance(outputs, str):
         raise TypeError("outputs must be a sequence of plane objects or labels, not a string.")
-    labels = tuple(vna.ports) if outputs is None else tuple(_resolve_exposure(vna.chip, plane) for plane in outputs)
+    labels = tuple(vna.ports) if outputs is None else tuple(resolve_exposure(vna.chip, plane) for plane in outputs)
     if not labels or len(set(labels)) != len(labels):
         raise ValueError("outputs must contain distinct exposed planes.")
     if input is None:
@@ -129,7 +129,7 @@ def measure(
             raise ValueError("measure() requires input= when more than one port is selected.")
         input_label = vna.ports[0]
     else:
-        input_label = _resolve_exposure(vna.chip, input)
+        input_label = resolve_exposure(vna.chip, input)
     if any(tone.port == input_label for tone in vna._tones):
         raise ValueError("The measurement probe must be the only tone on its input.")
     return _acquire(vna, frequencies, amplitudes, variations, labels=labels, input_label=input_label,

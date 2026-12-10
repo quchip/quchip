@@ -11,6 +11,7 @@ import numpy as np
 
 from quchip.algebra.context import on_solver
 from quchip.utils.values import DeferredValue
+from quchip.utils.deprecation import warn_renamed
 from quchip.backend.containers import PreparedStationary
 from quchip.dynamics.input_output import (
     add_port_inputs,
@@ -138,7 +139,7 @@ class _ToneAxis(Sweep):
 
 
 @dataclass(frozen=True)
-class _PortTransfers:
+class PortTransfers:
     """Reference-plane transfers of the selected ports at given probe frequencies."""
 
     chip: Any
@@ -151,6 +152,14 @@ class _PortTransfers:
         rebuilt = rebuilt_problem[0]
         indices = list(rebuilt.plane_indices)
         return rebuilt.outbound_transfer[:, indices], rebuilt.inbound_transfer[:, indices]
+
+
+def __getattr__(name: str) -> Any:
+    """Return ``PortTransfers`` by its name of quchip 0.5, with a warning, so that a saved result loads."""
+    if name != "_PortTransfers":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    warn_renamed(f"{__name__}.{name}", f"{__name__}.PortTransfers", removal="0.7.0")
+    return PortTransfers
 
 
 class VNA:
@@ -180,7 +189,7 @@ class VNA:
             ports = chip.port_network.external_ports
         elif isinstance(ports, str) or not isinstance(ports, Sequence):
             raise TypeError("VNA ports must be a sequence of network ports or labels.")
-        self.ports = tuple(_resolve_exposure(chip, plane) for plane in ports)
+        self.ports = tuple(resolve_exposure(chip, plane) for plane in ports)
         if not self.ports:
             raise ValueError("VNA requires at least one port.")
         if len(set(self.ports)) != len(self.ports):
@@ -204,7 +213,7 @@ class VNA:
         PortTone
             Handle to vary the pump frequency or amplitude.
         """
-        tone = PortTone(_resolve_exposure(self.chip, port), freq, amplitude, len(self._tones), self)
+        tone = PortTone(resolve_exposure(self.chip, port), freq, amplitude, len(self._tones), self)
         self._tones.append(tone)
         return tone
 
@@ -403,7 +412,7 @@ class VNA:
             route=route,
             _eigensystem=system,
             _problem=problem,
-            _transfers=_PortTransfers(self.chip, labels),
+            _transfers=PortTransfers(self.chip, labels),
         )
 
     @on_solver("self", lambda vna: vna.chip)
@@ -472,7 +481,7 @@ class VNA:
                 raise ValueError("finite_power() requires input= when more than one port is selected.")
             input_label = self.ports[0]
         else:
-            input_label = _resolve_exposure(self.chip, input)
+            input_label = resolve_exposure(self.chip, input)
             if input_label not in self.ports:
                 raise ValueError(f"finite_power() input {input_label!r} is not a selected port {list(self.ports)}.")
         if any(tone.port == input_label for tone in self._tones):
@@ -591,7 +600,7 @@ class VNA:
             stationary Liouvillian.
         """
         workflow = require_workflow(self.chip, "VNA.output_spectrum()")
-        output_port = _resolve_exposure(self.chip, output)
+        output_port = resolve_exposure(self.chip, output)
         frequency_values, _ = _axis_values(frequencies)
         sector, reason = self._sector_output(workflow, (output_port,), options, frequency_values)
         if sector is not None:
@@ -711,8 +720,8 @@ class VNA:
         options: dict | None,
     ) -> OutputCorrelationResult:
         workflow = require_workflow(self.chip, f"VNA.g{order}()")
-        output_port = _resolve_exposure(self.chip, output)
-        input_port = output_port if input is None else _resolve_exposure(self.chip, input)
+        output_port = resolve_exposure(self.chip, output)
+        input_port = output_port if input is None else resolve_exposure(self.chip, input)
         delay_values, _ = _axis_values(delays)
         if not contains_tracer(delay_values) and np.any(np.asarray(delay_values) < 0):
             raise ValueError("Stationary output correlations require non-negative delays.")
@@ -925,7 +934,7 @@ def _axis_values(values: Any) -> tuple[Any, bool]:
     return array, True
 
 
-def _resolve_exposure(chip: Any, value: Any) -> str:
+def resolve_exposure(chip: Any, value: Any) -> str:
     """Find an external network port by object or label."""
     label = resolve_label(value)
     network = chip.port_network
