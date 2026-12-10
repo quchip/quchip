@@ -18,7 +18,16 @@ This file records notable user-visible changes to quchip.
 - `quchip.algebra.array.numbers_for()`, `quchip.algebra.array.takes_jax_numbers()`, `quchip.algebra.context.caller_scoped_algebra()`, `quchip.algebra.context.kernel_scope()` and `quchip.algebra.context.selected_default_algebra()` removed
 - `quchip.backend.default_backend_if_installed()`, `quchip.backend.qutip_if_installed()` and `quchip.backend.qutip_installed()` removed
 - `quchip.chip.chip.selected_algebra()`, `selected_algebra_for()`, `unselected_solver()` and `result_algebra()` removed: `quchip.algebra.active_algebra()` is the kernel outside a solve
+- `quchip.chip.chip.solver_backend()` removed: `chip.backend` is the solver of the chip
+- `quchip.Chip.collapse_contributions()` removed: `Chip.collapse_records()` returns the same channels as records with named fields
+- `quchip.chip.states.set_state_order()` and `quchip.chip.states.superposition()` removed: `Chip.set_state_order()` and `Chip.superposition()` hold their code
+- `quchip.control.batch.axis_metadata()` and `quchip.sweep.axis_metadata()` to `quchip.utils.batching.axis_metadata()`, which takes all axes in one call
+- `quchip.control.batch.expand_axis_overrides()` and `quchip.utils.batching.expand_axis_groups()` to `quchip.utils.batching.expand_axes()`
 - `quchip.engine.dressing.native_eigensystem()` to `quchip.engine.dressing.eigensystem_with_kets()`
+- `quchip.engine.network.active_generated_pairs()` to `quchip.engine.network.active_pairs()` on the generated pairs of `compiled_network()`
+- `quchip.SpectrumSweepResult.state_components_at()` removed: `dressed_index()` gives the dressed state of a bare label at each point, and `eigenvector_matrices` its components when the sweep ran with `store_eigenstates=True`
+- `quchip.transformations.EliminationTarget` removed: `eliminate()` gives a device, a coupling or effective terms to its reduction directly
+- `quchip.transformations.methods.lookup_reduction_method()` and `reduction_method_names()` to the mapping `quchip.transformations.methods.REDUCTION_METHODS`, and `ReductionMethod.name` removed
 - `quchip.transformations.ReductionMap` has no `_backend` field
 - `quchip.algebra.ArrayAlgebra.overlap()` removed
 - `quchip.algebra.ArrayAlgebra.trace()` removed
@@ -179,6 +188,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.plot_wigner()`, `quchip.viz.plot_wigner()` and `SimulationResult.plot_wigner()` removed: `qutip.plot_wigner()` plots a state of a result
 - `quchip.results.input_output._LazyDiagnostics` to `quchip.results.input_output.LazyDiagnostics`, so a result that quchip 0.5 pickled does not load
 - `quchip.StaticZZResult` and `quchip.analysis.StaticZZResult` removed, with `analyze_static_zz()`
+- `quchip.transformations.retarget.lookup_retarget_rule()` to `quchip.transformations.retarget.retarget_rule()`, which takes the line and the eliminated target
 - `quchip.viz.device` removed
 - `quchip.viz.plot_sparameters()` removed: plot `result.s(output, input)` with Matplotlib
 
@@ -370,6 +380,10 @@ This file records notable user-visible changes to quchip.
   `solve_batch()`. The sector solve of a steady state no longer goes through
   the backend. A custom backend defines `prepare_batch()`, `solve_batch()`,
   `coerce_state()`, `resolve_solver_options()` and `stationary_bytes()`.
+- A statics call builds the cache key of the chip once and passes it down,
+  where a call such as `chip.dress()` or `chip.freq()` built it up to four
+  times. On a cached chain of four transmons `chip.freq()` takes 0.14 ms,
+  from 0.36 ms. The numbers do not change.
 
 #### New features
 
