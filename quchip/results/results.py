@@ -1333,7 +1333,7 @@ def capture_label_targets(problem: SolveProblem, captured: dict[int, list[tuple[
         ``(chip, approximation, record)`` entries already captured for this batch, by chip identity.
         The function adds new ones.
     """
-    from quchip.engine.states import LabelTargets
+    from quchip.dynamics.states import LabelTargets
 
     if problem.chip is None:
         return None
