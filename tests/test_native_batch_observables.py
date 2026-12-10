@@ -21,7 +21,7 @@ def test_batch_keeps_distinct_applied_static_hamiltonians():
     times = np.linspace(0.0, 1.0, 11)
     problem = QuantumSequence(chip).build_problem(times, e_ops={"q": q.number_operator()}, states="none")
     x = CanonicalOperator.from_dense(np.array([[0.0, 1.0], [1.0, 0.0]]),
-        dims=(2,), basis="solver", subsystem_labels=("q",))
+        dims=(2,), subsystem_labels=("q",))
     strengths = (0.2, 0.8)
     problems = tuple(replace(problem, engine_result=with_applied_hamiltonian_terms(
         problem.engine_result, static_terms=(StaticTerm(x, strength),))) for strength in strengths)
