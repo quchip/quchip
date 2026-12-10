@@ -8,12 +8,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from quchip.declarative.expr import PhysicsExpr
-from quchip.declarative.dissipation import CollapseChannel
-from quchip.devices.base import (
-    BaseDevice,
-    energy_basis_dissipation,
-    validate_relaxation,
-)
+from quchip.devices.energy_basis import RELAXATION_FIELDS, EnergyBasisRelaxation
 
 
 def _operator_matrix(name: str, value: Any, dimension: int) -> Any:
@@ -39,7 +34,7 @@ def _operator_from_json(value: list[list[list[float]]] | None) -> np.ndarray | N
     return np.asarray(real) + 1j * np.asarray(imag)
 
 
-class EigenbasisDevice(BaseDevice, type_key="quchip.interop.eigenbasis.EigenbasisDevice"):
+class EigenbasisDevice(EnergyBasisRelaxation, type_key="quchip.interop.eigenbasis.EigenbasisDevice"):
     """Represent a frozen source spectrum and its energy-basis operators.
 
     You cannot differentiate through this snapshot with respect to the source circuit parameters.
@@ -113,8 +108,7 @@ class EigenbasisDevice(BaseDevice, type_key="quchip.interop.eigenbasis.Eigenbasi
             levels=retained,
             native_dimension=dimension,
         )
-        validate_relaxation(collapse_model, coupling_channel, noise.get("T1"), collapse_rate_threshold,
-                             ("charge", "flux"))
+        self._set_relaxation(collapse_model, coupling_channel, collapse_rate_threshold, noise.get("T1"))
 
         self._energies = values - values[0]
         self._charge_operator = (
@@ -130,32 +124,7 @@ class EigenbasisDevice(BaseDevice, type_key="quchip.interop.eigenbasis.Eigenbasi
         self.basis = "eigen"
         self.projection_levels = retained
         self.source_type = source_type
-        self.collapse_model = collapse_model
-        self.coupling_channel = coupling_channel
-        self.collapse_rate_threshold = collapse_rate_threshold
         super().__init__(levels=dimension, label=label, **noise)
-
-    def dissipation(self, op: Any, p: Any) -> tuple[CollapseChannel, ...]:
-        """Return the relaxation and dephasing channels for the stored spectrum.
-
-        Parameters
-        ----------
-        op : LocalOps
-            Local operator namespace, unused because the stored matrices define the basis.
-        p : parameter namespace
-            Bound noise parameters for this calculation.
-
-        Returns
-        -------
-        tuple of CollapseChannel
-            Channels that ``collapse_model`` and the active noise parameters select.
-
-        See Also
-        --------
-        EigenbasisDevice : Dissipation choices and physics reference.
-        """
-        del op
-        return energy_basis_dissipation(self, p)
 
     def unresolved_hamiltonian(self) -> PhysicsExpr:
         """Return the frozen source spectrum as the device's own Hamiltonian."""
@@ -210,9 +179,7 @@ class EigenbasisDevice(BaseDevice, type_key="quchip.interop.eigenbasis.Eigenbasi
             phase_operator=_operator_to_json(self._phase_operator),
             levels=self.projection_levels,
             source_type=self.source_type,
-            collapse_model=self.collapse_model,
-            coupling_channel=self.coupling_channel,
-            collapse_rate_threshold=self.collapse_rate_threshold,
+            **{name: getattr(self, name) for name in RELAXATION_FIELDS},
         )
         return data
 
@@ -239,8 +206,6 @@ class EigenbasisDevice(BaseDevice, type_key="quchip.interop.eigenbasis.Eigenbasi
             levels=data.get("levels"),
             label=data.get("label"),
             source_type=data.get("source_type"),
-            collapse_model=data.get("collapse_model", "fermi_golden"),
-            coupling_channel=data.get("coupling_channel"),
-            collapse_rate_threshold=data.get("collapse_rate_threshold", 1e-8),
+            **{name: data[name] for name in RELAXATION_FIELDS if name in data},
             **cls._noise_kwargs_from_dict(data),
         )._restore_reference_freq(data)
