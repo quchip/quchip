@@ -29,15 +29,12 @@ from quchip.algebra.protocol import OperatorAlgebra
 from quchip.backend.containers import (
     _DEFAULT_SOLVE_OPTIONS,
     DeferredBatch,
-    EagerBatch,
-    PreparedBatch,
     PreparedHamiltonian,
     PreparedStationary,
     LinearResponseSolverResult,
     CoherenceResponseSolverResult,
     SolverResult,
     SteadyStateSolverResult,
-    VmappedBatch,
 )
 
 if TYPE_CHECKING:
@@ -206,37 +203,6 @@ class Backend(OperatorAlgebra):
         ``resolve_solver_options`` lists the keys of ``options``.
         """
         ...
-
-    def batched_sesolve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        r"""Solve multiple sesolve problems, sequentially by default.
-
-        Backends that can vectorize (dynamiqs ``vmap``) or parallelize (QuTiP
-        with loky) override this method. Each problem dict carries the same
-        kwargs as :meth:`sesolve`. ``n_jobs=-1`` requests all CPUs, and the
-        sequential default ignores it. Results are in input order.
-        """
-        return [self.sesolve(**p) for p in problems]
-
-    def batched_mesolve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        r"""Solve multiple mesolve problems, sequentially by default.
-
-        Each problem dict carries the kwargs of :meth:`mesolve`. ``n_jobs=-1``
-        requests all CPUs, and the sequential default ignores it. Results are in
-        input order.
-        """
-        return [self.mesolve(**p) for p in problems]
 
     # ------------------------------------------------------------------
     # IR lowering
@@ -517,87 +483,19 @@ class Backend(OperatorAlgebra):
         _ = problems, progress, max_workers
         return None
 
-    def prepare_batch(self, batch: "SolveBatch") -> "PreparedBatch":
-        r"""Convert each explicit batch problem into a prepared batch.
+    @abstractmethod
+    def prepare_batch(self, batch: "SolveBatch") -> DeferredBatch:
+        """Convert a :class:`SolveBatch` into the backend's deferred batch."""
 
-        The return type sets the batching strategy:
-        :class:`~quchip.backend.containers.EagerBatch` (one RHS per element),
-        :class:`~quchip.backend.containers.VmappedBatch` (one prebuilt native
-        RHS), or :class:`~quchip.backend.containers.DeferredBatch`
-        (backend-private data for an overridden :meth:`solve_batch`).
-        Default: converts each element independently with
-        :meth:`prepare_hamiltonian` into an :class:`EagerBatch`.
-        """
-        rhs_list: list[Any] = []
-        shared_metadata: dict[str, Any] = {}
-        for idx in range(batch.batch_size):
-            prepared = self.prepare_hamiltonian(batch.element(idx).engine_result, batch.tlist)
-            rhs_list.append(prepared.rhs)
-            if not shared_metadata:
-                shared_metadata = dict(prepared.metadata)
-
-        return EagerBatch(
-            rhs_list=rhs_list,
-            batch_size=batch.batch_size,
-            metadata=shared_metadata,
-            tlist=batch.tlist,
-        )
-
+    @abstractmethod
     def solve_batch(
         self, batch: "SolveBatch", *, progress: bool = True, max_workers: int | None = None,
     ) -> list[SolverResult]:
-        r"""Build the native operators of a :class:`SolveBatch` and solve it.
+        """Build the native operators of a :class:`SolveBatch` and solve it.
 
-        Default: prepares the batch, then dispatches each element's RHS through
-        :meth:`batched_sesolve` / :meth:`batched_mesolve`. Native backends
-        override this method to avoid the per-element unpack. ``max_workers=None``
-        lets the backend choose, and ``1`` solves in this process. Results are in
-        batch order.
+        ``max_workers=None`` lets the backend choose, and ``1`` solves in this
+        process. Results are in batch order.
         """
-        if batch.batch_size == 0:
-            return []
-
-        prepared = self.prepare_batch(batch)
-        if isinstance(prepared, DeferredBatch):
-            raise RuntimeError(
-                f"{type(self).__name__}.prepare_batch produced a DeferredBatch; "
-                "the default solve_batch cannot dispatch it. A backend that "
-                "defers RHS construction must override solve_batch to consume "
-                "its own deferred payload."
-            )
-
-        dict_problems: list[dict[str, Any]] = []
-        solver_names: list[str] = []
-        for idx in range(batch.batch_size):
-            problem = batch.element(idx)
-            rhs = prepared.rhs if isinstance(prepared, VmappedBatch) else prepared.rhs_list[idx]
-            tlist_arr = self.array_module.asarray(problem.tlist, dtype=float)
-            c_ops = self._collapse_operators(problem.engine_result)
-            solver_name = problem.solver_name(self)
-            solver_names.append(solver_name)
-            opts = self._resolve_problem_options(
-                problem,
-                metadata=problem.engine_result.metadata,
-                tlist=tlist_arr,
-                solver_name=solver_name,
-            )
-            dict_problems.append(
-                self._element_solver_kwargs(
-                    solver_name,
-                    rhs,
-                    self.coerce_state(problem.initial_state, dims=problem.engine_result.dims),
-                    tlist_arr,
-                    e_ops=problem.e_ops if isinstance(problem.e_ops, list) else None,
-                    c_ops=c_ops,
-                    options=dict(opts),
-                )
-            )
-
-        if len(set(solver_names)) != 1:
-            raise ValueError("Every SolveBatch point must resolve to the same solver.")
-        solver_name = solver_names[0]
-        runner = self.batched_mesolve if solver_name == "mesolve" else self.batched_sesolve
-        return runner(dict_problems, n_jobs=-1 if max_workers is None else max_workers, progress=progress)
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -724,35 +622,3 @@ class Backend(OperatorAlgebra):
             self.array_module.sqrt(term.rate) * self.from_canonical_operator(term.operator)
             for term in engine_result.collapse_terms
         ]
-
-    @staticmethod
-    def _element_solver_kwargs(
-        solver_name: str,
-        rhs: Any,
-        state: State,
-        tlist: Any,
-        *,
-        e_ops: list[Operator] | None,
-        c_ops: list[Operator],
-        options: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Assemble one batch element's solver kwargs (pure dict construction).
-
-        Selects the state key (``rho0`` for ``mesolve``, ``psi0`` for
-        ``sesolve``) and attaches ``c_ops`` only on the open-system path. No
-        backend native type is introduced here: *rhs* / *state* / *options*
-        are passed through unchanged.
-        """
-        kwargs: dict[str, Any] = {
-            "H": rhs,
-            "tlist": tlist,
-            "e_ops": e_ops,
-            "options": options,
-        }
-        if solver_name == "mesolve":
-            kwargs["rho0"] = state
-            if c_ops:
-                kwargs["c_ops"] = list(c_ops)
-        else:
-            kwargs["psi0"] = state
-        return kwargs
