@@ -37,7 +37,7 @@ import jax.tree_util as jtu
 import numpy as np
 
 from quchip.algebra import Operator, OperatorAlgebra, State, algebra_context
-from quchip.algebra.array import ArrayAlgebra, array_kernel, numbers_for
+from quchip.algebra.array import array_kernel, numbers_for, takes_jax_numbers
 from quchip.engine.dressing import (
     native_eigensystem,
     DRESS_TRACING_ERROR,
@@ -324,13 +324,6 @@ class ChipAnalysis:
 
         return selected_algebra(self._chip)
 
-    def _ket_algebra(self) -> OperatorAlgebra:
-        """Return the algebra that builds the kets and operators of this call."""
-        from quchip.chip.chip import default_solver
-
-        algebra = self._call_algebra()
-        return default_solver() if algebra is None else algebra
-
     def engine_result(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> EngineResult:
         """Return the resolved static lab-frame engine result used by analysis.
 
@@ -454,7 +447,7 @@ class ChipAnalysis:
     def _array_numbers(self, numbers: tuple[Any, Any, Labeling]) -> tuple[Any, Any, Labeling]:
         """Return the cached eigensystem in the array type of the call's backend."""
         algebra = self._call_algebra()
-        if algebra is None or isinstance(algebra, ArrayAlgebra) or algebra.array_module is not jnp:
+        if not takes_jax_numbers(algebra):
             return numbers
         if self._array_view is not None:
             return self._array_view
@@ -871,7 +864,7 @@ class ChipAnalysis:
 
     @staticmethod
     def _array_labeled_concrete(kernel_labeling: Labeling) -> bool:
-        """Check array labeling for tracers without computing lazy eigenstates."""
+        """Return if the labeling of the kernel holds no tracer."""
         return not contains_tracer((kernel_labeling.indices, kernel_labeling.overlaps))
 
     def _eigenvalue_of_label(
@@ -939,8 +932,6 @@ class ChipAnalysis:
         if labeling != "DE":
             raise ValueError(f"Unsupported labeling {labeling!r}. Only 'DE' is implemented.")
 
-        from quchip.chip.chip import unselected_solver
-
         signature = self._analysis_signature()
         algebra = self._call_algebra()
         cached = self._dressed_view(signature, algebra)
@@ -956,7 +947,7 @@ class ChipAnalysis:
         # The numbers and the kets of the result are those of this call's backend, also when the kets are
         # first read later. Another backend of the same chip gets its own result from the same diagonalization.
         eigensystem = native_eigensystem(
-            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False).dims, algebra, unselected_solver)
+            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False).dims, algebra)
         result = materialize_dressed_result(
             eigensystem.eigenvalues,
             eigensystem.eigenvector_matrix,
@@ -992,7 +983,7 @@ class ChipAnalysis:
 
     @property
     def is_dressed(self) -> bool:
-        """True if a cached dressed result is present and consistent."""
+        """True if the chip holds a cached dressed result."""
         return bool(self._dressed_results)
 
     def energy(
@@ -1040,7 +1031,7 @@ class ChipAnalysis:
             bare_idx = self._bare_label_index(label_t)
             column = jnp.asarray(eigenvector_matrix)[:, kernel_labeling.indices[bare_idx]]
             dims = list(engine.dims)
-            return self._ket_algebra().from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
+            return self._chip.backend.from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
 
         dressed = self.ensure_dressed()
         try:
@@ -1059,7 +1050,7 @@ class ChipAnalysis:
         Under an excitation cutoff, the ket is the assigned eigenvector of the
         truncated static model and is zero on every label outside the cutoff.
         """
-        algebra = self._ket_algebra()
+        algebra = self._chip.backend
         column = numbers_for(algebra, self._sector_column(model, label))
         dims = list(model.dims)
         return algebra.from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
@@ -1166,7 +1157,7 @@ class ChipAnalysis:
             Keep only the lowest ``truncate`` dressed levels of the result.
         """
         chip = self._chip
-        backend = self._ket_algebra()
+        backend = self._chip.backend
         dressed = self.ensure_dressed()
         from quchip.engine.observables import prepare_local_op
         from quchip.declarative.expr import materialize_expr
@@ -1283,6 +1274,7 @@ class ChipAnalysis:
         sectors = self.sector_model()
         algebra = self._call_algebra()
         kernel = array_kernel()
+        # Unlike takes_jax_numbers, this test also counts the array kernel of a kernel scope.
         jax_numbers = algebra is not None and algebra.array_module is jnp
 
         def module(*values: Any) -> Any:

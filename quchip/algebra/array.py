@@ -89,6 +89,15 @@ def _embedded_csr(data: Any, support: Sequence[int], dims: Sequence[int]) -> Any
                 np.tile(values, base.size), prod(dims), ordered=False)
 
 
+def _solver_array(value: Any) -> Any:
+    """Return the dense array of an operator of a solver library, and every other value unchanged."""
+    if hasattr(value, "to_jax"):
+        return value.to_jax()
+    if hasattr(value, "full"):
+        return value.full()
+    return value
+
+
 @lru_cache(maxsize=256)
 def _ladder(n: int, offset: int) -> np.ndarray:
     """Return a read-only single-mode matrix: lowering (1), raising (-1) or number (0).
@@ -378,11 +387,8 @@ class ArrayAlgebra(OperatorAlgebra):
         """
         if isinstance(op, ArrayOperator):
             return op.to_array()
-        if hasattr(op, "to_jax"):
-            op = op.to_jax()
-        elif hasattr(op, "full"):
-            op = op.full()
-        elif sparse.issparse(op):
+        op = _solver_array(op)
+        if sparse.issparse(op):
             op = op.toarray()
         return concrete_array_module(op).asarray(op)
 
@@ -499,10 +505,7 @@ class ArrayAlgebra(OperatorAlgebra):
             if rows is None:
                 return data
             return ArrayOperator(data.data, rows, columns)
-        if hasattr(data, "to_jax"):
-            data = data.to_jax()
-        elif hasattr(data, "full"):
-            data = data.full()
+        data = _solver_array(data)
         if sparse.issparse(data):
             matrix = sparse.csr_array(data, dtype=complex) if self.sparse else np.asarray(data.toarray(), dtype=complex)
         else:
@@ -678,14 +681,8 @@ class ArrayAlgebra(OperatorAlgebra):
             Ket or density matrix, not normalized by the method.
         """
         operator, native = self.coerce_operator(op), self.coerce_operator(state)
-        vector = native.to_array()
-        if native.shape[1] == 1:
-            applied = _matmul(operator, native).to_array()
-            value = (vector.conj().reshape(-1) * applied.reshape(-1)).sum()
-        else:
-            data = _matmul(operator, native).data
-            value = data.trace() if sparse.issparse(data) else concrete_array_module(data).trace(data)
-        return value if contains_tracer(value) else complex(value)
+        applied = _matmul(operator, native)
+        return self.overlap(native, applied) if native.shape[1] == 1 else self.trace(applied)
 
     def ptrace(self, state: State, keep: int | list[int], dims: list[int]) -> State:
         """Reduce a composite state onto subsystem(s) *keep* with a partial trace.
@@ -850,16 +847,14 @@ class ArrayAlgebra(OperatorAlgebra):
         alpha : complex
             Dimensionless coherent-state amplitude. A traced value stays traced.
         """
-        lowering = np.diag(np.sqrt(np.arange(1.0, n)), 1)
         if contains_tracer(alpha):
             from jax.scipy.linalg import expm
 
+            lowering = np.diag(np.sqrt(np.arange(1.0, n)), 1)
             amplitude = jnp.asarray(alpha, dtype=complex)
             generator = amplitude * lowering.T - jnp.conj(amplitude) * lowering
             return ArrayOperator(expm(generator)[:, :1])
-        number = complex(alpha)
-        matrix = scipy.linalg.expm(number * lowering.T - number.conjugate() * lowering)
-        return ArrayOperator(np.ascontiguousarray(matrix[:, :1]))
+        return super().coherent(n, alpha)
 
     def state_to_dm(self, state: State) -> State:
         r"""Return a density matrix, or pass *state* through if *state* is already one.
@@ -893,6 +888,11 @@ def array_kernel() -> ArrayAlgebra:
     return _KERNEL
 
 
+def takes_jax_numbers(algebra: OperatorAlgebra | None) -> bool:
+    """Return if *algebra* is a solver backend on JAX, which receives kernel numbers as JAX arrays."""
+    return algebra is not None and not isinstance(algebra, ArrayAlgebra) and algebra.array_module is jnp
+
+
 def numbers_for(algebra: OperatorAlgebra | None, values: Any) -> Any:
     r"""Return kernel numbers in the array type of *algebra*.
 
@@ -908,7 +908,7 @@ def numbers_for(algebra: OperatorAlgebra | None, values: Any) -> Any:
     values : array_like
         Numbers or traced values from the kernel.
     """
-    if algebra is None or isinstance(algebra, ArrayAlgebra) or algebra.array_module is not jnp:
+    if not takes_jax_numbers(algebra):
         return values
     if not isinstance(values, (np.ndarray, np.generic)) and contains_tracer(values):
         return values
