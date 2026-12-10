@@ -15,8 +15,7 @@ defines two families of immutable, JAX-pytree-friendly types:
 The signal programs are in :mod:`quchip.declarative.signals`, the control
 operations in :mod:`quchip.control.ops`, and the other solve requests, such
 as :class:`~quchip.dynamics.problems.SolveProblem`, in
-:mod:`quchip.dynamics.problems`. Their old paths in this module warn with a
-``DeprecationWarning``, and quchip 0.7.0 removes them.
+:mod:`quchip.dynamics.problems`.
 
 A note on 2π: engine assembly scales every operator here by 2π. Carrier
 frequencies are stored in angular units (rad/ns). IR consumers (backends,
@@ -27,7 +26,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from types import ModuleType
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 import jax.tree_util as jtu
@@ -36,7 +34,6 @@ import numpy as np
 from quchip.algebra.canonical import CanonicalOperator
 from quchip.declarative.signals import ScalarModulation as _ScalarModulation
 from quchip.engine.reference import FieldChannel, ReferencePlane
-from quchip.utils.deprecation import warn_renamed
 from quchip.utils.jax_utils import (
     array_namespace,
     contains_tracer,
@@ -53,90 +50,26 @@ if TYPE_CHECKING:
     from quchip.engine.frames import FramePlan
     from quchip.declarative.expr import PhysicsExpr
     from quchip.devices.base import BaseDevice
-    # The names that moved out of this module, for type checkers.
-    from quchip.control.ops import CoherentOp, ControlOp, DriveOp
-    from quchip.dynamics.problems import (
-        CoherenceResponseProblem,
-        SolveBatch,
-        SolveProblem,
-        StateStorage,
-        SteadyStateProblem,
-    )
-    from quchip.declarative.signals import (
-        Add,
-        Carrier,
-        CarrierBand,
-        CoefficientRef,
-        Conjugate,
-        Constant,
-        EnvelopeRef,
-        ImagPart,
-        Multiply,
-        PolarScale,
-        RealPart,
-        ScalarModulation,
-        Scale,
-        Shift,
-        SignalNode,
-        SignalPower,
-        SignalProgram,
-        Window,
-        decompose_carrier_bands,
-        evaluate_signal_program,
-        signal_children,
-        signal_window_bounds,
-        simplify_signal,
-    )
+    from quchip.declarative.signals import ScalarModulation, SignalProgram
 
 __all__ = [
-    "Add",
     "BoundCoherentInput",
     "CanonicalOperator",
-    "Carrier",
-    "CarrierBand",
     "ChannelAccess",
-    "CoefficientRef",
-    "CoherenceResponseProblem",
-    "CoherentOp",
     "CollapseTerm",
-    "Conjugate",
-    "Constant",
-    "ControlOp",
-    "DriveOp",
     "DroppedTerm",
     "DynamicTerm",
     "EngineResult",
-    "EnvelopeRef",
     "HamiltonianProgram",
     "HamiltonianTemplate",
-    "ImagPart",
     "LinearResponseProblem",
-    "Multiply",
-    "PolarScale",
-    "RealPart",
     "ResolvedFrame",
     "ResolvedSLH",
     "SLHChannel",
     "ScalarLike",
-    "ScalarModulation",
-    "Scale",
-    "Shift",
-    "SignalNode",
-    "SignalPower",
-    "SignalProgram",
-    "SolveBatch",
-    "SolveProblem",
-    "StateStorage",
     "StaticTerm",
-    "SteadyStateProblem",
     "TermOrigin",
-    "Window",
     "aggregate_batch_metadata",
-    "decompose_carrier_bands",
-    "evaluate_signal_program",
-    "signal_children",
-    "signal_window_bounds",
-    "simplify_signal",
 ]
 
 
@@ -1047,37 +980,3 @@ class LinearResponseProblem:
     inbound_transfer: Any
     outbound_transfer: Any
     field_channels: tuple[FieldChannel, ...] = ()
-
-
-# ── Moved names ─────────────────────────────────────────────────────
-
-# The names that moved out of this module, by their new module. The private
-# names are listed too, so that a pickle or a test that names them still loads.
-_MOVED_TO_SIGNALS = frozenset({
-    "Add", "Carrier", "CarrierBand", "CoefficientRef", "Conjugate", "Constant", "EnvelopeRef", "ImagPart",
-    "Multiply", "PolarScale", "RealPart", "ScalarModulation", "Scale", "Shift", "SignalNode", "SignalPower",
-    "SignalProgram", "Window", "_cancel_opposing_carriers", "_contains_carrier", "_freq_key", "_imaginary_exp",
-    "_mul_envelope", "_pytree_field_names", "_shift_phase", "_unit_phase", "decompose_carrier_bands",
-    "evaluate_signal_program", "signal_children", "signal_window_bounds", "simplify_signal",
-})
-_MOVED_TO_CONTROL_OPS = frozenset({
-    "CoherentOp", "ControlOp", "DriveOp",
-})
-_MOVED_TO_PROBLEMS = frozenset({
-    "CoherenceResponseProblem", "SolveBatch", "SolveProblem", "StateStorage", "SteadyStateProblem",
-})
-
-
-def __getattr__(name: str) -> Any:
-    """Return a name that moved to another module, with a ``DeprecationWarning``."""
-    new: ModuleType
-    if name in _MOVED_TO_SIGNALS:
-        from quchip.declarative import signals as new
-    elif name in _MOVED_TO_CONTROL_OPS:
-        from quchip.control import ops as new
-    elif name in _MOVED_TO_PROBLEMS:
-        import quchip.dynamics.problems as new
-    else:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    warn_renamed(f"{__name__}.{name}", f"{new.__name__}.{name}", removal="0.7.0")
-    return getattr(new, name)

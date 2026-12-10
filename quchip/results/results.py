@@ -1237,7 +1237,7 @@ def wrap_solver_result(solver_result: SolverResult, problem: SolveProblem, backe
                        label_targets: Any = None) -> SimulationResult:
     """Wrap a raw backend :class:`SolverResult` into a user-facing :class:`SimulationResult`.
 
-    The engine-side :class:`~quchip.engine.ir.SolveProblem` carries the
+    The engine-side :class:`~quchip.dynamics.problems.SolveProblem` carries the
     metadata needed to rebuild dict-form observables
     (:func:`~quchip.dynamics.observables.build_observable_traces`) and to label
     devices for partial-trace helpers.
