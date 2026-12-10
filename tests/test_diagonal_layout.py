@@ -215,7 +215,7 @@ def test_each_rule_follows_every_entry_alone_and_no_position_outside_the_matrix(
             assert not np.asarray(slope)[..., padding].any()
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_support_of_a_product_is_computed_when_both_operands_hold_every_position() -> None:
     """kron(1, a) has no entry at |01><10| and a a† none at |1><1|, so a traced 1 (x) a gives the one band (0, 1)."""
     lowering = Diagonals((1,), jnp.asarray([[0.0, 1.0]], dtype=complex))
@@ -235,7 +235,7 @@ def test_support_of_a_product_is_computed_when_both_operands_hold_every_position
     assert [set(found) for found in seen] == [{(0, 1)}]
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 @pytest.mark.parametrize("name", list(RULES))
 def test_support_of_each_rule_is_the_entries_of_the_dense_rule(name: str) -> None:
     """With positive values, the support of each rule marks the nonzero entries of the dense rule, and no other."""
@@ -283,7 +283,7 @@ def test_import_of_a_canonical_operator_keeps_no_entry_outside_the_matrix() -> N
     np.testing.assert_array_equal(np.asarray(slope), [[0.0, 1.0]])
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_embedding_on_no_subsystem_is_the_scalar_times_the_identity() -> None:
     """A traced 1 x 1 operator on no subsystem of (2,) is z times the identity, with the derivative 1 on each entry."""
     def embedded(z: Any) -> Any:
@@ -295,7 +295,7 @@ def test_embedding_on_no_subsystem_is_the_scalar_times_the_identity() -> None:
     assert empty.shape == (4, 4) and not empty.support.any() and not np.asarray(empty.values).any()
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_operator_of_numbers_in_a_sparse_layout_acts_on_a_traced_ket_and_bra() -> None:
     """A CSR lowering operator maps the traced ket (0, z) to (z, 0), and the traced bra (z, 0) to (0, z)."""
     lowering = ArrayOperator(scipy.sparse.csr_array(np.array([[0, 1], [0, 0]], dtype=complex)))
