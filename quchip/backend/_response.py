@@ -17,10 +17,15 @@ _CONVERGENCE_MESSAGE = (
 )
 
 
+def trace_row(dimension: int, dtype: Any, xp: Any) -> Any:
+    """Return the row that takes the trace of a column-stacked density matrix."""
+    return xp.eye(dimension, dtype=dtype).reshape(-1)
+
+
 def stationary_condition_number(liouvillian: Any, dimension: int, *, xp: Any) -> Any:
     """Measure conditioning after replacing one equation with unit trace."""
-    trace_row = xp.eye(dimension, dtype=liouvillian.dtype).reshape(1, -1)
-    return xp.linalg.cond(xp.concatenate((liouvillian[:-1], trace_row), axis=0))
+    row = trace_row(dimension, liouvillian.dtype, xp)[None, :]
+    return xp.linalg.cond(xp.concatenate((liouvillian[:-1], row), axis=0))
 
 
 def linear_response(problem: Any, *, xp: Any) -> LinearResponseSolverResult:
