@@ -671,36 +671,6 @@ class EngineResult:
             labeling=labeling,
         )
 
-    def with_applied_hamiltonian_terms(
-        self,
-        *,
-        static_terms: tuple[StaticTerm, ...] | None = None,
-        dynamic_terms: tuple[DynamicTerm, ...] | None = None,
-    ) -> "EngineResult":
-        """Return a copy with solve-bound Hamiltonian terms replaced.
-
-        Parameters
-        ----------
-        static_terms : tuple of StaticTerm or None, optional
-            Replacement static terms. ``None`` keeps them.
-        dynamic_terms : tuple of DynamicTerm or None, optional
-            Replacement dynamic terms. ``None`` keeps them.
-        """
-        applied = replace(
-            self.applied_hamiltonian,
-            static_terms=(
-                self.applied_hamiltonian.static_terms
-                if static_terms is None
-                else tuple(static_terms)
-            ),
-            dynamic_terms=(
-                self.applied_hamiltonian.dynamic_terms
-                if dynamic_terms is None
-                else tuple(dynamic_terms)
-            ),
-        )
-        return replace(self, applied_hamiltonian=applied)
-
     def _contains_tracer(self) -> bool:
         """Return whether any value-bearing field belongs to a JAX trace.
 

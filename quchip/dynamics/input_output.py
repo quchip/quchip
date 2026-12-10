@@ -8,10 +8,11 @@ from those resolved terms.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from quchip.engine.frames import FrameConflict, plan_frame, planning_resolution, same_frequency, stationary_tones
-from quchip.engine.ir import EngineResult, StaticTerm
+from quchip.engine.ir import DynamicTerm, EngineResult, StaticTerm
 from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.reference import cw_transfer
 
@@ -123,7 +124,40 @@ def add_port_inputs(
                 metadata={"port": channel.key},
             )
         )
-    return engine.with_applied_hamiltonian_terms(static_terms=tuple(terms))
+    return with_applied_hamiltonian_terms(engine, static_terms=tuple(terms))
+
+
+def with_applied_hamiltonian_terms(
+    engine: EngineResult,
+    *,
+    static_terms: tuple[StaticTerm, ...] | None = None,
+    dynamic_terms: tuple[DynamicTerm, ...] | None = None,
+) -> EngineResult:
+    """Return a copy of an engine result with its solve-bound Hamiltonian terms replaced.
+
+    Parameters
+    ----------
+    engine : EngineResult
+        Engine result to copy.
+    static_terms : tuple of StaticTerm or None, optional
+        Replacement static terms. ``None`` keeps them.
+    dynamic_terms : tuple of DynamicTerm or None, optional
+        Replacement dynamic terms. ``None`` keeps them.
+    """
+    applied = replace(
+        engine.applied_hamiltonian,
+        static_terms=(
+            engine.applied_hamiltonian.static_terms
+            if static_terms is None
+            else tuple(static_terms)
+        ),
+        dynamic_terms=(
+            engine.applied_hamiltonian.dynamic_terms
+            if dynamic_terms is None
+            else tuple(dynamic_terms)
+        ),
+    )
+    return replace(engine, applied_hamiltonian=applied)
 
 
 def _validate_port_frequencies(

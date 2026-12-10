@@ -9,6 +9,7 @@ from quchip import Chip, DuffingTransmon, QuantumSequence
 from quchip.dynamics.solve import solve_batch
 from quchip.engine.ir import StaticTerm
 from quchip.algebra.canonical import CanonicalOperator
+from quchip.dynamics.input_output import with_applied_hamiltonian_terms
 from quchip.dynamics.problems import SolveBatch
 
 
@@ -22,8 +23,8 @@ def test_batch_keeps_distinct_applied_static_hamiltonians():
     x = CanonicalOperator.from_dense(np.array([[0.0, 1.0], [1.0, 0.0]]),
         dims=(2,), basis="solver", subsystem_labels=("q",))
     strengths = (0.2, 0.8)
-    problems = tuple(replace(problem, engine_result=problem.engine_result.with_applied_hamiltonian_terms(
-        static_terms=(StaticTerm(x, strength),))) for strength in strengths)
+    problems = tuple(replace(problem, engine_result=with_applied_hamiltonian_terms(
+        problem.engine_result, static_terms=(StaticTerm(x, strength),))) for strength in strengths)
     results = solve_batch(SolveBatch(chip=chip, problems=problems), progress=False)
     for strength, result in zip(strengths, results):
         frequency = np.sqrt(strength**2 + 0.25)
