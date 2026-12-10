@@ -2403,7 +2403,8 @@ def compile_hamiltonian_template(
         dropped_terms=_collect_dropped_terms(chip, resolved_frame) + tuple(coupling_dropped),
         metadata={"static_spectral_bound_ghz": static_spectral_bound_ghz},
         bases=resolution.bases,
-        authored=chip.unresolved_hamiltonian(),
+        # The chip's public method opens the kernel scope. The model of a solve keeps the algebra that builds it.
+        authored=chip._unresolved_hamiltonian(),
         _dressing_context=_resolved_dressing_context(chip, resolution),
         excitation_space=resolution.space,
         dynamical_supports=dynamical_supports,

@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from quchip.algebra.context import on_solver
 from quchip.backend.containers import PreparedStationary
 from quchip.engine.ir import SteadyStateProblem
 from quchip.engine.observables import decompose_eops, require_eops_mapping
@@ -24,6 +25,7 @@ _VACUUM = ("Without a drive the vacuum is stationary, and the lowering channels 
            "so the vacuum is the only stationary state.")
 
 
+@on_solver(lambda first, *args, **kwargs: first)
 def build_steadystate_problem(
     chip: Any,
     *,
@@ -68,6 +70,7 @@ def build_steadystate_problem(
     )
 
 
+@on_solver(lambda first, *args, **kwargs: first)
 def steadystate(
     chip: Any,
     *,
@@ -111,6 +114,7 @@ def steadystate(
     return solve_steadystate_problem(problem, reason=reason)
 
 
+@on_solver(lambda problem, **kwargs: problem.backend)
 def solve_steadystate_problem(
     problem: SteadyStateProblem, *, prepared: PreparedStationary | None = None, guess: Any | None = None,
     reason: str = "The request names the backend's stationary Liouvillian.",

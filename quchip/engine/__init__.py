@@ -37,6 +37,8 @@ Public API
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+
+from quchip.algebra.context import on_solver
 from quchip.engine.ir import StateStorage
 
 if TYPE_CHECKING:
@@ -282,6 +284,7 @@ def build_engine_result(chip: Any, drive_ops: list, **kwargs: Any) -> EngineResu
     return _build(chip, drive_ops, **kwargs)
 
 
+@on_solver(lambda first, *args, **kwargs: first)
 def simulate(
     chip: Any,
     drive_ops: list,
@@ -435,6 +438,7 @@ def simulate(
         ) from e
 
 
+@on_solver(lambda problem: problem.backend)
 def solve_problem(
     problem: SolveProblem,
 ) -> "SimulationResult":
@@ -453,6 +457,7 @@ def solve_problem(
     return wrap_solver_result(backend.solve_problem(problem), problem, backend)
 
 
+@on_solver(lambda batch, **kwargs: batch.problems[0].backend if batch.problems else None)
 def solve_batch(
     batch: "SolveBatch", *, progress: bool = True, max_workers: int | None = None,
 ) -> "SimulationBatchResult":

@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from quchip.algebra.context import on_solver, solver_scope
 from quchip.approximations import Approximation, require_approximation
 from quchip.chip.chip import Chip
 from quchip.chip.coupling_base import BaseCoupling
@@ -1256,6 +1257,7 @@ class QuantumSequence:
                         "create the axis from a fresh handle."
                     )
 
+    @on_solver(lambda self, *args, **kwargs: self._chip)
     def build_batch(
         self,
         *axes: BatchAxis | ZippedBatchAxis,
@@ -1600,7 +1602,7 @@ class QuantumSequence:
         """
         from quchip.engine import simulate as _engine_simulate
 
-        with self._scoped_backend(backend):
+        with solver_scope(self._chip, backend):
             actual_tlist = self._resolve_tlist(tlist, duration=duration)
             drive_ops = self._materialize_drive_ops()
             return _engine_simulate(
@@ -1669,7 +1671,7 @@ class QuantumSequence:
             structural quantity that cannot vary in one batch.
 
         """
-        with self._scoped_backend(backend):
+        with solver_scope(self._chip, backend):
             problem_batch = self.build_batch(
                 *axes,
                 tlist=tlist,
@@ -1744,7 +1746,7 @@ class QuantumSequence:
         from quchip.engine.problem import build_solve_problem
         from quchip.results.propagator import Propagator
 
-        with self._scoped_backend(backend):
+        with solver_scope(self._chip, backend):
             if tlist is None:
                 grid = self._resolve_tlist(None, duration=duration)
                 times = np.array([0.0, float(grid.bounds[-1])])
@@ -1879,7 +1881,7 @@ class QuantumSequence:
         if frame not in FRAMES:
             raise ValueError(f"frame must be one of {FRAMES}; got {frame!r}.")
         names, labels = self._subspace_labels(devices, levels)
-        with self._scoped_backend(backend):
+        with solver_scope(self._chip, backend):
             problem_batch = self.build_batch(
                 self.vary("initial_state", [dict(zip(names, label)) for label in labels]),
                 tlist=tlist,
@@ -1966,7 +1968,7 @@ class QuantumSequence:
         if frame not in FRAMES:
             raise ValueError(f"frame must be one of {FRAMES}; got {frame!r}.")
         names, labels = self._subspace_labels(devices, levels)
-        with self._scoped_backend(backend):
+        with solver_scope(self._chip, backend):
             label_batch = self.build_batch(
                 self.vary("initial_state", [dict(zip(names, label)) for label in labels]),
                 tlist=tlist,
@@ -2034,18 +2036,6 @@ class QuantumSequence:
         from quchip.chip.transformations import active_patch as _active_patch
 
         return _active_patch(self, hops=hops, method=method, local=local, order=order)
-
-    @staticmethod
-    def _scoped_backend(backend: Any | None):
-        """Context scoping a per-call backend override, a no-op for ``None``."""
-        from contextlib import nullcontext
-
-        if backend is None:
-            return nullcontext()
-        from quchip.algebra import algebra_context
-        from quchip.backend import coerce_backend
-
-        return algebra_context(coerce_backend(backend))
 
     def clone(self) -> "QuantumSequence":
         """Return an independently editable model and pulse schedule."""
