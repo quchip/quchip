@@ -1,4 +1,4 @@
-"""Unit tests for (Δa, Δb) band decomposition of two-body operators.
+"""Unit tests for the (Δa, Δb) band decomposition of operators on two devices.
 
 Band-decomposition formulas provide the reference values.
 """
@@ -11,9 +11,9 @@ import numpy as np
 import pytest
 
 from quchip.engine.bands import (
+    _decompose_product_canonical_bands,
     canonical_to_dense_array,
     decompose_canonical_bands,
-    decompose_two_body_canonical_bands,
 )
 from quchip.algebra.canonical import CanonicalOperator
 
@@ -51,12 +51,12 @@ def _rwa_coupling(d_a: int, d_b: int) -> np.ndarray:
 
 def _two_body_canonical(matrix: np.ndarray, d_a: int, d_b: int) -> CanonicalOperator:
     """Wrap a dense product-basis matrix as a two-mode CanonicalOperator."""
-    return CanonicalOperator.from_dense(matrix, dims=(d_a, d_b), basis="fock", subsystem_labels=("a", "b"))
+    return CanonicalOperator.from_dense(matrix, dims=(d_a, d_b), subsystem_labels=("a", "b"))
 
 
 def _decompose(matrix: np.ndarray, d_a: int, d_b: int) -> dict[tuple[int, int], np.ndarray]:
     """Decompose via the production canonical path; return dense band matrices."""
-    bands = decompose_two_body_canonical_bands(_two_body_canonical(matrix, d_a, d_b), [d_a, d_b])
+    bands = _decompose_product_canonical_bands(_two_body_canonical(matrix, d_a, d_b), (d_a, d_b))
     return {band: np.asarray(canonical_to_dense_array(c)) for band, c in bands.items()}
 
 
@@ -67,7 +67,7 @@ def _decompose(matrix: np.ndarray, d_a: int, d_b: int) -> dict[tuple[int, int], 
 
 @pytest.mark.unit
 class TestDecomposition:
-    """Tests for decompose_two_body_canonical_bands()."""
+    """The product-band decomposition on two devices."""
 
     # Shared dimensions for the capacitive coupling tests
     DA, DB = 3, 5
@@ -117,16 +117,44 @@ class TestDecomposition:
         assert (0, 0) not in bands, f"Expected (0, 0) band to be pruned, got {bands.keys()}"
         assert set(bands.keys()) == {(1, 1), (1, -1), (-1, 1), (-1, -1)}
 
-    # ----- input validation -----------------------------------------------
-    def test_bad_dims_length(self):
-        """dims with != 2 entries should raise ValueError."""
-        with pytest.raises(ValueError, match="exactly 2"):
-            decompose_two_body_canonical_bands(_two_body_canonical(np.eye(8, dtype=complex), 2, 4), [2, 2, 2])
+    def test_complex_operator_bands_are_adjoint_pairs(self):
+        """For H = i g (a†b - a b†) + z ab + z* a†b† with complex z, band (-Δa, -Δb) is the adjoint of (Δa, Δb)."""
+        a = np.kron(_annihilation(self.DA), np.eye(self.DB))
+        b = np.kron(np.eye(self.DA), _annihilation(self.DB))
+        pair = (0.3 - 0.7j) * a @ b
+        exchange = 0.2j * a.conj().T @ b
+        full = exchange + exchange.conj().T + pair + pair.conj().T
+        bands = _decompose(full, self.DA, self.DB)
+        assert set(bands) == {(1, 1), (1, -1), (-1, 1), (-1, -1)}
+        np.testing.assert_allclose(bands[(1, 1)], pair, atol=1e-15)
+        np.testing.assert_allclose(bands[(-1, 1)], exchange, atol=1e-15)
+        for (da, db), matrix in bands.items():
+            np.testing.assert_allclose(bands[(-da, -db)], matrix.conj().T, atol=1e-15)
 
+    def test_reversed_device_order_exchanges_the_weights(self):
+        """With the devices in the other tensor order, band (Δb, Δa) is band (Δa, Δb) under the swap of the factors."""
+        full = _capacitive_full(self.DA, self.DB) + np.kron(_annihilation(self.DA), np.eye(self.DB))
+        swap = np.zeros((self.DA * self.DB, self.DA * self.DB))
+        for i in range(self.DA):
+            for j in range(self.DB):
+                swap[j * self.DA + i, i * self.DB + j] = 1.0
+        bands = _decompose(full, self.DA, self.DB)
+        reversed_bands = _decompose(swap @ full @ swap.T, self.DB, self.DA)
+        assert set(reversed_bands) == {(db, da) for da, db in bands} and (1, 0) in bands
+        for (da, db), matrix in bands.items():
+            np.testing.assert_allclose(reversed_bands[(db, da)], swap @ matrix @ swap.T, atol=1e-15)
+
+    # ----- input validation -----------------------------------------------
     def test_shape_mismatch(self):
         """Canonical shape inconsistent with dims should raise ValueError."""
         with pytest.raises(ValueError, match="does not match"):
-            decompose_two_body_canonical_bands(_two_body_canonical(np.eye(6, dtype=complex), 2, 3), [2, 2])
+            _decompose_product_canonical_bands(_two_body_canonical(np.eye(6, dtype=complex), 2, 3), (2, 2))
+
+    def test_empty_or_nonpositive_dims_raise(self):
+        """No dimensions, or a dimension below one, raise ValueError."""
+        for dims in ((), (2, 0)):
+            with pytest.raises(ValueError, match="positive subsystem dimensions"):
+                _decompose_product_canonical_bands(_two_body_canonical(np.eye(6, dtype=complex), 2, 3), dims)
 
     def test_two_body_decomposition_supports_jitted_jax_inputs(self) -> None:
         """Two-body decomposition should remain usable under ``jax.jit``."""
@@ -137,8 +165,8 @@ class TestDecomposition:
 
         @jax.jit
         def reconstruct(op):
-            canonical = CanonicalOperator.from_dense(op, dims=(2, 3), basis="fock", subsystem_labels=("a", "b"))
-            bands = decompose_two_body_canonical_bands(canonical, [2, 3])
+            canonical = CanonicalOperator.from_dense(op, dims=(2, 3), subsystem_labels=("a", "b"))
+            bands = _decompose_product_canonical_bands(canonical, (2, 3))
             return sum(canonical_to_dense_array(c) for c in bands.values())
 
         reconstructed = reconstruct(jnp.asarray(full_np))
@@ -170,6 +198,25 @@ class TestHamiltonianStructure:
         from quchip.backend.qutip import QuTiPBackend
 
         return QuTiPBackend()
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("approximation", [Exact(), RWA()], ids=["Exact", "RWA"])
+    def test_coupling_written_in_the_reversed_device_order_resolves_to_the_same_model(self, approximation):
+        """Capacitive(r, q) on the chip [q, r] gives the terms of Capacitive(q, r), at t = 0, 3.7 and 9 ns."""
+        from quchip import Capacitive, Chip, DuffingTransmon, Resonator
+
+        def total(reverse: bool, time: float) -> np.ndarray:
+            q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
+            r = Resonator(freq=7.0, levels=5, label="r")
+            coupling = Capacitive(r, q, g=0.05, label="g") if reverse else Capacitive(q, r, g=0.05, label="g")
+            model = Chip([q, r], [coupling], frame="rotating").resolve(approximation=approximation)
+            terms = [np.asarray(term.operator.to_dense()) * term.coefficient for term in model.static_terms]
+            terms += [np.asarray(term.operator.to_dense()) * term.time_dependence.signal.evaluate(time, xp=np)
+                      for term in model.dynamic_terms]
+            return sum(terms)
+
+        for time in (0.0, 3.7, 9.0):
+            np.testing.assert_allclose(total(True, time), total(False, time), atol=1e-13)
 
     def test_rotating_frame_h0_excludes_cr_terms(self):
         """For detuned devices, engine H0 in rotating frame is diagonal (all coupling sectors are time-dependent)."""
@@ -373,10 +420,9 @@ class TestConcreteZeroBandDrop:
             np.asarray(offsets, dtype=int),
             shape=(d * d, d * d),
             dims=(d, d),
-            basis="fock",
             subsystem_labels=("a", "b"),
         )
-        bands = decompose_two_body_canonical_bands(canonical, [d, d])
+        bands = _decompose_product_canonical_bands(canonical, (d, d))
 
         assert set(bands.keys()) == {(1, -1), (-1, 1)}, (
             f"Concrete jnp DIA payload emitted spurious bands: {sorted(bands.keys())}"
@@ -428,7 +474,6 @@ class TestConcreteZeroBandDrop:
                 np.asarray([1], dtype=int),
                 shape=(3, 3),
                 dims=(3,),
-                basis="fock",
                 subsystem_labels=("q",),
             )
             bands = decompose_canonical_bands(canonical, 3)
@@ -452,10 +497,9 @@ class TestConcreteZeroBandDrop:
                 np.asarray([3], dtype=int),
                 shape=(4, 4),
                 dims=(2, 2),
-                basis="fock",
                 subsystem_labels=("a", "b"),
             )
-            bands = decompose_two_body_canonical_bands(canonical, [2, 2])
+            bands = _decompose_product_canonical_bands(canonical, (2, 2))
             seen_two["weights"] = tuple(bands)
             seen_two["layouts"] = {band.layout for band in bands.values()}
             return sum(canonical_to_dense_array(band) for band in bands.values())
@@ -483,7 +527,6 @@ class TestPruneZeroDiagonals:
             np.asarray(offsets, dtype=int),
             shape=(3, 3),
             dims=(3,),
-            basis="fock",
             subsystem_labels=("q",),
         )
         return prune_zero_diagonals(canonical)
@@ -519,7 +562,6 @@ class TestPruneZeroDiagonals:
                 np.asarray([0, 1], dtype=int),
                 shape=(3, 3),
                 dims=(3,),
-                basis="fock",
                 subsystem_labels=("q",),
             )
             pruned = prune_zero_diagonals(canonical)

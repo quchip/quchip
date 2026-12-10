@@ -38,13 +38,13 @@ def test_sparse_spectral_span_covers_off_diagonal_and_ignores_energy_origin():
     from quchip.engine.solver_hints import static_spectral_span
 
     matrix = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=complex)
-    metadata = dict(dims=(2,), basis="fock", subsystem_labels=("q",))
+    metadata = dict(dims=(2,), subsystem_labels=("q",))
     csr, dia = sparse.csr_matrix(matrix), sparse.dia_matrix(matrix)
     operators = [CanonicalOperator.from_dense(matrix, **metadata),
                  CanonicalOperator.from_csr(csr.data, csr.indices, csr.indptr, shape=csr.shape, **metadata),
                  CanonicalOperator.from_dia(dia.data, dia.offsets, shape=dia.shape, **metadata)]
     for operator in operators:
-        shift = CanonicalOperator.from_dense(np.eye(2) * 1000.0, dims=(2,), basis="fock", subsystem_labels=("q",))
+        shift = CanonicalOperator.from_dense(np.eye(2) * 1000.0, dims=(2,), subsystem_labels=("q",))
         assert static_spectral_span((StaticTerm(operator), StaticTerm(shift))) == pytest.approx(2.0)
 
 
@@ -91,7 +91,7 @@ def test_carrier_hint_uses_product_and_power_frequencies():
     from quchip.declarative.signals import Carrier, Multiply, ScalarModulation, SignalPower
     from quchip.engine.solver_hints import _max_abs_carrier_freq
 
-    operator = CanonicalOperator.from_dense(np.eye(2), dims=(2,), basis="fock", subsystem_labels=("q",))
+    operator = CanonicalOperator.from_dense(np.eye(2), dims=(2,), subsystem_labels=("q",))
     for signal, expected in [(Multiply((Carrier(3.0), Carrier(5.0))), 8.0),
                              (SignalPower(Carrier(3.0), 2), 6.0)]:
         term = DynamicTerm(operator, ScalarModulation(signal))
@@ -105,7 +105,7 @@ def test_large_sparse_spectral_bound_does_not_need_dense_materialization(monkeyp
 
     size = 4096
     operator = CanonicalOperator.from_dia(np.ones((2, size)), np.array([-1, 1]), shape=(size, size),
-                                         dims=(size,), basis="fock", subsystem_labels=("q",))
+                                         dims=(size,), subsystem_labels=("q",))
     def reject_dense(self):
         raise AssertionError("Sampling must not materialize the global sparse Hamiltonian")
     monkeypatch.setattr(CanonicalOperator, "to_dense", reject_dense)

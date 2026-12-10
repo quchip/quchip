@@ -33,7 +33,7 @@ import jax.scipy.linalg as jsp_linalg  # noqa: E402
 import jax.tree_util as jtu  # noqa: E402
 
 from quchip.utils.memory import dense_bytes, require_memory
-from quchip.backend._response import coherence_response, linear_response, stationary_condition_number, trace_row
+from quchip.backend._response import stationary_condition_number, trace_row
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.values import DeferredValue
 from quchip.algebra.dims import (  # noqa: E402
@@ -46,8 +46,6 @@ from quchip.backend.containers import (  # noqa: E402
     DeferredBatch,
     PreparedHamiltonian,
     PreparedStationary,
-    LinearResponseSolverResult,
-    CoherenceResponseSolverResult,
     SolverResult,
     SteadyStateSolverResult,
 )
@@ -455,9 +453,6 @@ class DynamiqsBackend(Backend):
             return jnp.asarray(op.full(), dtype=jnp.complex128)
         return jnp.asarray(op, dtype=jnp.complex128)
 
-    def overlap(self, a: State, b: State) -> complex:
-        return dq.braket(a, b)
-
     def norm(self, state_or_op: State | Operator) -> Any:
         r"""Return the native dynamiqs norm with its default PSD assumption.
 
@@ -466,9 +461,6 @@ class DynamiqsBackend(Backend):
         Traced inputs keep their gradients.
         """
         return dq.norm(state_or_op)
-
-    def trace(self, op: Operator) -> complex:
-        return dq.trace(op)
 
     # ------------------------------------------------------------------
     # Operator / state factories
@@ -551,17 +543,17 @@ class DynamiqsBackend(Backend):
             return CanonicalOperator.from_dia(
                 jnp.asarray(op.data.diags, dtype=jnp.complex128),
                 np.asarray(op.data.offsets, dtype=int),
-                shape=op.shape, dims=dims, basis="fock", subsystem_labels=labels,
+                shape=op.shape, dims=dims, subsystem_labels=labels,
             )
         if isinstance(op, QArray):
             return CanonicalOperator.from_dense(
                 jnp.asarray(op.to_jax(), dtype=jnp.complex128),
-                dims=dims, basis="fock", subsystem_labels=labels,
+                dims=dims, subsystem_labels=labels,
             )
 
         arr = jnp.asarray(op, dtype=jnp.complex128)
         return CanonicalOperator.from_dense(
-            arr, dims=(arr.shape[0],), basis="fock", subsystem_labels=("0",),
+            arr, dims=(arr.shape[0],), subsystem_labels=("0",),
         )
 
     def from_canonical_operator(self, canonical: Any) -> Operator:
@@ -1012,12 +1004,6 @@ class DynamiqsBackend(Backend):
         liouvillian = self._stationary_liouvillian(engine_result)
         return stationary_condition_number(liouvillian, math.prod(engine_result.dims), xp=jnp)
 
-    def linear_response(self, problem: Any) -> LinearResponseSolverResult:
-        return linear_response(problem, xp=jnp)
-
-    def coherence_response(self, problem: Any) -> CoherenceResponseSolverResult:
-        return coherence_response(problem, xp=jnp)
-
     def stationary_resolvent(
         self,
         engine_result: Any,
@@ -1102,9 +1088,6 @@ class DynamiqsBackend(Backend):
             return SolverResult(times=problem.tlist, solver=problem.solver,
                                 native=getattr(dq, problem.solver)(**inputs))
         engine_result = problem.engine_result
-        if not self._engine_result_is_cacheable(engine_result):
-            return super().solve_problem(problem)
-
         tlist_arr, c_ops, solver_name, opts, e_ops_arg = self._resolve_solve_config(
             problem, engine_result
         )
@@ -1239,14 +1222,6 @@ class DynamiqsBackend(Backend):
         else:
             kwargs["jump_ops"] = self._collapse_operators(problem.engine_result)
         return kwargs
-
-    @staticmethod
-    def _engine_result_is_cacheable(engine_result: Any) -> bool:
-        """Accept static results and results whose dynamic terms are all rebuildable ScalarModulations."""
-        terms = getattr(engine_result, "dynamic_terms", None)
-        if terms is None:
-            return False
-        return all(isinstance(t.time_dependence, ScalarModulation) for t in terms)
 
     def _cached_jit_solve(
         self,

@@ -98,7 +98,7 @@ def test_nested_settings_are_independent_and_calculations_capture_values(backend
 
 @pytest.mark.parametrize("layout", ["dense", "csr", "dia"])
 def test_canonical_operator_owns_all_numpy_buffers(layout):
-    metadata = dict(dims=(2,), basis="native", subsystem_labels=("q",))
+    metadata = dict(dims=(2,), subsystem_labels=("q",))
     if layout == "dense":
         buffers = {"values": np.diag([1.0, 2.0])}
         operator = CanonicalOperator.from_dense(**buffers, **metadata)

@@ -44,6 +44,7 @@ from quchip.results.input_output import (
 )
 from quchip.results.steady_state import SteadyStateResult
 from quchip.sweep import Sweep, ZippedSweep, axis_metadata, iter_axis_points
+from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar, squared_magnitude
 from quchip.utils.labeling import bare_label_from_mapping, resolve_label
 from quchip.utils.memory import fits_memory
@@ -393,10 +394,10 @@ class VNA:
         system = response_poles(problem)
         xp = concrete_array_module(system.values)
         return ResonanceResult(
-            frequencies=-xp.imag(system.values) / (2.0 * np.pi),
+            frequencies=-xp.imag(system.values) / TWO_PI,
             linewidths=-2.0 * xp.real(system.values),
             # The public convention conjugates the pole i λ / 2π.
-            poles=xp.conj(1j * system.values / (2.0 * np.pi)),
+            poles=xp.conj(1j * system.values / TWO_PI),
             mode_labels=problem.mode_labels,
             ports=labels,
             route=route,
@@ -1170,7 +1171,7 @@ def _sector_solve(sector: _SectorOutput, measure: Any, change: Any, quantities: 
     Returns the kept cutoff, the solve with its measured values, the choice
     of the cutoff and the check of an automatic one.
     """
-    from quchip.backend._sector_stationary import padded
+    from quchip.dynamics._sector_stationary import padded
 
     model = sector.model
 

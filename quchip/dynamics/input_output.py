@@ -116,7 +116,6 @@ def add_port_inputs(
                 CanonicalOperator.from_dense(
                     h_input,
                     dims=coupling.dims,
-                    basis=coupling.basis,
                     subsystem_labels=coupling.subsystem_labels,
                     tag=f"input:{channel.key}",
                 ),

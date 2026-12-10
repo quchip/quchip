@@ -124,7 +124,8 @@ class SectorGenerator:
     ``sizes`` holds the dimension of each sector ``N = 0..K``, and the states
     are ordered by ``N``. The static Hamiltonian is in rad/ns, in the lab frame
     and relative to the vacuum energy. The channel couplings, which lower ``N``
-    by one or conserve it, are in ``1/sqrt(ns)``.
+    by one or conserve it, are in ``1/sqrt(ns)``. All of them are SciPy sparse
+    matrices.
     """
 
     def __init__(self, sizes: Any, hamiltonian: Any, lowering: Any, conserving: Any) -> None:

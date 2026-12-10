@@ -11,7 +11,6 @@ from __future__ import annotations
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import reduce
 from math import prod
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +18,7 @@ import jax
 import numpy as np
 
 from quchip.algebra import State
+from quchip.engine.basis import product_map
 from quchip.engine.pulse_space import PulseSpace
 from quchip.utils.jax_utils import concrete_array_module, maybe_concrete_scalar
 from quchip.utils.stack import user_stacklevel
@@ -199,7 +199,7 @@ def materialize_state_spec(
 
     authored = backend.to_array(state).reshape(authored_dim, 1)
     xp = concrete_array_module(authored, [record.vectors for record in ordered])
-    transform = xp.asarray(reduce(xp.kron, [record.vectors for record in ordered]))
+    transform = product_map(xp, [record.vectors for record in ordered])
     projected = transform.conj().T @ xp.asarray(authored)
     authored_norm = xp.linalg.norm(authored)
     projected_norm = xp.linalg.norm(projected)

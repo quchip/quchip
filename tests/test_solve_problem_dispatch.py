@@ -289,26 +289,16 @@ class TestQuantumSequenceBuildProblem:
         )
         virtual_result = virtual.simulate(tlist=tlist, states="all")
 
-        overlap = chip.backend.overlap(explicit_result.final_state, virtual_result.final_state)
-        npt.assert_allclose(np.abs(complex(overlap)), 1.0, atol=1e-6)
+        overlap = np.vdot(np.asarray(chip.backend.to_array(explicit_result.final_state)),
+                          np.asarray(chip.backend.to_array(virtual_result.final_state)))
+        npt.assert_allclose(np.abs(overlap), 1.0, atol=1e-6)
 
-    def test_solve_many_matches_separate_runs(self, monkeypatch: pytest.MonkeyPatch):
+    def test_solve_many_matches_separate_runs(self):
         """chip.solve_many() over a batch of problems matches solving each one separately."""
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
         drive = ChargeDrive(target=q)
         chip = Chip([q], frame="rotating")
         chip.connect(ControlEquipment(lines=[drive]))
-
-        original_batched_sesolve = chip.backend.batched_sesolve
-        monkeypatch.setattr(
-            chip.backend,
-            "batched_sesolve",
-            lambda problems, *, progress=True: original_batched_sesolve(
-                problems,
-                n_jobs=1,
-                progress=progress,
-            ),
-        )
 
         tlist = np.linspace(0.0, 50.0, 201)
         states = [chip.state(q=0), chip.state(q=1)]
@@ -331,23 +321,12 @@ class TestQuantumSequenceBuildProblem:
             )
 
 
-    def test_simulate_batch_matches_manual_batch(self, monkeypatch: pytest.MonkeyPatch):
+    def test_simulate_batch_matches_manual_batch(self):
         """sequence.simulate_batch() matches a manually built batch solved via chip.solve_many()."""
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
         drive = ChargeDrive(target=q)
         chip = Chip([q], frame="rotating")
         chip.connect(ControlEquipment(lines=[drive]))
-
-        original_batched_sesolve = chip.backend.batched_sesolve
-        monkeypatch.setattr(
-            chip.backend,
-            "batched_sesolve",
-            lambda problems, *, progress=True: original_batched_sesolve(
-                problems,
-                n_jobs=1,
-                progress=progress,
-            ),
-        )
 
         sequence = QuantumSequence(chip)
         sequence.schedule(drive, envelope=Square(duration=20.0, amplitude=0.02), freq=5.0)

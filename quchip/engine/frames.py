@@ -32,6 +32,7 @@ import jax
 import numpy as np
 
 from quchip.approximations import require_approximation
+from quchip.engine.basis import apply_local_maps
 from quchip.engine.ir import ResolvedFrame, _is_scalar_like
 from quchip.engine.network import cascade_supports, fed_ports
 from quchip.declarative.signals import decompose_carrier_bands, evaluate_signal_program
@@ -1040,17 +1041,10 @@ class FrameMap:
         if all(transform is None for transform in self.transforms):
             return values
         xp = jax.numpy if contains_tracer((values, self.transforms)) else array_namespace(values)
-        count = len(self.dims)
-        lead = values.shape[: values.ndim - (2 if operator else 1)]
-        tensor = values.reshape((*lead, *self.dims, *(self.dims if operator else ())))
-        for axis, transform in enumerate(self.transforms):
-            if transform is None:
-                continue
-            local = xp.asarray(transform)
-            local = xp.conj(local.T) if to_energy else local
-            sides = [(len(lead) + axis, local)]
-            if operator:
-                sides.append((len(lead) + count + axis, xp.conj(local)))
-            for position, matrix in sides:
-                tensor = xp.moveaxis(xp.tensordot(matrix, tensor, axes=([1], [position])), 0, position)
+        lead = values.ndim - (2 if operator else 1)
+        tensor = values.reshape((*values.shape[:lead], *self.dims, *(self.dims if operator else ())))
+        tensor = apply_local_maps(xp, tensor, self.transforms, adjoint=to_energy, first=lead)
+        if operator:
+            tensor = apply_local_maps(xp, tensor, self.transforms, adjoint=to_energy, conjugate=True,
+                                      first=lead + len(self.dims))
         return tensor.reshape(values.shape)

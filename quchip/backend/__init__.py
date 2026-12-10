@@ -12,12 +12,9 @@ from quchip.algebra.context import scoped_algebra
 from quchip.backend.containers import (
     BatchSolveError,
     DeferredBatch,
-    EagerBatch,
-    PreparedBatch,
     PreparedHamiltonian,
     SolverResult,
     SteadyStateSolverResult,
-    VmappedBatch,
 )
 from quchip.backend.protocol import Backend
 from quchip.utils.optional import import_optional
@@ -28,9 +25,6 @@ __all__ = [
     "BatchSolveError",
     "SteadyStateSolverResult",
     "PreparedHamiltonian",
-    "PreparedBatch",
-    "EagerBatch",
-    "VmappedBatch",
     "DeferredBatch",
     "QuTiPBackend",
     "get_default_backend",
