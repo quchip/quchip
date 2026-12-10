@@ -46,7 +46,7 @@ from quchip.chip.effective import (
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.chip.ports import Port
 from quchip.engine.bands import embed_on_support
-from quchip.engine.assembly import analysis_matrix_ghz
+from quchip.engine.assembly import analysis_matrix_ghz, resolve_system
 from quchip.analysis.sw import (
     exact_eigensystem,
     bare_hamiltonian,
@@ -776,8 +776,6 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     numeric, chip_bases, lone = chip, None, False
     absorbed: tuple[EffectiveTerms, ...] = ()
     if local:
-        from quchip.engine.assembly import resolve_system
-
         resolution = resolve_system(chip, active_algebra())
         chip_bases = resolution.bases
         patch, absorbed = _local_patch(chip, mode_label, chip_bases)
@@ -790,17 +788,21 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
         )
     numeric_mode = numeric[mode_label]
     numeric_touching = [c for c in numeric.couplings if mode_label in (c.device_a_label, c.device_b_label)]
-    h, labels, dims = bare_hamiltonian(numeric, approximation=approximation, include_network=False)
+    # One resolution of the local bases serves the Hamiltonian, the excitation analysis and the projections.
+    numeric_resolution = resolve_system(numeric, active_algebra())
+    h, labels, dims = bare_hamiltonian(numeric, approximation=approximation, include_network=False,
+                                       resolution=numeric_resolution)
     # A structurally conserving model has no matrix elements between
     # total-excitation sectors; removing their round-off keeps both routes,
     # and every captured map, inside the sectors.
-    sectors = excitation_sectors(dims) if excitation_structure(numeric, approximation).conserves else None
+    conserves = excitation_structure(numeric, approximation, resolution=numeric_resolution).conserves
+    sectors = excitation_sectors(dims) if conserves else None
     if sectors is not None:
         h = concrete_array_module(h).where(sectors[:, None] == sectors[None, :], h, 0.0)
     conserving = sectors is not None
     if local and conserving and boundary_ports:
         # A retained pole serves the vacuum response of the whole reduced chip.
-        conserving = excitation_structure(chip, approximation).conserves
+        conserving = excitation_structure(chip, approximation, resolution=resolution).conserves
     if len(boundary_ports) > 1 and not conserving:
         raise NotImplementedError(
             f"Eliminating {mode_label!r} with ports {[port.label for port in boundary_ports]} requires an "
@@ -846,7 +848,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
         for label in labels
     }
 
-    source_bases = numeric.resolve(frame="lab").bases
+    source_bases = numeric_resolution.bases
     # The SW generator has no support outside the same patch used by local
     # reduction. Operators on those spectators commute with the rotation.
     unchanged_labels: tuple[str, ...] = ()

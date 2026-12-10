@@ -163,3 +163,32 @@ def test_flux_scaled_survivors_and_coupler_keep_emitted_edge_units():
         ga * gb * scales[2]**2 / 2 * (1 / da**2 + 1 / db**2), rel=1e-11)
     np.testing.assert_allclose(_element(_edge_only(result), "a", "b"), expected * scales[0] * scales[1],
                                rtol=0, atol=1e-13)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("local, calls", [(True, 10), (False, 9)])
+def test_reduction_resolves_the_local_bases_of_each_chip_once(monkeypatch, local, calls):
+    """A reduction resolves the local bases once for the chip, once for its patch and once for the reduced model."""
+    from quchip import PortNetwork
+    from quchip.engine import assembly
+
+    a = DuffingTransmon(freq=5., anharmonicity=-.25, levels=3, label="a")
+    b = DuffingTransmon(freq=5.3, anharmonicity=-.25, levels=3, label="b")
+    s = DuffingTransmon(freq=5.4, anharmonicity=-.25, levels=3, label="s")
+    t = DuffingTransmon(freq=5.9, anharmonicity=-.25, levels=3, label="t")
+    bus = _BUSES["charge_basis"]()
+    network = PortNetwork(label="line")
+    port = network.port("a_port", target=a, rate=.006)
+    network.expose("p", input=port.input, output=port.output)
+    couplings = [Capacitive(a, bus, g=.06, label="a_bus"), Capacitive(b, bus, g=.06, label="b_bus"),
+                 Capacitive(a, s, g=.01, label="as"), Capacitive(s, t, g=.01, label="st")]
+    chip = Chip([a, b, bus, s, t], couplings, port_network=network, approximation=RWA())
+    resolved = []
+    resolve_local_basis = assembly.resolve_local_basis
+    monkeypatch.setattr(assembly, "resolve_local_basis",
+                        lambda *args, **kwargs: resolved.append(1) or resolve_local_basis(*args, **kwargs))
+
+    eliminate(chip, "bus", local=local)
+
+    # Local: the five devices of the chip, the three of the patch and its two survivors. Otherwise five and four.
+    assert len(resolved) == calls
