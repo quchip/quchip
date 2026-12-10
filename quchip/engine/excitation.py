@@ -41,15 +41,7 @@ def sector_levels(dims: tuple[int, ...], total: int) -> np.ndarray:
 
 
 def sector_size(dims: Sequence[int], total: int) -> int:
-    """Count the product states of ``dims`` whose levels sum to ``total``.
-
-    Parameters
-    ----------
-    dims : sequence of int
-        Level count of each device.
-    total : int
-        Total energy-level index.
-    """
+    """Count the product states of ``dims`` whose levels sum to ``total``."""
     counts = [1] + [0] * total
     for dimension in dims:
         counts = [sum(counts[n - level] for level in range(min(dimension - 1, n) + 1)) for n in range(total + 1)]
@@ -62,13 +54,6 @@ def excitation_classes(changes: frozenset[int] | None, maximum: int) -> tuple[tu
     A class holds the totals that steps ``n -> n +- c`` with every
     intermediate total in ``[0, maximum]`` connect. Unknown changes give one
     class.
-
-    Parameters
-    ----------
-    changes : frozenset of int or None
-        Changes of the total energy-level index, or ``None`` when unknown.
-    maximum : int
-        Largest retained total.
     """
     if changes is None:
         return (tuple(range(maximum + 1)),)
@@ -137,18 +122,9 @@ def largest_changing_entry(
     The operator is read as one complete matrix in the captured energy bases,
     in its own units. ``None`` means that a basis is missing, that the matrix
     would not fit in memory, or that the operator, its parameters or the
-    energy vectors are traced.
-
-    Parameters
-    ----------
-    operator : PhysicsExpr or backend operator
-        Operator on ``labels`` in the coordinates that their devices define.
-    labels : tuple[str, ...]
-        Ordered device labels supporting ``operator``.
-    backend : Backend
-        Backend used to build ``operator``.
-    bases : mapping or None
-        Captured basis records keyed by device label.
+    energy vectors are traced. ``operator`` acts on ``labels``, in the coordinates
+    that their devices define, and ``bases`` holds the captured basis records keyed
+    by device label.
     """
     if bases is None or any(label not in bases for label in labels):
         return None
@@ -169,13 +145,7 @@ def largest_changing_entry(
 
 
 def format_changes(changes: frozenset[int] | None) -> str:
-    """Return ``changes`` as text, with each symmetric pair written ``±c``.
-
-    Parameters
-    ----------
-    changes : frozenset of int or None
-        Changes of ``N``, or ``None`` when unknown.
-    """
+    """Return ``changes`` as text, with each symmetric pair written ``±c``."""
     if changes is None:
         return "unknown"
     if not changes:
@@ -190,23 +160,12 @@ def keeps_zero_total_only(approximation: Any) -> bool:
 
     Such an approximation removes every change of ``N`` from a coupling or an
     intrinsic two-device term. Retained terms bypass the filter.
-
-    Parameters
-    ----------
-    approximation : Approximation
-        Approximation the model is resolved with.
     """
     return bool(approximation.filters_terms and approximation.conserves_excitation_number())
 
 
 def lowers_by_one(changes: frozenset[int] | None) -> bool:
-    """Return whether ``changes`` proves that an operator lowers ``N`` by one and does nothing else.
-
-    Parameters
-    ----------
-    changes : frozenset of int or None
-        Changes of ``N`` that the operator carries, or ``None`` when unknown.
-    """
+    """Return whether ``changes`` proves that an operator lowers ``N`` by one and does nothing else."""
     return changes is not None and changes <= {1}
 
 
@@ -482,11 +441,6 @@ def round_off_advisory(structure: ExcitationStructure) -> str | None:
     largest level span of one device. The heuristic does not change the
     verdict, and ``None`` means that it does not apply. The search stops at
     the first term that rules it out.
-
-    Parameters
-    ----------
-    structure : ExcitationStructure
-        Record of a chip whose static model does not conserve ``N``.
     """
     span = structure.level_span
     breaking = [(index, label, changes) for index, label, _kind, changes in structure._term_changes
@@ -522,18 +476,9 @@ def excitation_structure(chip: Any, approximation: Any, *, resolution: Any = Non
     """Return the excitation structure of ``chip`` under ``approximation``.
 
     The record is built once for each resolved system and approximation.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose static model is read.
-    approximation : Approximation
-        Approximation that selects the static terms.
-    resolution : optional
-        Resolved local bases to reuse. ``None`` resolves the chip.
-    complete : bool, default=False
-        Evaluate every fact now and keep no reference to ``chip``. Such a
-        record is not cached.
+    ``resolution`` holds resolved local bases to reuse, and ``None`` resolves the
+    chip. With ``complete``, every fact is evaluated now and the record keeps no
+    reference to ``chip``. Such a record is not cached.
     """
     from quchip.engine.assembly import resolve_system
 
@@ -553,19 +498,7 @@ def drive_excitation_changes(chip: Any, drive: Any, target: Any, bases: Mapping[
     The operator-band filter applies to a coupling drive under every
     approximation, so an approximation whose retained bands conserve ``N``
     removes every change of a coupling drive that no captured map retains.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip that owns the drive.
-    drive : BaseDrive
-        Drive whose own terms are read.
-    target : object
-        Device or coupling that receives the drive.
-    bases : mapping
-        Resolved basis records keyed by device label.
-    approximation : Approximation
-        Approximation the model is resolved with.
+    ``target`` is the device or coupling that receives the drive.
     """
     from quchip.control.drive import CouplingDrive
     from quchip.engine.assembly import _drive_authored_terms, _keeps_drive_band, retained_operator_on_support

@@ -4,9 +4,6 @@
 :class:`ArrayAlgebra` implements it on NumPy, SciPy and JAX, with no solver. A
 solver backend (:class:`~quchip.backend.Backend`) extends the same interface
 with the solves, so a calculation runs on either one.
-
-:func:`algebra_context` scopes an algebra to a block of code, and
-:func:`active_algebra` returns the one that a calculation uses.
 """
 
 from quchip.algebra.array import ArrayAlgebra, ArrayOperator

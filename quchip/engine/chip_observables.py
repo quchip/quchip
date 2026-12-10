@@ -4,10 +4,6 @@ These helpers turn an operator specification into a backend-native operator
 embedded on the chip's tensor-product space. The specification is a short name
 string (resolved off the device through :meth:`BaseDevice.local_operator`), a
 raw local-space operator, or a raw full-space NumPy array.
-
-The chip forwards its public observable surface (:meth:`Chip.observable`,
-:meth:`Chip.e_ops`, :meth:`Chip.from_array`) here, and users usually call those
-chip methods instead.
 """
 # Module-level functions (with `chip` as the first argument) mirror
 # `quchip.chip.serialization`, because this group has no per-chip state of its
