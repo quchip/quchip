@@ -15,7 +15,7 @@ from quchip import Chip, ExcitationCutoff, PortNetwork, QuantumSequence, Resonat
 from quchip.chip.couplings import Capacitive
 from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.ir import CollapseTerm, ResolvedSLH
-from quchip.engine.network import _component_matrix, composed_slh, generated_hamiltonian
+from quchip.engine.network import _component_matrix, compiled_network, composed_slh, generated_hamiltonian
 
 
 def _lowering(levels: int) -> np.ndarray:
@@ -94,7 +94,7 @@ def test_direct_scattering_mapping_uses_output_input_order() -> None:
 
     resolved = Chip([resonator], port_network=network).resolve().slh
 
-    np.testing.assert_allclose(network.S, [[0.0, 1.0], [1.0, 0.0]])
+    np.testing.assert_allclose(compiled_network(network).scattering, [[0.0, 1.0], [1.0, 0.0]])
     np.testing.assert_allclose(resolved.S, [[0.0, 1.0], [1.0, 0.0]])
     np.testing.assert_allclose(resolved.L[0].to_dense(), np.sqrt(0.04) * _lowering(3))
     np.testing.assert_allclose(resolved.L[1].to_dense(), np.sqrt(0.01) * _lowering(3))

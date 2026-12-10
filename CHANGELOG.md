@@ -47,6 +47,10 @@ This file records notable user-visible changes to quchip.
 - `quchip.chip.partition.split_drive_ops()` to `quchip.dynamics.partition_split.split_drive_ops()` (#PR)
 - `quchip.chip.partition.split_e_ops()` to `quchip.dynamics.partition_split.split_e_ops()` (#PR)
 - `quchip.chip.partition.split_state_mapping()` to `quchip.dynamics.partition_split.split_state_mapping()` (#PR)
+- `quchip.chip.port_network.PortNetwork.dynamical_supports()` to `quchip.engine.network.cascade_supports()` (#PR)
+- `quchip.chip.port_network.PortNetwork.fed_ports()` to `quchip.engine.network.fed_ports()` (#PR)
+- `quchip.chip.port_network.PortNetwork.resolve()` to `quchip.engine.network.composed_slh()` (#PR)
+- `quchip.chip.port_network.PortNetwork.S` removed (#PR)
 - `quchip.chip.ReductionMap` to `quchip.transformations.ReductionMap` (#PR)
 - `quchip.chip.retarget` to `quchip.transformations.retarget` (#PR)
 - `quchip.chip.SpectatorEliminationResult` to `quchip.transformations.SpectatorEliminationResult` (#PR)
@@ -132,9 +136,6 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
 - `quchip.engine.truncation` to `quchip.dynamics.truncation`
 - `quchip.interop.base.registered_mappings()` removed
-- `quchip.PortNetwork.dynamical_supports()` to `quchip.engine.network.cascade_supports()` (#PR)
-- `quchip.PortNetwork.fed_ports()` to `quchip.engine.network.fed_ports()` (#PR)
-- `quchip.PortNetwork.resolve()` to `quchip.engine.network.composed_slh()` (#PR)
 - `quchip.results.input_output._LazyDiagnostics` to `quchip.results.input_output.LazyDiagnostics`, so a result that quchip 0.5 pickled does not load
 
 #### Changes and migration
