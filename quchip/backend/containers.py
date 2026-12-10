@@ -1,11 +1,5 @@
 """Backend-agnostic containers for solver results and for the native operators built from the IR.
 
-These frozen/auto dataclasses hold the data that crosses the backend boundary. The
-engine or the backends produce them without committing to a solver's native storage.
-A :class:`SolverResult` holds native states but shows a backend-free shape. A
-:class:`PreparedHamiltonian` / :class:`PreparedBatch` opaquely carries any RHS the
-backend's solver accepts.
-
 References
 ----------
 * Johansson, Nation, Nori, *QuTiP 2*, Comput. Phys. Commun. 183, 1760 (2012)
@@ -26,14 +20,8 @@ from quchip.utils.values import DeferredValue
 class BatchSolveError(RuntimeError):
     r"""A numerical or configuration failure at one batch point, safe across workers.
 
-    Parameters
-    ----------
-    index : int
-        Zero-based flat batch index that failed.
-    detail : str
-        Underlying numerical or configuration failure.
-    parameters : dict or None, default None
-        Parameter values at the failed point. None stores an empty mapping.
+    ``index`` is the zero-based flat batch index of the point, and
+    ``parameters=None`` stores an empty mapping.
     """
 
     def __init__(self, index: int, detail: str, parameters: dict[str, Any] | None = None) -> None:
@@ -51,28 +39,17 @@ class BatchSolveError(RuntimeError):
 class SolverResult:
     """Backend-agnostic container for a single time-evolution solve.
 
-    Attributes
-    ----------
-    times
-        1D array of save times (ns) matching the solver's ``tlist``.
-    states
-        Saved states, one per save time, in the backend's native state type
-        (``Qobj`` / ``QArray``). ``None`` if ``store_states`` was off.
-    expect
-        Expectation-value traces as a ``list[list[float]]`` indexed by
-        ``e_ops`` and then by time. When the engine supplied labelled
-        observables, this is a ``dict`` keyed by strings or
-        ``(drive_label, op)`` pairs.
-    final_state
-        Final state (``states[-1]`` when states are stored). Useful for
-        multi-segment protocols that do not keep full trajectories.
-    stats
-        Solver-specific diagnostics (integrator step count, batch index, etc.).
-        No physics depends on them.
-    solver
-        Dispatched native solver name.
-    native
-        Unchanged stochastic result, or None for a deterministic solve.
+    ``times`` are the save times in ns, matching the solver's ``tlist``.
+    ``states`` holds one state per save time in the backend's native type
+    (``Qobj`` or ``QArray``), or ``None`` when states were not stored, and
+    ``final_state`` the last state, which serves multi-segment protocols that
+    do not keep full trajectories. ``expect`` is a ``list[list[float]]`` indexed
+    by ``e_ops`` and then by time, or a ``dict`` keyed by strings or
+    ``(drive_label, op)`` pairs when the engine supplied labelled observables.
+    ``stats`` holds solver diagnostics, such as the integrator step count and
+    the batch index, on which no physics depends. ``solver`` is the dispatched
+    native solver, and ``native`` the unchanged stochastic result, or ``None``
+    for a deterministic solve.
     """
 
     times: Any
@@ -88,18 +65,11 @@ class SolverResult:
 class SteadyStateSolverResult:
     r"""Backend result of one stationary Lindblad solve.
 
-    Attributes
-    ----------
-    state : State
-        Stationary density matrix in the native backend basis.
-    expect : list or None
-        Expectations in the requested observable order. None when not evaluated.
-    stats : dict
-        Backend diagnostics, including whether uniqueness was checked.
-    residual : scalar or None
-        Norm of the stationary Liouvillian residual, or None if not calculated.
-    nullity : int or None
-        Estimated Liouvillian null-space dimension, or None when unchecked.
+    ``state`` is the stationary density matrix in the native backend basis, and
+    ``expect`` follows the requested observable order. ``residual`` is the norm
+    of the stationary Liouvillian residual, and ``nullity`` the estimated
+    dimension of its null space. Each of these three is ``None`` when it was not
+    calculated, and ``stats`` records whether uniqueness was checked.
     """
 
     state: Any
@@ -148,12 +118,8 @@ class LinearResponseSolverResult:
 class CoherenceResponseSolverResult:
     """Scattering and relative residuals from adjacent-sector response solves.
 
-    Attributes
-    ----------
-    responses : array_like
-        Scattering with shape (frequencies, outputs, inputs).
-    residuals : array_like
-        Maximum relative block residual for each frequency.
+    The responses have shape ``(frequencies, outputs, inputs)``, and
+    ``residuals`` holds the largest relative block residual at each frequency.
     """
 
     responses: Any
@@ -167,15 +133,9 @@ class PreparedHamiltonian:
 
     ``rhs`` is the object the backend's solver accepts directly: a ``Qobj`` /
     ``QobjEvo`` for QuTiP, and a dynamiqs ``TimeQArray`` or a sum of them for
-    dynamiqs. ``metadata`` passes engine-level hints through opaquely, for
-    example ``spectral_bound_ghz`` for integrator step heuristics.
-
-    Attributes
-    ----------
-    rhs : object
-        Native Hamiltonian consumed by the solver, already in angular-frequency units.
-    metadata : dict
-        Integration hints, including spectral/carrier bounds when available.
+    dynamiqs, already in angular-frequency units. ``metadata`` passes
+    engine-level hints through opaquely, for example ``spectral_bound_ghz`` for
+    integrator step heuristics.
     """
 
     rhs: Any
@@ -207,17 +167,7 @@ class EagerBatch:
 
     The default :meth:`Backend.solve_batch` dispatches each element's RHS
     through :meth:`Backend.batched_sesolve` / :meth:`Backend.batched_mesolve`.
-
-    Attributes
-    ----------
-    rhs_list : list
-        One native right-hand side per batch element.
-    batch_size : int
-        Number of batch elements.
-    metadata : dict
-        Shared hints for building the native operators and for integration.
-    tlist : array_like or None
-        Common save-time grid in ns, or None when unspecified.
+    ``tlist`` is the common save-time grid in ns, or None when unspecified.
     """
 
     rhs_list: list[Any]
@@ -232,18 +182,8 @@ class VmappedBatch:
 
     ``rhs`` covers every element at once. On this dynamiqs path, the
     per-element signals are stacked along a leading batch axis and the solver
-    runs one vmapped call.
-
-    Attributes
-    ----------
-    rhs : object
-        Native right-hand side, with the batch axis.
-    batch_size : int
-        Number of batch elements.
-    metadata : dict
-        Shared hints for building the native operators and for integration.
-    tlist : array_like or None
-        Common save-time grid in ns, or None when unspecified.
+    runs one vmapped call. ``tlist`` is the common save-time grid in ns, or
+    None when unspecified.
     """
 
     rhs: Any
@@ -259,18 +199,8 @@ class DeferredBatch:
     ``shared`` carries backend-private state. The producing backend must
     override :meth:`Backend.solve_batch` to consume it. QuTiP assembles final
     ``QobjEvo`` objects inside its workers. Dynamiqs assembles a vmapped RHS
-    inside its cached JIT.
-
-    Attributes
-    ----------
-    shared : object
-        Backend-private data for building the native operators, consumed by solve_batch.
-    batch_size : int
-        Number of batch elements.
-    metadata : dict
-        Shared hints for building the native operators and for integration.
-    tlist : array_like or None
-        Common save-time grid in ns, or None when unspecified.
+    inside its cached JIT. ``tlist`` is the common save-time grid in ns, or
+    None when unspecified.
     """
 
     shared: Any
