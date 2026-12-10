@@ -14,7 +14,6 @@ core-imports-extra function quchip.chip.analysis -> quchip.dynamics.problem
 core-imports-extra function quchip.engine.frames -> quchip.dynamics.problem
 core-imports-extra function quchip.engine.ir -> quchip.dynamics.truncation
 core-imports-extra function quchip.engine.routes -> quchip.engine.sector_stationary
-core-imports-extra function quchip.engine.states -> quchip.results._time
 core-imports-extra module quchip -> quchip.backend
 core-imports-extra module quchip -> quchip.dynamics.monitoring
 core-imports-extra module quchip -> quchip.dynamics.solve
@@ -30,7 +29,6 @@ core-imports-extra module quchip.analysis.dispersive_readout -> quchip.analysis.
 core-imports-extra module quchip.control.sequence -> quchip.dynamics.problem
 core-imports-extra module quchip.control.sequence -> quchip.dynamics.sampling
 core-imports-extra module quchip.engine.observables -> quchip.backend
-core-imports-extra module quchip.engine.observables -> quchip.results.results
 extra-imports-extra module quchip.viz._common -> quchip.backend.protocol
 extra-imports-extra module quchip.viz.device -> quchip.backend
 lower-imports-upper function quchip.chip.port_network -> quchip.engine.frames
@@ -56,9 +54,9 @@ lower-imports-upper module quchip.control.sequence -> quchip.engine.assembly
 lower-imports-upper module quchip.control.sequence -> quchip.engine.frames
 private-name function quchip.analysis.vna -> quchip.backend._sector_stationary
 private-name function quchip.chip.transformations.eliminate_device -> quchip.chip.partition._build_component_chip
+private-name function quchip.dynamics.states -> quchip.results._time
 private-name function quchip.dynamics.truncation -> quchip.results._batch
 private-name function quchip.engine.frames -> quchip.dynamics.problem._name_list
-private-name function quchip.engine.states -> quchip.results._time
 private-name module quchip.analysis.dispersive_readout -> quchip.analysis.vna._PortTransfers
 private-name module quchip.analysis.dispersive_readout -> quchip.analysis.vna._resolve_exposure
 private-name module quchip.analysis.measurement -> quchip.backend._sector_stationary

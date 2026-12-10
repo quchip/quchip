@@ -429,7 +429,8 @@ class SimulationResult:
         return lifted
 
     def _target_state(self, target):
-        from quchip.engine.states import CompactState, compatible_values
+        from quchip.engine.states import CompactState
+        from quchip.dynamics.states import compatible_values
         backend = self._backend
         space = self._excitation_space
         if isinstance(target, CompactState):
@@ -1237,7 +1238,7 @@ def wrap_solver_result(solver_result: SolverResult, problem: SolveProblem, backe
 
     The engine-side :class:`~quchip.engine.ir.SolveProblem` carries the
     metadata needed to rebuild dict-form observables
-    (:func:`~quchip.engine.observables.build_observable_traces`) and to label
+    (:func:`~quchip.dynamics.observables.build_observable_traces`) and to label
     devices for partial-trace helpers.
 
     Parameters
@@ -1273,8 +1274,7 @@ def wrap_solver_result(solver_result: SolverResult, problem: SolveProblem, backe
     observable_traces = None
     output_traces = None
     if problem.e_ops_meta is not None:
-        from quchip.engine.observables import build_observable_traces
-
+        from quchip.dynamics.observables import build_observable_traces
         observable_traces, output_traces = build_observable_traces(
             solver_result,
             problem.tlist,

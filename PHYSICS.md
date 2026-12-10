@@ -1603,7 +1603,7 @@ out. Choose `RWA()` to remove structural first-order counter-rotating bands, or
 
 ## 8. Observables and demodulation
 
-Source: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py)
+Sources: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py), [`quchip/dynamics/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/observables.py)
 
 The engine decomposes dict-form `e_ops` into the same excitation bands as the
 frame logic. After the solve, it recombines them with the per-device
@@ -3513,7 +3513,7 @@ To audit a physics path, start here:
 
 - units and assembly boundary: [`quchip/engine/assembly.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/assembly.py)
 - frame resolution: [`quchip/engine/frames.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/frames.py)
-- observable preparation and demodulation: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py)
+- observable preparation and demodulation: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py) and [`quchip/dynamics/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/observables.py)
 - dressing and public Hamiltonian APIs: [`quchip/chip/chip.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/chip.py)
 - adiabatic elimination and χ/κ reporting: [`quchip/chip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/chip/transformations)
 - Schrieffer-Wolff kernels and the exact reduction route: [`quchip/chip/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/sw.py)

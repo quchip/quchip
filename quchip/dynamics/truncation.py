@@ -8,7 +8,8 @@ import numpy as np
 
 from quchip.devices.spaces import TruncationBoundary
 from quchip.engine.bands import local_mode_bands
-from quchip.engine.observables import BandMeta, recombine_expect
+from quchip.engine.observables import BandMeta
+from quchip.dynamics.observables import recombine_expect
 from quchip.utils.values import copy_value
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.stack import user_stacklevel
