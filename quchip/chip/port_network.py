@@ -505,9 +505,9 @@ class PortNetwork:
     @property
     def S(self) -> Any:
         """Return the composed instantaneous scalar scattering matrix."""
-        from quchip.engine.network import _compile
+        from quchip.engine.network import compiled_network
 
-        return _compile(self).scattering
+        return compiled_network(self).scattering
 
     @property
     def parameters(self) -> Mapping[str, Any]:

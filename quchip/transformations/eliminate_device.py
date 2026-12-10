@@ -64,7 +64,7 @@ from quchip.analysis.sw import (
 )
 from quchip.declarative.excitation import authored_excitation_changes, excitation_sectors
 from quchip.engine.excitation import excitation_structure
-from quchip.engine.network import _line_exposure
+from quchip.engine.network import line_exposure
 from quchip.transformations.dispatch import EliminationTarget, _register_elimination_target
 from quchip.transformations.methods import (
     DeviceReductionContext,
@@ -718,7 +718,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             )
     if boundary_ports:
         assert chip.port_network is not None
-        lines = [_line_exposure(chip.port_network, port.label) for port in boundary_ports]
+        lines = [line_exposure(chip.port_network, port.label) for port in boundary_ports]
         planes = [plane for plane, _, _ in lines]
         shared = [port.label for port, plane in zip(boundary_ports, planes, strict=True) if planes.count(plane) > 1]
         if shared:
