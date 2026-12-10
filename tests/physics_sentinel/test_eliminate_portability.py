@@ -18,7 +18,7 @@ from quchip import (
     QuantumSequence,
     Square,
 )
-from quchip.chip.transformations import eliminate
+from quchip.transformations import eliminate
 from quchip.declarative import Envelope, Scalar, parameter, qnp
 
 _LEG_G = 0.08

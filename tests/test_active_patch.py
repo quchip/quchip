@@ -10,7 +10,7 @@ import pytest
 from quchip import (
     Capacitive, ChargeDrive, Chip, DuffingTransmon, Gaussian, QuantumSequence, PortNetwork,
 )
-from quchip.chip.transformations.active_patch import active_labels
+from quchip.transformations.active_patch import active_labels
 
 
 def _chain(n=4, g=0.004):

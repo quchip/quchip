@@ -89,7 +89,6 @@ PACKAGE_OF_TREE = {
     "quchip.devices": "devices",
     "quchip.control": "control",
     "quchip.transformations": "transformations",
-    "quchip.chip.transformations": "transformations",
     "quchip.inverse_design": "inverse_design",
     "quchip.backend": "backend",
     "quchip.results": "results",
@@ -126,7 +125,6 @@ PACKAGE_OF_MODULE = {
         " layouts gates noise gate_level gate_table",
     ),
     **_rows("quchip.chip", "analysis", "analysis sw"),
-    **_rows("quchip.chip", "transformations", "retarget"),
     **_rows("quchip.chip", "engine", "observables"),
     **_rows(
         "quchip.engine",

@@ -28,8 +28,8 @@ from quchip.utils.warning_categories import AccuracyWarning
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
-    from quchip.chip.transformations.elimination_order import EliminationOrder
-    from quchip.chip.transformations.result import EliminationResult
+    from quchip.transformations.elimination_order import EliminationOrder
+    from quchip.transformations.result import EliminationResult
     from quchip.control.sequence import QuantumSequence
 
 
@@ -120,7 +120,7 @@ class _EliminationChain:
     @property
     def mapping(self) -> Any:
         """Compose the captured state/operator maps from the source into this chip."""
-        from quchip.chip.transformations.result import ReductionMap
+        from quchip.transformations.result import ReductionMap
         from quchip.utils.values import DeferredValue
         from functools import reduce
         from math import prod
@@ -251,7 +251,7 @@ def _plan(chip: "Chip", kept: set[str], order: Iterable[Any] | None,
     neighbours with the kept devices. An explicit order eliminates exactly the
     devices it lists. Other spectators stay in place, with a note.
     """
-    from quchip.chip.transformations.elimination_order import EliminationOrder
+    from quchip.transformations.elimination_order import EliminationOrder
 
     spectators = [d.label for d in chip.devices if d.label not in kept]
     notes: list[str] = []
@@ -287,8 +287,8 @@ def _one_excitation_reader(chip: "Chip", method: str) -> Any:
     """
 
     def read(labels: tuple[str, ...]) -> tuple[dict[str, Any], dict[tuple[str, str], Any]]:
-        from quchip.chip.transformations.eliminate_device import _one_excitation_elements
-        from quchip.chip.transformations.methods import lookup_reduction_method
+        from quchip.transformations.eliminate_device import _one_excitation_elements
+        from quchip.transformations.methods import lookup_reduction_method
         from quchip.engine.assembly import resolve_system
 
         # An unknown method leaves the chip's approximation here; eliminate() then rejects the method.
@@ -312,8 +312,8 @@ def _eliminate_chain(chip: "Chip", model: "EliminationOrder | None", doomed: lis
     Returns ``(working_chip, steps, eliminated_labels, notes, omitted)``.
     ``omitted`` is ``None`` when traced values prevent the estimate.
     """
-    from quchip.chip.transformations import eliminate
-    from quchip.chip.transformations.elimination_order import omitted_shifts
+    from quchip.transformations import eliminate
+    from quchip.transformations.elimination_order import omitted_shifts
 
     working = chip
     steps: list[Any] = []

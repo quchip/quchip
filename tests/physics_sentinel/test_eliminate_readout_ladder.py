@@ -17,7 +17,7 @@ from quchip import (
     Square,
     build_problem,
 )
-from quchip.chip.transformations import eliminate
+from quchip.transformations import eliminate
 
 _G = 0.05  # qubit-resonator coupling, GHz
 _Q_FREQ = 5.0

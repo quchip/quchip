@@ -226,25 +226,16 @@ SteadyStateSolverResult
 VmappedBatch
 
 [quchip.chip]
-active_patch
-ActivePatchResult
 Capacitive
 Chip
-ChipTransform
 ComponentPort
 Coupling
 CrossKerr
 DressedResult
-eliminate
-eliminate_spectators
-EliminationError
-EliminationResult
 KerrMatrix
 NetworkPort
 Port
 PortNetwork
-ReductionMap
-SpectatorEliminationResult
 TunableCapacitive
 
 [quchip.control]
@@ -386,6 +377,18 @@ VNAMeasurement
 VNAMeasurementSamples
 VNAMeasurementStatistics
 wrap_solver_result
+
+[quchip.transformations]
+active_patch
+ActivePatchResult
+ChipTransform
+eliminate
+eliminate_spectators
+EliminationError
+EliminationResult
+EliminationTarget
+ReductionMap
+SpectatorEliminationResult
 
 [quchip.utils]
 auto_label
