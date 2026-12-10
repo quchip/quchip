@@ -123,7 +123,7 @@ class ArrayOperator:
       scalar term raises, apart from an exact zero, so that ``sum(ops)`` works.
     * ``c * a``, ``a * c`` and ``a / c`` scale by a scalar ``c``.
       ``a * b`` with two operators raises: QuTiP reads it as the matrix
-      product and dynamiqs as the elementwise product. Write ``a @ b``.
+      product, and dynamiqs raises for it. Write ``a @ b``.
     * ``a @ b`` is the matrix product. A bra times a ket raises: QuTiP returns
       a number and dynamiqs a 1 × 1 array. Call
       :meth:`ArrayAlgebra.overlap`.
@@ -280,7 +280,7 @@ class ArrayOperator:
         if not _is_scalar(factor):
             raise TypeError(
                 "The product a * b of two operators is not defined for an ArrayOperator: QuTiP reads it as the "
-                "matrix product and dynamiqs as the elementwise product. Write a @ b for the matrix product."
+                "matrix product, and dynamiqs raises for it. Write a @ b for the matrix product."
             )
         data = self.data
         if sparse.issparse(data):

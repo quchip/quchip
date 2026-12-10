@@ -72,14 +72,21 @@ This file records notable user-visible changes to quchip.
   operators of `chip.resolve()` are now NumPy arrays in the CSR layout, where
   they were JAX arrays in the DIA layout, and `chip.resolve().dress()` gives a
   tied label to the same state as on QuTiP. A solve still builds its own model
-  in the layout of its backend, CSR for QuTiP and DIA for dynamiqs. These
+  in the layout of its backend, CSR for QuTiP and DIA for dynamiqs, also when
+  it runs inside `algebra_context(array_kernel())`. Its backend is the one
+  that the call names, then that of an enclosing solver scope, then the
+  backend of the chip, then the default. These
   calls also accept JAX-traced parameters on a chip with `backend="qutip"` or
   with no backend, where they raised before. `PhysicsExpr.matrix()` with no
   `backend` argument, as in `chip.hamiltonian().matrix()`, builds on the
   kernel outside every `algebra_context`, where it read the default backend:
-  it loads no solver library and accepts traced values. The array has the
-  type of the selected default as before, a JAX array after
-  `set_default_backend("dynamiqs")` and a NumPy array otherwise. ([#258](https://github.com/quchip/quchip/pull/258))
+  it loads no solver library and accepts traced values. A matrix of numbers
+  has the array type of the selected default as before, a JAX array after
+  `set_default_backend("dynamiqs")` and a NumPy array otherwise, also inside a
+  JAX transformation. This matrix keeps an element below `1e-14` GHz, which
+  QuTiP removed: for the detuned pair above, `<01|H|10>` of
+  `chip.unresolved_hamiltonian().matrix()` is `1e-15` GHz, where it was zero,
+  and `.matrix(backend=...)` with the QuTiP backend still gives zero. ([#258](https://github.com/quchip/quchip/pull/258))
 - The reductions build on the array kernel for a chip on every backend:
   `eliminate()`, `eliminate_spectators()`, `active_patch()` and
   `Chip.partition()`. `analyze_dispersive_readout()` does the same, and
@@ -110,8 +117,8 @@ This file records notable user-visible changes to quchip.
   During a solve it receives the solver backend, as before. A callback
   written with `algebra.tensor`, `algebra.dag`, `+`, a scalar factor
   and `@` works unchanged. `a * b` of two operators raises `TypeError` on the kernel,
-  because QuTiP reads it as the matrix product and dynamiqs as the
-  elementwise product: write `a @ b`. ([#258](https://github.com/quchip/quchip/pull/258))
+  because QuTiP reads it as the matrix product and dynamiqs raises for it:
+  write `a @ b`. ([#258](https://github.com/quchip/quchip/pull/258))
 - `Chip.describe()` of a chip with JAX-traced parameters shows the sector
   line on every backend, where a chip on QuTiP showed "not available". ([#258](https://github.com/quchip/quchip/pull/258))
 - With the Hamiltonian as defined held fixed, a static quantity depends on no
