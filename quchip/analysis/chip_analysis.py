@@ -50,7 +50,7 @@ from quchip.engine.dressing import (
     ambiguous_assignment,
     warn_weak_assignment,
 )
-from quchip.engine.network import active_generated_pairs, compiled_network
+from quchip.engine.network import active_pairs, compiled_network
 from quchip.chip.states import normalize_device_state_mapping
 from quchip.devices.base import BaseDevice, validate_level_pair
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar
@@ -659,7 +659,7 @@ class ChipAnalysis:
                     not term.retained and keeps_zero_total_only(chip.approximation))
         network = chip.port_network
         if network is not None:
-            pairs = active_generated_pairs(network)
+            pairs = active_pairs(compiled_network(network).generated_pairs)
             ports = {port.label: port for port in network.ports}
             port_changes = {}
             for label in {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}:

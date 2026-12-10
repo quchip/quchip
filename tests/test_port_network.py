@@ -783,6 +783,26 @@ def test_restrict_rejects_subgraphs_spanning_other_ports() -> None:
         network.restrict(["missing"])
 
 
+def test_copy_is_independent_and_a_replaced_port_keeps_its_label() -> None:
+    """copy() gives an equal network with its own ports, and a rebuilt chip checks each replaced port."""
+    from quchip.transformations.plumbing import rebuild_chip
+
+    chip = _two_line_chip()
+    network = chip.port_network
+    assert network is not None
+
+    copied = network.copy()
+
+    assert copied.to_dict() == network.to_dict() and copied.fingerprint() == network.fingerprint()
+    assert all(new is not old for new, old in zip(copied.ports, network.ports, strict=True))
+    port = network.ports[0]
+    rebuilt = rebuild_chip(chip, devices=chip.devices, couplings=(), port_replacements={port.label: port.copy()})
+    assert rebuilt.port_network.to_dict() == network.to_dict()
+    for replacements, error in (({"missing": port}, KeyError), ({network.ports[1].label: port}, ValueError)):
+        with pytest.raises(error, match="unknown PortNetwork ports|must retain that label"):
+            rebuild_chip(chip, devices=chip.devices, couplings=(), port_replacements=replacements)
+
+
 def _readout_line() -> PortNetwork:
     """A reusable fridge output line: cold attenuator, isolator, cable, amplifier."""
     line = PortNetwork(label="readout_line")

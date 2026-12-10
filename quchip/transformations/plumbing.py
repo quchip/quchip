@@ -88,7 +88,7 @@ def rebuild_chip(
     network = (
         None
         if source_chip.port_network is None
-        else source_chip.port_network._copy_with_port_replacements(replacements)
+        else source_chip.port_network._copy_graph(replacements, None)
     )
     return sub_chip(
         source_chip, device_list, couplings, label=source_chip.label, port_network=network,
