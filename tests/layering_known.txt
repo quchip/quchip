@@ -33,8 +33,6 @@ lower-imports-upper module quchip.chip.port_network -> quchip.engine.field_noise
 lower-imports-upper module quchip.chip.port_network -> quchip.engine.output_network
 lower-imports-upper module quchip.chip.port_network -> quchip.engine.reference
 lower-imports-upper module quchip.chip.port_network -> quchip.engine.slh
-lower-imports-upper module quchip.control.sequence -> quchip.engine.assembly
-lower-imports-upper module quchip.control.sequence -> quchip.engine.frames
 private-name function quchip.dynamics.states -> quchip.results._time
 private-name function quchip.dynamics.truncation -> quchip.results._batch
 private-name function quchip.dynamics.vna -> quchip.backend._sector_stationary
