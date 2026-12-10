@@ -10,17 +10,6 @@
 #   private-name         a module imports a private name of another package
 # The kind is module (runs at import), function (runs on a call) or typing (under
 # TYPE_CHECKING). The packages are those of the planned layout, by the table in the test.
-core-imports-extra module quchip -> quchip.backend
-core-imports-extra module quchip -> quchip.dynamics.monitoring
-core-imports-extra module quchip -> quchip.dynamics.solve
-core-imports-extra module quchip -> quchip.dynamics.truncation
-core-imports-extra module quchip -> quchip.dynamics.vna
-core-imports-extra module quchip -> quchip.gateset
-core-imports-extra module quchip -> quchip.results
-core-imports-extra module quchip -> quchip.results.measurement
-core-imports-extra module quchip -> quchip.results.receiver
-core-imports-extra module quchip -> quchip.results.terminal
-core-imports-extra module quchip -> quchip.results.trajectories
 extra-imports-extra module quchip.viz._common -> quchip.backend.protocol
 extra-imports-extra module quchip.viz.device -> quchip.backend
 lower-imports-upper function quchip.declarative.expr -> quchip.engine.basis
