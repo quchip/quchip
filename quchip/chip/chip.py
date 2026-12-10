@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import replace
 from math import prod
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, overload
+from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, NamedTuple, Sequence, overload
 
 import numpy as np
 from jax.core import Tracer
@@ -134,6 +134,32 @@ def operator_cache_value(value: Any) -> Any:
     except (TypeError, ValueError) as error:
         raise ValueError from error
     return array.shape, array.dtype.str, array.tobytes()
+
+
+class ComponentKeys(NamedTuple):
+    """Cache keys of the components of a chip, read once for the cache keys that share them."""
+
+    devices: tuple[Any, ...]
+    couplings: tuple[Any, ...]
+    effective_terms: tuple[Any, ...]
+    # Each port with its target labels and the key of its operator. The keys of its values differ by cache.
+    ports: tuple[tuple[Port, tuple[str, ...], Any], ...]
+    network: Any
+
+
+def component_keys(chip: "Chip") -> ComponentKeys:
+    """Return the keys of the components of *chip*, with a traced or opaque value keyed by identity."""
+    from quchip.declarative.parameters import component_fingerprint
+
+    network = chip.port_network
+    return ComponentKeys(
+        tuple(component_fingerprint(device, traced=True) for device in chip.devices),
+        tuple(component_fingerprint(coupling, traced=True) for coupling in chip.couplings),
+        tuple(_identity_if_opaque(terms.fingerprint, terms) for terms in chip.effective_terms),
+        tuple((port, tuple(port.resolve_targets(chip)),
+               _identity_if_opaque(lambda: operator_cache_value(port.operator), port.operator)) for port in chip.ports),
+        None if network is None else _identity_if_opaque(network.fingerprint, network),
+    )
 
 
 def _frame_cache_value(frame: Any, *, traced: bool = False) -> Any:
@@ -512,7 +538,6 @@ class Chip:
             build_engine_result,
         )
 
-        from quchip.declarative.parameters import component_fingerprint
         from quchip.engine.frames import static_frame
 
         frame_spec = static_frame(self, frame)
@@ -520,6 +545,7 @@ class Chip:
         equipment = self.control_equipment
         control_lines = () if equipment is None else equipment.lines
         try:
+            keys = component_keys(self)
             signature = (
                 _check_collapse_frames,
                 id(active_algebra()),
@@ -527,7 +553,7 @@ class Chip:
                 self.basis,
                 self._space,
                 _frame_cache_value(frame_spec, traced=True),
-                tuple(component_fingerprint(device, traced=True) for device in self.devices),
+                keys.devices,
                 tuple(
                     (device.label, _concrete_cache_value(device._reference_freq_override, traced=True))
                     for device in self.devices
@@ -536,8 +562,8 @@ class Chip:
                     (device.label, id(type(device).dissipation))
                     for device in self.devices
                 ),
-                tuple(component_fingerprint(coupling, traced=True) for coupling in self.couplings),
-                tuple(_identity_if_opaque(terms.fingerprint, terms) for terms in self.effective_terms),
+                keys.couplings,
+                keys.effective_terms,
                 tuple(
                     (
                         line.label,
@@ -554,16 +580,16 @@ class Chip:
                 tuple(
                     (
                         port.label,
-                        tuple(port.resolve_targets(self)),
+                        targets,
                         tuple(
                             (name, _concrete_cache_value(value, traced=True))
                             for name, value in port.parameter_values().items()
                         ),
-                        _identity_if_opaque(lambda: operator_cache_value(port.operator), port.operator),
+                        operator,
                     )
-                    for port in self.ports
+                    for port, targets, operator in keys.ports
                 ),
-                None if (network := self.port_network) is None else _identity_if_opaque(network.fingerprint, network),
+                keys.network,
             )
         except ValueError:
             signature = None
