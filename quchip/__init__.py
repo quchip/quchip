@@ -39,10 +39,8 @@ del _metadata
 import quchip.chip  # noqa: E402,F401
 from quchip.analysis import (  # noqa: E402
     CRSusceptibilityResult,
-    DispersiveReadoutResult,
     EffectiveHamiltonianResult,
     analyze_cr_susceptibility,
-    analyze_dispersive_readout,
     effective_hamiltonian,
 )
 from quchip.analysis.chip_analysis import KerrMatrix  # noqa: E402
@@ -364,10 +362,8 @@ __all__ = [
     "ObservableReport",
     # Analysis
     "analyze_cr_susceptibility",
-    "analyze_dispersive_readout",
     "effective_hamiltonian",
     "CRSusceptibilityResult",
-    "DispersiveReadoutResult",
     "EffectiveHamiltonianResult",
     # Third-party interop
     "ModelMapping",

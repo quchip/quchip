@@ -5,10 +5,6 @@ Sub-modules
 cross_resonance
     :func:`analyze_cr_susceptibility`: the dressed weak-drive ``IX`` and
     ``ZX`` response of one directed edge per unit of drive amplitude.
-dispersive_readout
-    :func:`analyze_dispersive_readout`: closed-form steady-state readout
-    figures of merit (pointer states, SNR, assignment error, measurement
-    dephasing) from a chip's dressed pulls and resonator linewidth.
 effective_hamiltonian
     :func:`effective_hamiltonian`: the des-Cloizeaux effective Hamiltonian
     on a labeled computational subspace, with eigenvalues exactly the labeled
@@ -24,10 +20,6 @@ The continuous-wave response, :class:`~quchip.dynamics.vna.VNA` and
 from __future__ import annotations
 
 from quchip.analysis.cross_resonance import CRSusceptibilityResult, analyze_cr_susceptibility
-from quchip.analysis.dispersive_readout import (
-    DispersiveReadoutResult,
-    analyze_dispersive_readout,
-)
 from quchip.analysis.effective_hamiltonian import (
     EffectiveHamiltonianResult,
     effective_hamiltonian,
@@ -36,10 +28,8 @@ from quchip.analysis.effective_hamiltonian import (
 
 __all__ = [
     "CRSusceptibilityResult",
-    "DispersiveReadoutResult",
     "EffectiveHamiltonianResult",
     "analyze_cr_susceptibility",
-    "analyze_dispersive_readout",
     "effective_hamiltonian",
     "effective_hamiltonian_between_states",
 ]

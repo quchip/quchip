@@ -190,7 +190,7 @@ class EliminationResult:
         gives the smallest ``margin``, the ``gram_min_eigenvalue`` of the kept
         overlap matrix, and the orthonormalization ``residual`` with its
         ``residual_margin`` to ``residual_threshold`` ``1e-9`` (PHYSICS.md
-        §10.4). A failed check raises
+        §10.3). A failed check raises
         :class:`~quchip.analysis.sw.EliminationError` instead.
     notes
         Approximation order, omitted physics and control retargeting.
@@ -218,7 +218,7 @@ class EliminationResult:
         devices are in their ground state, and ``initial`` defaults to
         ``final``, the diagonal element. Each pathway pairs an intermediate
         bare product state of the source chip, as an occupation tuple in its
-        device order, with its contribution in GHz (PHYSICS.md §10.3). The
+        device order, with its contribution in GHz (PHYSICS.md §10.2). The
         contributions sum to the second-order part of the element. Under
         tracing, every intermediate state is listed, with exact zeros.
 

@@ -2,7 +2,7 @@
 
 :func:`eliminate_spectators` removes the spectators of a set of kept devices
 one at a time, in an order that the patch structure and the transition
-energies set (PHYSICS.md §10.8). :func:`active_patch` keeps the devices that a
+energies set (PHYSICS.md §10.7). :func:`active_patch` keeps the devices that a
 schedule touches, plus ``hops`` coupling-graph steps, and eliminates the other
 spectators in the same way. The activity analysis does not rank devices by
 amplitude, detuning, or an error bound. The results record per-step
@@ -163,7 +163,7 @@ class SpectatorEliminationResult(_EliminationChain):
         For each kept device that a Schrieffer-Wolff step reaches through a
         device that stays on the chip, the estimated shift of its transition
         that the chain omits, in GHz: the sum over steps of
-        ``|J|^2 / (E_k - E_v)`` (PHYSICS.md §10.8). The reduced transition is
+        ``|J|^2 / (E_k - E_v)`` (PHYSICS.md §10.7). The reduced transition is
         off by about minus this value. A value is ``None`` when the estimate
         does not apply, and :attr:`notes` says why. The attribute is ``None``
         when traced device parameters prevent the estimate. An empty dict
@@ -215,7 +215,7 @@ class ActivePatchResult(_EliminationChain):
         For each active device that a Schrieffer-Wolff step reaches through a
         device that stays on the chip, the estimated shift of its transition
         that the chain omits, in GHz: the sum over steps of
-        ``|J|^2 / (E_k - E_v)`` (PHYSICS.md §10.8). The reduced transition is
+        ``|J|^2 / (E_k - E_v)`` (PHYSICS.md §10.7). The reduced transition is
         off by about minus this value. A value is ``None`` when the estimate
         does not apply, and :attr:`notes` says why. The attribute is ``None``
         when traced device parameters prevent the estimate. An empty dict
@@ -307,7 +307,7 @@ def _eliminate_chain(chip: "Chip", model: "EliminationOrder | None", doomed: lis
     Stops early, without raising, if ``eliminate`` declines a step;
     everything folded before that stays folded. Each Schrieffer-Wolff step
     adds the shift that it omits from the ``kept`` devices to the estimate
-    (PHYSICS.md §10.8).
+    (PHYSICS.md §10.7).
 
     Returns ``(working_chip, steps, eliminated_labels, notes, omitted)``.
     ``omitted`` is ``None`` when traced values prevent the estimate.
@@ -390,7 +390,7 @@ def eliminate_spectators(
     each keeps second-order terms in its own couplings. The order of the steps
     sets which fourth-order terms the chain keeps and, with ``local=True``, how
     far the operators of the kept devices spread along the captured maps
-    (PHYSICS.md §10.8). By default, a spectator waits while a spectator
+    (PHYSICS.md §10.7). By default, a spectator waits while a spectator
     neighbour links it to a kept device that is at least two times closer to
     it in transition frequency than that neighbour. Among the others, a device
     whose neighbours are all kept goes last, and the step that keeps the

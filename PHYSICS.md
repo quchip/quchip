@@ -567,7 +567,7 @@ passive, so a concrete evaluation with `|H| > 1` raises. For gain, use
 
 `network.mode_reflection(...)` adds a two-sided passive reference section whose
 squared per-pass transfer `H(f)` is the reflection `S_r(f)` of a damped linear
-mode (§10.5). A reflection plane therefore gets `S_r(f)`, and a field that
+mode (§10.4). A reflection plane therefore gets `S_r(f)`, and a field that
 crosses one leg, such as emission from the devices behind it, gets `H(f)`. `H`
 is the continuous square root with a nonnegative real part at
 `reference_freq`. At that frequency, `H` reproduces to first order the emission
@@ -735,7 +735,7 @@ A chip without a frame keeps its static calculations in the lab frame:
 Its time-domain solves use `"rotating"` and warn with that choice. The
 rotating frame does not fit every chip. Some operators have bands with
 different phases in it, for example the jump that an eliminated bus carries
-onto two transmons (§10.5), a collective decay of two detuned devices, and a
+onto two transmons (§10.4), a collective decay of two detuned devices, and a
 port network that composes ports at different frequencies. A solve on such a
 chip uses the frame that `"auto"` plans (§4.4), and the warning gives its
 frequencies and the reason. That frame gives one frequency to devices on one
@@ -2161,7 +2161,7 @@ include counter-rotating bands and their Bloch–Siegert shifts.
 
 When the static model conserves the total energy-level index `N`, labeled
 calculations diagonalize only the excitation sectors of their labels, under the
-conditions of the exact route in §10.4. The sector of `N` holds the product
+conditions of the exact route in §10.3. The sector of `N` holds the product
 states whose levels sum to `N`. Each term's local operator on its own support
 fills the sector block, and two states couple only when they agree outside
 that support. The engine assigns labels within each block with the overlap
@@ -2476,15 +2476,14 @@ On dynamiqs, the superoperator, the infidelity and the Pauli quantities are
 differentiable in chip and pulse parameters (§13). The eigenvalue
 infidelity uses NumPy.
 
-## 10. Adiabatic elimination and dispersive readout
+## 10. Adiabatic elimination and the dispersive shift
 
-Sources: [`quchip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/transformations), [`quchip/analysis/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/sw.py), [`quchip/analysis/dispersive_readout.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/dispersive_readout.py)
-
+Sources: [`quchip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/transformations), [`quchip/analysis/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/sw.py)
 `eliminate(chip, target, method="sw"|"exact")` reduces a model, and the target
 type selects the reduction.
 
 A device target removes a far-detuned mode. With `local=True`, its generator
-reads a patch around the mode (§10.7). Both methods keep their complete
+reads a patch around the mode (§10.6). Both methods keep their complete
 calculated Hamiltonian and each transformed channel from the removed mode and
 couplings. `chip.effective_terms` carries the matrix correction beyond the
 reported Lamb shifts and mediated exchange, including higher-level
@@ -2510,7 +2509,7 @@ devices they act on. Only `method="exact"` is implemented, because a
 second-order expansion fails for a strong nonlinearity such as a junction
 cosine. Dressed states take the bare label of largest overlap. The rotation
 acts on the entire chip, so dressed calculations on the reduced chip return the
-source spectrum at the chip's approximation (§10.6). `effective_params` reports
+source spectrum at the chip's approximation (§10.5). `effective_params` reports
 each device's `freq_after`, `lamb_shift`, `anharmonicity` and full-pull
 `cross_kerr`.
 
@@ -2559,133 +2558,13 @@ rates, in 1/ns. It includes `2π f_r/Q_internal` and thermal emission when
 configured. A ladder channel contributes `(nbar+1)/T1`, or `nbar+1` without a
 supplied `T1`. An external port is transformed separately and is absent from
 this diagnostic. Do not use it as a total linewidth or detected loss without
-checking the channels. `analyze_dispersive_readout` takes the energy linewidth
-of the weak-probe pole instead (§10.2). For an untruncated harmonic thermal
-bath, the linewidth equals the downward minus the upward rate: `T1=1000 ns`
-and `nbar=0.5` give a downward rate of `0.0015/ns` but a linewidth of
-`0.001/ns`. An external-only port gives a nonzero linewidth even when the
-intrinsic diagnostic is zero. Truncated thermal spectra also require cutoff
-convergence.
+checking the channels. For an untruncated harmonic thermal bath, the linewidth
+equals the downward minus the upward rate: `T1=1000 ns` and `nbar=0.5` give a
+downward rate of `0.0015/ns` but a linewidth of `0.001/ns`. An external-only
+port gives a nonzero linewidth even when the intrinsic diagnostic is zero.
+Truncated thermal spectra also require cutoff convergence.
 
-### 10.2 Pointer states and readout figures of merit
-
-`analyze_dispersive_readout(chip, qubit, resonator, ...)` derives its inputs
-from the chip and evaluates closed-form steady-state figures of merit. It is a
-quick estimate from statics, and `IQReadout.from_wiring` models the full wiring
-and receiver.
-
-The pulls come from the dressed spectrum of the chip's Hamiltonian
-approximation and finite basis:
-
-```text
-f_r|j = transition_frequency(resonator, 0, 1, when={qubit: j})
-chi = f_r|1 - f_r|0
-```
-
-Each pointer state uses the pull of its own level, so `levels>2` follows the
-derived multilevel pulls of the model instead of an assumed `j*chi`.
-
-`kappa` is the energy linewidth of the resonator pole of the weak-probe drift
-`A = -iH - C†C/2` of §8.1, with the qubit in level 0. The drift omits the
-broadening of the channels that conserve the excitation number, such as
-dephasing, which the vacuum route adds to `H`. `H` is then `H_0 - iK/2`, where
-`H_0` is Hermitian and the diagonal `K` holds the internal loss rates of the
-poles that `eliminate()` retained. A pole `λ` with right eigenvector `v` has
-
-```text
-kappa = -2 Re λ = (|C v|² + v†K v)/|v|²
-```
-
-so the loss channels, the rows `c_k` of `C`, and the retained internal losses
-partition `kappa`. The pole is the one nearest `f_r|0`, and the resonator must
-dominate its eigenvector. The linewidth of `VNA.resonances()` is the response
-linewidth, twice the decay rate of the amplitude coherence. It includes the
-broadening of the conserving channels, so it differs from the energy linewidth
-when they are present and equals it without them. At `Delta = 1 GHz`,
-`g = 50 MHz`, a resonator loss of `0.01/ns` and qubit dephasing
-`gamma_phi = 0.02/ns`, the response linewidth is `0.01007444/ns` and `kappa`
-is `0.00997519/ns`, the initial decay rate of the excitation number.
-
-`kappa_detected` is the part of `kappa` that reaches the exposed port
-`output`:
-
-```text
-kappa_detected = |t_out(f_d)|² |c_out v|²/|v|²
-f_d = f_r|0 - delta_r
-```
-
-Here `c_out` is the row of the port's output field, which includes the
-Markovian network up to the plane, and `t_out` is the outbound transfer of the
-plane's reference sections. The steady output oscillates at the drive
-frequency `f_d`, so a reference filter with a notch at `f_d` gives zero
-detected loss, also when it transmits at the pole frequency. Without
-attenuation between the port and the plane, a reflection port gives the
-dressed external rate, and each direction of a symmetric hanger gives half of
-it. Without `output`, `kappa_detected = kappa`, which means complete
-collection. `eta=efficiency` is the detector efficiency.
-
-The output path must be passive, with vacuum noise. An amplifier or a thermal
-load in its reference sections raises, because gain would multiply the signal
-while the SNR keeps the vacuum noise. `IQReadout.from_wiring` models the
-receiver chain.
-
-```text
-delta_r = f_r|0 - f_drive                         [GHz]
-delta_j = 2pi*(delta_r + f_r|j - f_r|0)            [rad/ns]
-alpha_j = -i*eps/(kappa/2 + i*delta_j)
-nbar_j = |alpha_j|²
-sigma = 1/sqrt(2 eta kappa_detected tau)
-SNR = |alpha_1-alpha_0|/sigma
-p_err = erfc(SNR/(2sqrt(2)))/2
-Gamma_m = kappa*|alpha_1-alpha_0|²/2                [1/ns]
-```
-
-Intrinsic loss dephases the qubit without supplying detected information. Zero
-detected loss or efficiency gives zero SNR and an assignment error of one half,
-while the pointer states and dephasing still use the total linewidth. Thermal
-input needs a different noise model.
-
-Give either `eps` in rad/ns, the drive of the resonator mode's amplitude, or a
-nonnegative target `n_photons`:
-
-```text
-eps = sqrt(nbar_0*((kappa/2)²+delta_0²))
-Gamma_m ≈ [8 chi_Z,angular² nbar_0/kappa]/[1+(2delta_0/kappa)²]
-```
-
-The second expression is the small-pull limit, and its resonant form follows
-[Gambetta et al.][gambetta]. The helper uses the full pointer detuning instead
-of this limit. [Krantz et al.][krantz], section V, reviews readout.
-
-The pulls are zero-photon pulls, and `nonlinearity` reports how they change with
-the photon number. For each pointer state, it takes the integer photon numbers
-`n` that hold all but `1e-3` of its Poisson distribution and computes
-`f_r|j(n) = transition_frequency(resonator, n, n+1, when={qubit: j})`. It
-reports the largest drift from `f_r|j(0)` in GHz and in units of the half
-width `kappa/4pi`, and the largest change of the pull `f_r|1(n)-f_r|0(n)`
-relative to `|chi|`. It has no pass threshold and does not certify validity.
-The upper state `|j, n+1>` mixes down to `|0, n+j+1>`, so each evaluated
-`(j, n)` needs at least `n+j+2` resonator levels. The diagnostic stays
-unchecked when the truncation is smaller, when the dressed labels cannot cover
-those `n`, and inside `jax.jit`. The cutoffs of the other devices still need
-their own convergence check.
-
-The closed form assumes one isolated resonator mode, damped weakly compared
-with the mode spacings, and vacuum inputs. It also assumes negligible
-dephasing, one `kappa` and an output coupling that do not depend on the qubit
-state, and negligible ordinary, Purcell and measurement-induced qubit decay
-during the acquisition. The SNR and the assignment error compare levels 0 and
-1, also when `levels>2`. Ring-up transients are not modeled. The notes of the
-result list these assumptions.
-
-`tau` must be positive, with at least two levels and `0<=efficiency<=1`.
-Concrete invalid inputs raise, and traced callers must enforce the same
-domains. The pulls, `kappa` and the figures of merit stay differentiable under
-JAX on a fixed structure. `kappa_detected` with an `output` needs the pole's
-eigenvector, so a JAX derivative through it raises. The helper's GHz-to-angular
-conversions occur at its boundary, separately from Hamiltonian assembly.
-
-### 10.3 The Schrieffer-Wolff route (`method="sw"`)
+### 10.2 The Schrieffer-Wolff route (`method="sw"`)
 
 The eliminated mode's occupation partitions the chip's bare Hamiltonian,
 `H = H0 + V`, in GHz before `2π` and under the selected approximation. `P` is
@@ -2748,10 +2627,10 @@ the source chip, written as its occupation tuple in device order. For example,
 pathway that exists only with counter-rotating terms. The exchange of a
 survivor pair lists its pathways under `pathways`, and
 `EliminationResult.pathways(final, initial)` attributes any retained element,
-including the diagonal shifts. A local reduction (§10.7) gives the same
+including the diagonal shifts. A local reduction (§10.6) gives the same
 attribution, and a device outside its patch keeps its level in every pathway.
 
-### 10.4 The exact route (`method="exact"`)
+### 10.3 The exact route (`method="exact"`)
 
 The exact route computes the eigensystem of the Hamiltonian that
 `chip.approximation` retains. `method="exact"` selects the reduction algorithm
@@ -2816,7 +2695,7 @@ margin. A failed check, like the SW degeneracy check, raises
 labels or levels involved. Inside `jax.jit`, the checks run in a host callback,
 and the error reaches the caller as a JAX runtime error with the same text.
 
-### 10.5 Collapse transforms and validity metrics
+### 10.4 Collapse transforms and validity metrics
 
 #### Jump operators
 
@@ -2829,10 +2708,10 @@ B_sw = exp(-S) P
 c_eff,sw = P exp(S) c exp(-S) P = P (c + [S, c] + (1/2)[S, [S, c]] + ...) P
 ```
 
-Here `S` is the anti-Hermitian SW generator of §10.3, so `B_sw† = P exp(S)`.
+Here `S` is the anti-Hermitian SW generator of §10.2, so `B_sw† = P exp(S)`.
 quchip applies the full exponential, not its first-order expansion. For the
 exact route, `B = V_selected (S^(-1/2) W)†`, with the overlap matrix `S = W W†`
-of §10.4. It uses the same selected eigenvectors and overlap matrix as the
+of §10.3. It uses the same selected eigenvectors and overlap matrix as the
 retained Hamiltonian, and it is isometric and independent of arbitrary
 eigenvector phases.
 
@@ -3104,7 +2983,7 @@ between the same two devices each report their combined element.
 crossed. A small gap with a nonzero matrix element is the failure mode of the
 perturbative expansion, even when every `g/Delta` is small.
 
-### 10.6 State and observable maps
+### 10.5 State and observable maps
 
 Device elimination leaves the defined frequencies and local bases of
 surviving devices unchanged, and the retained Hamiltonian correction owns their
@@ -3141,7 +3020,7 @@ which keeps their interpretation common with states and observables but does
 not make the reduced dynamics or dissipation exact. Maps capture numerical
 coordinates independently of later source edits.
 
-### 10.7 Local reduction (`local=True`)
+### 10.6 Local reduction (`local=True`)
 
 `eliminate(chip, device, local=True)` reduces a device from a patch without
 assembling the full product space. The core is the device and every device
@@ -3155,7 +3034,7 @@ whose diagonal part depends on a core level. The patch therefore holds:
 - the full support of each effective Hamiltonian that touches the core and whose diagonal part depends on a core level,
 - every device that the operators of the device's ports act on in retained coordinates.
 
-The reduction excludes network-generated Hamiltonians (§10.5), so devices
+The reduction excludes network-generated Hamiltonians (§10.4), so devices
 linked to the core only through a feedline do not enter the patch. The
 numerical sub-chip holds independent copies of its local ports, with their
 operators and rates. The full chip keeps the field wiring and reference
@@ -3195,7 +3074,7 @@ carries. Devices and couplings outside the patch stay unchanged. `chi` comes
 from the patch spectrum, so it omits dressing by devices outside the patch.
 
 The removed mode's scattering section needs its own set of intermediate states
-(§10.5). Its pole and weight include interactions that preserve the mode's
+(§10.4). Its pole and weight include interactions that preserve the mode's
 occupation, even outside the generator patch. The local route assembles the
 states that one kept interaction can connect to the vacuum or to the mode's
 first excitation. All local Hamiltonian terms contribute their diagonal
@@ -3236,7 +3115,7 @@ transformed port, starts after that map. A chain of local reductions therefore
 never forms a full-space matrix: transported operators grow along the maps,
 and the patches do not. In a ring, the loss of an early step can spread over
 every device that later patches link, so the order of the steps sets the cost
-(§10.8). A full-chip reduction after local ones keeps their maps as parents in
+(§10.7). A full-chip reduction after local ones keeps their maps as parents in
 the same way. `result.mapping` extends the patch map by the identity on the
 other devices and forms that matrix only when you read it.
 
@@ -3246,11 +3125,11 @@ its dressed states are not local. Coupling and effective-terms
 targets do not accept `local=True`. `active_patch()` and
 `QuantumSequence.active_patch()` forward `local`.
 
-### 10.8 Order of a chain of eliminations
+### 10.7 Order of a chain of eliminations
 
 `eliminate()` removes one device per call. Each step keeps second order in its
 own couplings, so the order of a chain sets two results: how far the operators
-of kept devices spread along the captured maps (§10.7), and which fourth-order
+of kept devices spread along the captured maps (§10.6), and which fourth-order
 terms the chain keeps.
 
 Operator size. A local step moves each operator support that meets its patch
@@ -3300,7 +3179,7 @@ number-conserving terms, so without the RWA the rules omit the
 counter-rotating virtual paths. Neighbours share a coupling, an effective
 Hamiltonian or a port.
 
-A model of the patch rules of §10.7 gives the neighbours, patches and supports.
+A model of the patch rules of §10.6 gives the neighbours, patches and supports.
 It starts on the source chip, and each step links its patch survivors. When a
 patch holds an interaction whose diagonal depends on the level of a device, the
 SW denominators of the step read that level. The correction can then couple it
@@ -3401,7 +3280,7 @@ The built-in rule converts a `FluxDrive` on an eliminated exchange-mediating
 mode into one baseband `ParametricDrive` per emitted edge. The first pair's
 pump keeps the flux line's label, and further edges receive unit-amplitude
 `Crosstalk` copies of the scheduled signal. Every pump carries its own
-`Gain(dJ_ab/domega_c)` (§10.3).
+`Gain(dJ_ab/domega_c)` (§10.2).
 
 The conversion is linear in coupler-frequency modulation and second order in
 the dispersive coupling, also when elimination uses `method="exact"`. It
@@ -3519,15 +3398,14 @@ To audit a physics path, start here:
 - adiabatic elimination and χ/κ reporting: [`quchip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/transformations)
 - Schrieffer-Wolff kernels and the exact reduction route: [`quchip/analysis/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/sw.py)
 - control-line retargeting across reductions: [`quchip/transformations/retarget.py`](https://github.com/quchip/quchip/blob/main/quchip/transformations/retarget.py)
-- readout pointer states and figures of merit: [`quchip/analysis/dispersive_readout.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/dispersive_readout.py)
 
 Some constructions are specific to quchip, and these tests check their stated
 models and analytic comparisons, without certifying an error bound for
 arbitrary devices or operating points:
 
 - finite-temperature interference and receiver normalization (§8.2): [field-noise tests](https://github.com/quchip/quchip/blob/main/tests/test_field_noise.py) and [receiver tests](https://github.com/quchip/quchip/blob/main/tests/test_linear_measurement.py)
-- passive-section expansions and retained-order estimates (§10.5): [port-elimination tests](https://github.com/quchip/quchip/blob/main/tests/test_eliminate_port_network.py)
-- local-reduction equivalence (§10.7), which follows by extending the patch generator with the outside identity: [local-reduction tests](https://github.com/quchip/quchip/blob/main/tests/test_local_elimination.py)
+- passive-section expansions and retained-order estimates (§10.4): [port-elimination tests](https://github.com/quchip/quchip/blob/main/tests/test_eliminate_port_network.py)
+- local-reduction equivalence (§10.6), which follows by extending the patch generator with the outside identity: [local-reduction tests](https://github.com/quchip/quchip/blob/main/tests/test_local_elimination.py)
 
 ## 15. Measurement of saved states
 
@@ -3925,7 +3803,6 @@ binding of a pulse carrier, a gate is solved at each placement.
 [bravyi]: https://arxiv.org/abs/1105.0675
 [lowdin]: https://doi.org/10.1063/1.1747632
 [des-cloizeaux]: https://doi.org/10.1016/0029-5582(60)90177-2
-[gambetta]: https://arxiv.org/abs/cond-mat/0602322
 [krantz]: https://arxiv.org/abs/1904.06560
 [blais]: https://arxiv.org/abs/2005.12667
 [didier]: https://arxiv.org/abs/1706.06566
