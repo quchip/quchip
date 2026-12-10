@@ -27,8 +27,6 @@ lower-imports-upper function quchip.chip.port_network -> quchip.engine.frames
 lower-imports-upper function quchip.chip.port_network -> quchip.engine.ir
 lower-imports-upper function quchip.chip.port_network -> quchip.engine.output_network
 lower-imports-upper function quchip.declarative.expr -> quchip.engine.basis
-lower-imports-upper function quchip.devices.fluxonium -> quchip.engine.basis
-lower-imports-upper function quchip.devices.transmon.charge_basis -> quchip.engine.basis
 lower-imports-upper module quchip.chip.port_network -> quchip.engine.field_noise
 lower-imports-upper module quchip.chip.port_network -> quchip.engine.output_network
 lower-imports-upper module quchip.chip.port_network -> quchip.engine.reference
