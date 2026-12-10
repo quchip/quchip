@@ -455,6 +455,8 @@ def test_rules_flag_each_forbidden_import(monkeypatch):
     }
     alias = "def __getattr__(name):\n    from quchip.dynamics.problems import SolveProblem"
     flagged = {"core-imports-extra function quchip.engine.ir -> quchip.dynamics.problems"}
+    # The example runs against its own alias lists, so that a real row of layering_aliases.txt does not excuse it.
+    monkeypatch.setattr(sys.modules[__name__], "aliases", lambda: ())
     assert lines("quchip.engine.ir", alias) == flagged
     row = ("quchip.engine.ir", "SolveProblem", "quchip.dynamics.problems", "0.7.0")
     monkeypatch.setattr(sys.modules[__name__], "aliases", lambda: (row,))
