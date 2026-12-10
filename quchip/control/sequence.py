@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
-from quchip.algebra.context import on_solver, solver_scope
+from quchip.algebra.context import on_solver
 from quchip.approximations import Approximation, require_approximation
 from quchip.chip.chip import Chip
 from quchip.chip.coupling_base import BaseCoupling
@@ -1257,7 +1257,7 @@ class QuantumSequence:
                         "create the axis from a fresh handle."
                     )
 
-    @on_solver(lambda self, *args, **kwargs: self._chip)
+    @on_solver("self", lambda sequence: sequence._chip)
     def build_batch(
         self,
         *axes: BatchAxis | ZippedBatchAxis,
@@ -1494,6 +1494,7 @@ class QuantumSequence:
                 point[member.name] = member.values[coord[dim]]
         return point
 
+    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def simulate(
         self,
         tlist: Any | None = None,
@@ -1602,19 +1603,19 @@ class QuantumSequence:
         """
         from quchip.engine import simulate as _engine_simulate
 
-        with solver_scope(self._chip, backend):
-            actual_tlist = self._resolve_tlist(tlist, duration=duration)
-            drive_ops = self._materialize_drive_ops()
-            return _engine_simulate(
-                self._chip, drive_ops, actual_tlist,
-                solver=solver, options=options, run_args=run_args, e_ops=e_ops,
-                initial_state=initial_state,
-                partition=partition,
-                approximation=approximation,
-                states=states,
-                dissipation=dissipation,
-                frame=frame,
-            )
+        actual_tlist = self._resolve_tlist(tlist, duration=duration)
+        drive_ops = self._materialize_drive_ops()
+        return _engine_simulate(
+            self._chip, drive_ops, actual_tlist,
+            solver=solver, options=options, run_args=run_args, e_ops=e_ops,
+            initial_state=initial_state,
+            partition=partition,
+            approximation=approximation,
+            states=states,
+            dissipation=dissipation,
+            frame=frame,
+        )
+    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def simulate_batch(
         self,
         *axes: BatchAxis | ZippedBatchAxis,
@@ -1671,24 +1672,24 @@ class QuantumSequence:
             structural quantity that cannot vary in one batch.
 
         """
-        with solver_scope(self._chip, backend):
-            problem_batch = self.build_batch(
-                *axes,
-                tlist=tlist,
-                duration=duration,
-                solver=solver,
-                options=options, run_args=run_args,
-                e_ops=e_ops,
-                initial_state=initial_state,
-                approximation=approximation,
-                states=states,
-                dissipation=dissipation,
-            )
-            result = self._chip.solve_many(
-                problem_batch, progress=progress, max_workers=max_workers,
-            )
+        problem_batch = self.build_batch(
+            *axes,
+            tlist=tlist,
+            duration=duration,
+            solver=solver,
+            options=options, run_args=run_args,
+            e_ops=e_ops,
+            initial_state=initial_state,
+            approximation=approximation,
+            states=states,
+            dissipation=dissipation,
+        )
+        result = self._chip.solve_many(
+            problem_batch, progress=progress, max_workers=max_workers,
+        )
         return result
 
+    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def propagator(
         self,
         tlist: Any | None = None,
@@ -1746,29 +1747,28 @@ class QuantumSequence:
         from quchip.engine.problem import build_solve_problem
         from quchip.results.propagator import Propagator
 
-        with solver_scope(self._chip, backend):
-            if tlist is None:
-                grid = self._resolve_tlist(None, duration=duration)
-                times = np.array([0.0, float(grid.bounds[-1])])
-            else:
-                if duration is not None:
-                    raise ValueError("duration and tlist are mutually exclusive.")
-                times = np.asarray(tlist, dtype=float)
-                if times.ndim != 1 or times.size < 2:
-                    raise ValueError("tlist needs at least a start and an end time.")
-                times = times[[0, -1]]
-            problem = build_solve_problem(
-                self._chip, self._materialize_drive_ops(), times, options=options,
-                approximation=approximation, states="final", dissipation=dissipation, frame=frame,
-                _product_space=True,
+        if tlist is None:
+            grid = self._resolve_tlist(None, duration=duration)
+            times = np.array([0.0, float(grid.bounds[-1])])
+        else:
+            if duration is not None:
+                raise ValueError("duration and tlist are mutually exclusive.")
+            times = np.asarray(tlist, dtype=float)
+            if times.ndim != 1 or times.size < 2:
+                raise ValueError("tlist needs at least a start and an end time.")
+            times = times[[0, -1]]
+        problem = build_solve_problem(
+            self._chip, self._materialize_drive_ops(), times, options=options,
+            approximation=approximation, states="final", dissipation=dissipation, frame=frame,
+            _product_space=True,
+        )
+        if columns is not None and not hasattr(columns, "shape"):
+            columns = np.stack(
+                [np.asarray(state.full() if hasattr(state, "full") else state).reshape(-1, order="F")
+                 for state in columns],
+                axis=1,
             )
-            if columns is not None and not hasattr(columns, "shape"):
-                columns = np.stack(
-                    [np.asarray(state.full() if hasattr(state, "full") else state).reshape(-1, order="F")
-                     for state in columns],
-                    axis=1,
-                )
-            return Propagator.from_problem(problem, columns=columns)
+        return Propagator.from_problem(problem, columns=columns)
 
     def extend(self, other: "QuantumSequence") -> None:
         """Append the entries of another sequence on the same chip.
@@ -1811,6 +1811,7 @@ class QuantumSequence:
             self._entries.append(_BarrierEntry(device_labels=tuple(targets)))
         self._entries.extend(other._entries)
 
+    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def subspace_propagator(
         self,
         devices: str | BaseDevice | Sequence[str | BaseDevice],
@@ -1881,21 +1882,21 @@ class QuantumSequence:
         if frame not in FRAMES:
             raise ValueError(f"frame must be one of {FRAMES}; got {frame!r}.")
         names, labels = self._subspace_labels(devices, levels)
-        with solver_scope(self._chip, backend):
-            problem_batch = self.build_batch(
-                self.vary("initial_state", [dict(zip(names, label)) for label in labels]),
-                tlist=tlist,
-                duration=duration,
-                solver=solver,
-                options=options,
-                approximation=approximation,
-                states="final",
-                dissipation=False,
-            )
-            omitted = tuple(channel.key for channel in problem_batch.problems[0].engine_result.slh.channels)
-            batch = self._chip.solve_many(problem_batch, progress=progress, max_workers=max_workers)
+        problem_batch = self.build_batch(
+            self.vary("initial_state", [dict(zip(names, label)) for label in labels]),
+            tlist=tlist,
+            duration=duration,
+            solver=solver,
+            options=options,
+            approximation=approximation,
+            states="final",
+            dissipation=False,
+        )
+        omitted = tuple(channel.key for channel in problem_batch.problems[0].engine_result.slh.channels)
+        batch = self._chip.solve_many(problem_batch, progress=progress, max_workers=max_workers)
         return subspace_propagator(batch, names, labels, frame, omitted)
 
+    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def subspace_channel(
         self,
         devices: str | BaseDevice | Sequence[str | BaseDevice],
@@ -1968,33 +1969,32 @@ class QuantumSequence:
         if frame not in FRAMES:
             raise ValueError(f"frame must be one of {FRAMES}; got {frame!r}.")
         names, labels = self._subspace_labels(devices, levels)
-        with solver_scope(self._chip, backend):
-            label_batch = self.build_batch(
-                self.vary("initial_state", [dict(zip(names, label)) for label in labels]),
-                tlist=tlist,
-                duration=duration,
-                solver=solver,
-                options=options,
-                approximation=approximation,
-                states="final",
-                dissipation=True,
-            )
-            problems = list(label_batch.problems)
-            if problems[0].stochastic:
-                raise ValueError("A channel needs the master equation; trajectory solvers give conditioned states.")
-            channels = tuple(channel.key for channel in problems[0].engine_result.slh.channels)
-            if not channels:
-                warnings.warn("The chip has no collapse channels; subspace_propagator() gives this gate with "
-                              "fewer solves.", QuchipWarning, stacklevel=user_stacklevel())
-            native = problems[0].backend
-            half = 2**-0.5
-            for i, j in itertools.combinations(range(len(labels)), 2):
-                first, second = problems[i].initial_state, problems[j].initial_state
-                for phase in (1.0, 1j):
-                    state = native.linear_combination([(half, first), (half * phase, second)])
-                    problems.append(replace(problems[i], initial_state=state))
-            pure_inputs = SolveBatch(chip=label_batch.chip, problems=tuple(problems), shape=(len(problems),))
-            batch = self._chip.solve_many(pure_inputs, progress=progress, max_workers=max_workers)
+        label_batch = self.build_batch(
+            self.vary("initial_state", [dict(zip(names, label)) for label in labels]),
+            tlist=tlist,
+            duration=duration,
+            solver=solver,
+            options=options,
+            approximation=approximation,
+            states="final",
+            dissipation=True,
+        )
+        problems = list(label_batch.problems)
+        if problems[0].stochastic:
+            raise ValueError("A channel needs the master equation; trajectory solvers give conditioned states.")
+        channels = tuple(channel.key for channel in problems[0].engine_result.slh.channels)
+        if not channels:
+            warnings.warn("The chip has no collapse channels; subspace_propagator() gives this gate with "
+                          "fewer solves.", QuchipWarning, stacklevel=user_stacklevel())
+        native = problems[0].backend
+        half = 2**-0.5
+        for i, j in itertools.combinations(range(len(labels)), 2):
+            first, second = problems[i].initial_state, problems[j].initial_state
+            for phase in (1.0, 1j):
+                state = native.linear_combination([(half, first), (half * phase, second)])
+                problems.append(replace(problems[i], initial_state=state))
+        pure_inputs = SolveBatch(chip=label_batch.chip, problems=tuple(problems), shape=(len(problems),))
+        batch = self._chip.solve_many(pure_inputs, progress=progress, max_workers=max_workers)
         return subspace_channel(batch, names, labels, frame, channels)
 
     @staticmethod

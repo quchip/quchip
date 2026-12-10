@@ -25,7 +25,7 @@ _VACUUM = ("Without a drive the vacuum is stationary, and the lowering channels 
            "so the vacuum is the only stationary state.")
 
 
-@on_solver(lambda first, *args, **kwargs: first)
+@on_solver("chip")
 def build_steadystate_problem(
     chip: Any,
     *,
@@ -70,7 +70,7 @@ def build_steadystate_problem(
     )
 
 
-@on_solver(lambda first, *args, **kwargs: first)
+@on_solver("chip")
 def steadystate(
     chip: Any,
     *,
@@ -114,7 +114,7 @@ def steadystate(
     return solve_steadystate_problem(problem, reason=reason)
 
 
-@on_solver(lambda problem, **kwargs: problem.backend)
+@on_solver("problem", lambda problem: problem.backend)
 def solve_steadystate_problem(
     problem: SteadyStateProblem, *, prepared: PreparedStationary | None = None, guess: Any | None = None,
     reason: str = "The request names the backend's stationary Liouvillian.",

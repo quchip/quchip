@@ -187,7 +187,7 @@ def _validate_tlist(tlist: Any) -> None:
         raise ValueError("tlist must be strictly increasing.")
 
 
-@on_solver(lambda first, *args, **kwargs: first)
+@on_solver("chip")
 def prepare_solve_problem_context(
     chip: Chip,
     tlist: Any,
@@ -388,7 +388,7 @@ def _validate_batch_skeleton(engine_results: list[EngineResult]) -> None:
                 )
 
 
-@on_solver(lambda context, *args, **kwargs: context.chip)
+@on_solver("context", lambda context: context.chip)
 def build_solve_batch_from_results(
     context: SolveProblemContext,
     engine_results: list[EngineResult],
@@ -502,7 +502,7 @@ def _require_product_state(context, result):
                        remedy="Use a model and initial state with a smaller proven invariant space.")
 
 
-@on_solver(lambda first, *args, **kwargs: first)
+@on_solver("chip")
 def build_solve_problem(
     chip: Chip,
     drive_ops: list[ControlOp],
@@ -553,7 +553,7 @@ def build_solve_problem(
     return _problem_from_context(context, drive_ops, initial_state, state_frame=_initial_state_frame)
 
 
-@on_solver(lambda context, *args, **kwargs: context.chip)
+@on_solver("context", lambda context: context.chip)
 def _problem_from_context(context, drive_ops, initial_state, *, state_frame=None):
     """Instantiate one solve request on a prepared context."""
     engine_result = build_engine_result(
@@ -609,7 +609,7 @@ def solve_problem_list(problems: list[SolveProblem], *, progress: bool = True,
     return SimulationBatchResult(ordered)
 
 
-@on_solver(lambda problems, backend, **kwargs: backend)
+@on_solver("backend")
 def _solve_backend_problems(
     problems: list[SolveProblem],
     backend: Any,

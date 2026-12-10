@@ -224,7 +224,7 @@ class VNA:
         """
         return Sweep.zip(*variations)
 
-    @on_solver(lambda self, *args, **kwargs: self.chip)
+    @on_solver("self", lambda vna: vna.chip)
     def sweep(
         self,
         frequencies: Any,
@@ -355,7 +355,7 @@ class VNA:
 
         return result(diagnostics, *(xp.stack(part) for part in zip(*blocks, strict=True)))
 
-    @on_solver(lambda self, *args, **kwargs: self.chip)
+    @on_solver("self", lambda vna: vna.chip)
     def resonances(self) -> ResonanceResult:
         """Return the poles of the weak-probe response between the selected ports.
 
@@ -406,7 +406,7 @@ class VNA:
             _transfers=_PortTransfers(self.chip, labels),
         )
 
-    @on_solver(lambda self, *args, **kwargs: self.chip)
+    @on_solver("self", lambda vna: vna.chip)
     def finite_power(
         self,
         frequencies: Any,
@@ -510,7 +510,7 @@ class VNA:
         if duplicates:
             raise ValueError(f"VNA axis names must be unique, got duplicates {duplicates}.")
 
-    @on_solver(lambda self, *args, **kwargs: self.chip)
+    @on_solver("self", lambda vna: vna.chip)
     def measure(
         self, frequencies: Any, amplitudes: Any, *variations: Sweep | ZippedSweep,
         input: Any = None, outputs: Sequence[Any] | None = None, noise_frequencies: Any = None,
@@ -562,7 +562,7 @@ class VNA:
         return measure(self, frequencies, amplitudes, variations, input=input, outputs=outputs,
                        noise_frequencies=noise_frequencies, options=options, progress=progress)
 
-    @on_solver(lambda self, *args, **kwargs: self.chip)
+    @on_solver("self", lambda vna: vna.chip)
     def output_spectrum(
         self,
         output: Any,
@@ -637,7 +637,7 @@ class VNA:
             diagnostics=operating.diagnostics,
         )
 
-    @on_solver(lambda self, *args, **kwargs: self.chip)
+    @on_solver("self", lambda vna: vna.chip)
     def g1(
         self,
         output: Any,
@@ -669,7 +669,7 @@ class VNA:
         """
         return self._correlation(output, delays, input=input, order=1, options=options)
 
-    @on_solver(lambda self, *args, **kwargs: self.chip)
+    @on_solver("self", lambda vna: vna.chip)
     def g2(
         self,
         output: Any,
