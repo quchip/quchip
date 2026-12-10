@@ -18,7 +18,7 @@ from quchip.results.receiver import engineering_iq, noise_grid
 from quchip.engine.ir import LinearResponseProblem
 from quchip.devices.spaces import FockSpace
 from quchip.engine.linear_response import try_build_linear_response_problem
-from quchip.backend._sector_stationary import padded
+from quchip.dynamics._sector_stationary import padded
 from quchip.engine.reference import (
     FieldChannel, cw_transfer,
 )

@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 from scipy import sparse
 
-from quchip.backend._sector_stationary import (
+from quchip.dynamics._sector_stationary import (
     _MINIMUM_RESTART,
     _RESTART,
     SectorGenerator,
