@@ -115,7 +115,7 @@ def test_own_calls_of_a_default_chip_load_no_solver_library() -> None:
         "chip.wire(ChargeDrive(q, label='xy'))\n"
         "sequence = QuantumSequence(chip)\n"
         "sequence.schedule('xy', envelope=Gaussian(duration=10.0, sigmas=3.0, amplitude=0.02))\n"
-        "chip.describe(); chip.unresolved_hamiltonian(); chip.hamiltonian(); chip.resolve()\n"
+        "chip.describe(); chip.unresolved_hamiltonian().matrix(); chip.hamiltonian().matrix(); chip.resolve()\n"
         "chip.resolve(frame='rotating'); chip.resolve().dress().dressed_eigenvalues\n"
         "with contextlib.redirect_stdout(io.StringIO()):\n"
         "    chip.status()\n"
