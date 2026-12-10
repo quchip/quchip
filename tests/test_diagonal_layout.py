@@ -179,6 +179,42 @@ RULES = {
 }
 
 
+@pytest.mark.e2e
+@pytest.mark.parametrize("name", list(RULES))
+def test_each_rule_follows_every_entry_alone_and_no_position_outside_the_matrix(name: str) -> None:
+    """Each rule and its action on a ket equal the dense rule in the derivative of every entry, and read no padding."""
+    sizes, rule, dense_rule = RULES[name]
+    layouts = [_sparse_layout(size, 20 + index) for index, size in enumerate(sizes)]
+    entries = [_entries_of(*layout) for layout in layouts]
+    rng = np.random.default_rng(5)
+    # The real and the imaginary part of every stored value, with zero outside the support.
+    point = [jnp.asarray(rng.normal(size=(2, *support.shape)) * support) for _, support in layouts]
+    ket = jnp.asarray(_random(12 if name == "embedded" else 6, 9)[:, :2])
+
+    def with_layout(parts: Any) -> Any:
+        result = rule(*(Diagonals(offsets, part[0] + 1j * part[1], support)
+                        for (offsets, support), part in zip(layouts, parts)))
+        return diagonals.to_dense(result), diagonals.apply(result, ket), diagonals.trace(result)
+
+    def with_dense(parts: Any) -> Any:
+        result = dense_rule(*(
+            jnp.zeros((size, size), dtype=complex).at[rows, columns].set((part[0] + 1j * part[1])[diagonal, columns])
+            for size, (diagonal, rows, columns), part in zip(sizes, entries, parts)))
+        return result, result @ ket, jnp.trace(result)
+
+    values, slopes, dense_values, dense_slopes = jax.jit(lambda parts: (
+        with_layout(parts), jax.jacfwd(with_layout)(parts), with_dense(parts), jax.jacfwd(with_dense)(parts)))(point)
+    for one, other in zip(values, dense_values, strict=True):
+        np.testing.assert_allclose(np.asarray(one), np.asarray(other), rtol=0, atol=1e-12)
+    for output, dense_output in zip(slopes, dense_slopes, strict=True):
+        for (offsets, support), size, slope, dense_slope in zip(layouts, sizes, output, dense_output, strict=True):
+            padding = ~diagonals.inside(offsets, size)
+            assert padding.any()
+            np.testing.assert_allclose(np.asarray(slope)[..., support], np.asarray(dense_slope)[..., support],
+                                       rtol=0, atol=1e-12)
+            assert not np.asarray(slope)[..., padding].any()
+
+
 @pytest.mark.unit
 def test_support_of_a_product_is_computed_when_both_operands_hold_every_position() -> None:
     """kron(1, a) has no entry at |01><10| and a a† none at |1><1|, so a traced 1 (x) a gives the one band (0, 1)."""
@@ -268,6 +304,17 @@ def test_layout_holds_its_own_read_only_support() -> None:
     np.testing.assert_array_equal(np.asarray(compiled(Diagonals((0,), values, mask))), [[0.0, 2.0]])
     with pytest.raises(ValueError, match="read-only"):
         first.support[0, 0] = False
+
+
+@pytest.mark.unit
+def test_gradient_of_the_dense_matrix_reads_no_position_outside_the_matrix() -> None:
+    """For a = |0><1| on offset +1, the entry (0, 0) of the dense matrix is zero for every stored value."""
+    def corner(values: Any) -> Any:
+        return jnp.real(diagonals.to_dense(Diagonals((1,), values))[0, 0])
+
+    np.testing.assert_array_equal(np.asarray(jax.grad(corner)(jnp.asarray([[0.0, 1.0]]))), [[0.0, 0.0]])
+    np.testing.assert_array_equal(np.asarray(diagonals.to_dense(Diagonals((1,), jnp.asarray([[7.0, 1.0]])))),
+                                  [[0.0, 1.0], [0.0, 0.0]])
 
 
 @pytest.mark.e2e
