@@ -1,4 +1,4 @@
-"""Partition-aware dispatch for :func:`quchip.engine.simulate`.
+"""Partition-aware dispatch for :func:`quchip.dynamics.solve.simulate`.
 
 This module only orchestrates: decide, split, run one pipeline for each
 component, combine.
@@ -86,7 +86,7 @@ def maybe_simulate_partitioned(
         return None
 
     from quchip.chip.partition import split_drive_ops, split_e_ops, split_state_mapping
-    from quchip.engine import solve_problem
+    from quchip.dynamics.solve import solve_problem
     from quchip.dynamics.problem import build_solve_problem
     from quchip.results.partitioned import PartitionedSimulationResult
 

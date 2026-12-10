@@ -175,7 +175,7 @@ class TestEnvelopeSampleGrid:
         # test_window_subgrid_coefficient_matches_exact_envelope, which
         # pins the sampling accuracy itself against an exact reference).
         from quchip.control.envelopes import Gaussian
-        from quchip.engine import simulate
+        from quchip.dynamics.solve import simulate
         from quchip.control.ops import DriveOp
 
         def final_ground_population(tlist):

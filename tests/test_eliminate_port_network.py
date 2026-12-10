@@ -15,7 +15,7 @@ from quchip import (
     Capacitive, Chip, CrossKerr, DuffingTransmon, Exact, PortNetwork, QuantumSequence, Resonator, RWA,
     eliminate, with_monitoring,
 )
-from quchip.engine import solve_problem
+from quchip.dynamics.solve import solve_problem
 from quchip.observables import OutputField
 
 

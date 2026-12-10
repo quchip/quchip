@@ -143,7 +143,7 @@ def test_native_cutoff_reconstruction_is_sampled_in_rotating_frame():
     q = Exchange(label="q", levels=2)
     chip = Chip([q], frame="rotating")
     from quchip import check_truncation, with_truncation
-    from quchip.engine import solve_problem
+    from quchip.dynamics.solve import solve_problem
     from quchip.dynamics.sampling import automatic_tlist
 
     problem = with_truncation(QuantumSequence(chip).build_problem(

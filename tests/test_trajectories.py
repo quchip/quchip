@@ -7,9 +7,7 @@ import numpy as np
 import pytest
 
 from quchip import Chip, QuantumSequence, Resonator, check_truncation, with_truncation
-from quchip.engine import solve_many, solve_problem
-
-
+from quchip.dynamics.solve import solve_many, solve_problem
 def jump_problem(backend, *, storage=None, count=16):
     """Prepare a decaying single excitation with reproducible native noise."""
     r = Resonator(freq=1.0, levels=2, label="r", T1=1.0)

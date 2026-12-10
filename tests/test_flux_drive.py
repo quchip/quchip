@@ -9,7 +9,7 @@ import pytest
 from quchip import Chip, ControlEquipment, DuffingTransmon, Square
 from quchip.control.drive import FluxDrive
 from quchip.control.signal import AnalyticSignal, Crosstalk, Delay, Gain
-from quchip.engine import simulate
+from quchip.dynamics.solve import simulate
 from quchip.control.drive import ChargeDrive
 from quchip.declarative.signals import Constant
 from quchip.control.ops import DriveOp

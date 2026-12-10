@@ -10,7 +10,7 @@ builds on `JAX <https://github.com/google/jax>`_) to supply:
   stacked along a batch axis and integrated with native Dynamiqs integrators
   under ``vmap`` in :meth:`solve_batch`. Structurally heterogeneous batches
   fail loudly, with no silent sequential fallback, so the caller can regroup
-  them with :func:`quchip.engine.solve_many`.
+  them with :func:`quchip.dynamics.solve.solve_many`.
 
 References
 ----------
@@ -1616,7 +1616,7 @@ class DynamiqsBackend(Backend):
 
         Raises :class:`RuntimeError`, with no silent fallback, when the batch
         is not structurally homogeneous. Callers with heterogeneous inputs
-        should regroup through :func:`quchip.engine.solve_many`.
+        should regroup through :func:`quchip.dynamics.solve.solve_many`.
 
         Parameters
         ----------

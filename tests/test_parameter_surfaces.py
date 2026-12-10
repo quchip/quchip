@@ -432,8 +432,7 @@ def test_chip_parameter_inventory_includes_drive_and_control_owners() -> None:
     assert chip.parameters["drive.source.loss_rate"] == 0.01
     assert rebound.parameters["drive.source.loss_rate"] == 0.03
     assert rebound.parameters["control.0.beta"] == 0.04
-    from quchip.engine import build_problem
-
+    from quchip.dynamics.solve import build_problem
     engine_result = build_problem(rebound, [], np.asarray([0.0, 1.0])).engine_result
     paths = {path for term in engine_result.collapse_terms for path in term.parameter_paths}
     assert "drive.source.loss_rate" in paths
@@ -453,8 +452,7 @@ def test_active_noise_is_rebindable_and_retained_in_engine_result() -> None:
     import jax.numpy as jnp
 
     from quchip.backend.dynamiqs import DynamiqsBackend
-    from quchip.engine import build_problem
-
+    from quchip.dynamics.solve import build_problem
     q = DuffingTransmon(
         freq=5.0,
         anharmonicity=-0.2,

@@ -17,7 +17,7 @@ from quchip.control.envelopes import Gaussian, Square
 from quchip.utils.labeling import reset_label_counters
 from quchip.devices.resonator import Resonator
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.engine import simulate
+from quchip.dynamics.solve import simulate
 from quchip.control.ops import DriveOp
 
 FRAME_MODES: list[tuple[str, str | float | dict[str, float]]] = [

@@ -14,7 +14,7 @@ from quchip import (
     Resonator,
     Square,
 )
-from quchip.engine import build_problem
+from quchip.dynamics.solve import build_problem
 from quchip.declarative import CollapseChannel, CouplingModel, Scalar, parameter
 from quchip.control.ops import DriveOp
 

@@ -6,9 +6,7 @@ import numpy as np
 import pytest
 
 from quchip import ChargeDrive, Chip, DuffingTransmon, PortNetwork, QuantumSequence, Resonator, Square
-from quchip.engine import build_problem
-
-
+from quchip.dynamics.solve import build_problem
 pytestmark = pytest.mark.unit
 
 

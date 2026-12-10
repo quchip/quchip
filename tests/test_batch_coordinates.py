@@ -4,9 +4,7 @@ import numpy as np
 import pytest
 
 from quchip import Chip, DuffingTransmon, QuantumSequence
-from quchip.engine import solve_many
-
-
+from quchip.dynamics.solve import solve_many
 def _batch(backend, times):
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, T1=10.0, label="q")
     chip = Chip([q], backend=backend, frame="rotating")

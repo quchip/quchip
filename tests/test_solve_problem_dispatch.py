@@ -21,7 +21,7 @@ from quchip.control.envelopes import Square
 from quchip.control.equipment import ControlEquipment
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
-from quchip.engine import build_problem, simulate, solve_problem
+from quchip.dynamics.solve import build_problem, simulate, solve_problem
 from quchip.engine.ir import SolveProblem
 from quchip.control.ops import DriveOp
 
@@ -93,8 +93,7 @@ class TestBuildSolveProblem:
         from dataclasses import replace
 
         from quchip.backend.qutip import QuTiPBackend
-        from quchip.engine import solve_many
-
+        from quchip.dynamics.solve import solve_many
         class LaterBackend(QuTiPBackend):
             def solve_problem(self, problem):
                 raise AssertionError("old request dispatched through the new default")
@@ -122,7 +121,7 @@ class TestBuildSolveProblem:
         from dataclasses import replace
 
         from quchip.backend.qutip import QuTiPBackend
-        from quchip.engine import solve_many
+        from quchip.dynamics.solve import solve_many
         from quchip.engine.ir import SolveBatch
 
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=3, label="q")

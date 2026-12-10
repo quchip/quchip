@@ -226,9 +226,9 @@ class QuantumSequence:
     2. :meth:`~quchip.chip.chip.Chip.solve` /
        :meth:`~quchip.chip.chip.Chip.solve_many`: solve a
        :class:`~quchip.engine.ir.SolveProblem` / batch you already hold.
-    3. The module-level :func:`~quchip.engine.simulate` /
-       :func:`~quchip.engine.solve_problem` /
-       :func:`~quchip.engine.solve_many`: the low-level "I already have
+    3. The module-level :func:`~quchip.dynamics.solve.simulate` /
+       :func:`~quchip.dynamics.solve.solve_problem` /
+       :func:`~quchip.dynamics.solve.solve_many`: the low-level "I already have
        ``drive_ops`` / a ``SolveProblem``" tier.
 
     Parameters
@@ -1098,7 +1098,7 @@ class QuantumSequence:
             Frozen problem (chip, compiled engine result, initial state,
             ``tlist``, collapse operators, and expectation operators), ready
             for :meth:`~quchip.chip.chip.Chip.solve` or
-            :func:`~quchip.engine.solve_problem`.
+            :func:`~quchip.dynamics.solve.solve_problem`.
         """
         actual_tlist = self._resolve_tlist(tlist, duration=duration)
         drive_ops = self._materialize_drive_ops()
@@ -1601,8 +1601,7 @@ class QuantumSequence:
         requires ``initial_state`` to be ``None`` or a mapping. String
         shorthand and concrete states take the joint path.
         """
-        from quchip.engine import simulate as _engine_simulate
-
+        from quchip.dynamics.solve import simulate as _engine_simulate
         actual_tlist = self._resolve_tlist(tlist, duration=duration)
         drive_ops = self._materialize_drive_ops()
         return _engine_simulate(

@@ -75,7 +75,7 @@ def plot_populations(
     Parameters
     ----------
     result : SimulationResult
-        Output of :func:`quchip.engine.simulate`.
+        Output of :func:`quchip.dynamics.solve.simulate`.
     trace_out : device, label, or list thereof, optional
         Subsystems to partial-trace over before computing populations. Accepts
         device objects or their string labels. The solver call must use
@@ -171,7 +171,7 @@ def plot_state(
     Parameters
     ----------
     result : SimulationResult
-        Output of :func:`quchip.engine.simulate`, with
+        Output of :func:`quchip.dynamics.solve.simulate`, with
         ``states="all"``.
     index : int
         Stored-time index to plot. Python-style negative indexes are supported
@@ -369,7 +369,7 @@ def plot_expectation(
     Parameters
     ----------
     result : SimulationResult
-        Output of :func:`quchip.engine.simulate`, with ``e_ops`` passed
+        Output of :func:`quchip.dynamics.solve.simulate`, with ``e_ops`` passed
         as a dict.
     keys : list, optional
         Each entry is a bare key (``"cav"``) or a ``(key, index)`` tuple that
@@ -480,7 +480,7 @@ def plot_wigner(
     Parameters
     ----------
     result : SimulationResult
-        Output of :func:`quchip.engine.simulate`, with
+        Output of :func:`quchip.dynamics.solve.simulate`, with
         ``states="all"``.
     index : int
         Stored-time index to plot. Python-style negative indexes are supported
