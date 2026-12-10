@@ -317,20 +317,10 @@ def lower_pulse(chip: Any, op: Any) -> Delivered:
 class Piece:
     """A time-disjoint part of a native gate.
 
-    Attributes
-    ----------
-    start, stop : float
-        Delivered span in ns, relative to the gate start.
-    carrier : float or None
-        Common carrier ``freq`` in GHz, or ``None`` for baseband pulses only.
-    frame : str or None
-        Common virtual-Z frame of the carrier pulses.
-    covariant : bool
-        Whether placement and frame shifts reuse the template propagator.
-    reason : str
-        Why reuse is not exact, or ``""``.
-    matrix : numpy.ndarray
-        Lab-frame template propagator over the span, in solver coordinates.
+    The span from ``start`` to ``stop`` is in ns, relative to the gate start.
+    ``carrier`` is the common carrier ``freq`` in GHz, or ``None`` for baseband
+    pulses only. ``reason`` says why reuse is not exact, or is ``""``. ``matrix``
+    is the lab-frame template propagator over the span, in solver coordinates.
     """
 
     start: float
@@ -402,17 +392,10 @@ def covariance(ops: list[Any], delivered: list[Delivered], piece_indices: list[i
 class GatePropagator:
     """Cached propagator of one calibrated native.
 
-    Attributes
-    ----------
-    duration : float
-        Span in ns from the gate start to the end of its defined window or
-        of its last delivered field, whichever is later.
-    pieces : list of Piece
-        Time-disjoint pieces in time order.
-    covariant : bool
-        True when every piece is covariant.
-    defect : float
-        Largest unitarity defect of the piece propagators.
+    ``duration`` is the span in ns from the gate start to the end of its defined
+    window or of its last delivered field, whichever is later. ``pieces`` are in
+    time order, and ``defect`` is the largest unitarity defect of their
+    propagators.
     """
 
     duration: float
@@ -426,16 +409,9 @@ class GatePropagator:
     def placed(self, start: float, offsets: dict[str, float], total: np.ndarray, idle: "Idle") -> np.ndarray:
         """Return the lab-frame propagator over ``[start, start + duration]``.
 
-        Parameters
-        ----------
-        start : float
-            Gate start time in ns.
-        offsets : dict of str to float
-            Accumulated virtual-Z angle of each frame at the gate start.
-        total : numpy.ndarray
-            Total excitation number of each solver coordinate.
-        idle : Idle
-            Free evolution between pieces.
+        ``start`` is in ns. ``offsets`` holds the accumulated virtual-Z angle of each
+        frame at the gate start, and ``total`` the total excitation number of each
+        solver coordinate.
         """
         if not self.covariant:
             raise ValueError("A non-covariant gate needs a solve for each placement.")
