@@ -75,25 +75,24 @@ def _require_sparse_array_support() -> None:
         )
 
 
-def _eigenbasis_matrix(subsys: Any, operator: Any) -> np.ndarray:
-    """Return a truncated eigenbasis operator: call with energy_esys=True
+def _eigenbasis_matrix(subsys: Any, esys: Any, operator: Any) -> np.ndarray:
+    """Return a truncated eigenbasis operator: call with the eigensystem ``esys``
     (or no arguments for Fock methods), or project a raw native matrix as V† O V."""
     if callable(operator):
         try:
-            matrix = operator(energy_esys=True)
+            matrix = operator(energy_esys=esys)
         except TypeError:
             matrix = operator()
         return np.asarray(matrix, dtype=complex)
 
     native = np.asarray(operator.todense() if hasattr(operator, "todense") else operator, dtype=complex)
-    _, evecs = subsys.eigensys(evals_count=subsys.truncated_dim)
-    v = np.asarray(evecs, dtype=complex)[:, : subsys.truncated_dim]
+    v = np.asarray(esys[1], dtype=complex)[:, : subsys.truncated_dim]
     return v.conj().T @ native @ v
 
 
-def _device_gauge_matrix(subsys: Any, operator: Any, device: Any) -> np.ndarray:
+def _device_gauge_matrix(subsys: Any, esys: Any, operator: Any, device: Any) -> np.ndarray:
     """Return a source operator in the frozen subsystem eigenbasis."""
-    matrix = _eigenbasis_matrix(subsys, operator)
+    matrix = _eigenbasis_matrix(subsys, esys, operator)
     dimension = device.local_space().dimension
     if matrix.shape != (dimension, dimension):
         raise ValueError(
@@ -121,10 +120,9 @@ def _projected_source_operator(subsys: Any, names: tuple[str, ...], esys: Any) -
     return None
 
 
-def _snapshot_subsystem(subsys: Any) -> EigenbasisDevice:
+def _snapshot_subsystem(subsys: Any, esys: Any) -> EigenbasisDevice:
     """Freeze one scqubits subsystem exactly at its HilbertSpace truncation."""
     levels = int(subsys.truncated_dim)
-    esys = subsys.eigensys(evals_count=levels)
     return EigenbasisDevice(
         esys[0] / _units_per_ghz(),
         charge_operator=_projected_source_operator(
@@ -162,6 +160,7 @@ def _product_interaction(
 def _coupling_from_term(
     term: Any,
     subsystems: list[Any],
+    esystems: list[Any],
     devices: list[Any],
     index: int,
 ) -> Coupling:
@@ -182,8 +181,8 @@ def _coupling_from_term(
         )
 
     (index_a, op_a), (index_b, op_b) = operator_list
-    matrix_a = _device_gauge_matrix(subsystems[index_a], op_a, devices[index_a])
-    matrix_b = _device_gauge_matrix(subsystems[index_b], op_b, devices[index_b])
+    matrix_a = _device_gauge_matrix(subsystems[index_a], esystems[index_a], op_a, devices[index_a])
+    matrix_b = _device_gauge_matrix(subsystems[index_b], esystems[index_b], op_b, devices[index_b])
 
     # An scqubits InteractionTerm is a complete bilinear operator. The
     # imported chip therefore defaults to Exact so its spectrum matches.
@@ -209,9 +208,10 @@ def import_hilbertspace(hs: Any, **opts: Any) -> Chip:
     """
     _require_sparse_array_support()
     subsystems = list(hs.subsystem_list)
-    devices: list[BaseDevice] = [_snapshot_subsystem(subsys) for subsys in subsystems]
+    esystems = [subsys.eigensys(evals_count=int(subsys.truncated_dim)) for subsys in subsystems]
+    devices: list[BaseDevice] = [_snapshot_subsystem(subsys, esys) for subsys, esys in zip(subsystems, esystems)]
     couplings: list[BaseCoupling] = [
-        _coupling_from_term(term, subsystems, devices, index)
+        _coupling_from_term(term, subsystems, esystems, devices, index)
         for index, term in enumerate(hs.interaction_list)
     ]
 
@@ -302,12 +302,16 @@ def _charge_factor(device: Any, matrix: Any) -> np.ndarray:
     return matrix(device, device.lowering_operator() + device.raising_operator())
 
 
-def _lift_to_native(subsys: Any, matrix: np.ndarray) -> np.ndarray:
+def _eigenvectors(subsys: Any) -> np.ndarray:
+    """Return the retained eigenvectors V of a subsystem as columns."""
+    _, evecs = subsys.eigensys(evals_count=subsys.truncated_dim)
+    return np.asarray(evecs, dtype=complex)[:, : subsys.truncated_dim]
+
+
+def _lift_to_native(v: np.ndarray, matrix: np.ndarray) -> np.ndarray:
     """Lift with V O V† so scqubits projects back to the retained matrix.
 
     Keeping ndarray product factors, rather than opaque full-space Qobjs, permits re-import."""
-    _, evecs = subsys.eigensys(evals_count=subsys.truncated_dim)
-    v = np.asarray(evecs, dtype=complex)[:, : subsys.truncated_dim]
     return v @ matrix @ v.conj().T
 
 
@@ -417,15 +421,19 @@ def export_chip(chip: Chip, **opts: Any) -> Any:
     hs = scqubits.HilbertSpace(subsystems)
     backend = active_algebra()
     bases = chip.resolve().bases
+    vectors: dict[str, np.ndarray] = {}
     for coupling in chip.couplings:
         _check_approximation_exportable(chip, coupling)
         g, matrix_a, matrix_b = _coupling_product_factors(coupling, backend, bases)
         subsys_a = label_to_subsys[coupling.device_a_label]
         subsys_b = label_to_subsys[coupling.device_b_label]
+        for label in (coupling.device_a_label, coupling.device_b_label):
+            if label not in vectors:
+                vectors[label] = _eigenvectors(label_to_subsys[label])
         hs.add_interaction(
             g=g * _units_per_ghz(),
-            op1=(_lift_to_native(subsys_a, matrix_a), subsys_a),
-            op2=(_lift_to_native(subsys_b, matrix_b), subsys_b),
+            op1=(_lift_to_native(vectors[coupling.device_a_label], matrix_a), subsys_a),
+            op2=(_lift_to_native(vectors[coupling.device_b_label], matrix_b), subsys_b),
             add_hc=False,
         )
     return hs
