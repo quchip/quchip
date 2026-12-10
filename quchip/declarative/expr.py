@@ -391,14 +391,11 @@ class PhysicsExpr:
             scope the array kernel builds them, which needs no solver library
             and accepts JAX-traced values. In that case, the matrix of an
             expression that already holds numbers, at a ``t`` that is a
-            number, is a number also inside a JAX transformation. It has the
-            array type of the default that
-            :func:`~quchip.backend.set_default_backend` selected, a JAX array
-            for a backend on JAX and a NumPy array otherwise. In every other
-            case (an expression that is built inside the transformation, an
-            open scope, a ``backend`` argument) the matrix can hold numbers
-            or traced values, because JAX traces what it computes inside a
-            transformation. A device with ``basis="eigen"`` that is built
+            number, is a NumPy array also inside a JAX transformation. In
+            every other case (an expression that is built inside the
+            transformation, an open scope, a ``backend`` argument) the matrix
+            can hold numbers or traced values, because JAX traces what it
+            computes inside a transformation. A device with ``basis="eigen"`` that is built
             inside ``jax.jit`` gives a traced matrix, for example.
         """
         if backend is None:
@@ -406,17 +403,13 @@ class PhysicsExpr:
 
             backend = scoped_algebra()
         if backend is None:
-            from quchip.algebra.array import array_kernel, numbers_for
-            from quchip.algebra.context import kernel_scope, selected_default_algebra
+            from quchip.algebra.array import array_kernel
 
-            # The result is a dense array, so the kernel builds it and no solver backend is loaded. The
-            # kernel scope covers deferred callbacks, and numbers stay numbers inside a JAX trace.
+            # The result is a dense array, so the kernel builds it, and numbers stay numbers inside a JAX trace.
             kernel = array_kernel()
-            with kernel_scope(), jax.ensure_compile_time_eval():
+            with jax.ensure_compile_time_eval():
                 dense = kernel.to_array(materialize_expr(self, kernel, bindings=bindings, t=t))
-            if contains_tracer(dense):
-                return dense
-            return numbers_for(selected_default_algebra(), np.asarray(dense))
+            return dense if contains_tracer(dense) else np.asarray(dense)
         native = materialize_expr(
             self,
             backend,
