@@ -467,6 +467,28 @@ def test_covariance_check_is_structural():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("count", [1, 2, 3])
+def test_computational_states_look_up_each_clock_frequency_once(monkeypatch, count):
+    """The clock frequencies of the computational states call chip.freq once for each qubit and background label."""
+    from quchip.gateset.blocks import computational_states
+    from quchip.gateset.gateset import _static_problem
+    from quchip.results.propagator import solver_levels
+
+    devices = [DuffingTransmon(freq=5.0 + 0.1 * i, anharmonicity=-0.33, levels=2, label=f"q{i}")
+               for i in range(count + 1)]
+    chip = Chip(devices, couplings=[Capacitive(a, b, g=0.003, label=f"J{i}")
+                                    for i, (a, b) in enumerate(zip(devices, devices[1:]))])
+    problem = _static_problem(chip)
+    levels = solver_levels(problem.engine_result)
+    qubits = [f"q{i}" for i in range(count)]
+    calls = []
+    freq = Chip.freq
+    monkeypatch.setattr(Chip, "freq", lambda self, label, *args, **kwargs: calls.append(label) or freq(
+        self, label, *args, **kwargs))
+    computational_states(problem, qubits, levels, {f"q{count}": 1})
+    assert sorted(calls) == [*qubits, f"q{count}"]
+
+@pytest.mark.unit
 def test_rotary_seeds_turn_the_target_where_its_zz_with_a_spectator_averages_out():
     """Each rotary seed keeps ZX at π/4 per half and turns the target by N turns, with ∫cos(θ - θ_T/2) dt = 0."""
     from scipy.integrate import cumulative_trapezoid, trapezoid
