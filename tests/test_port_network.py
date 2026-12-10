@@ -12,6 +12,7 @@ import pytest
 
 from quchip import Chip, ExcitationCutoff, PortNetwork, QuantumSequence, Resonator
 from quchip.chip.couplings import Capacitive
+from quchip.engine.network import _component_matrix
 
 
 def _lowering(levels: int) -> np.ndarray:
@@ -565,7 +566,7 @@ def _open_system(network: PortNetwork, chip: Chip) -> tuple[Any, dict[str, str]]
     zero = next(iter(resolved_ports.values())).coupling.scaled(0.0)
     systems = []
     for component in network.components:
-        matrix = network._component_matrix(component)
+        matrix = _component_matrix(network, component)
         size = len(component.output_names)
         channels = []
         for index, name in enumerate(component.output_names):

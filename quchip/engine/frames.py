@@ -33,6 +33,7 @@ import numpy as np
 
 from quchip.approximations import require_approximation
 from quchip.engine.ir import ResolvedFrame, _is_scalar_like
+from quchip.engine.network import dynamical_supports, fed_ports
 from quchip.declarative.signals import decompose_carrier_bands, evaluate_signal_program
 from quchip.control.ops import CoherentOp
 from quchip.utils.constants import TWO_PI
@@ -481,7 +482,7 @@ def plan_frame(
     soft: list[_Row] = []
     after_pins: list[_Row] = []
     network = chip.port_network
-    for group in () if network is None else network.dynamical_supports(chip, _compiled=resolution.network):
+    for group in () if network is None else dynamical_supports(network, chip, _compiled=resolution.network):
         for first, second in zip(group, group[1:], strict=False):
             hard.append(_Row({first: Fraction(1), second: Fraction(-1)}, zero, None, "cascade", group, -1, False))
     for record in coupling_band_records(chip, resolution, chip.backend):
@@ -738,7 +739,7 @@ def _fed_port_records(chip: "Chip", exposure: str, resolution: Any) -> list[Any]
     network = chip.port_network
     fed = (
         [(chip.port(exposure), 1.0)] if network is None
-        else network.fed_ports(chip, exposure, _compiled=resolution.network)
+        else fed_ports(network, chip, exposure, _compiled=resolution.network)
     )
     records: list[Any] = []
     for port, coefficient in fed:
