@@ -749,13 +749,6 @@ def numbers_for(algebra: OperatorAlgebra | None, values: Any) -> Any:
     arrays. A solver backend on JAX receives its numbers as JAX arrays. Traced
     values pass unchanged, and so do all values for the kernel, for a backend
     on NumPy, and for None, which stands for the default backend.
-
-    Parameters
-    ----------
-    algebra : OperatorAlgebra or None
-        The algebra of the call, or None for the default backend.
-    values : array_like
-        Numbers or traced values from the kernel.
     """
     if not takes_jax_numbers(algebra):
         return values
