@@ -13,7 +13,18 @@ This file records notable user-visible changes to quchip.
 - `quchip.backend.Backend.eigenstates()` to `quchip.backend.Backend.eigensystem_data()`
 - `quchip.backend.Backend.ptrace_over_time()` to `quchip.backend.Backend.ptrace()` on each saved state
 - `quchip.backend.compute_two_body_permutation()` removed
+- `quchip.backend.containers.EigensystemData` to `quchip.algebra.EigensystemData`
+- `quchip.backend.default_solver_steps` to `quchip.algebra.dims.default_solver_steps`
+- `quchip.backend.EigensystemData` to `quchip.algebra.EigensystemData`
+- `quchip.backend.normalize_dims_from_list` to `quchip.algebra.normalize_dims_from_list`
+- `quchip.backend.Operator` to `quchip.algebra.Operator`
+- `quchip.backend.protocol.Operator` to `quchip.algebra.Operator`
+- `quchip.backend.protocol.State` to `quchip.algebra.State`
+- `quchip.backend.State` to `quchip.algebra.State`
+- `quchip.backend.validate_two_body_indices` to `quchip.algebra.validate_two_body_indices`
+- `quchip.engine.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.engine.dressing.assign_argmax()` removed
+- `quchip.engine.ir.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.interop.base.registered_mappings()` removed
 
 #### Changes and migration
@@ -27,8 +38,7 @@ This file records notable user-visible changes to quchip.
   `Backend` subclass works unchanged. The new package `quchip.algebra` also
   holds `ArrayAlgebra`, which implements these methods on NumPy, SciPy and
   JAX with no solver library, `CanonicalOperator` and `EigensystemData`.
-  The names that `quchip.backend` and `quchip.engine` export stay importable
-  from there. ([#258](https://github.com/quchip/quchip/pull/258))
+  ([#258](https://github.com/quchip/quchip/pull/258))
 - The dressed statics (`Chip.dress()`, `freq()`, `energy()`,
   `dispersive_shift()`, `kerr_matrix()` and the calculations built on them)
   need no solver library. `ArrayAlgebra` builds and diagonalizes the static
