@@ -396,3 +396,27 @@ class SolveBatch:
             Flat batch index.
         """
         return self.problems[index]
+
+
+def aggregate_batch_metadata(engine_results: list[EngineResult]) -> dict[str, Any]:
+    """Conservatively combine advisory solver hints across batch points.
+
+    Parameters
+    ----------
+    engine_results : list of EngineResult
+        Resolved models of the batch points, with at least one entry.
+    """
+    metadata = dict(engine_results[0].metadata)
+    for key in ("max_carrier_freq_ghz", "spectral_bound_ghz", "max_step_ns"):
+        metadata.pop(key, None)
+
+    for key in ("max_carrier_freq_ghz", "spectral_bound_ghz"):
+        values = [result.metadata[key] for result in engine_results if key in result.metadata]
+        if values:
+            metadata[key] = max(values)
+
+    step_values = [result.metadata.get("max_step_ns") for result in engine_results]
+    non_none = [value for value in step_values if value is not None]
+    if len(non_none) == len(step_values) and non_none:
+        metadata["max_step_ns"] = min(non_none)
+    return metadata
