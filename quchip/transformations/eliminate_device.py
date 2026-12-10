@@ -365,7 +365,7 @@ def _transport_note(chip: "Chip", mode_label: str) -> str:
     """Describe the widest operator support after a local step, and warn when its dense matrix is large.
 
     An operator on a device passes through every captured map that it meets
-    (PHYSICS.md §10.7), so this support sets the size of the drives,
+    (PHYSICS.md §10.6), so this support sets the size of the drives,
     observables and channels on that device.
     """
     dims = dict(zip((d.label for d in chip.devices), chip.authored_dims))
@@ -774,7 +774,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     validity: dict[str, Any] = LabelKeyedDict()
     # The route reads one static model; the remainder below is assembled at
     # the same approximation so the retained correction is exactly what the
-    # route resolved (PHYSICS.md §10.6).
+    # route resolved (PHYSICS.md §10.5).
     approximation = reduction.source_approximation(chip)
     dropped_items = ["ring-up transients"]
     if approximation.filters_terms and survivors:
@@ -795,7 +795,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
         isinstance(line, FluxDrive) for line, _ in retarget_plan
     )
     # The retained model reads `numeric`: the whole chip, or the patch whose
-    # generator equals the full-chip generator (PHYSICS.md §10.7).
+    # generator equals the full-chip generator (PHYSICS.md §10.6).
     numeric, chip_bases, lone = chip, None, False
     absorbed: tuple[EffectiveTerms, ...] = ()
     if local:

@@ -72,7 +72,6 @@ def try_build_weak_probe_problem(
     frequencies: Any,
     *,
     plane_labels: tuple[str, ...],
-    conserving: bool = True,
 ) -> tuple[LinearResponseProblem, str] | None:
     """Return a compact problem for an infinitesimal probe and its route, or ``None``.
 
@@ -80,17 +79,14 @@ def try_build_weak_probe_problem(
     An excitation-conserving chip with a stationary vacuum is projected onto its
     vacuum and one-excitation states (``"vacuum_response"``). Both are exact for
     an infinitesimal probe. Only the harmonic route stays exact for a finite
-    probe or noisy inputs. ``conserving=False`` omits the broadening of the
-    channels that conserve ``N``, such as dephasing, so the damping of the
-    drift is the energy loss alone. The harmonic route has no such channels.
+    probe or noisy inputs.
     """
     problem = try_build_linear_response_problem(chip, frequencies, plane_labels=plane_labels)
     if problem is not None:
         return problem, "linear_response"
     try:
         with algebra_context(chip.backend):
-            return _build_vacuum_response_problem(chip, frequencies, plane_labels=plane_labels,
-                                                  conserving=conserving), "vacuum_response"
+            return _build_vacuum_response_problem(chip, frequencies, plane_labels=plane_labels), "vacuum_response"
     except UnsupportedLinearModel:
         return None
 
@@ -100,7 +96,6 @@ def _build_vacuum_response_problem(
     frequencies: Any,
     *,
     plane_labels: tuple[str, ...],
-    conserving: bool = True,
 ) -> LinearResponseProblem:
     """Project an excitation-conserving chip onto its vacuum and one-excitation states.
 
@@ -110,8 +105,7 @@ def _build_vacuum_response_problem(
     stationary, and to first order in the probe the coherences ``|1_j><0|``
     evolve in the one-excitation block alone, whatever the anharmonicities,
     cross-Kerr terms or cutoffs. A conserving channel with ``L|0> = c|0>`` adds
-    ``c* L_1 - |c|²/2 - (L†L)_1 / 2`` to that block, unless ``conserving`` is
-    false. Every block comes from the terms' local operators, so the full
+    ``c* L_1 - |c|²/2 - (L†L)_1 / 2`` to that block. Every block comes from the terms' local operators, so the full
     product space is never formed.
     """
     model = sector_response_model(chip, plane_labels)
@@ -125,12 +119,11 @@ def _build_vacuum_response_problem(
     rows = []
     for index in range(len(model.channels)):
         # A lowering channel has zero diagonal blocks, so this adds only the conserving channels.
-        if conserving:
-            shift = model.channel_block(index, 0, 0)[0, 0]
-            kept = model.channel_block(index, 1, 1)
-            block = block + 1j * (
-                xp.conj(shift) * kept - 0.5 * squared_magnitude(shift) * identity - 0.5 * kept.conj().T @ kept
-            )
+        shift = model.channel_block(index, 0, 0)[0, 0]
+        kept = model.channel_block(index, 1, 1)
+        block = block + 1j * (
+            xp.conj(shift) * kept - 0.5 * squared_magnitude(shift) * identity - 0.5 * kept.conj().T @ kept
+        )
         rows.append(model.channel_block(index, 0, 1)[0])
     inbound, outbound = reference_transfers(model.references, frequencies)
     problem = LinearResponseProblem(

@@ -159,7 +159,7 @@ def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw
         the order of the steps sets its size. If every coupler of a ring
         goes first, a drive on one transmon spreads over all of them.
         :func:`~quchip.transformations.eliminate_spectators` chooses an
-        order (PHYSICS.md §10.8). Each local step reports its widest operator
+        order (PHYSICS.md §10.7). Each local step reports its widest operator
         support in ``notes`` and warns when one dense copy of that operator
         needs 256 MiB or more.
 

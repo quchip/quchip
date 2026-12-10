@@ -20,7 +20,6 @@ AccuracyWarning
 active_patch
 ActivePatchResult
 analyze_cr_susceptibility
-analyze_dispersive_readout
 Approximation
 as_operator_expr
 as_scalar_expr
@@ -54,7 +53,6 @@ CustomSpace
 Delay
 DeviceDrive
 DeviceModel
-DispersiveReadoutResult
 drag_sx  first-use  extra=dynamics
 DressedResult
 DuffingTransmon
@@ -194,9 +192,7 @@ validate_two_body_indices
 
 [quchip.analysis]
 analyze_cr_susceptibility
-analyze_dispersive_readout
 CRSusceptibilityResult
-DispersiveReadoutResult
 effective_hamiltonian
 effective_hamiltonian_between_states
 EffectiveHamiltonianResult
