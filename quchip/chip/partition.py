@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from quchip.control.signal import SignalTransform
 
 
-def _line_device_labels(chip: "Chip", line: Any) -> tuple[str, ...]:
+def line_device_labels(chip: "Chip", line: Any) -> tuple[str, ...]:
     """Device labels a control line acts on (edge lines resolve to both endpoints)."""
     from quchip.control.drive import CouplingDrive
 
@@ -68,7 +68,7 @@ def independence_edges(chip: "Chip", resolved: Any | None = None) -> list[tuple[
         edges.extend((support[0], other) for other in support[1:])
     equipment = chip.control_equipment
     if equipment is not None:
-        line_devices = {line.label: _line_device_labels(chip, line) for line in equipment.lines}
+        line_devices = {line.label: line_device_labels(chip, line) for line in equipment.lines}
         for xt in chip.crosstalks:
             for a in line_devices.get(xt.source, ()):
                 for b in line_devices.get(xt.victim, ()):
@@ -189,7 +189,7 @@ def _distribute_control_lines(
     if equipment is None:
         return lines_per, notes
     for line in equipment.lines:
-        target_labels = _line_device_labels(clone, line)
+        target_labels = line_device_labels(clone, line)
         if not target_labels:
             notes.append(f"control line '{line.label}' has no target; dropped from the partition")
             continue
@@ -237,7 +237,7 @@ def sub_chip(source: "Chip", devices: Sequence[Any], couplings: Iterable[Any], *
     return chip
 
 
-def _build_component_chip(
+def build_component_chip(
     chip: "Chip", clone: "Chip", index: int, group: list[str], lines: list[Any], network: Any
 ) -> "Chip":
     """Assemble one component's solve-ready sub-chip: its devices, internal couplings, frame, equipment."""
@@ -306,7 +306,7 @@ def partition_chip(
     lines_per, notes = _distribute_control_lines(clone, groups, owner)
     components = tuple(
         PartitionComponent(
-            labels=tuple(group), chip=_build_component_chip(chip, clone, i, group, lines_per[i], networks[i])
+            labels=tuple(group), chip=build_component_chip(chip, clone, i, group, lines_per[i], networks[i])
         )
         for i, group in enumerate(groups)
     )
