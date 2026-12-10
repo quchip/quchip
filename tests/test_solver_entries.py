@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import quchip.algebra.context as context_module
-import quchip.control.sequence as sequence_module
+import quchip.dynamics.sequence as sequence_module
 import quchip.dynamics.solve as engine_module
 import quchip.dynamics.problem as problem_module
 import quchip.engine.steady_state as steady_module
