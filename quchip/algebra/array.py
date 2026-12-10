@@ -134,8 +134,8 @@ class ArrayOperator:
       ``a * b`` with two operators raises: QuTiP reads it as the matrix
       product, and dynamiqs raises for it. Write ``a @ b``.
     * ``a @ b`` is the matrix product. A bra times a ket raises: QuTiP returns
-      a number and dynamiqs a 1 × 1 array. Call
-      :meth:`ArrayAlgebra.overlap`.
+      a number and dynamiqs a 1 × 1 array. Take ``numpy.vdot()`` of the
+      arrays of the two kets.
     * ``a.dag()`` is the Hermitian conjugate.
 
     ``numpy.asarray(a)`` returns the dense matrix of an operator with numbers,
@@ -342,7 +342,7 @@ def _matmul(left: ArrayOperator, right: ArrayOperator) -> ArrayOperator:
     if left.isbra and right.shape[1] == 1:
         raise TypeError(
             "The product of a bra and a ket is not defined for an ArrayOperator: QuTiP returns a number and "
-            "dynamiqs a 1 × 1 array. Call overlap(a, b) of the algebra."
+            "dynamiqs a 1 × 1 array. Take numpy.vdot() of the arrays of the two kets."
         )
     a, b = left.data, right.data
     if sparse.issparse(a) and contains_tracer(b):
