@@ -62,6 +62,17 @@ def _defect(propagator: Any) -> float:
     return 0.0 if defect is None else float(defect)
 
 
+def _cutoff_change(left: Sequence[Any], right: Sequence[Any], ideal: np.ndarray) -> float:
+    """Largest change of the entries, the leakage and the average gate fidelity between two lists of blocks."""
+    change = 0.0
+    for before, after in zip(left, right):
+        change = max(change, float(np.abs(np.asarray(before.matrix) - np.asarray(after.matrix)).max()),
+                     float(np.abs(np.asarray(before.leakage) - np.asarray(after.leakage)).max()),
+                     abs(float(average_fidelity(np.asarray(before.matrix), ideal))
+                         - float(average_fidelity(np.asarray(after.matrix), ideal))))
+    return change
+
+
 def _most_at_once(windows: Sequence[tuple[float, float]]) -> int:
     """Return the largest number of ``(start, stop)`` windows open at one time."""
     return max((sum(start <= time < stop - 1e-12 for start, stop in windows) for time, _ in windows), default=0)
@@ -1401,8 +1412,9 @@ class PulseGateSet:
         maximum = sum(int(d) - 1 for d in self.chip.dims)
         cutoff = self.cutoff
         difference = 0.0
+        # The blocks at the larger cutoff of one trial are the blocks at the smaller cutoff of the next.
+        carried: dict[tuple[str, tuple[str, ...]], list[Any]] = {}
         while cutoff < maximum:
-            current = self.chip.with_space(ExcitationCutoff(max_total=cutoff))
             larger = self.chip.with_space(ExcitationCutoff(max_total=cutoff + 1))
             difference = 0.0
             for key in keys:
@@ -1410,8 +1422,13 @@ class PulseGateSet:
                 assert native.sequence is not None
                 spectators = self.spectators_of(native)
                 ideal = np.kron(native.ideal_matrix(), np.eye(2 ** len(spectators)))
-                difference = max(difference, self._cutoff_change(native.sequence, (*native.qubits, *spectators),
-                                                                 native.duration, current, larger, ideal))
+                block_qubits = (*native.qubits, *spectators)
+                if key not in carried:
+                    current = self.chip.with_space(ExcitationCutoff(max_total=cutoff))
+                    carried[key] = self._cutoff_blocks(native.sequence, block_qubits, native.duration, current)
+                right = self._cutoff_blocks(native.sequence, block_qubits, native.duration, larger)
+                difference = max(difference, _cutoff_change(carried[key], right, ideal))
+                carried[key] = right
             if difference <= self.cutoff_tolerance:
                 break
             cutoff += 1
@@ -1443,8 +1460,10 @@ class PulseGateSet:
             native = self._natives[key]
             calibration = self._calibrations[key]
             block_qubits = calibration.block_qubits or native.qubits
-            difference = self._cutoff_change(calibration.sequence, block_qubits, native.duration, None, larger,
-                                             calibration.ideal)
+            sequence, duration = calibration.sequence, native.duration
+            difference = _cutoff_change(self._cutoff_blocks(sequence, block_qubits, duration, None),
+                                        self._cutoff_blocks(sequence, block_qubits, duration, larger),
+                                        calibration.ideal)
             calibration.cutoff_difference = difference
             if difference > self.cutoff_tolerance:
                 failing.append(key)
@@ -1462,24 +1481,16 @@ class PulseGateSet:
                           UserWarning, stacklevel=3)
         return failing
 
-    def _cutoff_change(self, sequence: "QuantumSequence", block_qubits: Sequence[str], duration: float,
-                       current: "Chip | None", larger: "Chip", ideal: np.ndarray) -> float:
-        """Largest change of a block's entries, leakage, and average gate fidelity from ``current`` to ``larger``.
+    def _cutoff_blocks(self, sequence: "QuantumSequence", block_qubits: Sequence[str], duration: float,
+                       chip: "Chip | None") -> list[Any]:
+        """Return the blocks of a sequence on ``chip``, with the other gate-set qubits in level 0 and then in level 1.
 
-        The other gate-set qubits are in level 0 and then all in level 1.
         The second context holds the most excitations of any register
         state, so it comes closest to the cutoff.
         """
         others = [q for q in self.qubits if q not in block_qubits]
-        change = 0.0
-        for background in ({}, dict.fromkeys(others, 1)) if others else ({},):
-            left, _ = self._block(sequence, block_qubits, duration, background=background, chip=current)
-            right, _ = self._block(sequence, block_qubits, duration, background=background, chip=larger)
-            change = max(change, float(np.abs(np.asarray(left.matrix) - np.asarray(right.matrix)).max()),
-                         float(np.abs(np.asarray(left.leakage) - np.asarray(right.leakage)).max()),
-                         abs(float(average_fidelity(np.asarray(left.matrix), ideal))
-                             - float(average_fidelity(np.asarray(right.matrix), ideal))))
-        return change
+        return [self._block(sequence, block_qubits, duration, background=background, chip=chip)[0]
+                for background in (({}, dict.fromkeys(others, 1)) if others else ({},))]
 
     # ------------------------------------------------------------------- cache
 

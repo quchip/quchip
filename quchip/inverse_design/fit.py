@@ -41,7 +41,6 @@ from typing import Any, Literal
 import jax
 import jax.numpy as jnp
 import numpy as np
-from scipy.optimize import brentq, least_squares
 
 from quchip.analysis.effective_hamiltonian import effective_hamiltonian_between_states
 from quchip.chip import Chip
@@ -135,6 +134,8 @@ def _estimate_bare_g(
                 f"or drop the target with constraints={{{coupling.label!r}: {{{spec.kind!r}: None}}}}."
             )
         raise ValueError(message)
+    from scipy.optimize import brentq
+
     return brentq(lambda strength: obs_at_strength(strength) - target_val, lo, hi)
 
 
@@ -738,6 +739,8 @@ def fit_a_dress(
             history_points.append(point.copy())
             history_values.append(np.array(values, dtype=float))
         return values
+
+    from scipy.optimize import least_squares
 
     result = least_squares(
         tracked_residuals,

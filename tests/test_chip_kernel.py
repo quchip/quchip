@@ -149,13 +149,15 @@ def test_own_calls_of_a_default_chip_load_no_solver_library() -> None:
 
 @pytest.mark.e2e
 def test_import_of_quchip_loads_no_extra() -> None:
-    """After import quchip in a new process, sys.modules holds no extras package and no solver or plot library."""
+    """After import quchip in a new process, sys.modules holds no extras package, no solver or plot library, and no
+    SciPy optimizer."""
     script = (
         "import sys, quchip\n"
         "extras = ('quchip.backend', 'quchip.results', 'quchip.dynamics', 'quchip.gateset', 'quchip.viz',"
         " 'quchip.interop.scqubits', 'quchip.interop.qutip_qip')\n"
         "libraries = ('qutip', 'matplotlib', 'dynamiqs', 'loky')\n"
-        "print(sorted(name for name in sys.modules if name.startswith(extras) or name.split('.')[0] in libraries))\n"
+        "print(sorted(name for name in sys.modules if name.startswith((*extras, 'scipy.optimize'))"
+        " or name.split('.')[0] in libraries))\n"
     )
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
     assert done.stdout.strip() == "[]"
