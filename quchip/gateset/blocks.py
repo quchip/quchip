@@ -65,19 +65,11 @@ def project_computational(
 ) -> ComputationalBlock:
     """Project lab-frame output states onto dressed computational states.
 
-    Parameters
-    ----------
-    image : array
-        ``(d, k)`` lab-frame states at ``t1`` in solver coordinates.
-    columns, energies : array
-        Computational kets and frame frequencies from :func:`computational_states`.
-    t0 : float or None
-        Start time whose input frame phase ``exp(-2πi e t0)`` multiplies each
-        output, or ``None`` when the inputs are not the computational states.
-    t1 : float
-        End time of the outputs.
-    qubits : sequence of str
-        Qubit labels in matrix order.
+    ``image`` holds ``(d, k)`` lab-frame states at ``t1`` in solver coordinates,
+    and ``columns`` and ``energies`` come from :func:`computational_states`.
+    ``t0`` is the start time whose input frame phase ``exp(-2πi e t0)`` multiplies
+    each output, or ``None`` when the inputs are not the computational states.
+    ``qubits`` are in matrix order.
     """
     xp = values_namespace(image)
     block = xp.conj(columns).T @ image
@@ -99,17 +91,9 @@ def computational_states(
     Each ket is ``chip.compact_state(label, dressed=True)`` scattered onto the
     solver coordinates, so the gauge matches ``chip.state()``. The frequency of
     a state is ``Σ_i f_i ñ_i`` with ``f_i = chip.freq(i)`` over its dressed label.
-
-    Parameters
-    ----------
-    problem : SolveProblem
-        Problem whose chip and coordinates define the states.
-    qubits : sequence of str
-        Computational qubit labels, first most significant.
-    levels : numpy.ndarray
-        ``(d, devices)`` level index of each solver coordinate.
-    background : mapping or None, default None
-        Dressed levels of other devices, which are otherwise in level 0.
+    ``qubits`` are ordered first most significant, ``levels`` is the
+    ``(d, devices)`` level index of each solver coordinate, and ``background``
+    gives the dressed levels of other devices, which are otherwise in level 0.
     """
     chip = problem.chip
     xp = problem.backend.array_module
