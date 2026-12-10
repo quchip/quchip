@@ -16,13 +16,7 @@ _label_counters: dict[str, int] = {}
 
 
 def auto_label(prefix: str) -> str:
-    r"""Return the next ``"{prefix}_{n}"`` label, where each prefix starts at zero.
-
-    Parameters
-    ----------
-    prefix : str
-        Prefix of the component type. Each prefix has its own process-wide counter.
-    """
+    r"""Return the next ``"{prefix}_{n}"`` label, where each prefix starts at zero."""
     idx = _label_counters.get(prefix, 0)
     _label_counters[prefix] = idx + 1
     return f"{prefix}_{idx}"
@@ -146,8 +140,7 @@ def top_components(
 ) -> dict[tuple[int, ...], float]:
     """Return the top ``n`` bare-basis probabilities of a dressed eigenvector.
 
-    It pairs the squared amplitudes from column ``dressed_idx`` with bare
-    labels in descending order. It requires a concrete eigenvector matrix.
+    It requires a concrete eigenvector matrix.
     """
     probs = np.asarray(np.abs(eigenvector_matrix[:, dressed_idx]) ** 2, dtype=float)
     order = np.argsort(probs)[::-1][:n]

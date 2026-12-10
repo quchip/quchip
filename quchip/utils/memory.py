@@ -38,54 +38,22 @@ _ENVELOPE_FILL_FRACTION = 0.25
 
 
 def dense_bytes(*shape: int, copies: int = 1, itemsize: int = COMPLEX_BYTES) -> int:
-    """Return the bytes of ``copies`` dense arrays of ``shape``.
-
-    Parameters
-    ----------
-    *shape : int
-        Shape of one array.
-    copies : int, default=1
-        Number of arrays that exist at the same time.
-    itemsize : int, default=16
-        Bytes of one entry. The default is a complex double.
-    """
+    """Return the bytes of ``copies`` dense arrays of ``shape``."""
     return int(copies * itemsize * prod(shape))
 
 
 def eigensystem_bytes(dimension: int) -> int:
-    """Return the peak bytes of the dense Hermitian eigensystem of a square matrix.
-
-    Parameters
-    ----------
-    dimension : int
-        Number of rows of the matrix.
-    """
+    """Return the peak bytes of the dense Hermitian eigensystem of a square matrix."""
     return dense_bytes(dimension, dimension, copies=_EIGENSYSTEM_COPIES)
 
 
 def level_table_bytes(states: int, devices: int) -> int:
-    """Return the bytes of a table that gives the level of each device in each product state.
-
-    Parameters
-    ----------
-    states : int
-        Number of product states.
-    devices : int
-        Number of devices.
-    """
+    """Return the bytes of a table that gives the level of each device in each product state."""
     return dense_bytes(states, devices, itemsize=INDEX_BYTES)
 
 
 def krylov_bytes(size: int, vectors: int) -> int:
-    """Return the bytes of a Krylov basis.
-
-    Parameters
-    ----------
-    size : int
-        Number of entries of one vector.
-    vectors : int
-        Number of vectors that the basis keeps.
-    """
+    """Return the bytes of a Krylov basis."""
     return dense_bytes(size, vectors)
 
 
@@ -97,11 +65,6 @@ def sparse_lu_bytes(matrix: Any) -> int:
     For a few modes with many levels the envelope grows faster than the fill,
     and the estimate can exceed the fill of a resonator with many hundreds of
     levels.
-
-    Parameters
-    ----------
-    matrix : scipy.sparse matrix or array
-        Square matrix.
     """
     size = matrix.shape[0]
     if size == 0:
@@ -145,10 +108,7 @@ def available_memory_bytes() -> int | None:
 def fits_memory(required: float) -> bool:
     """Return whether an estimated allocation fits, and ``True`` when memory is unknown.
 
-    Parameters
-    ----------
-    required : float
-        Estimated peak allocation in bytes.
+    ``required`` is the estimated peak allocation in bytes.
     """
     available = available_memory_bytes()
     return available is None or required <= available
@@ -157,14 +117,8 @@ def fits_memory(required: float) -> bool:
 def require_memory(required: float, *, task: str, remedy: str) -> None:
     """Raise :class:`MemoryError` before an allocation that cannot fit.
 
-    Parameters
-    ----------
-    required : float
-        Estimated peak allocation in bytes.
-    task : str
-        What would allocate it, for the error message.
-    remedy : str
-        How to avoid the allocation.
+    ``required`` is the estimated peak allocation in bytes. ``task`` and
+    ``remedy`` say in the message what would allocate it and how to avoid it.
     """
     available = available_memory_bytes()
     if available is not None and required > available:
