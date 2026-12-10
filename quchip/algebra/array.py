@@ -89,6 +89,15 @@ def _embedded_csr(data: Any, support: Sequence[int], dims: Sequence[int]) -> Any
                 np.tile(values, base.size), prod(dims), ordered=False)
 
 
+def _solver_array(value: Any) -> Any:
+    """Return the dense array of an operator of a solver library, and every other value unchanged."""
+    if hasattr(value, "to_jax"):
+        return value.to_jax()
+    if hasattr(value, "full"):
+        return value.full()
+    return value
+
+
 @lru_cache(maxsize=256)
 def _ladder(n: int, offset: int) -> np.ndarray:
     """Return a read-only single-mode matrix: lowering (1), raising (-1) or number (0).
@@ -378,11 +387,8 @@ class ArrayAlgebra(OperatorAlgebra):
         """
         if isinstance(op, ArrayOperator):
             return op.to_array()
-        if hasattr(op, "to_jax"):
-            op = op.to_jax()
-        elif hasattr(op, "full"):
-            op = op.full()
-        elif sparse.issparse(op):
+        op = _solver_array(op)
+        if sparse.issparse(op):
             op = op.toarray()
         return concrete_array_module(op).asarray(op)
 
@@ -499,10 +505,7 @@ class ArrayAlgebra(OperatorAlgebra):
             if rows is None:
                 return data
             return ArrayOperator(data.data, rows, columns)
-        if hasattr(data, "to_jax"):
-            data = data.to_jax()
-        elif hasattr(data, "full"):
-            data = data.full()
+        data = _solver_array(data)
         if sparse.issparse(data):
             matrix = sparse.csr_array(data, dtype=complex) if self.sparse else np.asarray(data.toarray(), dtype=complex)
         else:
@@ -678,14 +681,8 @@ class ArrayAlgebra(OperatorAlgebra):
             Ket or density matrix, not normalized by the method.
         """
         operator, native = self.coerce_operator(op), self.coerce_operator(state)
-        vector = native.to_array()
-        if native.shape[1] == 1:
-            applied = _matmul(operator, native).to_array()
-            value = (vector.conj().reshape(-1) * applied.reshape(-1)).sum()
-        else:
-            data = _matmul(operator, native).data
-            value = data.trace() if sparse.issparse(data) else concrete_array_module(data).trace(data)
-        return value if contains_tracer(value) else complex(value)
+        applied = _matmul(operator, native)
+        return self.overlap(native, applied) if native.shape[1] == 1 else self.trace(applied)
 
     def ptrace(self, state: State, keep: int | list[int], dims: list[int]) -> State:
         """Reduce a composite state onto subsystem(s) *keep* with a partial trace.
