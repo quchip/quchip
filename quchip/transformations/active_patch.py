@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from quchip.algebra.context import kernel_scope
-from quchip.chip.partition import line_device_labels
+from quchip.transformations.partition import line_device_labels
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.labeling import resolve_label
 from quchip.utils.stack import user_stacklevel

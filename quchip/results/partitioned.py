@@ -113,7 +113,7 @@ class PartitionedSimulationResult:
         entry = self._key_plan.get(self._normalize_key(key))
         if entry is None:
             raise KeyError(f"No observable {key!r} in this partitioned result. Known: {list(self._key_plan)}")
-        from quchip.chip.partition import CrossEop
+        from quchip.dynamics.partition_split import CrossEop
 
         if isinstance(entry, CrossEop):
             if index is not None:
