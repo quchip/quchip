@@ -127,7 +127,7 @@ PACKAGE_OF_MODULE = {
         "quchip.engine",
         "engine",
         "__init__ approximations assembly bands basis dressing excitation field_noise frames output_network"
-        " pulse_space reference sectors slh solver_hints ir linear_response port_response routes states observables"
+        " pulse_space reference sectors slh solver_hints ir linear_response routes states observables"
         " network local chip_observables bare_states",
     ),
     **_rows(
@@ -139,7 +139,7 @@ PACKAGE_OF_MODULE = {
     **_rows(
         "quchip.analysis",
         "analysis",
-        "__init__ cross_resonance dispersive_readout effective_hamiltonian chip_analysis sw",
+        "__init__ cross_resonance effective_hamiltonian chip_analysis sw",
     ),
     **_rows("quchip.analysis", "dynamics", "vna measurement"),
     **_rows("quchip.interop", "interop", "__init__ base eigenbasis"),

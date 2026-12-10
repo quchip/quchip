@@ -20,8 +20,6 @@ AccuracyWarning
 active_patch
 ActivePatchResult
 analyze_cr_susceptibility
-analyze_dispersive_readout
-analyze_static_zz
 Approximation
 as_operator_expr
 as_scalar_expr
@@ -36,7 +34,6 @@ ChargeDrive
 ChargeSpace
 check_truncation  first-use  extra=dynamics
 Chip
-ChipTransform
 ClickRecords  first-use  extra=dynamics
 CollapseChannel
 CompactState
@@ -56,7 +53,6 @@ CustomSpace
 Delay
 DeviceDrive
 DeviceModel
-DispersiveReadoutResult
 drag_sx  first-use  extra=dynamics
 DressedResult
 DuffingTransmon
@@ -118,15 +114,11 @@ PhaseDrive
 PhaseGridSpace
 Phi_0
 PhysicsExpr
-plot_energy_levels  first-use  extra=viz
 plot_expectation  first-use  extra=viz
 plot_graph  first-use  extra=viz
 plot_populations  first-use  extra=viz
 plot_port_network  first-use  extra=viz
 plot_sequence  first-use  extra=viz
-plot_state  first-use  extra=viz
-plot_wavefunction  first-use  extra=viz
-plot_wigner  first-use  extra=viz
 Port
 PortNetwork
 PortTone  first-use  extra=dynamics
@@ -157,7 +149,6 @@ Square
 SquareWithGaussianEdges
 StateMeasurement  first-use  extra=dynamics
 StateSamples  first-use  extra=dynamics
-StaticZZResult
 steadystate  first-use  extra=dynamics
 steadystate_batch  first-use  extra=dynamics
 SteadyStateBatchResult  first-use  extra=dynamics
@@ -197,14 +188,10 @@ validate_two_body_indices
 
 [quchip.analysis]
 analyze_cr_susceptibility
-analyze_dispersive_readout
-analyze_static_zz
 CRSusceptibilityResult
-DispersiveReadoutResult
 effective_hamiltonian
 effective_hamiltonian_between_states
 EffectiveHamiltonianResult
-StaticZZResult
 
 [quchip.approximations]
 Approximation
@@ -379,7 +366,6 @@ wrap_solver_result
 [quchip.transformations]
 active_patch
 ActivePatchResult
-ChipTransform
 eliminate
 eliminate_spectators
 EliminationError
@@ -397,16 +383,11 @@ reset_label_counters
 resolve_label
 
 [quchip.viz]
-plot_energy_levels  first-use  extra=viz
 plot_expectation  first-use  extra=viz
 plot_graph  first-use  extra=viz
 plot_populations  first-use  extra=viz
 plot_port_network  first-use  extra=viz
 plot_sequence  first-use  extra=viz
-plot_sparameters  first-use  extra=viz
-plot_state  first-use  extra=viz
-plot_wavefunction  first-use  extra=viz
-plot_wigner  first-use  extra=viz
 
 [deep paths]
 quchip.control.envelopes.Envelope  # tests/test_extension_references.py

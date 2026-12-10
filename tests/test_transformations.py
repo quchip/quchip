@@ -1,9 +1,21 @@
-"""Tests for the model-reduction transform ``eliminate()`` and the ``ChipTransform`` protocol."""
+"""Tests for the model-reduction transform ``eliminate()``."""
 
 import numpy as np
 import pytest
 
 from quchip import Capacitive, Chip, DuffingTransmon, Resonator
+
+
+@pytest.mark.validation
+def test_eliminate_reports_kappa_matching_purcell_kappa():
+    """eliminate() reports kappa = 2*pi*f_r/Q (1/ns), the same rate the Purcell fold uses."""
+    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=4, label="q")
+    r = Resonator(freq=6.5, internal_quality_factor=5000.0, levels=6, label="r")
+    chip = Chip([q, r], couplings=[Capacitive(q, r, g=0.05)])
+    from quchip.transformations import eliminate
+
+    res = eliminate(chip, r)
+    assert float(res.effective_params["q"]["kappa"]) == pytest.approx(2 * np.pi * 6.5 / 5000.0, rel=1e-9)
 
 
 def test_eliminate_resonator_retains_lamb_shift_and_purcell():

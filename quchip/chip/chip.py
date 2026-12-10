@@ -1250,25 +1250,6 @@ class Chip:
             **kwargs,
         )
 
-    def plot_energy_levels(self, *, ax: Any = None, **kwargs: Any) -> Any:
-        """Render the dressed spectrum through :mod:`quchip.viz.chip`.
-        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
-
-        Parameters
-        ----------
-        ax : object or None, default=None
-            Matplotlib axes. ``None`` creates axes.
-        **kwargs : Any
-            Additional renderer options.
-        """
-        from quchip.viz.chip import plot_energy_levels
-
-        return plot_energy_levels(self, ax=ax, **kwargs)
-
-    # ------------------------------------------------------------------
-    # Frame management
-    # ------------------------------------------------------------------
-
     def set_frame(self, frame: FrameSpec | None) -> None:
         """Set the frame that the simulation inputs use.
 

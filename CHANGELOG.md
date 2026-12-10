@@ -11,10 +11,13 @@ This file records notable user-visible changes to quchip.
 #### Breaking changes
 
 - `pip install quchip` installs the core without QuTiP, loky and Matplotlib. A solve needs `pip install "quchip[dynamics]"`, and a plot needs `pip install "quchip[viz]"`
+- `quchip.analysis.dispersive_readout` removed
 - `quchip.analysis.PortTone` to `quchip.dynamics.vna.PortTone`
 - `quchip.analysis.VNA` to `quchip.dynamics.vna.VNA`
 - `quchip.analysis.vna` to `quchip.dynamics.vna`
-- `quchip.analysis.vna._PortTransfers` to `quchip.engine.port_response.PortTransfers`, so a resonance result that quchip 0.5 pickled does not load
+- `quchip.analysis.vna._PortTransfers` to `quchip.dynamics.vna.PortTransfers`, so a resonance result that quchip 0.5 pickled does not load
+- `quchip.analyze_dispersive_readout()` and `quchip.analysis.analyze_dispersive_readout()` removed: `chip.dispersive_shift()` gives the pulls, and the VNA gives the linewidths and the conditional response
+- `quchip.analyze_static_zz()` and `quchip.analysis.analyze_static_zz()` removed: `chip.static_zz()` gives the static ZZ, and `pathways()` of an elimination result gives its virtual pathways
 - `quchip.backend.Backend.eigenstates()` to `quchip.backend.Backend.eigensystem_data()`
 - `quchip.backend.Backend.ptrace_over_time()` to `quchip.backend.Backend.ptrace()` on each saved state
 - `quchip.backend.compute_two_body_permutation()` removed
@@ -31,7 +34,6 @@ This file records notable user-visible changes to quchip.
 - `quchip.chip.ActivePatchResult` to `quchip.transformations.ActivePatchResult`
 - `quchip.chip.analysis` to `quchip.analysis.chip_analysis`
 - `quchip.chip.analysis.ChipAnalysis` to `quchip.analysis.chip_analysis.ChipAnalysis`
-- `quchip.chip.ChipTransform` to `quchip.transformations.ChipTransform`
 - `quchip.chip.DressedResult` to `quchip.engine.dressing.DressedResult`
 - `quchip.chip.eliminate()` to `quchip.transformations.eliminate()`
 - `quchip.chip.eliminate_spectators()` to `quchip.transformations.eliminate_spectators()`
@@ -58,14 +60,22 @@ This file records notable user-visible changes to quchip.
 - `quchip.chip.states.bare_state()` to `quchip.engine.bare_states.bare_state()`
 - `quchip.chip.sw` to `quchip.analysis.sw`
 - `quchip.chip.transformations` to `quchip.transformations`
+- `quchip.ChipTransform` and `quchip.chip.ChipTransform` removed: it was a protocol that no call checked
 - `quchip.control.sequence._FrameShiftEntry` to `quchip.control.sequence.FrameShiftEntry`, so a sequence that quchip 0.5 pickled does not load
 - `quchip.control.sequence._PulseEntry` to `quchip.control.sequence.PulseEntry`, so a sequence that quchip 0.5 pickled does not load
+- `quchip.control.sequence.QuantumSequence.flux_to()` removed: schedule the flux pulse with `schedule()` and the amplitude `target_freq - chip.freq(device)`
+- `quchip.DispersiveReadoutResult` and `quchip.analysis.DispersiveReadoutResult` removed, with `analyze_dispersive_readout()`
 - `quchip.engine.build_engine_result()` to `quchip.engine.assembly.build_engine_result()`
 - `quchip.engine.build_problem()` to `quchip.dynamics.solve.build_problem()`
 - `quchip.engine.build_steadystate_problem()` to `quchip.dynamics.solve.build_steadystate_problem()`
 - `quchip.engine.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.engine.Carrier` to `quchip.declarative.signals.Carrier`
 - `quchip.engine.dressing.assign_argmax()` removed
+- `quchip.engine.dressing.assign_global_greedy()` removed: the labels of every calculation come from `assign_rowwise_greedy()`
+- `quchip.engine.dressing.EigenstateReference` removed: every labeling reads a `BareProductReference`
+- `quchip.engine.dressing.label_eigensystem(policy=...)` removed: the assignment is always `assign_rowwise_greedy()`
+- `quchip.engine.dressing.LabelingPath` removed, with `track_path()`
+- `quchip.engine.dressing.track_path()` removed: `SpectrumSweep` labels each point by its overlap with the bare states
 - `quchip.engine.excitation.authored_excitation_changes()` to `quchip.declarative.excitation.authored_excitation_changes()`
 - `quchip.engine.excitation.concrete_excitation_changes()` to `quchip.declarative.excitation.concrete_excitation_changes()`
 - `quchip.engine.excitation.excitation_sectors()` to `quchip.declarative.excitation.excitation_sectors()`
@@ -108,6 +118,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.ir.StateStorage` to `quchip.dynamics.problems.StateStorage`
 - `quchip.engine.ir.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
 - `quchip.engine.ir.Window` to `quchip.declarative.signals.Window`
+- `quchip.engine.linear_response.try_build_weak_probe_problem(conserving=...)` removed: the vacuum route always keeps the broadening of the channels that conserve the excitation number
 - `quchip.engine.observables.BandMeta` to `quchip.dynamics.observables.BandMeta`
 - `quchip.engine.observables.BandWeight` to `quchip.dynamics.observables.BandWeight`
 - `quchip.engine.observables.collapse_number_operator()` to `quchip.dynamics.observables.collapse_number_operator()`
@@ -137,7 +148,14 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
 - `quchip.engine.truncation` to `quchip.dynamics.truncation`
 - `quchip.interop.base.registered_mappings()` removed
+- `quchip.plot_energy_levels()`, `quchip.viz.plot_energy_levels()`, `Chip.plot_energy_levels()` and `BaseDevice.plot_energy_levels()` removed: plot the energies of `chip.dress()` or of the device with Matplotlib
+- `quchip.plot_state()`, `quchip.viz.plot_state()` and `SimulationResult.plot_state()` removed: plot `result.states` with Matplotlib or with the plots of the solver, such as `qutip.plot_fock_distribution()`
+- `quchip.plot_wavefunction()`, `quchip.viz.plot_wavefunction()` and `BaseDevice.plot_wavefunction()` removed: plot the eigenvectors of the device with Matplotlib
+- `quchip.plot_wigner()`, `quchip.viz.plot_wigner()` and `SimulationResult.plot_wigner()` removed: `qutip.plot_wigner()` plots a state of a result
 - `quchip.results.input_output._LazyDiagnostics` to `quchip.results.input_output.LazyDiagnostics`, so a result that quchip 0.5 pickled does not load
+- `quchip.StaticZZResult` and `quchip.analysis.StaticZZResult` removed, with `analyze_static_zz()`
+- `quchip.viz.device` removed
+- `quchip.viz.plot_sparameters()` removed: plot `result.s(output, input)` with Matplotlib
 
 #### Changes and migration
 

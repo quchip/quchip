@@ -18,7 +18,6 @@ from quchip import (
     QuantumSequence,
     Resonator,
     Square,
-    analyze_static_zz,
 )
 from quchip.results.propagator import SubspacePropagator
 
@@ -90,7 +89,7 @@ def test_invalid_selections_raise_before_solving():
 def test_idle_pair_gives_the_conditional_phase_in_the_dressed_frame(frame):
     """#193: 100 ns of idle time gives diag(1, 1, 1, exp(−2πiζT)) at any start time, in either solve frame."""
     chip = idle_pair(frame)
-    zeta = float(analyze_static_zz(chip, "q0", "q1").zz)
+    zeta = float(chip.static_zz("q0", "q1"))
     expected = np.diag([1, 1, 1, np.exp(-2j * np.pi * zeta * 100.0)])
     for start in (0.0, 3.7):
         record = QuantumSequence(chip).subspace_propagator(

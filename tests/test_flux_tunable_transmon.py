@@ -1,8 +1,4 @@
-"""Tests for FluxTunableTransmon, GaussianEdge, and QuantumSequence.flux_to.
-
-Core tests — no backend simulation required for most; the flux_to test uses
-the QuTiP backend for a minimal end-to-end check.
-"""
+"""Tests for FluxTunableTransmon and GaussianEdge."""
 
 from __future__ import annotations
 
@@ -301,30 +297,3 @@ class TestGaussianEdge:
         t = jnp.linspace(0.0, 80.0, 100)
         w = env.value(t)
         assert w.shape == (100,)
-
-
-# ===========================================================================
-# QuantumSequence.flux_to
-# ===========================================================================
-
-
-class TestFluxTo:
-    def _make_chip(self):
-        from quchip import Chip, FluxDrive, FluxTunableTransmon
-
-        q = FluxTunableTransmon(freq=4.47, anharmonicity=-0.2006, label="QB")
-        fdrv = FluxDrive(target=q, label="QB_z")
-        chip = Chip([q], frame="rotating", backend="qutip")
-        chip.wire(fdrv)
-        return chip, q, fdrv
-
-
-    def test_flux_to_does_not_mutate_envelope_template(self):
-        """The original envelope object passed as envelope is not mutated."""
-        from quchip import GaussianEdge, QuantumSequence
-
-        chip, q, _ = self._make_chip()
-        seq = QuantumSequence(chip)
-        template = GaussianEdge(duration=80.0, edge_duration=20.0, sigmas=3, amplitude=None)
-        seq.flux_to(q, target_freq=4.0, envelope=template)
-        assert template.amplitude is None

@@ -13,7 +13,7 @@ from quchip.transformations.active_patch import (
 )
 from quchip.transformations.dispatch import EliminationTarget, eliminate
 from quchip.analysis.sw import EliminationError
-from quchip.transformations.result import ChipTransform, EliminationResult, ReductionMap
+from quchip.transformations.result import EliminationResult, ReductionMap
 
 # Import handler modules for their registration side effects. Chip keeps device,
 # coupling and effective-term labels disjoint, so registration order is a
@@ -25,7 +25,6 @@ from quchip.transformations import eliminate_effective as _eliminate_effective  
 __all__ = [
     "ActivePatchResult",
     "active_patch",
-    "ChipTransform",
     "EliminationError",
     "EliminationResult",
     "ReductionMap",

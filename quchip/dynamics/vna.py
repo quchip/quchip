@@ -24,7 +24,6 @@ from quchip.engine.linear_response import response_poles, try_build_weak_probe_p
 from quchip.dynamics.conditional_response import build_conditional_response
 from quchip.results.measurement import VNAMeasurement
 from quchip.engine.output_network import output_mixing
-from quchip.engine.port_response import PortTransfers, resolve_exposure
 from quchip.chip.port_network import ReferenceFilter, ReferenceLoss
 from quchip.engine.reference import cw_transfer, has_amplifier
 from quchip.engine.ir import EngineResult, LinearResponseProblem
@@ -46,7 +45,7 @@ from quchip.results.input_output import (
 from quchip.results.steady_state import SteadyStateResult
 from quchip.sweep import Sweep, ZippedSweep, axis_metadata, iter_axis_points
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar, squared_magnitude
-from quchip.utils.labeling import bare_label_from_mapping
+from quchip.utils.labeling import bare_label_from_mapping, resolve_label
 from quchip.utils.memory import fits_memory
 from quchip.dynamics.field_statistics import canonical as _canonical_matrix, normal_spectrum, propagate_noise
 
@@ -139,6 +138,22 @@ class _ToneAxis(Sweep):
         super().__init__(values, name=name)
         self.owner = owner
         self.public_name = public_name
+
+
+@dataclass(frozen=True)
+class PortTransfers:
+    """Reference-plane transfers of the selected ports at given probe frequencies."""
+
+    chip: Any
+    labels: tuple[str, ...]
+
+    def __call__(self, frequencies: Any) -> tuple[Any, Any]:
+        # The route does not depend on the probe frequencies, so the rebuilt problem exists.
+        rebuilt_problem = try_build_weak_probe_problem(self.chip, frequencies, plane_labels=self.labels)
+        assert rebuilt_problem is not None
+        rebuilt = rebuilt_problem[0]
+        indices = list(rebuilt.plane_indices)
+        return rebuilt.outbound_transfer[:, indices], rebuilt.inbound_transfer[:, indices]
 
 
 class VNA:
@@ -911,6 +926,18 @@ def _axis_values(values: Any) -> tuple[Any, bool]:
     if len(array) == 0:
         raise ValueError("VNA frequency sweep cannot be empty.")
     return array, True
+
+
+def resolve_exposure(chip: Any, value: Any) -> str:
+    """Find an external network port by object or label."""
+    label = resolve_label(value)
+    network = chip.port_network
+    if network is None:
+        raise ValueError("VNA requires a chip with a PortNetwork.")
+    available = [exposure.label for exposure in network.external_ports]
+    if label not in available:
+        raise ValueError(f"Unknown VNA port {label!r}. Available network ports: {available}.")
+    return label
 
 
 def _exposure_reference_frequency(chip: Any, label: str) -> Any:
