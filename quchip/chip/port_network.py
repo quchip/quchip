@@ -13,7 +13,7 @@ import numpy as np
 from quchip.chip.ports import Port
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar, select_array_module
 from quchip.utils.labeling import auto_label, resolve_label
-from quchip.utils.values import copy_value
+from quchip.utils.values import complex_from_dict, complex_to_dict, copy_value
 
 if TYPE_CHECKING:
     from quchip.control.field import CoherentInput
@@ -1472,7 +1472,7 @@ class PortNetwork:
             if kind == "scattering":
                 network.component(
                     payload["label"],
-                    scattering=cls._deserialize_matrix(payload["scattering"]),
+                    scattering=complex_from_dict(payload["scattering"]),
                     terminals=tuple(payload["terminals"]),
                 )
                 continue
@@ -1767,19 +1767,10 @@ class PortNetwork:
         return notes
 
     @staticmethod
-    def _serialize_matrix(value: Any) -> dict[str, Any] | None:
-        if value is None:
-            return None
+    def _serialize_matrix(value: Any) -> dict[str, Any]:
         if contains_tracer(value):
             raise TypeError("Traced PortNetwork scattering cannot be serialized.")
-        matrix = np.asarray(value, dtype=complex)
-        return {"real": matrix.real.tolist(), "imag": matrix.imag.tolist()}
-
-    @staticmethod
-    def _deserialize_matrix(value: Mapping[str, Any] | None) -> np.ndarray | None:
-        if value is None:
-            return None
-        return np.asarray(value["real"]) + 1j * np.asarray(value["imag"])
+        return complex_to_dict(value)
 
     @classmethod
     def _serialize_boundary(cls, value: Any) -> Any:
@@ -1806,7 +1797,7 @@ class PortNetwork:
         if value is None:
             return None
         if value["kind"] == "matrix":
-            return cls._deserialize_matrix(value["value"])
+            return complex_from_dict(value["value"])
         if value["kind"] == "mapping":
             return {
                 (entry["output"], entry["input"]): cls._deserialize_scalar(entry["value"])
@@ -1818,8 +1809,7 @@ class PortNetwork:
     def _serialize_scalar(value: Any) -> dict[str, float]:
         if contains_tracer(value):
             raise TypeError("Traced PortNetwork values cannot be serialized.")
-        scalar = complex(np.asarray(value).item())
-        return {"real": scalar.real, "imag": scalar.imag}
+        return complex_to_dict(np.asarray(value).item())
 
     @staticmethod
     def _deserialize_scalar(value: Any) -> Any:
@@ -1827,7 +1817,7 @@ class PortNetwork:
         # plain JSON values and pass through untouched.
         if not isinstance(value, Mapping):
             return value
-        scalar = complex(value["real"], value["imag"])
+        scalar = complex(complex_from_dict(value))
         return scalar.real if scalar.imag == 0.0 else scalar
 
     def _add_port(self, port: Port) -> None:
