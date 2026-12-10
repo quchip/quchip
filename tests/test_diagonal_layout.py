@@ -147,6 +147,81 @@ def test_structure_is_concrete_and_a_zero_value_keeps_its_diagonal() -> None:
     assert canonical.layout == "dia" and canonical.support is seen[0].support
 
 
+def _sparse_layout(size: int, seed: int, *, full: bool = False) -> tuple[tuple[int, ...], np.ndarray]:
+    """Three offsets and a support with holes that keeps both ends of each diagonal, or every position for full."""
+    rng = np.random.default_rng(seed)
+    offsets = tuple(sorted(rng.choice(np.arange(1 - size, size), size=min(3, 2 * size - 1), replace=False).tolist()))
+    valid = diagonals.inside(offsets, size)
+    support = valid & (rng.random(valid.shape) < 0.6)
+    for row, offset in enumerate(offsets):
+        support[row, [max(offset, 0), size - 1 + min(offset, 0)]] = True
+    return offsets, valid if full else support
+
+
+def _entries_of(offsets: tuple[int, ...], support: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The diagonal, the row and the column of each entry of a support."""
+    diagonal, columns = np.nonzero(support)
+    return diagonal, columns - np.asarray(offsets)[diagonal], columns
+
+
+RULES = {
+    "kron": ((3, 2), lambda a, b: diagonals.kron(a, b), lambda a, b: jnp.kron(a, b)),
+    "matmul": ((6, 6), diagonals.matmul, lambda a, b: a @ b),
+    "combination": ((6, 6), lambda a, b: diagonals.combination([(0.5 - 2.0j, a), (1, b)]),
+                    lambda a, b: (0.5 - 2.0j) * a + b),
+    "dagger": ((6, 6), lambda a, b: diagonals.matmul(diagonals.dagger(a), b), lambda a, b: a.conj().T @ b),
+    "scaled": ((6, 6), lambda a, b: diagonals.combination([(1, diagonals.scaled(a, 3.0j)),
+                                                           (1, diagonals.scaled(b, 2.0, divide=True))]),
+               lambda a, b: 3.0j * a + b / 2.0),
+    "embedded": ((4, 3), lambda a, b: diagonals.matmul(diagonals.embedded(a, (2, 0), (2, 3, 2)),
+                                                       diagonals.embedded(b, (1,), (2, 3, 2))),
+                 lambda a, b: embed_array(a, (2, 0), (2, 3, 2), jnp) @ embed_array(b, (1,), (2, 3, 2), jnp)),
+}
+
+
+@pytest.mark.unit
+def test_support_of_a_product_is_computed_when_both_operands_hold_every_position() -> None:
+    """kron(1, a) has no entry at |01><10| and a a† none at |1><1|, so a traced 1 (x) a gives the one band (0, 1)."""
+    lowering = Diagonals((1,), jnp.asarray([[0.0, 1.0]], dtype=complex))
+    identity = Diagonals((0,), jnp.ones((1, 2), dtype=complex))
+    assert lowering.support is None and identity.support is None
+    product = diagonals.kron(identity, lowering)
+    np.testing.assert_array_equal(product.support, [[False, True, False, True]])
+    np.testing.assert_array_equal(diagonals.matmul(lowering, diagonals.dagger(lowering)).support, [[True, False]])
+    seen: list[dict] = []
+
+    def bands(z: Any) -> Any:
+        operator = ArrayOperator(diagonals.kron(identity, diagonals.scaled(lowering, z)), (2, 2))
+        seen.append(_decompose_product_canonical_bands(KERNEL.to_canonical_operator(operator), (2, 2)))
+        return jnp.real(jnp.sum(operator.to_array()))
+
+    jax.make_jaxpr(bands)(2.0)
+    assert [set(found) for found in seen] == [{(0, 1)}]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", list(RULES))
+def test_support_of_each_rule_is_the_entries_of_the_dense_rule(name: str) -> None:
+    """With positive values, the support of each rule marks the nonzero entries of the dense rule, and no other."""
+    sizes, rule, dense_rule = RULES[name]
+    if name in ("combination", "scaled"):
+        rule, dense_rule = (lambda a, b: diagonals.combination([(2.0, a), (1, b)])), (lambda a, b: 2.0 * a + b)
+    for full in (False, True):
+        layouts = [_sparse_layout(size, 20 + index, full=full) for index, size in enumerate(sizes)]
+        operands = [Diagonals(offsets, np.where(support, 1.0 + 0j, 0.0), None if full else support)
+                    for offsets, support in layouts]
+        result = rule(*operands)
+        wanted = np.asarray(dense_rule(*(np.asarray(diagonals.to_dense(operand)) for operand in operands))) != 0
+        # None stands for every position inside the matrix, which a sum of such operands keeps.
+        support = diagonals.inside(result.offsets, wanted.shape[0]) if result.support is None else result.support
+        assert not support.flags.writeable or result.support is None
+        _, rows, columns = _entries_of(result.offsets, support)
+        found = np.zeros(wanted.shape, dtype=bool)
+        found[rows, columns] = True
+        np.testing.assert_array_equal(found, wanted)
+        assert found.sum() == support.sum()
+
+
 @pytest.mark.unit
 def test_operator_of_numbers_in_a_sparse_layout_acts_on_a_traced_ket_and_bra() -> None:
     """A CSR lowering operator maps the traced ket (0, z) to (z, 0), and the traced bra (z, 0) to (0, z)."""
@@ -351,7 +426,9 @@ def test_layout_passes_through_jit_grad_and_vmap_with_its_structure_as_numbers()
     slope = jax.grad(lambda matrix: jnp.real(diagonals.trace(doubled(matrix))))(layout)
     assert slope.offsets == (0, 1) and np.array_equal(slope.support, support)
     # An equal support reuses the compiled function, and another structure compiles again.
-    assert compiled(Diagonals((0, 1), layout.values, None)).support is None and seen == [True] * 4
+    every = compiled(Diagonals((0, 1), layout.values, None))
+    np.testing.assert_array_equal(every.support, diagonals.inside((0, 1, 2), 3))
+    assert seen == [True] * 4
 
 
 @pytest.mark.e2e
