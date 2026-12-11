@@ -463,6 +463,15 @@ This file records notable user-visible changes to quchip.
   40 ns square tones in order, at 5.2 and 5.0 GHz with amplitudes 0.01 and
   0.05, has the frame 5.0 GHz with numbers and 5.2 GHz when both amplitudes
   are traced.
+- `chip.energy()`, `chip.freq()`, `chip.transition_frequency()`,
+  `chip.static_zz()`, `chip.dispersive_shift()`, `chip.dressed_anharmonicity()`
+  and `chip.kerr_matrix()` warn with an `AccuracyWarning` when their value can
+  depend on which dressed state carries a label: a label that they read keeps
+  more than 0.1 of its bare weight in dressed states whose labels enter with
+  another coefficient. The numbers do not change. Near a `|11>`-`|20>`
+  resonance, `chip.freq(a, when={b: 1})` and `chip.static_zz(a, b)` returned
+  label-dependent values without a warning. The hybridized-label warning of
+  `chip.dress()` now points at the caller's line.
 
 #### Performance
 

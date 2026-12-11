@@ -2222,7 +2222,9 @@ gaps are resolved and the assignment has no tie. At a tie the two routes can
 give one label to different eigenstates: for the identical transmons above
 under `RWA()`, in the run that this section quotes,
 `Chip.energy({a: 0, b: 2})` is 9.748410111 GHz, and `Chip.dress()` assigns
-that label to the level at 9.750000000 GHz. At an
+that label to the level at 9.750000000 GHz. Both energy calls of the tied
+labels give the warning below, and the warning does not make the routes
+agree. At an
 exact degeneracy between sectors, the sector state is an eigenstate of both
 `H` and `N`. Memory checks precede local
 projection, sector enumeration and the full-space fallback. Traced blocks use
@@ -2233,6 +2235,44 @@ operators still diagonalize the complete chip, and other chips keep that route
 for every calculation. Under an active `ExcitationCutoff` (§6.4), the same labeled
 calculations and `Chip.state()` diagonalize the cutoff classes of their labels
 instead, with the same assignment and phase rules.
+
+A labeled value adds dressed energies with coefficients,
+`Q = Σ_L c_L E_s(L)`, where `s(L)` is the eigenstate assigned to the bare
+label `L` and a label that `Q` does not read has `c_L = 0`.
+`Chip.static_zz()` reads `+1, -1, -1, +1` on `(1, 1)`, `(1, 0)`, `(0, 1)`
+and `(0, 0)`, and `Chip.freq(a, when={b: 1})` reads `+1, -1` on `(1, 1)` and
+`(0, 1)`. When two labels `L` and `M` exchange their eigenstates, `Q` changes
+by `(c_L - c_M)(E_s(M) - E_s(L))`, so labels with equal coefficients can
+exchange them without a change of `Q`. The outside weight of a read label is
+`w_out(L) = 1 - Σ_k |<L|k>|²`, summed over the eigenstates `k` assigned to
+the labels with the coefficient `c_L`: the bare weight of `|L>` in the
+eigenstates that `Q` weights differently. `Chip.energy()`, `Chip.freq()`,
+`Chip.transition_frequency()`, `Chip.dispersive_shift()` (and
+`Chip.static_zz()`), `Chip.dressed_anharmonicity()` and `Chip.kerr_matrix()`
+give an `AccuracyWarning` when a label that they read has `w_out > 0.1`. The
+limit 0.1 is a convention. A label that mixes only with labels that `Q` does
+not read has `w_out = 1 - overlap`, so the warning starts where the state
+queries warn, at an overlap below 0.9. The warning names the label, its
+outside weight and the label of the eigenstate that holds most of that
+weight, from the overlaps and the assignment of the calculation, full space or
+sector, that gave the energy. `Chip.freq()` and `Chip.kerr_matrix()` give one
+warning per call that names each entry with its own coefficients. The call
+returns its value unchanged. A transition whose assignment is ambiguous
+still raises first, and a traced overlap is not checked. For two three-level
+transmons (anharmonicity -0.3 GHz, `g = 0.01` GHz, `RWA()`) at 5.0 and 4.70
+GHz, `|11>` and `|20>` mix: `freq(a, when={b: 1})` returns 5.01463882 GHz
+and names `(1, 1)` with `w_out = 0.494381` and the competing `(2, 0)`. At 5.0
+and 5.0 GHz, `static_zz()` reads `(1, 0)` and `(0, 1)` with one coefficient,
+so their equal mixture gives `w_out = 0`, and `(1, 1)` has 0.004386. It returns
+`(sqrt(α² + 16 g²) - |α|)/2 = 1.3274595` MHz with no warning, `freq(a)`
+raises, and `kerr_matrix()` names the self-Kerr entries and not the cross-Kerr
+entry. The rule says when a value can depend on the labeling, and it can warn
+where the value does not. At `g = 0` with the transmons at 5.0 and 4.70 GHz,
+`|11>` and `|20>` are degenerate, and a basis rotated by 45 degrees inside
+that pair gives `w_out = 0.5` on `(1, 1)` with the same ZZ for either label.
+With `a` at 5.00 GHz coupled to `c` at 5.01 GHz (`g = 0.01` GHz) and `b` at
+6.2 GHz uncoupled, `static_zz(a, b)` names two labels with `w_out = 0.276393`,
+and the ZZ is zero for either assignment of the `a`, `c` pair.
 
 A level label such as `{"q0": 1}` or `"eg"` names the dressed eigenstate
 `|d_k>` assigned to label `k` wherever quchip takes one: in `Chip.state()`, as
