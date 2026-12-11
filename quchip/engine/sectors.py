@@ -45,7 +45,7 @@ from quchip.engine.excitation import (
 )
 from quchip.engine.slh import cascade_hamiltonian
 from quchip.utils.constants import TWO_PI
-from quchip.utils.jax_utils import concrete_array_module, contains_tracer, outside_trace
+from quchip.utils.jax_utils import concrete_array_module, contains_tracer, numbers_of
 from quchip.utils.values import scoped_entry, scoped_hit
 
 if TYPE_CHECKING:
@@ -384,9 +384,9 @@ class SectorModel:
             return entry[2]
         space = self.space(key)
         block = self._block(key)
-        # A block of numbers is diagonalized outside a trace that holds it, so that its labeling is numbers too.
+        # Inside jax.jit, a block of numbers is diagonalized to numbers, so that its labeling is numbers too.
         eigenvalues, eigenvectors, *arrays = (
-            _traced_eigensystem(*block) if contains_tracer(block) else outside_trace(_eigensystem, *block))
+            _traced_eigensystem(*block) if contains_tracer(block) else numbers_of(_eigensystem, *block))
         system = SectorEigensystem(space, eigenvalues, eigenvectors, Labeling(space.labels, *arrays))
         self._eigensystems[key] = scoped_entry(key, system, traced=contains_tracer((eigenvalues, eigenvectors, arrays)))
         return system
