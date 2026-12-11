@@ -149,7 +149,9 @@ def numbers_of(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     :func:`jax.ensure_compile_time_eval`, an operation whose inputs are all
     numbers gives numbers, and an operation with a traced input is staged as
     usual. ``fn`` runs in the caller's thread, under the caller's JAX
-    configuration.
+    configuration. A cache that stores the result reuses it under the
+    configuration of the call that computed it, so a later call under another
+    one, such as another ``jax.default_prng_impl``, gets the stored value.
 
     Under another algebra than the array kernel, ``fn`` runs in the trace as
     usual: an equinox check runs its error callback while JAX traces inside the
