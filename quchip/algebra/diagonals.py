@@ -111,6 +111,17 @@ class _Structure:
             return self.support is other.support
         return self.support is other.support or np.array_equal(self.support, other.support)
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _restored_structure, (self.offsets, self.support)
+
+
+def _restored_structure(offsets: tuple[int, ...], support: np.ndarray | None) -> _Structure:
+    """Return the copy of a structure, for ``copy`` and ``pickle``, with its own read-only support."""
+    own = None if support is None else np.array(support, dtype=bool)
+    if own is not None:
+        own.flags.writeable = False
+    return _Structure(tuple(offsets), own)
+
 
 _set = object.__setattr__
 

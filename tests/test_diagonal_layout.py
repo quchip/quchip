@@ -499,6 +499,18 @@ def test_pickle_with_out_of_band_buffers_restores_values_that_the_buffers_cannot
 
 
 @pytest.mark.unit
+def test_pickled_pytree_structure_restores_a_support_that_no_other_array_can_write() -> None:
+    """The structure and the false mask at D = 1 in one pickle: a view of the loaded mask set to True leaves trace 0."""
+    layout = Diagonals((0,), np.ones((1, 1), dtype=complex), np.array([[False]]))
+    structure, mask = pickle.loads(pickle.dumps((jax.tree.structure(layout), layout.support), protocol=4))
+    view = mask.view()
+    restored = jax.tree.unflatten(structure, [np.full((1, 1), 3.0 + 0j)])
+    view[:] = True
+    assert not restored.support.any() and complex(diagonals.trace(restored)) == 0.0
+    assert jax.tree.structure(restored) == jax.tree.structure(layout)
+
+
+@pytest.mark.unit
 def test_result_of_a_rule_with_numpy_values_is_read_only() -> None:
     """diag(1, 0) from the one entry (0, 0) rejects a write at the stored position (1, 1), and its trace stays 1."""
     layout = diagonals.from_entries([0], [0], np.array([1.0 + 0j]), 2)
