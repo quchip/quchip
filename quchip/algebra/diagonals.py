@@ -118,6 +118,9 @@ def _adopting(offsets: Iterable[int], values: Any, support: np.ndarray | None = 
     new = object.__new__(Diagonals)
     new.offsets, new.values = tuple(int(offset) for offset in offsets), values
     new.support = None if support is None else _read_only(support)
+    if isinstance(values, np.ndarray):
+        # The values are read with no mask, so a write must not put a value where there is no entry.
+        values.flags.writeable = False
     new._zeroed = True
     return new
 

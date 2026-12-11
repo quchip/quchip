@@ -431,6 +431,19 @@ def test_stored_value_outside_the_support_gives_no_entry_and_no_derivative() -> 
 
 
 @pytest.mark.unit
+def test_result_of_a_rule_with_numpy_values_is_read_only() -> None:
+    """diag(1, 0) from the one entry (0, 0) rejects a write at the stored position (1, 1), and its trace stays 1."""
+    layout = diagonals.from_entries([0], [0], np.array([1.0 + 0j]), 2)
+    assert isinstance(layout.values, np.ndarray)
+    for result in (layout, diagonals.scaled(layout, 1.0), diagonals.dagger(layout),
+                   diagonals.embedded(layout, (0,), (2,))):
+        assert isinstance(result.values, np.ndarray)
+        with pytest.raises(ValueError, match="read-only"):
+            result.values[0, 1] = 7.0
+        assert complex(diagonals.trace(result)) == 1.0
+
+
+@pytest.mark.unit
 def test_product_with_a_stored_nan_that_is_no_entry_has_the_derivative_zero() -> None:
     """For D = 1, A with a NaN under the support [False] and B = [x]: A @ B and its derivatives are 0 at x = 1."""
     def product(x: Any) -> Any:
