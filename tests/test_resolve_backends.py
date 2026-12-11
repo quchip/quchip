@@ -115,8 +115,8 @@ def test_kernel_model_equals_the_model_that_the_backend_builds(backend: str) -> 
 
 @pytest.mark.e2e
 @pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
-def test_solve_builds_its_model_in_the_layout_of_its_backend(backend: str) -> None:
-    """After chip.resolve(), a pulse and a steady-state problem still hold the native layout and the same numbers."""
+def test_solver_receives_the_kernel_model_in_its_own_layout(backend: str) -> None:
+    """After chip.resolve(), a pulse and a steady-state problem hold the kernel's model, and the solver its layout."""
     tlist = np.linspace(0.0, 10.0, 11)
     fresh_chip, fresh_sequence = _pair(backend=backend)
     reference = fresh_sequence.build_problem(tlist=tlist)
@@ -128,7 +128,9 @@ def test_solve_builds_its_model_in_the_layout_of_its_backend(backend: str) -> No
     assert _layouts(own) == {"csr"}
     assert type(problem.backend) is type(coerce_backend(backend)) and stationary.backend is problem.backend
     for model in (problem.engine_result, stationary.engine_result, reference.engine_result):
-        assert _layouts(model) == {NATIVE_LAYOUT[backend]}
+        assert _layouts(model) == {"csr"}
+        converted = [problem.backend.from_canonical_operator(term.operator) for term in model.static_terms]
+        assert {type(operator.data).__name__ for operator in converted} == {RHS_STORAGE[backend]}
     assert _largest_difference(problem.engine_result, reference.engine_result) == 0.0
     assert _largest_difference(stationary.engine_result, fresh_stationary.engine_result) == 0.0
     assert _largest_difference(stationary.engine_result, own) < 1e-13
@@ -144,7 +146,7 @@ def test_solve_builds_its_model_in_the_layout_of_its_backend(backend: str) -> No
 @pytest.mark.e2e
 @pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
 def test_problems_built_inside_the_kernel_scope_are_those_built_outside_it(backend: str) -> None:
-    """Inside algebra_context(array_kernel()), a pulse and a steady-state problem equal the native ones bit for bit."""
+    """Inside algebra_context(array_kernel()), a pulse and a steady-state problem equal the ones outside bit for bit."""
     tlist = np.linspace(0.0, 10.0, 11)
     chip, sequence = _pair(backend=backend)
     outside = (sequence.build_problem(tlist=tlist), build_steadystate_problem(chip))
@@ -153,7 +155,7 @@ def test_problems_built_inside_the_kernel_scope_are_those_built_outside_it(backe
         inside = (sequence.build_problem(tlist=tlist), build_steadystate_problem(chip))
     for built, reference in zip(inside, outside):
         assert built.backend is reference.backend and type(built.backend) is type(coerce_backend(backend))
-        assert _layouts(built.engine_result) == {NATIVE_LAYOUT[backend]}
+        assert _layouts(built.engine_result) == {"csr"}
         assert _largest_difference(built.engine_result, reference.engine_result) == 0.0
     np.testing.assert_array_equal(inside[0].backend.to_array(inside[0].initial_state),
                                   outside[0].backend.to_array(outside[0].initial_state))
@@ -184,8 +186,8 @@ def test_solve_accepts_the_kernel_objects_that_a_chip_hands_out(backend: str) ->
 
 
 @pytest.mark.e2e
-def test_solve_on_qutip_builds_a_callback_coupling_with_the_operators_of_qutip() -> None:
-    """A callback that uses QuTiP's operator product runs in simulate(): P_a(1 ns) = exp(-1/50) = 0.98019867."""
+def test_solve_on_qutip_hands_kernel_operators_to_a_callback_coupling() -> None:
+    """A callback that multiplies two operators with * raises in simulate() on QuTiP, with the message that names @."""
     a = Resonator(freq=5.0, levels=2, label="a", T1=50.0)
     b = Resonator(freq=6.0, levels=2, label="b", T1=50.0)
     a.reference_freq, b.reference_freq = 5.0, 6.0
@@ -195,11 +197,9 @@ def test_solve_on_qutip_builds_a_callback_coupling_with_the_operators_of_qutip()
         return algebra.tensor(algebra.dag(first.lowering_operator()) * first.lowering_operator(), algebra.identity(2))
 
     chip = Chip([a, b], [Coupling(a, b, g=0.1, interaction=interaction, label="ab")], approximation=Exact())
-    # A ket of QuTiP, because chip.bare_state() resolves the chip on the kernel, where the callback raises.
-    result = QuantumSequence(chip).simulate(tlist=np.array([0.0, 1.0]), initial_state=qutip.basis([2, 2], [1, 0]),
-                                            frame="lab", e_ops={"a": "n"})
-
-    assert float(np.real(np.asarray(result.expect("a"))[-1])) == pytest.approx(0.98019867, abs=1e-7)
+    with pytest.raises(TypeError, match=r"The product a \* b of two operators is not defined.*Write a @ b"):
+        QuantumSequence(chip).simulate(tlist=np.array([0.0, 1.0]), initial_state=qutip.basis([2, 2], [1, 0]),
+                                       frame="lab", e_ops={"a": "n"})
 
 
 @pytest.mark.e2e

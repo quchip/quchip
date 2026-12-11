@@ -13,6 +13,11 @@ from quchip.algebra.protocol import OperatorAlgebra
 
 _override: ContextVar[OperatorAlgebra | None] = ContextVar("quchip_algebra_override", default=None)
 
+# Private switch of the comparison scripts and tests: True makes a solve assemble its model on the solver backend,
+# which is the route before the kernel built the model of every solve.
+_solver_assembles: bool = False
+_solver: ContextVar[Any] = ContextVar("quchip_solver", default=None)
+
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
@@ -34,6 +39,37 @@ def algebra_context(algebra: OperatorAlgebra) -> Iterator[None]:
 def scoped_algebra() -> OperatorAlgebra | None:
     """Return the algebra of the nearest :func:`algebra_context`, or None outside every scope."""
     return _override.get()
+
+
+def assembly_algebra(solver: Any) -> Any:
+    """Return the algebra that builds the operators of a solve on *solver*: the array kernel."""
+    if _solver_assembles:
+        return solver
+    from quchip.algebra.array import array_kernel
+
+    return array_kernel()
+
+
+def solver_or_kernel() -> Any:
+    """Return the solver of the solve that is open around the call, or else the active algebra.
+
+    Its array module, its memory limits and its checks of the values that it
+    can store are those of the solve.
+    """
+    return scoped_solver() or active_algebra()
+
+
+def scoped_solver() -> Any:
+    """Return the solver backend of the solve that is open around the call, or None outside every solve.
+
+    A scope of the array kernel inside the solve selects no solver.
+    """
+    if not _solver_assembles:
+        return None if _override.get() is not None else _solver.get()
+    from quchip.backend.protocol import Backend
+
+    override = _override.get()
+    return override if isinstance(override, Backend) else None
 
 
 @contextmanager
@@ -65,11 +101,20 @@ def solver_scope(target: Any, backend: Any = None) -> Iterator[None]:
         except ImportError:
             # Without a solver library the solve raises this error where it needs the solver.
             solver = None
-    if solver is None or _override.get() is solver:
+    if solver is None or (_override.get() if _solver_assembles else scoped_solver()) is solver:
         yield
         return
-    with algebra_context(solver):
+    if _solver_assembles:
+        with algebra_context(solver):
+            yield
+        return
+    # The solve is built on the array kernel, also inside the scope of another algebra.
+    solver_token, algebra_token = _solver.set(solver), _override.set(None)
+    try:
         yield
+    finally:
+        _override.reset(algebra_token)
+        _solver.reset(solver_token)
 
 
 # Qualified names of the solve entries that `on_solver` decorated.

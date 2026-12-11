@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 
 from quchip.algebra import active_algebra
+from quchip.algebra.context import scoped_solver, solver_or_kernel
 from quchip.utils.memory import dense_bytes, level_table_bytes, require_memory
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
 from quchip.engine.basis import apply_local_maps, product_map
@@ -38,6 +39,20 @@ def _require_inside(cutoff, outside, total, source):
             "drops it and does not renormalize. "
             "Prepare the state inside the cutoff, for example with chip.compact_state(), or raise max_total."
         )
+
+
+def _compact_operator(algebra, rows, columns, values, size, solver=None):
+    """Build a compact operator in the storage in which the solver of the solve holds it.
+
+    QuTiP holds it as CSR. dynamiqs holds it as a dense matrix, so the memory
+    check of that matrix runs before the kernel allocates it.
+    """
+    from quchip.algebra.protocol import OperatorAlgebra
+
+    solver = scoped_solver() if solver is None else solver
+    if solver is None or solver is algebra or not solver.dense_compact_operators:
+        return algebra.compact_operator(rows, columns, values, size)
+    return OperatorAlgebra.compact_operator(algebra, rows, columns, values, size)
 
 
 @dataclass(frozen=True, eq=False)
@@ -82,12 +97,12 @@ class PulseSpace:
         rows, columns, local_rows, local_columns = level_pairs(self.dims, support, self.levels, self.levels)
         return rows, columns, matrix[local_rows, local_columns]
 
-    def embed(self, backend, operator, support):
+    def embed(self, backend, operator, support, solver=None):
         """Gather a resolved local operator without a product-space allocation.
 
-        The backend chooses the storage of the result.
+        The solver of the solve chooses the storage of the result. It is *solver*, or else the solver of the open solve.
         """
-        return backend.compact_operator(*self.entries(backend, operator, support), self.size)
+        return _compact_operator(backend, *self.entries(backend, operator, support), self.size, solver)
 
     def authored(self, backend, operator, support):
         """Build the backend operator of a factored sum, as the devices define it, directly in energy coordinates."""
@@ -100,7 +115,7 @@ class PulseSpace:
         terms = _local_products(operator, labels, self.bases)
         if terms is None:
             return None
-        return backend.compact_operator(*self._authored_entries(terms, labels), self.size)
+        return _compact_operator(backend, *self._authored_entries(terms, labels), self.size)
 
     def _authored_entries(self, terms, labels):
         """Return the rows, columns and values of a sum of local products, with repeated entries."""
@@ -371,7 +386,7 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
         return PulseSpace.create(dims, labels, occupied, bases), reason, boundary
     if size == prod(dims):
         return None, "The proven generator closure reaches the full product space.", None
-    if not active_algebra().compact_operators_fit(size, 8):
+    if not solver_or_kernel().compact_operators_fit(size, 8):
         return None, f"The backend's compact operators on {size} states do not fit in available memory.", None
     reason = "The initial support and complete generator close exactly."
     return PulseSpace.create(dims, labels, occupied, bases), reason, None

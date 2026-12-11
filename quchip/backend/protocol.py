@@ -519,6 +519,20 @@ class Backend(OperatorAlgebra):
     # Internal helpers
     # ------------------------------------------------------------------
 
+    def check_model(self, engine_result: "EngineResult") -> None:
+        """Raise when this solver cannot hold the operators of a model that the array kernel built."""
+
+    # A compact operator of an excitation space is a dense matrix on this solver, or else CSR.
+    dense_compact_operators: bool = True
+
+    def native_operator(self, operator: Any) -> Operator:
+        """Convert an operator of the array kernel to the type and the sparse layout of this solver."""
+        from quchip.algebra.array import ArrayOperator, array_kernel
+
+        if not isinstance(operator, ArrayOperator):
+            return operator
+        return self.from_canonical_operator(array_kernel().to_canonical_operator(operator))
+
     def _make_op_cache(self) -> Callable[[Any], Operator]:
         """Return an id-keyed memoizing wrapper over :meth:`from_canonical_operator`.
 

@@ -18,6 +18,7 @@ import jax
 import numpy as np
 
 from quchip.algebra import ArrayOperator, State, active_algebra
+from quchip.algebra.context import solver_or_kernel
 from quchip.engine.basis import product_map
 from quchip.engine.pulse_space import PulseSpace
 from quchip.utils.jax_utils import concrete_array_module, maybe_concrete_scalar
@@ -324,7 +325,7 @@ def compact_state(chip, *components, dressed=True):
         model = chip.analysis.sector_model() if policy is not None else SectorModel(chip, resolution=resolution)
         totals = {total for n in totals for total in model.class_of(n)}
     space = PulseSpace.create(resolution.dims, labels, totals, resolution.bases)
-    xp = active_algebra().array_module
+    xp = solver_or_kernel().array_module
     vector = xp.zeros(space.size, dtype=complex)
     for amplitude, levels, _ in entries:
         if model is None and all(isinstance(n, int) for n in levels):
@@ -357,7 +358,7 @@ def _bare_factors(chip, prepared, resolution, policy):
     from quchip.engine.pulse_space import _require_inside
     from quchip.utils.jax_utils import contains_tracer
 
-    xp = active_algebra().array_module
+    xp = solver_or_kernel().array_module
     factors, totals, weights = [], {0}, np.ones(1)
     for device, ket, dim in zip(chip.devices, bare_local_kets(chip, prepared, resolution.bases), resolution.dims):
         level = prepared.get(device.label, 0)
@@ -424,7 +425,7 @@ def sector_label_ket(chip, model, space, levels):
     index = system.labeling.indices[row]
     warn_weak_assignment(chip.analysis, levels, system.labeling.overlaps[row])
     traced = contains_tracer((system.eigenvalues, system.eigenvectors, index))
-    xp = jnp if traced else active_algebra().array_module
+    xp = jnp if traced else solver_or_kernel().array_module
     column = xp.asarray(system.eigenvectors)[:, index]
     if contains_tracer(system.eigenvectors):
         # JAX's eigh derivative can be NaN at an unrelated exact tie.

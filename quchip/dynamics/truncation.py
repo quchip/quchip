@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from quchip.algebra.context import assembly_algebra
 from quchip.devices.spaces import TruncationBoundary
 from quchip.engine.bands import local_mode_bands
 from quchip.dynamics.observables import BandMeta, recombine_expect
@@ -127,28 +128,31 @@ def compile_truncation(plan: TruncationPlan, backend: Any) -> TruncationPlan:
     operators = []
     metadata = []
     xp = backend.array_module
+    # The kernel builds each projector, and the solver converts it.
+    algebra = assembly_algebra(backend)
     for index, check in enumerate(plan.checks):
         basis = check.basis
         rows = boundary_rows(check, xp)
         matrix = xp.conj(rows.T) @ rows
-        local = backend.from_array(matrix, dims=[[basis.resolved_dim], [basis.resolved_dim]])
+        local = algebra.from_array(matrix, dims=[[basis.resolved_dim], [basis.resolved_dim]])
         device_index = plan.labels.index(check.label)
         if maybe_concrete_scalar(plan.frame_frequencies[check.label]) == 0.0:
             bands = [(0, local)]
         else:
             bands = local_mode_bands(
-                backend, local, dim=basis.resolved_dim,
+                algebra, local, dim=basis.resolved_dim,
                 label=check.label, semantic_to_solver=basis.energy_to_solver(),
             )
         for weight, operator in bands:
-            operators.append(backend.embed(operator, device_index, plan.dims) if plan.space is None
-                             else plan.space.embed(backend, operator, (device_index,)))
+            operators.append(backend.native_operator(
+                algebra.embed(operator, device_index, plan.dims) if plan.space is None
+                else plan.space.embed(algebra, operator, (device_index,), backend)))
             metadata.append(BandMeta(key=str(index), weight=weight, device_labels=check.label))
     if plan.excitation is not None:
         # The projector is diagonal in product energy labels, so every frame leaves it unchanged.
         diagonal = np.zeros(plan.space.size)
         diagonal[excitation_rows(plan)] = 1.0
-        operators.append(backend.diag(diagonal, dims=[[plan.space.size], [plan.space.size]]))
+        operators.append(backend.native_operator(algebra.diag(diagonal, dims=[[plan.space.size], [plan.space.size]])))
         metadata.append(BandMeta(key="excitation", weight=0, device_labels=plan.labels[0]))
     return replace(plan, operators=tuple(operators), metadata=tuple(metadata), sampled=True)
 

@@ -13,6 +13,7 @@ import numpy as np
 from jax.core import Tracer
 
 from quchip.algebra import Operator, State, active_algebra, scoped_algebra
+from quchip.algebra.context import scoped_solver
 from quchip.approximations import Approximation, RWA, require_approximation
 from quchip.cutoff import ExcitationCutoff, active_cutoff, require_space
 from quchip.chip.effective import EffectiveTerms
@@ -194,7 +195,7 @@ def selects_jax_solver(chip: "Chip") -> bool:
 
     from quchip.backend import selected_default_backend
 
-    selected = scoped_algebra() or chip._backend or selected_default_backend()
+    selected = scoped_solver() or scoped_algebra() or chip._backend or selected_default_backend()
     return selected is not None and selected.array_module is jnp
 
 
@@ -862,7 +863,7 @@ class Chip:
         from quchip.backend.protocol import Backend
 
         # `quchip.algebra.algebra_context` sets the scope of the per-call backend override.
-        override = scoped_algebra()
+        override = scoped_solver() or scoped_algebra()
         if isinstance(override, Backend):
             return override
         # A scope of the array kernel selects no solver.
