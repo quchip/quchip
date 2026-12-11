@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import warnings
 
 import numpy as np
@@ -31,12 +32,17 @@ def _excited_population(sequence, q, span, options, **kwargs):
     return float(sequence.simulate(tlist=np.array([0.0, span]), options=options, **kwargs).population(q, 1)[-1])
 
 
-def _exact_population(monkeypatch, sequence, q, span):
-    """Solve with the exact envelope callable at tight tolerances, the reference for every grid."""
-    with monkeypatch.context() as patch, warnings.catch_warnings():
+@functools.cache
+def _pi_pulse_reference(duration: float, start: float, span: float):
+    """Return the π pulse of one geometry and its P1 with the exact envelope at tight tolerances.
+
+    This is the reference for every grid, solved once for the tests that read it.
+    """
+    q, sequence = _pi_pulse(duration, start)
+    with pytest.MonkeyPatch.context() as patch, warnings.catch_warnings():
         patch.setattr(qutip_backend, "_MAX_WINDOW_SAMPLES", 0)
         warnings.filterwarnings("ignore", message="At rtol=")
-        return _excited_population(sequence, q, span, EXACT)
+        return q, sequence, _excited_population(sequence, q, span, EXACT)
 
 
 def _window_envelope(duration: float):
@@ -66,13 +72,12 @@ def test_a_flat_window_keeps_the_base_rate():
 
 @pytest.mark.parametrize(("duration", "start", "span"), [(4.0, 0.0, 4.0), (12.0, 0.0, 12.0), (12.0, 5.0, 27.0)])
 @pytest.mark.parametrize(("options", "bound"), [(None, 3e-6), ({"rtol": 1e-8, "atol": 1e-10}, 1e-7)])
-def test_a_pi_pulse_reaches_the_accuracy_of_its_rtol(monkeypatch, duration, start, span, options, bound):
+def test_a_pi_pulse_reaches_the_accuracy_of_its_rtol(duration, start, span, options, bound):
     """The QuTiP P1 error follows rtol, with and without idle time around the pulse.
 
     With 40 points/ns at any rtol, the error was 8.6e-5 for the 4 ns pulse and 4.1e-6 for the 12 ns one.
     """
-    q, sequence = _pi_pulse(duration, start)
-    reference = _exact_population(monkeypatch, sequence, q, span)
+    q, sequence, reference = _pi_pulse_reference(duration, start, span)
     assert reference > 0.3  # the 4 ns pulse leaks to |2>
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -82,8 +87,7 @@ def test_a_pi_pulse_reaches_the_accuracy_of_its_rtol(monkeypatch, duration, star
 
 def test_a_window_over_the_sample_cap_uses_the_exact_envelope_and_warns(monkeypatch):
     """Above the cap, one warning names the window, and the callable keeps the accuracy."""
-    q, sequence = _pi_pulse(12.0, start=5.0)
-    reference = _exact_population(monkeypatch, sequence, q, 27.0)
+    q, sequence, reference = _pi_pulse_reference(12.0, 5.0, 27.0)
     monkeypatch.setattr(qutip_backend, "_MAX_WINDOW_SAMPLES", 1000)
     with pytest.warns(UserWarning) as record:
         population = _excited_population(sequence, q, 27.0, {"rtol": 1e-8, "atol": 1e-10})
