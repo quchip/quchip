@@ -1587,29 +1587,18 @@ class DynamiqsBackend(Backend):
         values: Any,
         dims: tuple[int, ...],
     ) -> Operator:
-        """Build the smaller Dynamiqs layout from COO-format indices and values."""
+        """Build a dynamiqs operator from the entries that the kernel packs for the solver."""
         total_dim = int(np.prod(dims, dtype=int))
         if values.size == 0:
             return dq.zeros(*dims)
 
-        rows_np = np.asarray(rows, dtype=int)
-        cols_np = np.asarray(cols, dtype=int)
-        offsets = np.unique(cols_np - rows_np)
-        n_diagonals = len(offsets)
-        # Integer index structure lives on NumPy; traced values stay in JAX, concrete ones on the host.
-        if n_diagonals >= total_dim:
-            shape, index = (total_dim, total_dim), (rows_np, cols_np)
-        else:
-            shape, index = (n_diagonals, total_dim), (np.searchsorted(offsets, cols_np - rows_np), cols_np)
-        data: Any
-        if contains_tracer(values):
-            data = jnp.zeros(shape, dtype=jnp.complex128).at[index].add(jnp.asarray(values, dtype=jnp.complex128))
-        else:
-            data = np.zeros(shape, dtype=complex)
-            np.add.at(data, index, np.asarray(values, dtype=complex))
-        if n_diagonals >= total_dim:
+        offsets, data = diagonals.pack_for_solver(
+            np.asarray(rows, dtype=int), np.asarray(cols, dtype=int),
+            values if contains_tracer(values) else np.asarray(values, dtype=complex), total_dim,
+        )
+        if offsets is None:
             return dq.asqarray(jnp.asarray(data), dims=dims)
-        return _dia_qarray(dims, tuple(int(x) for x in offsets.tolist()), data)
+        return _dia_qarray(dims, offsets, data)
 
     # ------------------------------------------------------------------
     # Internal: options / method builders
