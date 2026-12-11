@@ -667,9 +667,21 @@ def calibrated_sx(df=0.2, duration=30.0, spectators="coupled", **noise):
     return chip, gateset
 
 
-def test_drag_sx_calibrates_to_the_leakage_floor():
+@pytest.fixture(scope="module")
+def coupled_sx():
+    """The SX calibration with the coupled spectator, built once for the tests that only read it."""
+    return calibrated_sx()
+
+
+@pytest.fixture(scope="module")
+def ground_sx():
+    """The SX calibration with the spectator held in |0>, built once for the tests that only read it."""
+    return calibrated_sx(spectators="none")
+
+
+def test_drag_sx_calibrates_to_the_leakage_floor(ground_sx):
     """With q1 in |0>, a 30 ns ±4σ DRAG SX reaches 1 - F_avg < 1e-8, with β near 1/(4π|α|)."""
-    _, gateset = calibrated_sx(spectators="none")
+    _, gateset = ground_sx
     calibration = gateset.calibration("SX", "q0")
     assert calibration.block_qubits == ("q0",)
     assert calibration.infidelity < 1e-8
@@ -684,9 +696,9 @@ def test_drag_sx_calibrates_to_the_leakage_floor():
     assert "SX" in text and "q0" in text
 
 
-def test_spectator_block_carries_the_static_zz_of_the_gate():
+def test_spectator_block_carries_the_static_zz_of_the_gate(coupled_sx, ground_sx):
     """The joint-block SX error is the static ZZ phase, between the ZZ angle with and without the half-turn echo."""
-    chip, gateset = calibrated_sx()
+    chip, gateset = coupled_sx
     calibration = gateset.calibration("SX", "q0")
     assert calibration.block_qubits == ("q0", "q1") and set(calibration.free_z) == {"q0", "q1"}
     assert calibration.ideal.shape == (4, 4)
@@ -698,14 +710,14 @@ def test_spectator_block_carries_the_static_zz_of_the_gate():
     assert calibration.status == "ok"
     assert calibration.knobs["beta"].value == pytest.approx(1 / (4 * np.pi * 0.33), rel=0.6)
     # The ground-spectator fit, scored on the same joint block, is worse.
-    _, restricted = calibrated_sx(spectators="none")
+    _, restricted = ground_sx
     block, _ = gateset._block(restricted.calibration("SX", "q0").sequence, ("q0", "q1"), 30.0)
     assert 1 - average_fidelity(np.asarray(block.matrix), calibration.ideal) > calibration.infidelity
 
 
-def test_cached_circuit_matches_the_direct_schedule_solve():
+def test_cached_circuit_matches_the_direct_schedule_solve(coupled_sx):
     """unitary() composes placed, frame-shifted gates and idles to the direct propagator of schedule()."""
-    _, gateset = calibrated_sx()
+    _, gateset = coupled_sx
     circuit = [("SX", "q0"), ("RZ", "q1", 0.3), ("IDLE", "q0", 7.3), ("H", "q1"), ("RX", "q0", 0.5),
                ("SX", "q1"), ("RZ", "q0", -1.1), ("SX", "q0")]
     composed = gateset.unitary(circuit, policy="serial")
