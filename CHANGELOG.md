@@ -467,12 +467,15 @@ This file records notable user-visible changes to quchip.
 
 #### Performance
 
-- A chip with traced parameters keeps its operators sparse on the array
-  kernel. `chip.resolve()`, `sequence.resolve()` and the statics build each
-  traced term as diagonals with fixed offsets, where they built a dense JAX
-  matrix. For a chain of five 4-level transmons (dimension 1,024) the traced
-  static term holds 0.15 MB where it held 16.8 MB, and one gradient of it
-  takes 0.19 s where it took 0.85 s. A traced model whose operators have a
+- A chip with traced parameters builds its model on the array kernel, where
+  0.5.0 built it with the solver backend of the chip. The kernel holds each
+  traced term of `chip.resolve()`, `sequence.resolve()` and the statics as
+  diagonals with fixed offsets and traced values. For a chain of five 4-level
+  transmons (dimension 1,024) with every parameter traced, one value and
+  gradient of the static term of `chip.resolve()` takes 0.18 s where it took
+  0.28 s in 0.5.0, and the peak memory of the process is 773 MB where it was
+  868 MB. The static term holds 0.15 MB of diagonals, and a dense matrix of
+  this dimension holds 16.8 MB. A traced model whose operators have a
   known structure has the bands of the model with numbers (see Fixes).
   `ArrayOperator.data` of such an operator is a
   `quchip.algebra.diagonals.Diagonals`, and `CanonicalOperator` has the new
