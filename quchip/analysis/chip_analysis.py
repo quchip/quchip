@@ -48,6 +48,8 @@ from quchip.engine.dressing import (
     labeled_eigensystem,
     materialize_dressed_result,
     ambiguous_assignment,
+    LABEL_WEIGHT_LIMIT,
+    label_weights,
     warn_weak_assignment,
 )
 from quchip.engine.network import active_pairs, compiled_network
@@ -158,6 +160,26 @@ def kerr_entry(
     return _kerr_coefficient(index_a, index_b, dims, energy)
 
 
+def _kerr_labels(index_a: int, index_b: int, dims: tuple[int, ...]) -> dict[tuple[int, ...], int]:
+    """Return the labels of one self- or cross-Kerr coefficient with their coefficients, or none without a level 2."""
+    n_devices = len(dims)
+    if not 0 <= index_a < n_devices or not 0 <= index_b < n_devices:
+        raise IndexError(f"Kerr matrix indices must be in [0, {n_devices}), got {(index_a, index_b)}.")
+
+    def excited(*excitations: tuple[int, int]) -> tuple[int, ...]:
+        label = [0] * n_devices
+        for index, level in excitations:
+            label[index] = level
+        return tuple(label)
+
+    if index_a == index_b:
+        if dims[index_a] < 3:
+            return {}
+        return {excited((index_a, 2)): 1, excited((index_a, 1)): -2, excited(): 1}
+    return {excited((index_a, 1), (index_b, 1)): 1, excited((index_a, 1)): -1, excited((index_b, 1)): -1,
+            excited(): 1}
+
+
 def _kerr_coefficient(
     index_a: int,
     index_b: int,
@@ -165,22 +187,131 @@ def _kerr_coefficient(
     energy: Callable[[tuple[int, ...]], Any],
 ) -> Any:
     """Read one self- or cross-Kerr coefficient through a labeled dressed-energy lookup."""
-    n_devices = len(dims)
-    if not 0 <= index_a < n_devices or not 0 <= index_b < n_devices:
-        raise IndexError(f"Kerr matrix indices must be in [0, {n_devices}), got {(index_a, index_b)}.")
+    return _kerr_sum(_kerr_labels(index_a, index_b, dims), index_a == index_b, dims, energy)
 
-    def excited(*excitations: tuple[int, int]) -> Any:
-        label = [0] * n_devices
-        for index, level in excitations:
-            label[index] = level
-        return energy(tuple(label))
 
-    e0 = excited()
-    if index_a == index_b:
-        if dims[index_a] < 3:
-            return jnp.asarray(jnp.nan, dtype=jnp.real(jnp.asarray(e0)).dtype)
-        return excited((index_a, 2)) - 2.0 * excited((index_a, 1)) + e0
-    return excited((index_a, 1), (index_b, 1)) - excited((index_a, 1)) - excited((index_b, 1)) + e0
+def _kerr_sum(
+    coefficients: Mapping[tuple[int, ...], int],
+    diagonal: bool,
+    dims: tuple[int, ...],
+    energy: Callable[[tuple[int, ...]], Any],
+) -> Any:
+    """Add the energies of the labels of :func:`_kerr_labels` in a fixed order, or give NaN without labels."""
+    labels = list(coefficients)
+    if not labels:
+        e0 = energy((0,) * len(dims))
+        return jnp.asarray(jnp.nan, dtype=jnp.real(jnp.asarray(e0)).dtype)
+    energies = [energy(label) for label in labels]
+    if diagonal:
+        return energies[0] - 2.0 * energies[1] + energies[2]
+    return energies[0] - energies[1] - energies[2] + energies[3]
+
+
+class _LabelWeights:
+    """Read the bare weights behind the labelled energies of one concrete calculation.
+
+    ``inside(label, others)`` gives the bare weight of the label's product in
+    the dressed states assigned to ``others``, and ``weights(label)`` its squared
+    overlap with each dressed state of the calculation, with the label
+    assigned to each of those states.
+    """
+
+    __slots__ = ("inside", "weights")
+
+    def __init__(
+        self,
+        inside: Callable[[tuple[int, ...], Sequence[tuple[int, ...]]], float],
+        weights: Callable[[tuple[int, ...]], tuple[np.ndarray, list[tuple[int, ...] | None]]],
+    ) -> None:
+        self.inside = inside
+        self.weights = weights
+
+
+def _owners(indices: Any, labels: Sequence[tuple[int, ...]], size: int) -> list[tuple[int, ...] | None]:
+    """Return the label assigned to each of ``size`` dressed states, or None for a state without one."""
+    owners: list[tuple[int, ...] | None] = [None] * size
+    for label, index in zip(labels, np.asarray(indices).tolist()):
+        owners[index] = tuple(label)
+    return owners
+
+
+def _recording(
+    lookup: Callable[[tuple[int, ...]], tuple[Any, Any, Any]],
+) -> tuple[Callable[[tuple[int, ...]], Any], dict[tuple[int, ...], Any]]:
+    """Return an energy lookup that records the assignment overlap of each label that it reads."""
+    overlaps: dict[tuple[int, ...], Any] = {}
+
+    def energy(label: tuple[int, ...]) -> Any:
+        value, overlaps[label], _ = lookup(label)
+        return value
+
+    return energy, overlaps
+
+
+def _formula(coefficients: Mapping[tuple[int, ...], int]) -> str:
+    """Write a sum of labelled energies, such as ``E(1, 1) - E(0, 1)``."""
+    text = ""
+    for label, coefficient in coefficients.items():
+        sign = "-" if coefficient < 0 else "+"
+        size = "" if abs(coefficient) == 1 else f"{abs(coefficient)} "
+        term = f"{size}E{tuple(label)}"
+        text = (f"-{term}" if sign == "-" else term) if not text else f"{text} {sign} {term}"
+    return text
+
+
+def _label_dependence(
+    coefficients: Mapping[tuple[int, ...], int], overlaps: Mapping[tuple[int, ...], Any], weights: _LabelWeights,
+) -> list[str]:
+    """Name each read label whose outside weight is above :data:`~quchip.engine.dressing.LABEL_WEIGHT_LIMIT`.
+
+    A value ``sum_L c_L E(L)`` keeps its number when two labels with the same
+    coefficient exchange their dressed states. The outside weight of a label
+    is the bare weight of its product in the dressed states whose labels
+    enter with another coefficient, or not at all. A traced overlap is not
+    checked. Only a label whose own overlap leaves more than the limit
+    outside reads the other states, and only a label that warns reads all of them.
+    """
+    notes = []
+    for label, coefficient in coefficients.items():
+        overlap = overlaps.get(label)
+        if not isinstance(overlap, float):  # NumPy's float64 is a float
+            overlap = maybe_concrete_scalar(overlap)
+        if overlap is None or 1.0 - overlap <= LABEL_WEIGHT_LIMIT:
+            continue
+        outside = 1.0 - weights.inside(label, [other for other, value in coefficients.items() if value == coefficient])
+        if outside <= LABEL_WEIGHT_LIMIT:
+            continue
+        row, owners = weights.weights(label)
+        rival = max((index for index, owner in enumerate(owners)
+                     if owner is None or coefficients.get(owner, 0) != coefficient), key=lambda index: row[index])
+        notes.append(f"label {tuple(label)} has {outside:.6g} outside, most in the state of {owners[rival]}")
+    return notes
+
+
+def _warn_label_dependence(
+    entries: Sequence[tuple[str, Mapping[tuple[int, ...], int]]],
+    overlaps: Mapping[tuple[int, ...], Any],
+    weights: _LabelWeights,
+) -> None:
+    """Warn once when a labelled value can depend on which dressed states carry its labels.
+
+    ``entries`` names each value with its coefficients, ``overlaps`` holds the
+    assignment overlaps that the values read.
+    """
+    parts = []
+    for name, coefficients in entries:
+        notes = _label_dependence(coefficients, overlaps, weights)
+        if notes:
+            parts.append(f"{name}{_formula(coefficients)}: {', '.join(notes)}")
+    if not parts:
+        return
+    warnings.warn(
+        f"A dressed value can depend on which dressed states carry its labels ({'; '.join(parts)}). Each named "
+        f"label keeps more than {LABEL_WEIGHT_LIMIT:g} of its bare weight outside the dressed states of the labels "
+        "that enter the value with its coefficient. chip.dress().assignment_overlaps lists the overlaps.",
+        AccuracyWarning,
+        stacklevel=user_stacklevel(),
+    )
 
 
 def _reported(entry: tuple[Any, list[str]], advise: bool) -> Any:
@@ -490,7 +621,13 @@ class ChipAnalysis:
     def _labeled_lookup(
         self, *, _local_resolution: Any | None = None, _advise: bool = True,
     ) -> Callable[[tuple[int, ...]], tuple[Any, Any, Any]]:
-        """Return a map from a bare label to its dressed energy in GHz, assignment overlap and margin.
+        """Return a map from a bare label to its dressed energy in GHz, assignment overlap and margin."""
+        return self._labeled_calculation(_local_resolution=_local_resolution, _advise=_advise)[0]
+
+    def _labeled_calculation(
+        self, *, _local_resolution: Any | None = None, _advise: bool = True,
+    ) -> tuple[Callable[[tuple[int, ...]], tuple[Any, Any, Any]], _LabelWeights]:
+        """Return the map of :meth:`_labeled_lookup` with the bare weights of the same calculation.
 
         A chip that conserves the total energy-level index diagonalizes only the
         sector of each requested label. Other chips diagonalize their complete
@@ -501,6 +638,8 @@ class ChipAnalysis:
         signature = self._analysis_signature()
         model = self.sector_model(_local_resolution=_local_resolution, _advise=_advise, _signature=signature)
         entry: Callable[[tuple[int, ...]], tuple[Any, Any, Any]]
+        inside: Callable[[tuple[int, ...], Sequence[tuple[int, ...]]], float]
+        weights: Callable[[tuple[int, ...]], tuple[np.ndarray, list[tuple[int, ...] | None]]]
         if model is not None:
             bases = model.bases
 
@@ -510,22 +649,48 @@ class ChipAnalysis:
                 row = system.space.row(label)
                 return system.energy(label), system.labeling.overlaps[row], system.labeling.margins[row]
 
-            entry = sector_entry
+            # The vectors of a block are in its product energy basis, so a row holds the amplitudes of a label.
+            def sector_inside(label: tuple[int, ...], others: Sequence[tuple[int, ...]]) -> float:
+                system = model.eigensystem(sum(label))
+                space, indices, vectors = system.space, system.labeling.indices, system.eigenvectors
+                row = space.row(label)
+                columns = {int(indices[space.row(other)]) for other in others if sum(other) in space.totals}
+                return sum(abs(complex(vectors[row, column])) ** 2 for column in columns)
+
+            def sector_weights(label: tuple[int, ...]) -> tuple[np.ndarray, list[tuple[int, ...] | None]]:
+                system = model.eigensystem(sum(label))
+                row = np.asarray(system.eigenvectors)[system.space.row(label)]
+                return np.abs(row) ** 2, _owners(system.labeling.indices, system.space.labels, row.size)
+
+            entry, inside, weights = sector_entry, sector_inside, sector_weights
         else:
             engine_result = self.engine_result(
                 _local_resolution=_local_resolution, _advise=_advise, _signature=signature)
             bases = engine_result.bases
-            eigenvalues, _, labeling = self._compute_array_labeled(engine_result, signature)
+            eigenvalues, vectors, labeling = self._compute_array_labeled(engine_result, signature)
 
             def full_entry(label: tuple[int, ...]) -> tuple[Any, Any, Any]:
                 row = self._bare_label_index(label)
                 energy = self._eigenvalue_of_label(label, precomputed=(eigenvalues, labeling))
                 return energy, labeling.overlaps[row], labeling.margins[row]
 
-            entry = full_entry
+            def full_weights(
+                label: tuple[int, ...], others: Sequence[tuple[int, ...]] | None = None,
+            ) -> tuple[np.ndarray, list[tuple[int, ...] | None]]:
+                context = engine_result._dressing_context
+                assert context is not None, "a resolved analysis captures its dressing reference"
+                columns = None if others is None else sorted(
+                    {int(labeling.indices[self._bare_label_index(other)]) for other in others})
+                row = label_weights(context.reference, vectors, self._bare_label_index(label), columns)
+                return row, [] if others is not None else _owners(labeling.indices, labeling.keys, row.size)
+
+            def full_inside(label: tuple[int, ...], others: Sequence[tuple[int, ...]]) -> float:
+                return float(np.sum(full_weights(label, others)[0]))
+
+            entry, inside, weights = full_entry, full_inside, full_weights
         check = self._truncation_check(bases, signature) if _advise else None
         if check is None:
-            return entry
+            return entry, _LabelWeights(inside, weights)
 
         def checked_entry(label: tuple[int, ...]) -> tuple[Any, Any, Any]:
             nonlocal check
@@ -535,7 +700,7 @@ class ChipAnalysis:
                 warnings.warn(message, AccuracyWarning, stacklevel=user_stacklevel())
             return result
 
-        return checked_entry
+        return checked_entry, _LabelWeights(inside, weights)
 
     def _truncation_check(
         self, bases: Mapping[str, Any], signature: Any,
@@ -914,7 +1079,10 @@ class ChipAnalysis:
         """
         resolved = normalize_device_state_mapping(self._chip, device_states, device_state_kwargs)
         label_t = self._label_from_plain_mapping(resolved)
-        return self._energy_lookup()(label_t)
+        lookup, weights = self._labeled_calculation()
+        energy, overlap, _ = lookup(label_t)
+        _warn_label_dependence([("", {label_t: 1})], {label_t: overlap}, weights)
+        return energy
 
     def dressed_spectrum(self) -> Any:
         """Raw sorted eigenvalue array of the dressed Hamiltonian (GHz)."""
@@ -970,14 +1138,18 @@ class ChipAnalysis:
 
     def dressed_frequencies(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> dict[str, Any]:
         """Per-device dressed 0 → 1 transition frequencies (GHz)."""
-        lookup = self._labeled_lookup(_local_resolution=_local_resolution, _advise=_advise)
+        lookup, weights = self._labeled_calculation(_local_resolution=_local_resolution, _advise=_advise)
+        energy, overlaps = _recording(lookup)
         ground = (0,) * len(self._chip.devices)
-        ground_energy = lookup(ground)[0]
+        ground_energy = energy(ground)
         frequencies: dict[str, Any] = {}
+        entries = []
         for index, device in enumerate(self._chip.devices):
-            excited = list(ground)
-            excited[index] = 1
-            frequencies[device.label] = lookup(tuple(excited))[0] - ground_energy
+            excited = ground[:index] + (1,) + ground[index + 1:]
+            frequencies[device.label] = energy(excited) - ground_energy
+            entries.append((f"freq[{device.label!r}] = ", {excited: 1, ground: -1}))
+        if _advise:
+            _warn_label_dependence(entries, overlaps, weights)
         return frequencies
 
     def unreliable_references(self, *, _local_resolution: Any | None = None) -> list[tuple[str, str]]:
@@ -1335,7 +1507,17 @@ class ChipAnalysis:
         """
         index_a, _ = self._chip.resolve_device_index(device_a)
         index_b, _ = self._chip.resolve_device_index(device_b)
-        return _kerr_coefficient(index_a, index_b, self._semantic_dims(), self._energy_lookup())
+        return self._kerr_value(index_a, index_b)
+
+    def _kerr_value(self, index_a: int, index_b: int) -> Any:
+        """Return one self- or cross-Kerr coefficient, and warn when it can depend on the label assignment."""
+        dims = self._semantic_dims()
+        lookup, weights = self._labeled_calculation()
+        energy, overlaps = _recording(lookup)
+        coefficients = _kerr_labels(index_a, index_b, dims)
+        value = _kerr_sum(coefficients, index_a == index_b, dims, energy)
+        _warn_label_dependence([("", coefficients)], overlaps, weights)
+        return value
 
     def excitation_structure(self) -> ExcitationStructure:
         """Return the excitation-number structure of the chip's static model.
@@ -1377,19 +1559,25 @@ class ChipAnalysis:
         resolved levels. Off-diagonal entries use the full-pull
         ``E11 - E10 - E01 + E00`` convention.
         """
-        energy = self._energy_lookup()
+        lookup, weights = self._labeled_calculation()
+        energy, overlaps = _recording(lookup)
         dims = self._semantic_dims()
+        labels = self._device_labels()
         n_devices = len(self._chip.devices)
         dtype = jnp.real(jnp.asarray(energy((0,) * n_devices))).dtype
         values = jnp.zeros((n_devices, n_devices), dtype=dtype)
+        entries = []
 
         for row in range(n_devices):
             for column in range(row, n_devices):
-                entry = jnp.real(_kerr_coefficient(row, column, dims, energy))
+                coefficients = _kerr_labels(row, column, dims)
+                entry = jnp.real(_kerr_sum(coefficients, row == column, dims, energy))
                 values = values.at[row, column].set(entry)
                 values = values.at[column, row].set(entry)
+                entries.append((f"K[{labels[row]!r}, {labels[column]!r}] = ", coefficients))
 
-        return KerrMatrix(labels=self._device_labels(), values=values)
+        _warn_label_dependence(entries, overlaps, weights)
+        return KerrMatrix(labels=labels, values=values)
 
     def effective_subspace_hamiltonian(
         self,
@@ -1455,7 +1643,7 @@ class ChipAnalysis:
     def dressed_anharmonicity(self, device: str | BaseDevice) -> float:
         """Return the dressed anharmonicity in GHz."""
         index, _ = self._chip.resolve_device_index(device)
-        return _kerr_coefficient(index, index, self._semantic_dims(), self._energy_lookup())
+        return self._kerr_value(index, index)
 
     def transition_frequency(
         self,
@@ -1490,17 +1678,19 @@ class ChipAnalysis:
             dict(zip(self._device_labels(), upper_label))
         )
 
-        lookup = self._labeled_lookup()
+        lookup, weights = self._labeled_calculation()
         energies = []
+        overlaps = {}
         for label in (lower_tuple, upper_tuple):
-            energy, overlap, margin = lookup(label)
-            unreliable = ambiguous_assignment(overlap, margin)
+            energy, overlaps[label], margin = lookup(label)
+            unreliable = ambiguous_assignment(overlaps[label], margin)
             if unreliable is not None:
                 raise ValueError(
                     f"Dressed transition assignment is unreliable for bare label {label}: {unreliable}. "
                     "Inspect chip.dress().assignment_overlaps or choose a better-resolved model."
                 )
             energies.append(energy)
+        _warn_label_dependence([("", {upper_tuple: 1, lower_tuple: -1})], overlaps, weights)
         return energies[1] - energies[0]
 
     def freq(
