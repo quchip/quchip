@@ -62,17 +62,7 @@ def test_space_device_frequency_gradients_match_central_differences(device, valu
 
 
 @pytest.mark.unit
-def test_custom_space_accepts_named_matrices_and_pure_jax_callables() -> None:
-    class ArrayBackend:
-        @staticmethod
-        def from_array(value, *, dims):
-            _ = dims
-            return value
-
-        @staticmethod
-        def to_array(value):
-            return value
-
+def test_custom_space_accepts_named_matrices_and_pure_jax_callables(jax_arrays) -> None:
     def loss(scale):
         space = CustomSpace(
             dimension=2,
@@ -82,8 +72,8 @@ def test_custom_space_accepts_named_matrices_and_pure_jax_callables() -> None:
             },
         )
         op = LocalOps(label="spin", space=space)
-        return op["energy"].matrix(backend=ArrayBackend())[1, 1] + 0.0 * op["x"].matrix(
-            backend=ArrayBackend()
+        return op["energy"].matrix(backend=jax_arrays)[1, 1] + 0.0 * op["x"].matrix(
+            backend=jax_arrays
         )[0, 1]
 
     assert jax.grad(loss)(2.0) == 1.0
