@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy.linalg import expm
 
-from quchip import Chip, CollapseChannel, Exact, QuantumSequence, Resonator
+from quchip import Chip, CollapseChannel, Exact, ExcitationCutoff, QuantumSequence, Resonator
 from quchip.declarative import CouplingModel, DeviceModel, parameter
 
 dq = pytest.importorskip("dynamiqs")
@@ -28,6 +28,11 @@ class _Doublet(DeviceModel):
 class _Damped(_Doublet):
     def dissipation(self, op, p):
         return (CollapseChannel(op.a, .2, "loss"),)
+
+
+class _Detuned(_Doublet):
+    def local_hamiltonian(self, op, p):
+        return .7 * op.n + p.g * (op.a + op.adag)
 
 
 class _Exchange(CouplingModel):
@@ -96,14 +101,10 @@ def test_native_propagator_traces_its_default_ket(selected):
 @pytest.mark.validation
 def test_native_ground_label_is_traceable_as_an_input_and_an_overlap_target():
     """The native excited coordinate has weight (1 − f/√(f²+4g²))/2 in the ground eigenstate."""
-    class Detuned(_Doublet):
-        def local_hamiltonian(self, op, p):
-            return .7 * op.n + p.g * op.sigma_x
-
     backend = DynamiqsBackend()
 
     def weights(g):
-        chip = Chip([Detuned(g=g, levels=2, label="q")], basis="native", frame={"q": 1.},
+        chip = Chip([_Detuned(g=g, levels=2, label="q")], basis="native", frame={"q": 1.},
                     backend=backend, approximation=Exact())
         seq = QuantumSequence(chip)
         options = {"method": dq.method.Expm()}
@@ -118,6 +119,55 @@ def test_native_ground_label_is_traceable_as_an_input_and_an_overlap_target():
     # Only a two-level eigensystem, frame rotations and a constant exponential contribute roundoff.
     np.testing.assert_allclose(actual, .5 * (1 - .7 / gap), atol=2e-14, rtol=0)
     np.testing.assert_allclose(slope, 1.4 * .125 / gap**3, atol=2e-14, rtol=0)
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize("density", [False, True])
+def test_captured_state_uses_the_traced_native_basis(density):
+    """A fixed native |1⟩ has the detuned Rabi response even when its energy coordinates vary."""
+    backend = DynamiqsBackend()
+    ket = jnp.eye(2)[:, 1:]
+    initial = backend.from_array(ket @ ket.T if density else ket)
+
+    def populations(g):
+        chip = Chip([_Detuned(g=g, levels=2, label="q")], basis="native", frame={"q": 1.},
+                    backend=backend, approximation=Exact())
+        result = QuantumSequence(chip).simulate(
+            [0., .25], initial_state=initial, options={"method": dq.method.Expm()},
+        )
+        lab = backend.to_array(result.state_at(.25, frame="lab"))
+        return jnp.stack([lab[0, 0].real if density else abs(lab[0, 0])**2, result.overlap({"q": 0})[0]])
+
+    f, g = .7, .125
+    gap = np.sqrt(f**2 + 4 * g**2)
+    angle = np.pi * .25 * gap
+    weight = 4 * g**2 / gap**2
+    expected = [weight * np.sin(angle)**2, .5 * (1 - f / gap)]
+    slope = (8 * g * f**2 / gap**4 * np.sin(angle)**2
+             + weight * np.sin(2 * angle) * np.pi * .25 * 4 * g / gap)
+    value, derivative = jax.jit(lambda x: jax.jvp(populations, (x,), (1.,)))(g)
+    # Matrix exponentials of order two and four agree with the two-level formulas to roundoff.
+    for actual in (populations(g), value):
+        np.testing.assert_allclose(actual, expected, atol=2e-14, rtol=0)
+    np.testing.assert_allclose(derivative, [slope, 2 * f * g / gap**3], atol=2e-14, rtol=0)
+
+
+@pytest.mark.parametrize("density", [False, True])
+def test_cutoff_requires_proven_support_in_the_native_energy_basis(density):
+    """A cutoff rejects a captured |1⟩ with known excess weight or unknown energy support."""
+    backend = DynamiqsBackend()
+    ket = jnp.eye(3)[:, 1:2]
+    initial = backend.from_array(ket @ ket.T if density else ket)
+
+    def build(g):
+        chip = Chip([_Detuned(g=g, levels=3, label="q")], basis="native", frame="lab",
+                    backend=backend, approximation=Exact(), space=ExcitationCutoff(max_total=1))
+        QuantumSequence(chip).build_problem([0., .25], initial_state=initial)
+
+    with pytest.raises(ValueError, match="outside the excitation cutoff"):
+        build(.125)
+    with pytest.raises(ValueError, match="cannot prove that it lies inside the excitation cutoff N <= 1"):
+        jax.jit(build)(.125)
 
 
 @pytest.mark.validation

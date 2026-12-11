@@ -226,15 +226,15 @@ def initial_totals(chip, state, resolution, cutoff=None):
         return set(state.space.totals)
     if contains_tracer(state):
         return None
-    # Native state support is known only for concrete captured arrays.
+    # A fixed native state can have unknown energy support when its basis changes under a trace.
     native = materialize_state_spec(chip, state, resolution.bases)
-    if contains_tracer(native):
+    maps = [resolution.bases[device.label].energy_to_solver() for device in chip.devices]
+    if contains_tracer((native, maps)):
         return None
     dims = resolution.dims
     matrix = np.asarray(active_algebra().to_array(native))
     ket = matrix.shape[-1] == 1
     tensor = matrix.reshape((*dims, *((1,) if ket else dims)))
-    maps = [resolution.bases[device.label].energy_to_solver() for device in chip.devices]
     tensor = apply_local_maps(np, tensor, maps, adjoint=True)
     if not ket:
         tensor = apply_local_maps(np, tensor, maps, adjoint=True, conjugate=True, first=len(dims))
