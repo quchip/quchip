@@ -486,9 +486,9 @@ This file records notable user-visible changes to quchip.
   diagonals with fixed offsets and traced values. For a chain of five 4-level
   transmons (dimension 1,024) with every parameter traced, one value and
   gradient of the static term of `chip.resolve()` takes 0.18 s where it took
-  0.28 s in 0.5.0, and the peak memory of the process is 773 MB where it was
-  891 MB. The static term holds 0.15 MB of diagonals, and a dense matrix of
-  this dimension holds 16.8 MB. A traced model whose operators have a
+  0.28 s in 0.5.0, and the peak memory of the process is 773 MiB where it
+  was 891 MiB. The static term holds 0.15 MB of diagonals, and a dense matrix
+  of this dimension holds 16.8 MB. A traced model whose operators have a
   known structure has the bands of the model with numbers (see Fixes).
   `ArrayOperator.data` of such an operator is a
   `quchip.algebra.diagonals.Diagonals`, and `CanonicalOperator` has the new
