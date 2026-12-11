@@ -484,41 +484,55 @@ This file records notable user-visible changes to quchip.
   `ArrayOperator.data` of such an operator is a
   `quchip.algebra.diagonals.Diagonals`, and `CanonicalOperator` has the new
   field `support` for the entries of a traced DIA operator. ([#264](https://github.com/quchip/quchip/pull/264))
-- `import quchip` no longer loads `scipy.optimize`. `fit_a_dress()` and the gate-set calibration load it when they
-  start, and the import takes about a fifth less time.
-- A pulse-calibrated gate set with an automatic excitation cutoff propagates each block once for each cutoff that
-  it compares, where it propagated it twice. It looks up each clock frequency once for each set of computational
-  states, and it checks the excitation charges of the chip's own terms without a dense matrix.
-- `from_scqubits()` of a `HilbertSpace` takes one eigensystem of each subsystem, where it took one more for each
-  coupling factor, and `to_scqubits()` lifts the coupling operators of a subsystem with one eigensystem, where it
-  took one for each coupling.
+- `import quchip` no longer loads `scipy.optimize`. `fit_a_dress()` and the
+  gate-set calibration load it when they start, and the import takes about a
+  fifth less time.
+  ([#265](https://github.com/quchip/quchip/pull/265))
+- A pulse-calibrated gate set with an automatic excitation cutoff propagates
+  each block once for each cutoff that it compares, where it propagated it
+  twice. It looks up each clock frequency once for each set of computational
+  states, and it checks the excitation charges of the chip's own terms without
+  a dense matrix.
+  ([#265](https://github.com/quchip/quchip/pull/265))
+- `from_scqubits()` of a `HilbertSpace` takes one eigensystem of each
+  subsystem, where it took one more for each coupling factor, and
+  `to_scqubits()` lifts the coupling operators of a subsystem with one
+  eigensystem, where it took one for each coupling.
+  ([#265](https://github.com/quchip/quchip/pull/265))
 - One call repeats less work. `SpectrumSweep` with `store_eigenstates=True`
   builds a ket only for each stored state. `RWA()` filters a coupling by the
   total level of each state, with a third of the memory. The band
   decomposition sorts the entries of an operator once, and an operator that
   gets a new tag or a scalar factor shares its buffers.
+  ([#265](https://github.com/quchip/quchip/pull/265))
 - `fit_a_dress(evaluator="local")` builds one restricted chip for each
   distinct neighborhood in a residual evaluation, where each target built and
   diagonalized its own, and the fit no longer computes the residuals at its
   start and at its solution twice. A fit of two coupled transmons with
   readouts takes 0.16 s where it took 0.26 s.
-- `eliminate()` of a device resolves the local bases of its patch once,
-  where the Hamiltonian, the excitation analysis and the projections each
-  resolved them.
-- An exact reduction stops the inverse square root of its overlap matrix
-  once the iteration repeats bit for bit, with the result of the 64
-  iterations that it ran before. A traced reduction keeps 64 iterations.
+  ([#265](https://github.com/quchip/quchip/pull/265))
+- `eliminate()` of a device resolves the local bases of its patch once, where
+  the Hamiltonian, the excitation analysis and the projections each resolved
+  them.
+  ([#265](https://github.com/quchip/quchip/pull/265))
+- An exact reduction stops the inverse square root of its overlap matrix once
+  the iteration repeats bit for bit, with the result of the 64 iterations that
+  it ran before. A traced reduction keeps 64 iterations.
+  ([#265](https://github.com/quchip/quchip/pull/265))
 - `result.populations` of a solve in a compact excitation space reads the
   saved amplitudes or diagonal entries, where it lifted every saved state to
   the product space. For six 3-level resonators with loss and 41 saved states
-  it takes 0.15 ms and 0.6 MB, where it took 62 ms and 0.7 GB. A device in
-  a rotated native basis keeps the lifted route.
+  it takes 0.15 ms and 0.6 MB, where it took 62 ms and 0.7 GB. A device in a
+  rotated native basis keeps the lifted route.
+  ([#265](https://github.com/quchip/quchip/pull/265))
 - A dynamiqs batch shares the observables that its problems copied from one
   source without a dense comparison.
-- `ResonanceResult.scattering()` evaluates the reference-plane transfers
-  of an unchanged chip directly, where it built the weak-probe model again at
-  each call. A chip that was edited after `VNA.resonances()` is read
-  again, as before.
+  ([#265](https://github.com/quchip/quchip/pull/265))
+- `ResonanceResult.scattering()` evaluates the reference-plane transfers of an
+  unchanged chip directly, where it built the weak-probe model again at each
+  call. A chip that was edited after `VNA.resonances()` is read again, as
+  before.
+  ([#265](https://github.com/quchip/quchip/pull/265))
 
 #### Development
 
