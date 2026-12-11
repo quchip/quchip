@@ -3342,8 +3342,9 @@ matrix elements fixed, so it is not the exact derivative of an exactly reduced
 edge. Where the weight is undefined, at a nonzero path product over a zero
 detuning (NaN, §10.2), the conversion raises an `EliminationError`. A path
 with a zero product at zero detuning contributes 0, and the other paths still
-count, so the line converts with the gain of those paths. The conversion checks a weight that is a number, and passes on NaN
-for an undefined traced weight, as under `jax.jit`. The gain moves the
+count, so the line converts with the gain of those paths. The conversion
+checks a weight that is a number, and passes on NaN for an undefined traced
+weight, as under `jax.jit`. The gain moves the
 exchange of each emitted edge, so the conversion also raises an
 `EliminationError` unless the pump, read in the retained coordinates in which
 the reduced chip applies it, has a band whose charges sum to zero under
