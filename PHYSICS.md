@@ -916,17 +916,17 @@ differ in the frame, in the terms of the model or in the lab-frame
 Hamiltonian. The known cases are:
 
 - With numbers, the entries of a matrix are its values that are not zero. A
-  matrix whose entries are all traced has no known structure, counts as
-  full, and keeps every candidate band. Such a matrix is one that a callback
-  hands over, as `bk.from_array(z * M)` in a generic `Coupling` with a
-  traced `z`, and the `hamiltonian` of an `EffectiveTerms` that holds a
-  traced value. `z * bk.from_array(M)` keeps the entries of `M`, and
-  `bk.compact_operator()` keeps the entries that it receives. For two two-level
-  resonators at 5 and 6 GHz with these reference frequencies, `Exact()` and
-  `M = 1 ⊗ X`, the call with numbers and the traced `z * bk.from_array(M)`
-  plan the frames (5, 6) GHz with 2 time-dependent terms. The traced
-  `bk.from_array(z * M)` plans (5, 5) GHz with 6 terms, of which four are
-  zero.
+  dense traced matrix from a callback or from `EffectiveTerms` supplies
+  every candidate band when neither its stored entries nor defined
+  excitation changes restrict it, as `bk.from_array(z * M)` does in the
+  example below with a coupling coefficient of 0.03 GHz.
+  `z * bk.from_array(M)` keeps the entries of `M`, and
+  `bk.compact_operator()` keeps the entries that it receives. For two
+  two-level resonators at 5 and 6 GHz with these reference frequencies,
+  `Exact()`, `M = 1 ⊗ X` and `z` = 0.03 GHz, the call with numbers and the
+  traced `z * bk.from_array(M)` plan the frames (5, 6) GHz with 2
+  time-dependent terms. The traced `bk.from_array(z * M)` plans (5, 5) GHz
+  with 6 terms, of which four are zero.
 - With numbers, a band whose Frobenius norm is at or below 1e-12 of the norm
   of its operator is no band. A traced operator keeps every band of its
   structure, also one whose value is zero while its derivative is not. For a
@@ -1030,7 +1030,7 @@ Hamiltonian. The known cases are:
   `|1⟩⟨1|` of 0 with numbers, and of `+1e-14` rad/ns when the phase or a
   rate is traced.
 
-In the cases of the all-traced matrix, the weights and the frequencies, the
+In the cases of the dense traced matrix, the weights and the frequencies, the
 lab-frame Hamiltonian is the same, and the frame, the stored states of the
 integration frame and the terms of `chip.resolve()` can differ (§4.1). The
 pruning of a band by its values, the omission of a cascade contribution,
