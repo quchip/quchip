@@ -908,10 +908,13 @@ the plan without conversion to Python scalars.
 The planner reads the bands of each operator. A band of a traced operator
 follows from the structure of the operator and never from a traced value
 (§13), so a traced call plans the frame of the same call with numbers wherever
-the structure is known. The frames can differ in four cases, in which the
-call with numbers reads a value that a traced call does not read:
+the structure is known. A traced call decides from the structure alone. A
+call with numbers also applies tests on values, which a traced call cannot
+apply. Where such a test decides, the two calls can differ in the frame, in
+the terms of the model or in the lab-frame Hamiltonian. The known cases are:
 
-- A matrix whose entries are all traced has no known structure, counts as
+- With numbers, the entries of a matrix are its values that are not zero. A
+  matrix whose entries are all traced has no known structure, counts as
   full, and keeps every candidate band. Such a matrix is one that a callback
   hands over, as `bk.from_array(z * M)` in a generic `Coupling` with a
   traced `z`, and the `hamiltonian` of an `EffectiveTerms` that holds a
@@ -922,12 +925,34 @@ call with numbers reads a value that a traced call does not read:
   plan the frames (5, 6) GHz with 2 time-dependent terms. The traced
   `bk.from_array(z * M)` plans (5, 5) GHz with 6 terms, of which four are
   zero.
-- A call with numbers does not treat a band whose Frobenius norm is at or
-  below 1e-12 of the norm of its operator as a band. Under `RWA()` it drops
-  the band. Under `Exact()` it leaves the entries of the band in the static
-  term and gives them no frame phase. A traced call keeps every band of the
-  structure, also one whose value is zero while its derivative is not.
-- A weight of the plan is unknown in the traced call: the weight of a
+- With numbers, a band whose Frobenius norm is at or below 1e-12 of the norm
+  of its operator is no band. A traced call keeps every band of the
+  structure, also one whose value is zero while its derivative is not. For a
+  static coupling under `RWA()`, the call with numbers drops the band, so
+  the two lab-frame generators differ by the band if `RWA()` keeps it, and
+  are equal if `RWA()` rejects it. Under `Exact()` the call with numbers
+  leaves the entries of the band in the static term and gives them no frame
+  phase. The traced lab-frame generator minus the one with numbers is then
+  the entry times `1 - exp(iφ)` in each entry of the band, with
+  `φ = 2π t Σ_d f_d (n_{c,d} - n_{r,d})`. Here `f_d` is the frame frequency
+  of device `d` in the call with numbers, and `n_{r,d}` and `n_{c,d}` are
+  its levels in the row and in the column of the entry. The difference is
+  at most twice the band, and it is zero in the lab frame. Take one coupling
+  operator with a unit `|11⟩⟨11|` term and an exchange of `g` = 5e-13 GHz
+  between two two-level resonators at 5 and 6 GHz. Under `RWA()` the
+  generator element between `|01⟩` and `|10⟩` is 0 with numbers and
+  `2π g` = 3.14e-12 rad/ns in the traced call. With `g (|00⟩⟨11| + h.c.)`
+  in place of the exchange, the element between `|00⟩` and `|11⟩` is 0 in
+  both calls. Under `Exact()` with `frame="auto"`, the element of the
+  lab-frame generator that is rebuilt at 0.5 ns is `-2π g` with numbers and
+  `2π g` in the traced call, for both operators. A band of a drive operator
+  below the bound is dropped by the call with numbers under both
+  approximations. A two-level device with a square drive of amplitude 1,
+  of the operator `n + g X` with `g` = 5e-13 and a carrier of 0 GHz, has
+  the lab-frame element between `|0⟩` and `|1⟩` equal to 0 with numbers
+  and to `2π g` in the call with a traced `g`, during the pulse.
+- With numbers, the planner compares the weights of its constraints. A
+  weight of the plan is unknown in the traced call: the weight of a
   scheduled tone when its amplitude, its envelope, its time, the amplitude of
   its operator band or the gain of a port network to the port that it feeds
   is traced, and the weight of a static coupling band whose value or window
@@ -935,8 +960,8 @@ call with numbers reads a value that a traced call does not read:
   two-level resonator with two 40 ns square tones in order, at 5.2 and
   5.0 GHz with amplitudes 0.01 and 0.05, has the frame 5.0 GHz with numbers,
   from the stronger tone, and 5.2 GHz when both amplitudes are traced.
-- A frequency of the plan is traced. The planner compares traced frequencies
-  as symbols and never by their values. With numbers a tone at 0 GHz is no
+- With numbers, the planner compares frequencies by their values. It
+  compares traced frequencies as symbols and never by their values. With numbers a tone at 0 GHz is no
   constraint, two constraints with equal frequencies merge and add their
   weights, and a constraint that the chosen frame satisfies exactly is
   static. A traced carrier of 0 GHz stays a constraint, and two traced
@@ -947,29 +972,35 @@ call with numbers reads a value that a traced call does not read:
   and 5.0 GHz of amplitudes 0.03, 0.025 and 0.025, the two equal tones add
   to the weight 0.1 and set the frame 5.0 GHz with numbers, and traced
   carriers give 5.2 GHz from the weight 0.072.
+- With numbers, the compiler of a port network tests each routing gain
+  against zero with `numpy.allclose`, whose absolute tolerance is 1e-8, and
+  a gain that passes is no route. A traced gain is always a route. Take two
+  two-level resonators with the reference frequencies 5 and 6 GHz and
+  lowering ports of rate 1, cascaded through one arm of a beam splitter with
+  the power transmission `η` = 1e-18. With numbers the gain `√η` = 1e-9
+  counts as zero, there is no cascade constraint, and the frames are
+  (5, 6) GHz. When only `η` is traced, the cascade constraint stays and the
+  frames are (5, 5) GHz. The lab-frame generator element with the row
+  `|01⟩` and the column `|10⟩` is 0 with numbers and `-5e-10 i` rad/ns in
+  the traced call.
+- The Hamiltonian that a port network generates is one static term, which
+  the planner does not split into bands. With numbers the term is left out
+  when each of its elements is below the round-off threshold of the products
+  of the cascade that form it. A traced call keeps the term when a traced
+  value enters these products, also when the value of the term is zero. Two
+  identical cascaded lowering ports on one resonator give no network term
+  with numbers, and one term of zeros when one rate is traced. A traced
+  value that enters none of these products leaves the test as it is: with a
+  phase shifter after the second port whose phase of 1 rad is traced, both
+  calls have no network term.
 
-The Hamiltonian that a port network generates is one static term, which the
-planner does not split into bands. With numbers the term is left out when each
-of its elements is below the round-off threshold of the products that form it.
-A network with a traced value is an all-traced matrix, so its term stays, also
-when its value is zero: two identical cascaded lowering ports on one resonator
-give no network term with numbers, and one term of zeros when one rate is
-traced.
-
-In the first, the third and the fourth case the lab-frame Hamiltonian is the
-same, and the frame, the stored states of the integration frame and the terms
-of `chip.resolve()` differ (§4.1). In the second case the two lab-frame
-Hamiltonians differ, by a band at or below 1e-12 of the norm of its operator.
-Under `RWA()` the difference is the band, in every frame. Under `Exact()`
-each entry of the difference is the entry of the band times `1 - exp(iφ)`,
-with `φ` the frame phase of that entry at that time, so the difference is at
-most twice the band, and it is zero in the lab frame. Take one coupling operator with a unit `|11⟩⟨11|` term and
-an exchange of `g` = 5e-13 GHz between two two-level resonators at 5 and
-6 GHz. Under `RWA()` the generator element between `|01⟩` and `|10⟩` is
-0 with numbers and `2π g` = 3.14e-12 rad/ns in the traced call. Under
-`Exact()` with `frame="auto"`, the element of the lab-frame generator
-that is rebuilt at 0.5 ns is `-2π g` with numbers and `2π g` in the traced
-call.
+In the cases of the all-traced matrix, the weights and the frequencies, the
+lab-frame Hamiltonian is the same, and the frame, the stored states of the
+integration frame and the terms of `chip.resolve()` differ (§4.1). A network
+term of zeros adds a term and changes no Hamiltonian. In the cases of the
+pruned band and of the routing gain the two lab-frame Hamiltonians differ, by
+a band at or below 1e-12 of the norm of its operator, or by the cascade term
+of a gain within 1e-8 of zero.
 
 Stationary analyses such as VNA sweeps and steady states use a strict order:
 mandatory cascade constraints first, then exchange coupling bands with nonzero

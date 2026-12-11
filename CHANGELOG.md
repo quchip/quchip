@@ -452,22 +452,31 @@ This file records notable user-visible changes to quchip.
   of which four were zero, and the frames are now (5, 6) GHz with 2 terms.
   `result.frame`, the stored states of the integration frame and the terms
   of `chip.resolve()` follow the frame. Energies, expectation values and
-  lab-frame states do not change (`PHYSICS.md` §4.1). The frames can still
-  differ in four cases, as in 0.5.0 (`PHYSICS.md` §4.4). A callback that
-  returns `bk.from_array(z * M)` hands over a matrix whose entries are all
-  traced. It has no known structure, so it keeps every candidate band and
-  the frames (5, 5) GHz. A call with numbers drops a band at or below 1e-12
-  of the norm of its operator under `RWA()`, and gives it no frame phase
-  under `Exact()`, where a traced call keeps it as a band. The two
-  lab-frame Hamiltonians then differ by that band, or by up to twice that
-  band under `Exact()`. And a scheduled tone with a
-  traced amplitude has an unknown weight: one two-level resonator with two
-  40 ns square tones in order, at 5.2 and 5.0 GHz with amplitudes 0.01 and
-  0.05, has the frame 5.0 GHz with numbers and 5.2 GHz when both amplitudes
-  are traced. And the planner compares traced frequencies as symbols: one
-  5.1 GHz resonator with one 40 ns square tone of amplitude 0.02 at a
-  carrier of 0 GHz has the frame 5.1 GHz with numbers, where a tone at
-  0 GHz is no constraint, and 0 GHz when the carrier is traced.
+  lab-frame states do not change (`PHYSICS.md` §4.1). A traced call
+  decides from the structure, and a call with numbers also applies tests on
+  values, which a traced call cannot apply. Where such a test decides, the
+  two calls can still differ, as in 0.5.0. The known cases are in
+  `PHYSICS.md` §4.4. A callback that returns `bk.from_array(z * M)` hands
+  over a matrix whose entries are all traced. It has no known structure, so
+  it keeps every candidate band and the frames (5, 5) GHz. A call with
+  numbers does not treat a band at or below 1e-12 of the norm of its
+  operator as a band, where a traced call keeps it. For a static coupling
+  the two lab-frame Hamiltonians then differ by that band under `RWA()` if
+  `RWA()` keeps it, and by up to twice that band under `Exact()`. For a
+  drive operator they differ by that band. A scheduled tone with a traced
+  amplitude has an unknown weight: one two-level resonator with two 40 ns
+  square tones in order, at 5.2 and 5.0 GHz with amplitudes 0.01 and 0.05,
+  has the frame 5.0 GHz with numbers and 5.2 GHz when both amplitudes are
+  traced. The planner compares traced frequencies as symbols: one 5.1 GHz
+  resonator with one 40 ns square tone of amplitude 0.02 at a carrier of
+  0 GHz has the frame 5.1 GHz with numbers, where a tone at 0 GHz is no
+  constraint, and 0 GHz when the carrier is traced. A port network with
+  numbers takes a routing gain within 1e-8 of zero as no route, and a traced
+  gain is always a route: two resonators with the reference frequencies 5
+  and 6 GHz, cascaded through a beam splitter arm of the power transmission
+  1e-18, have the frames (5, 6) GHz with numbers and (5, 5) GHz when the
+  transmission is traced. And a port network keeps a static term of zeros
+  when a traced value enters the products that form it.
 
 #### Performance
 
