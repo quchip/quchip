@@ -12,7 +12,16 @@ import numpy as np
 import pytest
 import scipy.sparse
 
-from quchip import RWA, Capacitive, Chip, Coupling, DuffingTransmon, Exact, ExcitationCutoff, Resonator
+from quchip import (
+    RWA,
+    Capacitive,
+    Chip,
+    Coupling,
+    DuffingTransmon,
+    Exact,
+    ExcitationCutoff,
+    Resonator,
+)
 from quchip.algebra import ArrayAlgebra, ArrayOperator, CanonicalOperator, diagonals
 from quchip.algebra.diagonals import Diagonals
 from quchip.algebra.dims import embed_array
@@ -568,6 +577,32 @@ def test_traced_coupling_with_a_known_structure_plans_the_frame_of_its_numbers()
         assert len(seen[0].dynamic_terms) == count
         assert [float(numbers.resolved_frame.frequencies[label]) for label in ("a", "b")] == [5.0, 6.0]
         assert len(numbers.dynamic_terms) == 2
+
+
+@pytest.mark.parametrize("name", [
+    pytest.param("feedline", marks=pytest.mark.e2e),
+    pytest.param("cascade_pair", marks=pytest.mark.e2e),
+])
+def test_traced_port_network_plans_the_frame_and_the_terms_of_its_numbers(name: str) -> None:
+    """Under jit with frame="auto", a chip whose port network compiles dense operators has the frame of its numbers."""
+    chip = {"feedline": references.feedline, "cascade_pair": references.cascade_pair}[name]()
+    paths = [path for path, value in chip.parameters.items() if value is not None]
+    point = jnp.asarray([chip.parameters[path] for path in paths], dtype=float)
+    seen: list[tuple[int, ...]] = []
+
+    def counts(model: Any) -> tuple[int, ...]:
+        return len(model.static_terms), len(model.dynamic_terms), len(model.slh.channels)
+
+    def frames(values: Any) -> Any:
+        model = chip.with_params(dict(zip(paths, list(values)))).resolve(frame="auto", approximation=Exact())
+        seen.append(counts(model))
+        return {label: jnp.asarray(value, dtype=float) for label, value in model.resolved_frame.frequencies.items()}
+
+    numbers = chip.resolve(frame="auto", approximation=Exact())
+    traced = jax.jit(frames)(point)
+    assert seen == [counts(numbers)] and any(term.origin == "network" for term in numbers.static_terms)
+    for label, value in numbers.resolved_frame.frequencies.items():
+        assert float(traced[label]) == pytest.approx(float(value), abs=1e-12)
 
 
 @pytest.mark.e2e
