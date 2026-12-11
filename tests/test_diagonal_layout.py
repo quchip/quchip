@@ -15,12 +15,15 @@ import scipy.sparse
 from quchip import (
     RWA,
     Capacitive,
+    ChargeDrive,
     Chip,
     Coupling,
     DuffingTransmon,
     Exact,
     ExcitationCutoff,
+    QuantumSequence,
     Resonator,
+    Square,
 )
 from quchip.algebra import ArrayAlgebra, ArrayOperator, CanonicalOperator, diagonals
 from quchip.algebra.diagonals import Diagonals
@@ -528,12 +531,12 @@ def test_traced_model_of_a_reference_chip_has_the_terms_of_its_numbers(name: str
                 np.testing.assert_allclose(np.asarray(one), other, rtol=0, atol=1e-12 * scale, err_msg=key)
 
 
-def _lab_generator(resolved: Any, time: float, xp: Any) -> Any:
-    """The generator of a model of two two-level devices a and b at one time, transformed back to the lab frame."""
-    frame = [xp.asarray(resolved.resolved_frame.frequencies[label]) for label in ("a", "b")]
-    levels = np.stack(np.unravel_index(np.arange(4), (2, 2)))
+def _lab_generator(resolved: Any, time: float, xp: Any, labels: tuple[str, ...] = ("a", "b")) -> Any:
+    """The generator of a model of two-level devices at one time, transformed back to the lab frame."""
+    frame = [xp.asarray(resolved.resolved_frame.frequencies[label]) for label in labels]
+    levels = np.stack(np.unravel_index(np.arange(2 ** len(labels)), (2,) * len(labels)))
     # A device at level n has the phase 2 pi f n t in its frame, in rad for f in GHz and t in ns.
-    phase = 2 * np.pi * time * (frame[0] * levels[0] + frame[1] * levels[1])
+    phase = 2 * np.pi * time * sum(frequency * level for frequency, level in zip(frame, levels))
     generator = sum(xp.asarray(term.coefficient) * xp.asarray(term.operator.to_dense())
                     for term in resolved.static_terms)
     for term in resolved.dynamic_terms:
@@ -577,6 +580,38 @@ def test_traced_coupling_with_a_known_structure_plans_the_frame_of_its_numbers()
         assert len(seen[0].dynamic_terms) == count
         assert [float(numbers.resolved_frame.frequencies[label]) for label in ("a", "b")] == [5.0, 6.0]
         assert len(numbers.dynamic_terms) == 2
+
+
+@pytest.mark.e2e
+def test_traced_tone_amplitudes_plan_the_frame_of_the_first_tone() -> None:
+    """Tones at 5.2 and 5.0 GHz with amplitudes 0.01 and 0.05 plan 5.0 GHz with numbers and 5.2 GHz when traced."""
+    def resolved(first: Any, second: Any) -> Any:
+        resonator = Resonator(freq=5.1, levels=2, label="r")
+        chip = Chip([resonator], backend="dynamiqs")
+        drive = ChargeDrive(resonator, label="d")
+        chip.wire(drive)
+        sequence = QuantumSequence(chip)
+        sequence.schedule(drive, envelope=Square(duration=40.0, amplitude=first), freq=5.2)
+        sequence.schedule(drive, envelope=Square(duration=40.0, amplitude=second), freq=5.0)
+        return sequence.resolve(frame="auto")
+
+    numbers = resolved(0.01, 0.05)
+    seen: list[Any] = []
+
+    def lab(amplitudes: Any) -> Any:
+        seen.append(resolved(amplitudes[0], amplitudes[1]))
+        # One time in each tone.
+        return (jnp.asarray(seen[-1].resolved_frame.frequencies["r"], dtype=float),
+                jnp.stack([_lab_generator(seen[-1], time, jnp, ("r",)) for time in (7.3, 47.3)]))
+
+    frame, generators = jax.jit(lab)(jnp.asarray([0.01, 0.05]))
+    # A traced amplitude gives its tone an unknown weight, and the first tone defined sets the frame.
+    assert float(numbers.resolved_frame.frequencies["r"]) == 5.0 and float(frame) == 5.2
+    assert len(seen[0].dynamic_terms) == len(numbers.dynamic_terms) == 4
+    for time, generator in zip((7.3, 47.3), np.asarray(generators), strict=True):
+        wanted = _lab_generator(numbers, time, np, ("r",))
+        assert abs(wanted[0, 1]) > 1e-3
+        np.testing.assert_allclose(generator, wanted, rtol=0, atol=1e-12)
 
 
 @pytest.mark.parametrize("name", [
