@@ -305,12 +305,46 @@ def test_support_of_each_rule_is_the_entries_of_the_dense_rule(name: str) -> Non
         wanted = np.asarray(dense_rule(*(np.asarray(diagonals.to_dense(operand)) for operand in operands))) != 0
         # None stands for every position inside the matrix, which a sum of such operands keeps.
         support = diagonals.inside(result.offsets, wanted.shape[0]) if result.support is None else result.support
-        assert not support.flags.writeable or result.support is None
+        for layout in (result, *operands):
+            assert layout.support is None or not _can_be_written(layout.support)
         _, rows, columns = _entries_of(result.offsets, support)
         found = np.zeros(wanted.shape, dtype=bool)
         found[rows, columns] = True
         np.testing.assert_array_equal(found, wanted)
         assert found.sum() == support.sum()
+
+
+def _can_be_written(array: np.ndarray) -> bool:
+    """Return if *array*, or an array that it is a view of, takes a write."""
+    while isinstance(array, np.ndarray):
+        if array.flags.writeable:
+            return True
+        array = array.base
+    return array is not None
+
+
+@pytest.mark.unit
+def test_no_support_of_a_layout_is_a_view_of_an_array_that_can_be_written() -> None:
+    """The identity of D = 1 on no subsystem of (1,) keeps support None, and no rule or constructor keeps a view."""
+    one = Diagonals((0,), np.ones((1, 1), dtype=complex))
+    assert diagonals.embedded(one, (), (1,)).support is None
+    assert diagonals.embedded(one, (), (2, 3)).support is None
+    mask = np.array([[True, False, True, True], [True, True, False, True]])
+    hole = Diagonals((0, 1), np.ones((2, 4), dtype=complex), mask[:, :])
+    zero = Diagonals((0,), np.ones((1, 1), dtype=complex), np.array([[False]]))
+    layouts = [
+        hole, diagonals.embedded(zero, (), (2, 3)), diagonals.scaled(hole, 2.0), diagonals.dagger(hole),
+        diagonals.combination([(1, hole), (2.0, diagonals.dagger(hole))]), diagonals.kron(hole, hole),
+        diagonals.matmul(hole, hole), diagonals.embedded(hole, (1,), (2, 4, 2)),
+        diagonals.from_entries([0, 1], [1, 0], np.ones(2), 3),
+        diagonals.from_diagonals((0, 1), np.ones((2, 4)), mask.T[:2, :2].repeat(2, axis=1).view(), 4),
+        copy.deepcopy(hole), pickle.loads(pickle.dumps(hole)), jax.tree_util.tree_map(lambda values: values, hole),
+    ]
+    for layout in layouts:
+        assert layout.support is not None and not _can_be_written(layout.support)
+    mask[...] = True
+    assert complex(diagonals.trace(hole)) == 3.0
+    assert not np.asarray(diagonals.to_dense(layouts[1])).any()
 
 
 @pytest.mark.unit

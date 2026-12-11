@@ -114,17 +114,29 @@ _set = object.__setattr__
 
 def _build(layout: Diagonals, offsets: tuple[int, ...], values: Any, support: np.ndarray | None,
            zeroed: bool) -> Diagonals:
-    """Fill the attributes of a new layout. The support becomes read-only.
+    """Fill the attributes of a new layout. The support becomes read-only, and has no base that can be written.
 
     ``zeroed`` states that the values are zero wherever a stored position is no entry.
     """
     if support is not None:
+        if _has_writable_base(support):
+            support = support.copy()
         support.flags.writeable = False
     _set(layout, "offsets", offsets)
     _set(layout, "values", values)
     _set(layout, "support", support)
     _set(layout, "_zeroed", zeroed)
     return layout
+
+
+def _has_writable_base(array: np.ndarray) -> bool:
+    """Return if *array* is a view of memory that another array can write."""
+    base = array.base
+    while base is not None:
+        if not isinstance(base, np.ndarray) or base.flags.writeable:
+            return True
+        base = base.base
+    return False
 
 
 def _rebuilt(offsets: tuple[int, ...], values: Any, support: np.ndarray | None, zeroed: bool) -> Diagonals:
@@ -379,8 +391,9 @@ def embedded(matrix: Diagonals, subsystems: Sequence[int], dims: Sequence[int]) 
         return _adopting((), jnp.zeros((0, size), dtype=jnp.complex128), np.zeros((0, size), dtype=bool))
     if not subsystems:
         # A 1 x 1 operator on no subsystem is its scalar times the identity.
-        scalar = entry_values(matrix)
-        return _adopting((0,), jnp.broadcast_to(scalar, (1, size)), np.broadcast_to(_support(matrix), (1, size)))
+        values = jnp.broadcast_to(entry_values(matrix), (1, size))
+        # The main diagonal of the full space holds every position or none.
+        return _adopting((0,), values, None if _support(matrix).all() else np.zeros((1, size), dtype=bool))
     # The offsets of the full space, from the level changes of every entry of the local support.
     diagonal, local_column = np.nonzero(_support(matrix))
     local_row = local_column - local_offsets[diagonal]
