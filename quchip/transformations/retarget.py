@@ -137,18 +137,19 @@ def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     from quchip.approximations import Exact
     from quchip.engine.assembly import drive_bands, resolve_system
 
+    label = device.label
     if not isinstance(device, FluxCoupled):
         return False
     backend = active_algebra()
     bases = resolve_system(chip, backend).bases
     # Exact() keeps every band, so the sum is the whole operator of the line.
     bands = drive_bands(chip, line, device, bases, (), backend, Exact(), embed=False)
-    if any(record.devices != (device.label,) for record, _, _, _ in bands):
+    if any(record.devices != (label,) for record, _, _, _ in bands):
         return False
     matrices = [backend.to_array(operator) for _, operator, _, _ in bands]
     if contains_tracer(matrices):
         return False
-    dimension = bases[device.label].resolved_dim
+    dimension = bases[label].resolved_dim
     operator = sum((np.asarray(matrix) for matrix in matrices), np.zeros((dimension, dimension), dtype=complex))
     levels = np.diag(np.arange(dimension, dtype=float))
     beta = np.trace(operator - levels).real / dimension
