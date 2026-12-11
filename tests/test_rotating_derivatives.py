@@ -1,0 +1,150 @@
+"""First derivatives of deterministic solves in a rotating frame at a local energy tie."""
+
+import numpy as np
+import pytest
+from scipy.linalg import expm
+
+from quchip import Chip, CollapseChannel, Exact, QuantumSequence, Resonator
+from quchip.declarative import CouplingModel, DeviceModel, parameter
+
+dq = pytest.importorskip("dynamiqs")
+jax = pytest.importorskip("jax")
+jnp = jax.numpy
+
+from quchip.algebra.array import array_kernel  # noqa: E402
+from quchip.backend.dynamiqs import DynamiqsBackend  # noqa: E402
+from quchip.engine.assembly import resolve_system  # noqa: E402
+
+pytestmark = pytest.mark.optional_backend
+
+
+class _Doublet(DeviceModel):
+    g: float = parameter(default=0.)
+
+    def local_hamiltonian(self, op, p):
+        return p.g * op.sigma_x
+
+
+class _Damped(_Doublet):
+    def dissipation(self, op, p):
+        return (CollapseChannel(op.a, .2, "loss"),)
+
+
+class _Exchange(CouplingModel):
+    def interaction(self, a, b, p):
+        return .15 * (a.adag * b.a + a.a * b.adag)
+
+
+@pytest.mark.unit
+def test_expm_derivative_checks_the_superoperator_workspace_only_at_a_tie(monkeypatch):
+    from quchip.backend._rotating import _memory_guard
+    from quchip.utils import memory
+
+    d = 4
+    sources = (np.zeros((d, d)),)
+    required = 16 * (24 * (2 * d**2)**2 + d**2)
+    monkeypatch.setattr(memory, "available_memory_bytes", lambda: required - 1)
+    assert _memory_guard("mesolve", sources, False, True) == 1.
+    with pytest.raises(Exception, match="Rotating-frame derivative of a matrix exponential"):
+        _memory_guard("mesolve", sources, True, True)
+    monkeypatch.setattr(memory, "available_memory_bytes", lambda: required)
+    assert _memory_guard("mesolve", sources, True, True) is None
+
+
+def test_second_offset_of_a_tied_triplet_rotates_twice_as_fast():
+    class Triplet(_Doublet):
+        def local_hamiltonian(self, op, p):
+            return p.g * (op.a @ op.a + op.adag @ op.adag)
+
+    def entry(g):
+        chip = Chip([Triplet(g=g, levels=3, label="q")], basis="eigen", frame={"q": .5}, approximation=Exact())
+        kernel = array_kernel()
+        value = 0.
+        for band, rate, _ in chip.resolve()._rotating_variations:
+            assert band.layout == "dia"
+            op = kernel.to_array(kernel.from_canonical_operator(band))
+            value += op[0, 2] * jnp.exp(.25j * rate)
+        return value
+
+    value, slope = jax.jvp(entry, (0.,), (1.,))
+    np.testing.assert_allclose(value, 0., atol=1e-14)
+    np.testing.assert_allclose(slope, -2j * np.pi * np.sqrt(2.), atol=2e-14, rtol=0)
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize("basis", ["eigen", "native"])
+def test_expm_lab_population_in_a_mixed_batch_of_tied_and_split_levels(basis):
+    """The lab evolution is a rotation about X, independent of the chosen frame."""
+    backend = DynamiqsBackend()
+    ket = jnp.array([[np.sqrt(.75)], [.5j]])
+
+    def probability(g, reference):
+        chip = Chip([_Doublet(g=g, levels=2, label="q")], basis=basis, frame={"q": reference},
+                    backend=backend, approximation=Exact())
+        v = resolve_system(chip, array_kernel()).bases["q"].vectors
+        initial = backend.from_array(v.conj().T @ ket)
+        result = QuantumSequence(chip).simulate([0., .25], initial_state=initial, options={"method": dq.method.Expm()})
+        lab = v @ backend.to_array(result.state_at(.25, frame="lab"))
+        return abs(lab[1, 0]) ** 2
+
+    def slopes(g, reference):
+        value, derivative = jax.jvp(probability, (g, reference), (1., 0.))
+        return value, derivative, jax.grad(probability)(g, reference)
+
+    gs = np.array([0., .25, -.12, 0.])
+    p, fwd, rev = jax.jit(jax.vmap(slopes))(gs, np.array([1., 1., -1., 0.]))
+    angle = np.pi / 6 - gs * np.pi / 2
+    np.testing.assert_allclose(p, np.sin(angle)**2, atol=2e-14, rtol=0)
+    for actual in (fwd, rev):
+        np.testing.assert_allclose(actual, -np.pi * np.sin(2 * angle) / 2, atol=2e-13, rtol=0)
+
+
+@pytest.mark.validation
+def test_damped_population_includes_the_initial_frame_phase_without_saving_states():
+    """The initial coherence decays at half the population decay rate and drives the population response."""
+    backend = DynamiqsBackend()
+    times = np.array([.17, .28, .42])
+
+    def population(g):
+        chip = Chip([_Damped(g=g, levels=2, label="q")], basis="native", frame={"q": 1.},
+                    backend=backend, approximation=Exact())
+        result = QuantumSequence(chip).simulate(
+            times, initial_state=backend.from_array(jnp.array([[np.sqrt(.75)], [.5j]])),
+            e_ops={"q": backend.from_array(jnp.diag(jnp.array([0., 1.])))}, states="none",
+            options={"method": dq.method.Expm()},
+        )
+        return jnp.asarray(result.expect("q")).real
+
+    dt = times - times[0]
+    drive = -2 * np.pi * np.sqrt(.75) * np.cos(2 * np.pi * times[0])
+    expected = drive * (np.exp(-.1 * dt) - np.exp(-.2 * dt)) / .1
+    p, tangent = jax.jit(lambda g: jax.jvp(population, (g,), (1.,)))(0.)
+    np.testing.assert_allclose(p, .25 * np.exp(-.2 * dt), atol=2e-14, rtol=0)
+    for actual in (tangent, jax.jit(jax.jacrev(population))(0.)):
+        np.testing.assert_allclose(actual, expected, atol=2e-13, rtol=0)
+
+
+@pytest.mark.validation
+def test_adaptive_response_of_a_stationary_ket_resolves_a_fast_neighbour():
+    """The slope from |00⟩ enters |10⟩ and couples to |01⟩. The unperturbed state has zero velocity."""
+    backend = DynamiqsBackend()
+
+    def amplitudes(g, mode):
+        q = _Doublet(g=g, levels=2, label="q")
+        r = Resonator(freq=4., levels=2, label="r")
+        chip = Chip([q, r], [_Exchange(q, r, label="qr")], basis="native", frame={"q": .01, "r": .01},
+                    backend=backend, approximation=Exact())
+        initial = backend.from_array(jnp.eye(4, dtype=complex)[:, :1], dims=[[2, 2], [1, 1]])
+        result = QuantumSequence(chip).simulate(
+            [0., 5.], initial_state=initial,
+            options={"method": dq.method.Tsit5(atol=1e-12, rtol=1e-10), "gradient": mode},
+        )
+        return backend.to_array(result.state_at(5., frame="lab"))[:, 0].imag
+
+    # The last coordinate supplies the constant source from |00⟩ in the lab.
+    h = np.array([[4., .15, 0.], [.15, 0., 1.], [0., 0., 0.]])
+    expected = np.r_[0., expm(-10j * np.pi * h)[:2, 2].imag, 0.]
+    fwd = jax.jit(jax.jacfwd(lambda g: amplitudes(g, dq.gradient.Forward())))(0.)
+    rev = jax.jit(jax.jacrev(lambda g: amplitudes(g, None)))(0.)
+    for actual in (fwd, rev):
+        np.testing.assert_allclose(actual, expected, atol=2e-9, rtol=0)

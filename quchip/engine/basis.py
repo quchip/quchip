@@ -31,10 +31,14 @@ def product_map(xp: Any, maps: Sequence[Any], dims: Sequence[int] = ()) -> Any:
                             for index, local in enumerate(maps)])
 
 
+def _gap_limit(values: Any) -> Any:
+    return values.shape[0] * jnp.finfo(values.dtype).eps * (values[-1] - values[0])
+
+
 def _retained(values: Any, vectors: Any, levels: int) -> tuple[Any, Any, Any]:
     """Keep the lowest eigenpairs and the strictly upper entries of the projected Hamiltonian."""
     upper = jnp.zeros(levels * (levels - 1) // 2, dtype=vectors.dtype)
-    return values[:levels], vectors[:, :levels], upper
+    return values[:levels], vectors[:, :levels], (upper, _gap_limit(values))
 
 
 @partial(jax.custom_jvp, nondiff_argnums=(1,))
@@ -78,7 +82,7 @@ def _eigenpairs_jvp(
     dvalues = jnp.real(jnp.diagonal(overlaps))
     rows, cols = np.triu_indices(levels, 1)
     dupper = jnp.where(resolved[rows, cols], 0, overlaps[rows, cols])
-    return retained, (dvalues, dvectors, dupper)
+    return retained, (dvalues, dvectors, (dupper, jnp.zeros_like(retained[2][1])))
 
 
 def _masked_connection(values: Any, vectors: Any, dmatrix: Any, energies: Any, columns: Any) -> tuple[Any, Any, Any]:
@@ -90,8 +94,7 @@ def _masked_connection(values: Any, vectors: Any, dmatrix: Any, energies: Any, c
     hermitian = 0.5 * (dmatrix + dmatrix.conj().T)
     overlaps = vectors.conj().T @ hermitian @ columns
     gaps = energies[None, :] - values[:, None]
-    tolerance = values.shape[0] * jnp.finfo(values.dtype).eps * (values[-1] - values[0])
-    resolved = jnp.abs(gaps) > tolerance
+    resolved = jnp.abs(gaps) > _gap_limit(values)
     inverse_gaps = jnp.where(resolved, 1.0 / jnp.where(resolved, gaps, 1.0), 0.0)
     return overlaps, vectors @ (inverse_gaps * overlaps), resolved
 
@@ -135,7 +138,7 @@ def _lowest_eigensystem(matrix: Any, levels: int) -> tuple[Any, Any, Any]:
     phases = xp.conj(pivots) / xp.abs(pivots)
     if upper is not None:
         rows, cols = np.triu_indices(levels, 1)
-        upper = phases[rows].conj() * upper * phases[cols]
+        upper = (phases[rows].conj() * upper[0] * phases[cols], upper[1])
     return values, vectors * phases, upper
 
 
@@ -283,7 +286,7 @@ def _resolve_local_eigensystem(
     if basis == "native":
         if levels is not None:
             raise ValueError("levels is only valid when basis='eigen'.")
-        energies, energy_vectors, _ = copy_value(eigenpairs(hamiltonian, native_dim), readonly=True)
+        energies, energy_vectors, upper = copy_value(eigenpairs(hamiltonian, native_dim), readonly=True)
         return BasisRecord(
             kind="native",
             vectors=copy_value(np.eye(native_dim, dtype=hamiltonian.dtype), readonly=True),
@@ -292,7 +295,7 @@ def _resolve_local_eigensystem(
             native_dim=native_dim,
             resolved_dim=native_dim,
             authored_hamiltonian=authored,
-        ), None
+        ), upper
     if basis != "eigen":
         raise ValueError(f"basis must be 'native' or 'eigen', got {basis!r}.")
     if levels is None:
