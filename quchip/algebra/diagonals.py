@@ -318,7 +318,9 @@ def matmul(left: Diagonals, right: Diagonals) -> Diagonals:
     # A product is an entry where both factors have one. The support is computed also when both operands
     # hold every position inside the matrix, since a product of two such diagonals can leave positions empty.
     entries = inside & _support(left)[left_rows[:, None], shifted] & _support(right)[right_rows]
-    products = jnp.where(entries, left.values[left_rows[:, None], shifted] * right.values[right_rows], 0.0)
+    # Each factor is masked before the product: a value that is no entry, such as a NaN, must not reach a derivative.
+    products = jnp.where(
+        entries, entry_values(left)[left_rows[:, None], shifted] * entry_values(right)[right_rows], 0.0)
     values = jnp.zeros((offsets.size, size), dtype=jnp.complex128).at[rows].add(products)
     return _adopting(offsets, values, _merged_support(rows, entries, offsets.size))
 

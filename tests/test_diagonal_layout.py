@@ -230,6 +230,25 @@ def test_each_rule_follows_every_entry_alone_and_no_stored_position_that_is_no_e
             np.testing.assert_allclose(np.asarray(slope)[..., support], np.asarray(dense_slope)[..., support],
                                        rtol=0, atol=1e-12)
             assert not np.asarray(slope)[..., ~support].any()
+    # A NaN at each stored position that is no entry changes no value and no derivative, forward or reverse.
+    marked = [part + np.where(support, 0.0, np.nan) for part, (_, support) in zip(point, layouts)]
+    weights = [jnp.asarray(_random(ket.shape[0], 30)), jnp.asarray(_random(ket.shape[0], 31)[:, :2]), 0.3 - 0.8j]
+
+    def total(function: Any) -> Any:
+        return lambda parts: sum(jnp.sum(jnp.real(output * weight))
+                                 for output, weight in zip(function(parts), weights, strict=True))
+
+    nan_values, nan_slopes, reverse, dense_reverse = jax.jit(lambda parts: (
+        with_layout(parts), jax.jacfwd(with_layout)(parts), jax.grad(total(with_layout))(parts),
+        jax.grad(total(with_dense))(parts)))(marked)
+    for one, other in zip(jax.tree_util.tree_leaves((nan_values, nan_slopes)),
+                          jax.tree_util.tree_leaves((values, slopes)), strict=True):
+        np.testing.assert_array_equal(np.asarray(one), np.asarray(other))
+    for (_, support), slope, dense_slope in zip(layouts, reverse, dense_reverse, strict=True):
+        np.testing.assert_allclose(np.asarray(slope)[..., support], np.asarray(dense_slope)[..., support],
+                                   rtol=0, atol=1e-12)
+        assert np.abs(np.asarray(dense_slope)[..., support]).max() > 1e-3
+        assert not np.asarray(slope)[..., ~support].any()
 
 
 @pytest.mark.unit
@@ -409,6 +428,17 @@ def test_stored_value_outside_the_support_gives_no_entry_and_no_derivative() -> 
     for value in (0.0, 3.0):
         np.testing.assert_array_equal(np.asarray(outputs(value)), np.zeros(7))
         np.testing.assert_array_equal(np.asarray(jax.jacfwd(outputs)(value)), np.zeros(7))
+
+
+@pytest.mark.unit
+def test_product_with_a_stored_nan_that_is_no_entry_has_the_derivative_zero() -> None:
+    """For D = 1, A with a NaN under the support [False] and B = [x]: A @ B and its derivatives are 0 at x = 1."""
+    def product(x: Any) -> Any:
+        hidden = Diagonals((0,), jnp.asarray([[np.nan]], dtype=complex), np.array([[False]]))
+        other = Diagonals((0,), jnp.reshape(x + 0j, (1, 1)))
+        return jnp.real(diagonals.to_dense(diagonals.matmul(hidden, other))[0, 0])
+
+    assert [float(product(1.0)), float(jax.grad(product)(1.0)), float(jax.jacfwd(product)(1.0))] == [0.0, 0.0, 0.0]
 
 
 @pytest.mark.unit
