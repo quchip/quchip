@@ -467,9 +467,10 @@ This file records notable user-visible changes to quchip.
   applies tests on values, which a traced call cannot apply to a traced
   value. Where such a test decides, the two calls can still differ, as in
   0.5.0. The known cases are in `PHYSICS.md` §4.4. One of them touches this
-  change: a callback that returns `bk.from_array(z * M)` hands over a matrix
-  whose entries are all traced. It has no known structure, so it keeps every
-  candidate band and the frames (5, 5) GHz. ([#264](https://github.com/quchip/quchip/pull/264))
+  change: a callback that returns `bk.from_array(z * M)` hands over a dense
+  traced matrix. Neither stored entries nor defined excitation changes
+  restrict it, so it supplies every candidate band and keeps the frames
+  (5, 5) GHz. ([#264](https://github.com/quchip/quchip/pull/264))
 
 #### Performance
 
