@@ -23,6 +23,7 @@ from quchip import (
     TunableCapacitive,
 )
 from quchip.chip.effective import EffectiveTerms, OperatorProjection
+from quchip.declarative.expr import as_operator_expr
 from quchip.transformations import eliminate
 
 
@@ -133,6 +134,26 @@ def test_flux_line_whose_band_the_source_drops_has_no_rule():
     """A flux line raises when keep_bands of the source chip drops its zero-charge band."""
     with pytest.raises(ValueError, match="no retarget rule converts it"):
         eliminate(_flux_bus_chip("duffing", RWA(keep_bands={(1, -1), (-1, 1)})), "bus")
+
+
+class _QuadratureFluxLine(FluxDrive):
+    """A flux line that applies the quadrature signal.q times the flux operator."""
+
+    def hamiltonian(self, device, signal):
+        return signal.q * as_operator_expr(device.flux_coupling_operator(), labels=(device.label,),
+                                           dims=(device.local_space().dimension,), name="H_q")
+
+
+@pytest.mark.unit
+def test_flux_line_that_overrides_its_hamiltonian_has_no_rule():
+    """A FluxDrive subclass with its own hamiltonian() raises before the reduction, since the gain is for signal.i N."""
+    a = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="a")
+    b = DuffingTransmon(freq=5.3, anharmonicity=-0.25, levels=3, label="b")
+    bus = DuffingTransmon(freq=6.5, anharmonicity=-0.25, levels=3, label="bus")
+    chip = Chip([a, b, bus], [Capacitive(a, bus, g=0.06), Capacitive(b, bus, g=0.06)],
+                control_equipment=ControlEquipment([_QuadratureFluxLine(bus, label="flux")]))
+    with pytest.raises(ValueError, match="no retarget rule converts it"):
+        eliminate(chip, "bus")
 
 
 def _flux_bridge_chip():
