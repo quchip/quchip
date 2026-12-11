@@ -603,7 +603,7 @@ def test_traced_tone_amplitudes_plan_the_frame_of_the_first_tone() -> None:
     """Tones at 5.2 and 5.0 GHz with amplitudes 0.01 and 0.05 plan 5.0 GHz with numbers and 5.2 GHz when traced."""
     def resolved(first: Any, second: Any) -> Any:
         resonator = Resonator(freq=5.1, levels=2, label="r")
-        chip = Chip([resonator], backend="dynamiqs")
+        chip = Chip([resonator])
         drive = ChargeDrive(resonator, label="d")
         chip.wire(drive)
         sequence = QuantumSequence(chip)
