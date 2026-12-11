@@ -24,8 +24,7 @@ from quchip.gateset.ideals import IDEALS, canonical_name, embed, ideal_unitary, 
 from quchip.gateset.native import NativeGate, bind_pulses
 from quchip.gateset.blocks import computational_states, project_computational
 from quchip.results.propagator import average_fidelity, solver_levels
-from quchip.utils.jax_utils import (
-    concrete_array_module, contains_tracer, numbers_of, outside_trace, squared_magnitude, staging)
+from quchip.utils.jax_utils import concrete_array_module, contains_tracer, outside_trace, squared_magnitude, staging
 from quchip.utils.labeling import resolve_label
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AutoChoiceWarning
@@ -763,7 +762,7 @@ class PulseGateSet:
                 embedding[[outer[tuple(row)] for row in inner], np.arange(len(inner))] = 1.0
                 return embedding
 
-            self._overlap_spaces[cutoff] = (chip, numbers_of(embedding_of))
+            self._overlap_spaces[cutoff] = (chip, outside_trace(embedding_of))
             where = "on the full product space" if cutoff == maximum else f"with ExcitationCutoff(max_total={cutoff})"
             warnings.warn(f"{count} gates at once solve {where}: an automatic cutoff rises by one excitation for "
                           f"each gate after the first.", UserWarning, stacklevel=stacklevel)
@@ -773,6 +772,11 @@ class PulseGateSet:
     def _structure(self) -> "PulseGateSet":
         """The gate set whose calibrated pulses give the pulse structure and timing: itself, or its source."""
         return self if self._source is None else self._source
+
+    def _eager(self, fn: Callable[..., Any], *args: Any) -> Any:
+        """Compute fixed work outside a JAX trace, or inline on a chip with traced values."""
+        # The fixed work builds solve problems, which dynamiqs cannot build inside jax.ensure_compile_time_eval().
+        return fn(*args) if self._traced_chip else outside_trace(fn, *args)
 
     def _refuse_bound(self, action: str) -> None:
         if self._source is not None:
@@ -834,8 +838,8 @@ class PulseGateSet:
         structure = self._structure
         if self._source is None or self.chip is structure.chip or self._traced_chip or key in self._checked:
             return
-        model = numbers_of(lambda: model_check(self._lab_problem()) or signal_check(self.chip))
-        change = numbers_of(structure._breaks_structure, key, self.solver_chip, model)
+        model = outside_trace(lambda: model_check(self._lab_problem()) or signal_check(self.chip))
+        change = outside_trace(structure._breaks_structure, key, self.solver_chip, model)
         if change:
             raise ValueError(f"With the bound chip values, {key[0]} on {key[1]} cannot keep its calibrated pieces: "
                              f"{change}. Change the chip and calibrate again.")
@@ -847,7 +851,7 @@ class PulseGateSet:
 
     def _lab_problem(self) -> Any:
         if self._lab is None:
-            lab = numbers_of(_static_problem, self.solver_chip)
+            lab = self._eager(_static_problem, self.solver_chip)
             if lab.engine_result.dynamic_terms:
                 raise ValueError("The chip has time-dependent terms of its own; gate sets need a chip whose "
                                  "Hamiltonian changes only through scheduled pulses.")
@@ -857,7 +861,7 @@ class PulseGateSet:
     def _model(self) -> str:
         """Why the chip's own terms break placement reuse, or ``""``."""
         if self._model_reason is None:
-            self._model_reason = numbers_of(lambda: model_check(self._lab_problem()) or signal_check(self.chip))
+            self._model_reason = outside_trace(lambda: model_check(self._lab_problem()) or signal_check(self.chip))
         return self._model_reason
 
     def _delivered_of(self, op: Any) -> Delivered:
@@ -872,7 +876,7 @@ class PulseGateSet:
             if contains_tracer(getattr(op, "phase_offset", None)):
                 # The record holds the pulse's structure, which does not depend on its phase, so zero stands in.
                 op = replace(op, phase_offset=0.0)
-            self._delivered[key] = numbers_of(self._lower, op)
+            self._delivered[key] = outside_trace(self._lower, op)
         return self._delivered[key]
 
     def _lower(self, op: Any) -> Delivered:
@@ -909,7 +913,7 @@ class PulseGateSet:
             xp = concrete_array_module(columns, energies)
             return xp.asarray(columns), xp.asarray(energies)
 
-        columns, energies = numbers_of(states)
+        columns, energies = self._eager(states)
         if self._source is not None:
             # The frame clocks keep the calibrated chip's dressed frequencies.
             energies = self._source._states(qubits, background)[1]
@@ -1002,9 +1006,9 @@ class PulseGateSet:
             transform other than the factor of a ``Gain`` or the amplitude and
             phase of a crosstalk, or of a drive that builds its own signal.
         """
-        # The snapshot and the concrete parts of the copy are numbers also inside jax.jit, so the copy can check and
-        # cache what they give.
-        origin = self if self._source is not None else numbers_of(self._snapshot)
+        # The snapshot and the concrete parts of the copy are built outside any trace, so the copy can check and cache
+        # what they give also when its first use is inside jax.jit.
+        origin = self if self._source is not None else outside_trace(self._snapshot)
         available = origin.parameters
         unknown = sorted(set(bindings) - set(available))
         if unknown:
@@ -1065,7 +1069,7 @@ class PulseGateSet:
                 solver = origin.solver_chip
                 return chip, chip if solver is origin.chip else chip.with_space(solver.space)
 
-            bound.chip, bound._solver_chip = numbers_of(bind_chip)
+            bound.chip, bound._solver_chip = bind_chip() if traced_chip else outside_trace(bind_chip)
             bound._lab, bound._idle = None, None
             bound._entries = {}
         else:
@@ -1077,7 +1081,7 @@ class PulseGateSet:
                     sequence = sequence._copy_with_chip(bound.chip)
                 return sequence if updates is None else bind_pulses(sequence, updates)
 
-            sequence = numbers_of(rebind)
+            sequence = rebind() if traced_chip or contains_tracer(pulses.get(key)) else outside_trace(rebind)
             if sequence is not calibration.sequence:
                 calibration = copy.copy(calibration)
                 calibration.sequence = sequence
@@ -1482,7 +1486,7 @@ class PulseGateSet:
 
     def _idle_of(self) -> Idle:
         if self._idle is None:
-            self._idle = numbers_of(Idle, self._lab_problem())
+            self._idle = self._eager(Idle, self._lab_problem())
         return self._idle
 
     def _entry(self, key: tuple[str, tuple[str, ...]],
