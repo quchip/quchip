@@ -232,6 +232,22 @@ def test_each_rule_follows_every_entry_alone_and_no_stored_position_that_is_no_e
             assert not np.asarray(slope)[..., ~support].any()
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize("name", list(RULES))
+def test_result_of_each_rule_stores_zero_wherever_a_position_is_no_entry(name: str) -> None:
+    """From operands that store 1 + 2j at every position, each rule stores zero outside its entries."""
+    sizes, rule, _ = RULES[name]
+    operands = [Diagonals(offsets, np.full(support.shape, 1.0 + 2.0j), support)
+                for offsets, support in (_sparse_layout(size, 20 + index) for index, size in enumerate(sizes))]
+    results = [rule(*operands), diagonals.dagger(operands[0]), diagonals.scaled(operands[0], 2.0),
+               diagonals.embedded(operands[1], (1,), (2, sizes[1])), diagonals.combination([(1, operands[0])])]
+    for result in results:
+        assert not result.support[~diagonals.inside(result.offsets, result.shape[0])].any()
+        assert np.asarray(result.values)[result.support].all()
+        assert not np.asarray(result.values)[~result.support].any()
+        np.testing.assert_array_equal(np.asarray(diagonals.entry_values(result)), np.asarray(result.values))
+
+
 @pytest.mark.e2e
 def test_support_of_a_product_is_computed_when_both_operands_hold_every_position() -> None:
     """kron(1, a) has no entry at |01><10| and a a† none at |1><1|, so a traced 1 (x) a gives the one band (0, 1)."""
