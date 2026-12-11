@@ -158,7 +158,8 @@ def numbers_of(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     from quchip.algebra.array import array_kernel
     from quchip.algebra.context import active_algebra
 
-    if active_algebra() is not array_kernel():
+    # Outside jax.jit the context would add nothing, and it would run a jitted function one operation at a time.
+    if not staging() or active_algebra() is not array_kernel():
         return fn(*args, **kwargs)
     with jax.ensure_compile_time_eval():
         return fn(*args, **kwargs)
