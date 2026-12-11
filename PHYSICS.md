@@ -997,8 +997,8 @@ Hamiltonian. The known cases are:
   scattering matrix, and to keep the source coefficients of a feedback
   loop. A traced gain always passes as not zero. The test does not cut the
   numerical scattering matrix `S`, which still carries a smaller gain. Take
-  two two-level resonators with the reference frequencies 5 and 6 GHz and lowering ports
-  of rate 1, cascaded through one arm of a beam splitter with the power
+  two two-level resonators with the reference frequencies 5 and 6 GHz and
+  lowering ports of rate 1, cascaded through one arm of a beam splitter with the power
   transmission `η` = 1e-18. With numbers the gain `√η` = 1e-9 counts as
   zero, the pair is not in the cascade, there is no cascade constraint, and
   the frames are (5, 6) GHz. When only `η` is traced, the cascade
