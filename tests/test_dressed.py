@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 import warnings
 
+from quchip import AccuracyWarning
 from quchip.algebra import active_algebra
 from quchip.chip import Chip
 from quchip.chip.couplings import Capacitive
@@ -212,6 +213,16 @@ class TestDressedStates:
         assert (3, 0) in default.hybridized_labels
         assert (0, 3) not in relaxed.hybridized_labels
         assert (3, 0) not in relaxed.hybridized_labels
+
+    @pytest.mark.unit
+    def test_hybridized_label_warning_points_at_the_caller(self) -> None:
+        """The hybridized-label warning of chip.dress() names the caller's file."""
+        r_a = Resonator(freq=6.0, levels=4, label="r_a")
+        r_b = Resonator(freq=6.0, levels=4, label="r_b")
+        chip = Chip([r_a, r_b], [Capacitive(r_a, r_b, g=0.05)])
+        with pytest.warns(AccuracyWarning, match="overlap_threshold") as record:
+            chip.dress()
+        assert record[0].filename == __file__
 
     def test_vectorized_assignment_matches_bruteforce_greedy_overlap(self) -> None:
         """state_map matches a brute-force greedy overlap assignment computed independently."""

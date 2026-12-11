@@ -383,7 +383,6 @@ def materialize_dressed_result(
     *,
     overlap_threshold: float,
     labeling: str,
-    warning_stacklevel: int,
 ) -> DressedResult:
     """Build the eager label-keyed result shared by chip and resolved dressing."""
     if contains_tracer((kernel_labeling.indices, kernel_labeling.overlaps)):
@@ -415,7 +414,7 @@ def materialize_dressed_result(
             "Some dressed labels keep less than overlap_threshold of their bare product state; "
             "DressedResult.hybridized_labels lists them.",
             AccuracyWarning,
-            stacklevel=warning_stacklevel,
+            stacklevel=user_stacklevel(),
         )
 
     return DressedResult(
@@ -472,7 +471,6 @@ def dress_engine_result(
         kernel_labeling,
         overlap_threshold=float(overlap_threshold),
         labeling=labeling,
-        warning_stacklevel=4,
     )
 
 

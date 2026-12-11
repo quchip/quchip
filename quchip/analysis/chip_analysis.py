@@ -876,7 +876,6 @@ class ChipAnalysis:
             kernel_labeling,
             overlap_threshold=float(overlap_threshold),
             labeling=labeling,
-            warning_stacklevel=3,
         )
         self._dressed_result = (signature, result)
         return result
