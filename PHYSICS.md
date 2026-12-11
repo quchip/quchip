@@ -3346,9 +3346,11 @@ count, so the line converts with the gain of those paths. The conversion
 checks a weight that is a number, and passes on NaN for an undefined traced
 weight, as under `jax.jit`. The gain moves the
 exchange of each emitted edge, so the conversion also raises an
-`EliminationError` unless the pump, read in the retained coordinates in which
-the reduced chip applies it, has a band whose charges sum to zero under
-`Exact()` and the approximation of the reduced chip keeps every such band. It
+`EliminationError` unless the operator that the reduced chip applies for a unit
+pump signal, under its approximation and in its retained coordinates, has the
+element `<1_a 0_b|B|0_a 1_b> = u_ab` that the gain was normalized by, to a
+relative 1e-9. A traced element falls back to the bands: every band whose
+charges sum to zero under `Exact()` must be kept, and one must exist. It
 also raises when the
 label of a further pump already names a line of the source equipment or a line
 that a transform of its signal chain names, since a signal on that label would
@@ -3399,15 +3401,20 @@ second order in the legs. Limits of the conversion:
 - Loss is not modulated: the collapse channels, the port response and the
   coherent Hamiltonian of a cascade of the reduced chip stay at the operating
   point.
-- A schedule that names the removed device, such as `vz` on it, raises on
-  replay on the reduced chip.
+- Replay flux pulses by an unambiguous source line label. A removed device
+  name can raise on the reduced chip, as `vz` on it does, or resolve to a
+  generated pump: with survivors a, b and d, a bus named `flux_a_d` and its
+  line named `flux`, `schedule("flux_a_d")` drives all three exchanges on
+  the source and only the generated a-d pump on the reduced chip.
 - The quasistatic limit and the omitted Lamb-shift modulation are stated above.
 
 ### 11.3 Schedule portability
 
 The retargeted line keeps its label, and `schedule()` resolves drive-line
-labels in device → coupling → line order, so the same schedule call runs on
-the full and reduced chips. An emitted edge whose label names a line of the
+labels in device → coupling → line order, so a schedule call that names a
+source line by an unambiguous label runs on the full and reduced chips. A
+call that names the removed device can raise on the reduced chip or resolve
+to a generated pump (§11.2). An emitted edge whose label names a line of the
 source equipment would shadow that line, so `eliminate()` raises an
 `EliminationError` that says to rename the line.
 [`tests/physics_sentinel/test_eliminate_portability.py`](https://github.com/quchip/quchip/blob/main/tests/physics_sentinel/test_eliminate_portability.py)
