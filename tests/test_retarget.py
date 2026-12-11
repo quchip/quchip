@@ -37,10 +37,10 @@ class _TransverseBus(Qubit):
 
 
 class _OffsetLine(Resonator):
-    """A two-level resonator whose flux line is 1e12 I, which moves no level spacing."""
+    """A two-level resonator whose flux line is 1e16 I, which moves no level spacing."""
 
     def flux_coupling_operator(self):
-        return 1e12 * np.eye(2, dtype=complex)
+        return 1e16 * np.eye(2, dtype=complex)
 
 
 class _HalfXLine(Resonator):
