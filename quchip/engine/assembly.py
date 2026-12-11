@@ -123,6 +123,7 @@ class _SystemResolution:
     hamiltonians: tuple[Operator, ...]
     dims: tuple[int, ...]
     network: CompiledNetwork | None
+    local_variations: dict[str, Any]
     space: Any = None
     # Excitation records keyed by approximation. They do not depend on the
     # solver space, so a copy with another space shares them.
@@ -150,6 +151,7 @@ def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
     """Resolve each device's local basis and Hamiltonian, and the chip's retained space and port network."""
     bases: dict[str, BasisRecord] = {}
     hamiltonians: list[Operator] = []
+    variations: dict[str, Any] = {}
     dims: list[int] = []
     for device in chip.devices:
         policy = chip.resolve_basis(device)
@@ -161,6 +163,8 @@ def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
             record, upper = _resolve_local_eigensystem(
                 matrix, basis=policy, levels=levels, authored_hamiltonian=authored)
         bases[device.label] = record
+        if upper is not None and record.resolved_dim > 1:
+            variations[device.label] = upper
         dims.append(record.resolved_dim)
         if record.kind == "native":
             hamiltonians.append(materialize_expr(authored, backend))
@@ -173,7 +177,8 @@ def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
             size = record.resolved_dim
             main = np.arange(size)
             rows, cols = np.triu_indices(size, 1)
-            values = array_namespace(upper).concatenate((record.energies, upper, upper.conj()))
+            entries = upper[0]
+            values = array_namespace(entries).concatenate((record.energies, entries, entries.conj()))
             bands = diagonals.from_entries(np.r_[main, rows, cols], np.r_[main, cols, rows], values, size)
             hamiltonians.append(backend.from_canonical_operator(CanonicalOperator.from_dia(
                 bands.values, np.asarray(bands.offsets), shape=(size, size), dims=(size,),
@@ -184,6 +189,7 @@ def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
         hamiltonians=tuple(hamiltonians),
         dims=tuple(dims),
         network=None if chip.port_network is None else compiled_network(chip.port_network),
+        local_variations=variations,
     )
 
 
@@ -600,6 +606,44 @@ def _resolved_frame_operator(record: BasisRecord, backend: OperatorAlgebra) -> O
         record.level_operator(),
         dims=[[record.resolved_dim], [record.resolved_dim]],
     )
+
+
+def _rotating_variations(resolution: _SystemResolution, frame: ResolvedFrame, backend: OperatorAlgebra,
+                         labels: tuple[str, ...]) -> tuple[tuple[CanonicalOperator, Any, Any], ...]:
+    """Keep each potentially unresolved upper band and its angular frame frequency.
+
+    The static matrix already includes these entries at time zero. Only
+    their derivatives can be nonzero. A native solver basis needs the
+    same change of coordinates as its frame generator.
+    """
+    terms = []
+    for label, (upper, limit) in resolution.local_variations.items():
+        frequency = frame.frequencies.get(label, 0.0)
+        if maybe_concrete_scalar(frequency) == 0.0:
+            continue
+        record = resolution.bases[label]
+        size = record.resolved_dim
+        axis = tuple(resolution.bases).index(label)
+        rows, cols = np.triu_indices(size, 1)
+        active = (abs(frequency) > 0) & (array_namespace(upper).diff(record.energies) <= limit).any()
+        for offset in range(1, size):
+            band = cols - rows == offset
+            # A traced reference can vanish. Keep such a device's
+            # unmodulated tangent in the ordinary static solve.
+            values = upper[band] * active
+            if record.kind == "native":
+                v = record.energy_vectors
+                local = backend.from_array((v[:, :-offset] * values) @ v[:, offset:].conj().T)
+            else:
+                layout = diagonals.from_entries(rows[band], cols[band], values, size)
+                local = backend.from_canonical_operator(CanonicalOperator.from_dia(
+                    layout.values, np.asarray(layout.offsets), shape=(size, size), dims=(size,),
+                    subsystem_labels=(label,)
+                ))
+            operator = _apply_2pi_canonical(backend, resolution.embed(backend, local, (axis,)),
+                                            dims=resolution.operator_dims, labels=labels, tag="frame")
+            terms.append((operator, -angular(offset * frequency), active))
+    return tuple(terms)
 
 
 def angular(value: Any, backend: OperatorAlgebra | None = None) -> Any:
@@ -2312,6 +2356,7 @@ def compile_hamiltonian_template(
         # The chip's public method opens the kernel scope. The model of a solve keeps the algebra that builds it.
         authored=chip.unresolved_hamiltonian(),
         _dressing_context=_resolved_dressing_context(chip, resolution),
+        _rotating_variations=_rotating_variations(resolution, resolved_frame, backend, subsystem_labels),
         excitation_space=resolution.space,
         dynamical_supports=dynamical_supports,
     )

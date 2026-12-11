@@ -836,31 +836,35 @@ class DynamiqsBackend(Backend):
         coeffs = [jnp.asarray(coeff, dtype=jnp.complex128) for coeff in static_coeffs]
         inputs = None if columns is None else jnp.asarray(columns, dtype=jnp.complex128)
         times = jnp.asarray(tlist, dtype=float)
-        return solve(arrays, static_ops, coeffs, dyn_ops, dyn_signals, list(collapse_ops), inputs, times)
+        return solve(arrays, static_ops, coeffs, dyn_ops, dyn_signals, list(collapse_ops), inputs, times,
+                     self._frame_sources(engine_result))
 
     def _native_propagator(self, kind: str, settings: dict[str, Any], arrays: dict[str, Any], static_ops: Any,
                            static_coeffs: Any, dyn_ops: Any, dyn_signals: Any, collapse_ops: list[Any], columns: Any,
-                           times: Any) -> Any:
+                           times: Any, changes: Any = ()) -> Any:
         """Return the final propagator, the final superoperator, or the evolved input kets or density matrices."""
         kwargs = eqx.combine(arrays, settings)
-        hamiltonian = self._assemble_modulated_rhs(static_ops, static_coeffs, dyn_ops, dyn_signals)
+        kwargs["save_propagators" if kind.endswith("propagator") else "save_states"] = False
+        hamiltonian, finish = self._solver_rhs(
+            kind, changes, (static_ops, static_coeffs, dyn_ops, dyn_signals, collapse_ops, columns, times, ()), kwargs
+        )
         if kind == "mepropagator":
-            result = dq.mepropagator(hamiltonian, collapse_ops, times, save_propagators=False, **kwargs)
-            return result.final_propagator.to_jax()
+            result = dq.mepropagator(hamiltonian, collapse_ops, times, **kwargs)
+            return finish(result.final_propagator.to_jax())
         if kind == "sepropagator":
-            return dq.sepropagator(hamiltonian, times, save_propagators=False, **kwargs).final_propagator.to_jax()
+            return finish(dq.sepropagator(hamiltonian, times, **kwargs).final_propagator.to_jax())
         if kind == "mecolumns":
             # Each column-stacked density matrix evolves as one batch element.
             dimension = math.prod(hamiltonian.dims)
             block = jnp.swapaxes(columns.T.reshape(-1, dimension, dimension), -1, -2)
             states = dq.asqarray(block, dims=hamiltonian.dims)
-            result = dq.mesolve(hamiltonian, collapse_ops, states, times, save_states=False, **kwargs)
+            result = dq.mesolve(hamiltonian, collapse_ops, states, times, **kwargs)
             final = result.final_state.to_jax()
-            return jnp.swapaxes(final, -1, -2).reshape(final.shape[0], -1).T
+            return finish(jnp.swapaxes(final, -1, -2).reshape(final.shape[0], -1).T)
         # Each input column evolves as one batch element.
         states = dq.asqarray(columns.T[..., None], dims=hamiltonian.dims)
-        result = dq.sesolve(hamiltonian, states, times, save_states=False, **kwargs)
-        return result.final_state.to_jax()[..., 0].T
+        result = dq.sesolve(hamiltonian, states, times, **kwargs)
+        return finish(result.final_state.to_jax()[..., 0].T)
 
     def sesolve(
         self,
@@ -1090,6 +1094,7 @@ class DynamiqsBackend(Backend):
             e_ops_arg if e_ops_arg is not None else [],
             self.coerce_state(problem.initial_state, dims=problem.engine_result.dims),
             tlist_arr,
+            self._frame_sources(engine_result),
         )
         return self._wrap_result(result, solver=solver_name, options=opts)
 
@@ -1230,41 +1235,39 @@ class DynamiqsBackend(Backend):
             e_ops,
             state0,
             tarr,
+            changes=(),
         ):
             method, gradient_mode = eqx.combine(method_arrays, (method_static, gradient_static))
             kwargs: dict[str, Any] = {**native_options, "method": method}
             if gradient_mode is not None:
                 kwargs["gradient"] = gradient_mode
 
-            def native_solve(hamiltonian, jumps, observables, state):
+            def solve_point(sops, coeffs, dops, signals, jumps, observables, state, sources):
+                rhs, finish = self._solver_rhs(
+                    solver_name, sources, (sops, coeffs, dops, signals, jumps, state, tarr, observables), kwargs
+                )
+                ops = list(observables) if has_e_ops else None
+                if batched:
+                    from quchip.backend._dynamiqs_status import solve_with_status
+                    raw, status = solve_with_status(rhs, list(jumps), state, tarr, ops, solver=solver_name, **kwargs)
+                    return finish(raw), status
                 if solver_name == "mesolve":
-                    return dq.mesolve(hamiltonian, list(jumps), state, tarr, exp_ops=observables, **kwargs)
-                return dq.sesolve(hamiltonian, state, tarr, exp_ops=observables, **kwargs)
+                    return finish(dq.mesolve(rhs, list(jumps), state, tarr, exp_ops=ops, **kwargs))
+                return finish(dq.sesolve(rhs, state, tarr, exp_ops=ops, **kwargs))
 
             if batched:
-                from quchip.backend._dynamiqs_status import solve_with_status
-
-                # Build single-point callables after mapping their numerical leaves.
-                def solve_point(sops, coeffs, dops, signals, jumps, observables, state):
-                    rhs = self._assemble_modulated_rhs(sops, coeffs, dops, signals)
-                    return solve_with_status(rhs, list(jumps), state, tarr,
-                        list(observables) if has_e_ops else None, solver=solver_name, **kwargs)
-
                 axes = (tuple(0 if op.ndim > 2 else None for op in static_ops),
                         tuple(0 if jnp.ndim(coeff) else None for coeff in static_coeffs),
                         tuple(0 if op.ndim > 2 else None for op in dynamic_ops),
-                        0 if state0.shape[0] > 1 else None, 0, 0 if point_e_ops else None, 0)
+                        0 if state0.shape[0] > 1 else None, 0, 0 if point_e_ops else None, 0, 0)
                 result_type = dq.MESolveResult if solver_name == "mesolve" else dq.SESolveResult
                 if isinstance(method, dq.method.LowRank):
                     # LowRank returns its own result type, and vmap needs out_axes of the same type.
                     result_type = dq.MESolveLowRankResult
                 return jax.vmap(solve_point, in_axes=axes, out_axes=(result_type.out_axes(), 0))(
-                    static_ops, static_coeffs, dynamic_ops, dynamic_payloads, c_ops, e_ops, state0)
-            rhs = self._assemble_modulated_rhs(
-                static_ops, static_coeffs, dynamic_ops,
-                [modulation.signal for modulation in dynamic_payloads],
-            )
-            return native_solve(rhs, c_ops, list(e_ops) if has_e_ops else None, state0)
+                    static_ops, static_coeffs, dynamic_ops, dynamic_payloads, c_ops, e_ops, state0, changes)
+            return solve_point(static_ops, static_coeffs, dynamic_ops,
+                               [modulation.signal for modulation in dynamic_payloads], c_ops, e_ops, state0, changes)
 
         jitted = jax.jit(_solve)
         cache[key] = jitted
@@ -1330,6 +1333,35 @@ class DynamiqsBackend(Backend):
             dyn_signals[slot].append(signal)
         dyn_signals = [signals[0] if len(signals) == 1 else Add(tuple(signals)) for signals in dyn_signals]
         return static_ops, static_coeffs, dyn_ops, dyn_signals
+
+    def _frame_sources(self, result: Any) -> Any:
+        if not result._rotating_variations:
+            return ()
+        ops, frequencies, active = zip(*result._rotating_variations, strict=True)
+        return (tuple(self.from_canonical_operator(op) for op in ops), frequencies, jnp.any(jnp.stack(active)))
+
+    def _batch_frame_sources(self, batch: Any) -> Any:
+        """Align source bands even when only some points trace the local model or rotate a device."""
+        points = [self._frame_sources(problem.engine_result) for problem in batch.problems]
+        structures: list[Any] = [jtu.tree_structure(point) for point in points]
+        operators, frequencies, active = [], [], []
+        for structure in dict.fromkeys(structures):
+            sample = points[structures.index(structure)]
+            if not sample:
+                continue
+            zero = jtu.tree_map(jnp.zeros_like, sample)
+            aligned = [point if key == structure else zero for point, key in zip(points, structures)]
+            ops, rates, mask = jtu.tree_map(lambda *xs: jnp.stack(xs), *aligned)
+            operators.extend(ops)
+            frequencies.extend(rates)
+            active.append(mask)
+        return (operators, frequencies, jnp.any(jnp.stack(active), axis=0)) if active else ()
+
+    def _solver_rhs(self, kind: str, changes: Any, data: Any, options: dict[str, Any]) -> tuple[Any, Any]:
+        if not changes:
+            return self._assemble_modulated_rhs(*data[:4]), lambda result: result
+        from quchip.backend._rotating import prepare
+        return prepare(self, kind, changes, data, options)
 
     def _assemble_modulated_rhs(
         self,
@@ -1496,6 +1528,7 @@ class DynamiqsBackend(Backend):
             e_ops if e_ops is not None else [],
             stacked_state,
             tlist_arr,
+            self._batch_frame_sources(batch),
         )
 
         from quchip.backend._dynamiqs_status import require_success

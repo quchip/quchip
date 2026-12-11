@@ -580,6 +580,9 @@ class EngineResult:
     dynamical_supports: tuple[tuple[str, ...], ...] = ()
     dissipation: bool = True
     excitation_space: Any = field(default=None, repr=False, compare=False)
+    _rotating_variations: tuple[tuple[CanonicalOperator, Any, Any], ...] = field(
+        default=(), repr=False, compare=False, kw_only=True,
+    )
     _dressing_context: _ResolvedDressingContext | None = field(
         default=None,
         repr=False,
@@ -653,6 +656,7 @@ class EngineResult:
             tuple(term.operator for term in self.static_terms)
             + tuple(term.operator for term in self.dynamic_terms)
             + tuple(term.operator for term in collapse_terms)
+            + tuple(op for op, _, _ in self._rotating_variations)
         )
         operator_payloads = tuple(
             (
@@ -677,6 +681,7 @@ class EngineResult:
         return contains_tracer(
             (
                 operator_payloads,
+                tuple((frequency, active) for _, frequency, active in self._rotating_variations),
                 tuple(term.coefficient for term in self.static_terms),
                 tuple(term.time_dependence for term in self.dynamic_terms),
                 tuple(

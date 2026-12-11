@@ -3496,6 +3496,31 @@ Here `V` contains the retained local energy vectors. For a resolved pair the
 change of basis cancels those entries. A derivative of the retained subspace
 requires a gap between retained and discarded levels.
 
+In a rotating frame the entry in row `i`, column `j` of that first-order
+change acquires the phase `exp(2πi (i−j) f t)` for reference frequency `f`
+in GHz and time `t` in ns. For deterministic dynamiqs evolution quchip
+transports this variation in either solver basis. The unperturbed local
+Hamiltonian stays constant. For a constant generator `A` and perturbation
+`B exp(i ω t)`, the propagator response from `t₀` to `t` is
+
+```text
+∫[t₀,t] exp(A(t−s)) B exp(A(s−t₀)) exp(i ω s) ds .
+```
+
+For `Expm` quchip computes this integral by differentiating a block
+exponential. Its dimension is twice that of the generator, hence `2d`
+for kets or `2d²` for density matrices of a `d`-dimensional system. The
+derivative can exceed the available memory even when the solve fits.
+For adaptive integration a stationary initial ket can hide rapid oscillations
+of the variation from the error estimator. At a retained tie the derivative
+uses the same method with an auxiliary, uncoupled oscillation. Its frequency
+accounts for the frame, explicit carriers, Hamiltonian and collapse rates at
+the solver stages. This can increase the step count. An arbitrary envelope
+can still vary between stages. Check convergence for the derivative itself.
+Fixed steps and low-rank solves carry the phase at their own integration
+stages. These rules cover deterministic solves and propagators. A static
+snapshot alone does not encode the time-dependent variation.
+
 When the algebra that the device defines proves that a local Hamiltonian is diagonal, the
 coordinate axes are its energy vectors. Plain evaluation sorts the diagonal
 energies, and equal energies keep the order that the device defines. Concrete device values
