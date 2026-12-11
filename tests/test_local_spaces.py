@@ -8,7 +8,7 @@ import pytest
 from quchip import ChargeSpace, CustomSpace, FockSpace, LocalOps, PhaseGridSpace
 from quchip.devices.fluxonium import Fluxonium
 from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
-from quchip.engine.basis import resolve_local_basis
+from quchip.declarative.basis import resolve_local_basis
 
 
 @pytest.mark.unit

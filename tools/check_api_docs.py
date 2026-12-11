@@ -79,7 +79,7 @@ LINKED_NAMES = (
     "quchip.dynamics.problems.SolveBatch",
     "quchip.dynamics.problems.SolveProblem",
     "quchip.dynamics.states.LabelTargets",
-    "quchip.engine.basis.BasisRecord",
+    "quchip.declarative.basis.BasisRecord",
     "quchip.engine.dressing.assign_rowwise_greedy",
     "quchip.engine.dressing.gauge_phases",
     "quchip.engine.dressing.label_eigensystem",
