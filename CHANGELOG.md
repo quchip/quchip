@@ -436,9 +436,9 @@ This file records notable user-visible changes to quchip.
   earlier map turns the line transverse now raises `ValueError` before the
   reduction, which says to unwire the line or to keep the coupler. So does a
   line that mixes the energy levels of its coupler, a line that is an
-  identity offset of any size, any subclass of `FluxDrive`, and a line with charge bands: when a carrier is present,
-  the default `RWA()` filters the carrier partners of the nonzero-charge
-  bands of a single-device drive. Before, each of these lines got the gain
+  identity offset of any size, any subclass of `FluxDrive`, and a line with
+  charge bands: when a carrier is present, the default `RWA()` filters the
+  carrier partners of the nonzero-charge bands of a single-device drive. Before, each of these lines got the gain
   of a unit frequency modulation. A line whose pump loses its exchange bands
   to the `keep_bands` of the reduced chip now raises `EliminationError`,
   which says to keep those bands, to unwire the line or to keep the coupler.
