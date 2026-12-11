@@ -21,6 +21,7 @@ from quchip import (
     DuffingTransmon,
     Exact,
     ExcitationCutoff,
+    PortNetwork,
     QuantumSequence,
     Resonator,
     Square,
@@ -697,6 +698,30 @@ def test_traced_port_network_plans_the_frame_and_the_terms_of_its_numbers(name: 
     assert seen == [counts(numbers)] and any(term.origin == "network" for term in numbers.static_terms)
     for label, value in numbers.resolved_frame.frequencies.items():
         assert float(traced[label]) == pytest.approx(float(value), abs=1e-12)
+
+
+@pytest.mark.e2e
+def test_traced_port_network_keeps_its_static_term_when_the_value_is_zero() -> None:
+    """Two equal cascaded ports on one resonator: no network term with numbers, one of zeros with a traced rate."""
+    def resolved(rate: Any) -> Any:
+        resonator = Resonator(freq=5.0, levels=3, label="r")
+        network = PortNetwork(label="line")
+        first = network.port("p1", target=resonator, rate=rate)
+        second = network.port("p2", target=resonator, rate=0.04)
+        network.cascade(first, second)
+        network.expose("feedline", input=first.input, output=second.output)
+        return Chip([resonator], port_network=network).resolve(frame="auto")
+
+    seen: list[list[str]] = []
+
+    def largest(rate: Any) -> Any:
+        model = resolved(rate)
+        seen.append([term.origin for term in model.static_terms])
+        term = model.static_terms[-1]
+        return jnp.max(jnp.abs(jnp.asarray(term.coefficient) * jnp.asarray(term.operator.to_dense())))
+
+    assert [term.origin for term in resolved(0.04).static_terms] == ["device"]
+    assert float(jax.jit(largest)(0.04)) == 0.0 and seen == [["device", "network"]]
 
 
 @pytest.mark.e2e

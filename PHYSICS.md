@@ -933,6 +933,14 @@ call with numbers reads a value that a traced call does not read:
   frame 5.0 GHz with numbers, from the stronger tone, and 5.2 GHz when both
   amplitudes are traced.
 
+The Hamiltonian that a port network generates is one static term, which the
+planner does not split into bands. With numbers the term is left out when each
+of its elements is below the round-off threshold of the products that form it.
+A network with a traced value is an all-traced matrix, so its term stays, also
+when its value is zero: two identical cascaded lowering ports on one resonator
+give no network term with numbers, and one term of zeros when one rate is
+traced.
+
 In the first and the third case the lab-frame Hamiltonian is the same, and
 the frame, the stored states of the integration frame and the terms of
 `chip.resolve()` differ (§4.1). In the second case the two lab-frame
