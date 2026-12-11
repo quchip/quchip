@@ -411,8 +411,14 @@ This file records notable user-visible changes to quchip.
   traced. Its caches hold numbers, a later call reuses them, and the compiled
   function holds the numbers in place of the operations that gave them. A
   traced value whose input the cache key does not show, such as that of a
-  callback that closes over a traced value, is not cached. `chip.dress()` of a chip with numbers now also
-  runs inside `jax.jit` before its first eager call.
+  callback that closes over a traced value, is not cached. `chip.dress()`
+  of a chip with numbers now also runs inside `jax.jit` before its first
+  eager call. The first call pays for this. For `jax.jit(jax.grad(...))` of
+  the dressed frequency of a transmon and a resonator, with the chip built
+  from the traced coupling, the first call of a new process takes 1.63 s
+  where it took 0.92 s, with 74 single compilations where the trace had 2.
+  A second compilation of the same function takes 97 ms where it took 75 ms,
+  and a warm call does not change. ([#264](https://github.com/quchip/quchip/pull/264))
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any
@@ -439,15 +445,16 @@ This file records notable user-visible changes to quchip.
   `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
 
 - A call with traced parameters and `frame="auto"` plans its frame on the
-  bands of the same call with numbers when the structure of its operators is
-  known. `frame="auto"` is also the frame of a solve on a chip with no frame
+  bands of the structure of its operators, where that structure is known.
+  `frame="auto"` is also the frame of a solve on a chip with no frame
   whose rotating frame does not fit it. An operator with a traced factor now
   keeps the entries of its factors with numbers, so the traced model has the
-  bands of the model with numbers. Before, it carried further bands whose
-  entries were all zero, and the planner counted them. Take two two-level
-  resonators at 5 and 6 GHz with these reference frequencies under
-  `Exact()`, and a `Coupling` whose callback returns
-  `z * bk.from_array(M)` with `M = 1 ⊗ X`. With numbers, the frames are
+  bands of its structure. They are the bands of the model with numbers
+  unless a test on values removes one there (`PHYSICS.md` §4.4). Before,
+  the traced model carried further bands whose entries were all zero, and
+  the planner counted them. Take two two-level resonators at 5 and 6 GHz
+  with these reference frequencies under `Exact()`, and a `Coupling` whose
+  callback returns `z * bk.from_array(M)` with `M = 1 ⊗ X`. With numbers, the frames are
   (5, 6) GHz and the model has 2 time-dependent terms. Under `jax.jit`,
   0.5.0 gave (5, 5) GHz and 6 terms, of which four were zero, and the frames
   are now (5, 6) GHz with 2 terms. `result.frame`, the stored states of the
@@ -455,31 +462,11 @@ This file records notable user-visible changes to quchip.
   Energies, expectation values and lab-frame states do not change
   (`PHYSICS.md` §4.1). A call with numbers also applies tests on values,
   which a traced call cannot apply to a traced value. Where such a test
-  decides, the two calls can still differ, as in 0.5.0. The known cases are in
-  `PHYSICS.md` §4.4. A callback that returns `bk.from_array(z * M)` hands
-  over a matrix whose entries are all traced. It has no known structure, so
-  it keeps every candidate band and the frames (5, 5) GHz. A call with
-  numbers does not treat a band at or below 1e-12 of the norm of its
-  operator as a band, where a traced call keeps it. For a static coupling
-  the two lab-frame Hamiltonians then differ by that band under `RWA()` if
-  `RWA()` keeps it, and by up to twice its matrix element under `Exact()`. For a
-  drive operator they differ by that band. A scheduled tone with a traced
-  amplitude has an unknown weight: one two-level resonator with two 40 ns
-  square tones in order, at 5.2 and 5.0 GHz with amplitudes 0.01 and 0.05,
-  has the frame 5.0 GHz with numbers and 5.2 GHz when both amplitudes are
-  traced. The planner compares traced frequencies as symbols: one 5.1 GHz
-  resonator with one 40 ns square tone of amplitude 0.02 at a carrier of
-  0 GHz has the frame 5.1 GHz with numbers, where a tone at 0 GHz is no
-  constraint, and 0 GHz when the carrier is traced. A port network with
-  numbers leaves a pair of ports out of the cascade when its routing gain is
-  within 1e-8 of zero, and a traced gain keeps the pair: two resonators
-  with the reference frequencies 5 and 6 GHz, cascaded through a beam splitter arm of the power transmission
-  1e-18, have the frames (5, 6) GHz with numbers and (5, 5) GHz when the
-  transmission is traced. With numbers the
-  static term of a port network is left out when it is at or below the
-  round-off threshold of the products that form it, also when it is a real
-  shift that small. A traced call keeps the term when a traced value enters
-  these products, also when the term is zero.
+  decides, the two calls can still differ, as in 0.5.0. The known cases are
+  in `PHYSICS.md` §4.4. One of them touches this change: a callback that
+  returns `bk.from_array(z * M)` hands over a matrix whose entries are all
+  traced. It has no known structure, so it keeps every candidate band and
+  the frames (5, 5) GHz. ([#264](https://github.com/quchip/quchip/pull/264))
 
 #### Performance
 
@@ -492,10 +479,11 @@ This file records notable user-visible changes to quchip.
   0.28 s in 0.5.0, and the peak memory of the process is 775 MiB where it
   was 891 MiB. The static term holds 0.15 MB of diagonals, and a dense matrix
   of this dimension holds 16.8 MB. A traced model whose operators have a
-  known structure has the bands of the model with numbers (see Fixes).
+  known structure has the bands of that structure, which are those of the
+  model with numbers unless a test on values removes one there (see Fixes).
   `ArrayOperator.data` of such an operator is a
   `quchip.algebra.diagonals.Diagonals`, and `CanonicalOperator` has the new
-  field `support` for the entries of a traced DIA operator.
+  field `support` for the entries of a traced DIA operator. ([#264](https://github.com/quchip/quchip/pull/264))
 - `import quchip` no longer loads `scipy.optimize`. `fit_a_dress()` and the gate-set calibration load it when they
   start, and the import takes about a fifth less time.
 - A pulse-calibrated gate set with an automatic excitation cutoff propagates each block once for each cutoff that
