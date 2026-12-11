@@ -40,7 +40,7 @@ from quchip.utils.state_versioning import StateVersioned
 if TYPE_CHECKING:
     from quchip.control.drive import BaseDrive
     from quchip.devices.spaces import LocalSpace, TruncationBoundary
-    from quchip.engine.basis import BasisRecord
+    from quchip.declarative.basis import BasisRecord
     from quchip.engine.ir import EngineResult, FrameSpec
 
 
@@ -628,7 +628,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     def energy_level_operator(self) -> Operator:
         """Return the energy-level index expressed in the device's own local basis."""
-        from quchip.engine.basis import resolve_device_basis
+        from quchip.declarative.basis import resolve_device_basis
         import jax
 
         with jax.ensure_compile_time_eval():
@@ -708,14 +708,14 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     def _eigen_basis(self, levels: int) -> BasisRecord:
         """Return the energy basis of this device with levels retained states."""
-        from quchip.engine.basis import resolve_device_basis
+        from quchip.declarative.basis import resolve_device_basis
 
         return resolve_device_basis(self, basis="eigen", levels=levels)
 
     def _pauli_operator(self, name: str, *, basis: BasisRecord | None = None) -> Operator:
         from quchip.declarative.parameters import component_fingerprint
         from quchip.devices.spaces import FockSpace
-        from quchip.engine.basis import resolve_device_basis
+        from quchip.declarative.basis import resolve_device_basis
         from quchip.utils.jax_utils import contains_tracer
 
         matrices: dict[str, Any] = {}
@@ -793,7 +793,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         The operator ``|lower><upper| + |upper><lower|`` is returned in the
         device's own local basis.
         """
-        from quchip.engine.basis import resolve_device_basis
+        from quchip.declarative.basis import resolve_device_basis
 
         authored_dimension = self.local_space().dimension
         validate_level_pair(
@@ -817,7 +817,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         lower, upper : int
             Isolated energy-level indices with ``lower < upper``.
         """
-        from quchip.engine.basis import resolve_device_basis
+        from quchip.declarative.basis import resolve_device_basis
 
         validate_level_pair(
             lower,
@@ -912,7 +912,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         *Applied Physics Reviews* **6**, 021318 (2019), §V.
         """
         from quchip.declarative.expr import materialize_expr
-        from quchip.engine.basis import resolve_device_basis
+        from quchip.declarative.basis import resolve_device_basis
 
         backend = active_algebra()
         policy = self.resolved_basis()

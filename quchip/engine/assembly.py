@@ -82,11 +82,8 @@ from quchip.declarative.signals import simplify_signal as _simplify_signal
 from quchip.engine.approximations import resolve_drive_program
 from quchip.engine.reference import carrier_transfer, has_filter, time_shift
 from quchip.engine.network import cascade_supports, compiled_network, composed_slh, fed_ports, generated_hamiltonian
-from quchip.engine.basis import (
-    BasisRecord,
-    product_map,
-    resolve_local_basis,
-)
+from quchip.declarative.basis import BasisRecord, resolve_local_basis
+from quchip.engine.basis import product_map
 from quchip.engine.solver_hints import _solver_hint_metadata, static_spectral_span
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import (

@@ -12,7 +12,7 @@ from typing import Any
 from quchip.algebra import algebra_context
 from quchip.declarative.expr import as_operator_expr, materialize_expr
 from quchip.devices.base import BaseDevice
-from quchip.engine.basis import BasisRecord
+from quchip.declarative.basis import BasisRecord
 
 def prepare_local_op(
     dev: BaseDevice,
