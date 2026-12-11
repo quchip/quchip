@@ -13,6 +13,8 @@ import qutip
 from quchip import (
     RWA,
     Capacitive,
+    ChargeBasisTransmon,
+    ChargeDrive,
     Chip,
     Coupling,
     DuffingTransmon,
@@ -350,3 +352,34 @@ def test_qutip_receives_csr_qobjs_from_a_concrete_jax_coupling() -> None:
     assert len(model.collapse_terms) == 1
     assert all(isinstance(operator, qutip.Qobj) and type(operator.data).__name__ == "CSR" for operator in operators)
     assert np.array_equal(rhs_at(concrete, 0.0), rhs_at(plain, 0.0))
+
+
+@pytest.mark.e2e
+@pytest.mark.filterwarnings("ignore::quchip.AutoChoiceWarning")
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_eigenbasis_devices_reach_the_solver_as_one_diagonal_of_their_energies(backend: str) -> None:
+    """The lab-frame static term of charge-basis transmons stores only its diagonal, the sum of the device energies."""
+    def energies(E_C: float, E_J: float, n_g: float) -> np.ndarray:
+        charge = np.arange(11) - 5
+        matrix = np.diag(4 * E_C * (charge - n_g) ** 2) - 0.5 * E_J * (np.eye(11, k=1) + np.eye(11, k=-1))
+        return np.linalg.eigvalsh(matrix)[:3]
+
+    a = ChargeBasisTransmon(E_C=0.25, E_J=12.5, n_g=0.25, levels=3, num_basis=11, basis="eigen", label="a")
+    b = ChargeBasisTransmon(E_C=0.22, E_J=13.3, n_g=0.0, levels=3, num_basis=11, basis="eigen", label="b")
+    r = Resonator(freq=7.0, levels=3, label="r")
+    chip = Chip([a, b, r], frame="lab", backend=backend)
+    chip.wire(ChargeDrive(a, label="xy"))
+    sequence = QuantumSequence(chip)
+    sequence.schedule("xy", envelope=Gaussian(duration=10.0, sigmas=3.0, amplitude=0.02))
+    problem = sequence.build_problem(tlist=np.array([0.0, 1.0]))
+    (term,) = problem.engine_result.static_terms
+    received = problem.backend.from_canonical_operator(term.operator)
+    if backend == "qutip":
+        stored = received.data.as_scipy().tocoo()
+        assert stored.nnz == 27 and np.array_equal(stored.row, stored.col)
+    else:
+        assert type(received.data).__name__ == "SparseDIADataArray" and tuple(received.data.offsets) == (0,)
+    expected = np.add.outer(np.add.outer(energies(0.25, 12.5, 0.25), energies(0.22, 13.3, 0.0)), 7.0 * np.arange(3))
+    matrix = dense(problem.backend, term.operator) / (term.coefficient * TWO_PI)
+    assert np.array_equal(matrix, np.diag(np.diag(matrix)))
+    assert np.max(np.abs(np.diag(matrix) - expected.reshape(-1))) < 1e-12
