@@ -391,6 +391,10 @@ This file records notable user-visible changes to quchip.
   where a call such as `chip.dress()` or `chip.freq()` built it up to four
   times. On a cached chain of four transmons `chip.freq()` takes 0.14 ms,
   from 0.36 ms. The numbers do not change.
+- Inside `jax.jit`, a pulse solve on a QuTiP chip with a traced pulse
+  amplitude or carrier frequency raises `RuntimeError` with the `ValueError`
+  that names `backend='dynamiqs'` as its cause, as `jax.grad` does. Before,
+  `jax.jit` raised the `ValueError` itself.
 
 #### New features
 
@@ -403,6 +407,13 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- A chip with numbers that is first resolved inside `jax.jit` kept traced
+  values in its caches after the call: the frame of `chip.resolve()` and the
+  labeling of `chip.freq()`. Such a chip now computes its model and its
+  statics outside the trace, so its caches hold numbers, a later call reuses
+  them, and the compiled function holds the numbers in place of the
+  operations that gave them. `chip.dress()` of a chip with numbers now also
+  runs inside `jax.jit` before its first eager call.
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any
