@@ -82,12 +82,12 @@ def try_build_weak_probe_problem(
     if problem is not None:
         return problem, "linear_response"
     try:
-        return _build_vacuum_response_problem(chip, frequencies, plane_labels=plane_labels), "vacuum_response"
+        return build_vacuum_response_problem(chip, frequencies, plane_labels=plane_labels), "vacuum_response"
     except UnsupportedLinearModel:
         return None
 
 
-def _build_vacuum_response_problem(
+def build_vacuum_response_problem(
     chip: Any,
     frequencies: Any,
     *,
@@ -144,7 +144,7 @@ def vacuum_drift(chip: Any) -> tuple[tuple[str, ...], Any] | None:
     model.
     """
     try:
-        problem = _build_vacuum_response_problem(chip, np.zeros(1), plane_labels=())
+        problem = build_vacuum_response_problem(chip, np.zeros(1), plane_labels=())
     except UnsupportedLinearModel:
         return None
     return problem.mode_labels, problem.drift()
