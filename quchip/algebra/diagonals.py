@@ -46,7 +46,8 @@ class Diagonals:
     with ``values`` as its leaf. The offsets and the support are its
     structure, which a compiled function is cached by, so the layout holds its
     own read-only copy of the support that a caller hands over, without the
-    positions outside the matrix.
+    positions outside the matrix. Layouts share their supports, which are
+    read-only: the result of a rule can hold the array of its operand.
 
     A stored value at a position that is no entry is not part of the
     operator: no rule reads it, also as a derivative. :func:`entry_values`
