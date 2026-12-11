@@ -7,6 +7,7 @@ import pytest
 
 from quchip import (
     RWA,
+    Exact,
     Capacitive,
     ChargeBasisTransmon,
     ChargeDrive,
@@ -42,6 +43,13 @@ class _OffsetLine(Resonator):
         return 1e12 * np.eye(2, dtype=complex)
 
 
+class _HalfXLine(Resonator):
+    """A two-level resonator whose flux line is (I + X)/2, which an earlier rotation can map to N."""
+
+    def flux_coupling_operator(self):
+        return np.array([[1.0, 1.0], [1.0, 1.0]], dtype=complex) / 2
+
+
 class _ShiftedLine(Resonator):
     """A resonator whose flux line also adds a constant, N + 2 I, which moves no level spacing."""
 
@@ -59,27 +67,41 @@ _FLUX_BUSES = {
     "charge_basis": lambda: ChargeBasisTransmon(E_C=0.24, E_J=30.0, levels=3, basis="eigen", num_basis=31, label="bus"),
     "transverse": lambda: _TransverseBus(freq=1.0, label="bus"),
     "offset": lambda: _OffsetLine(freq=6.5, levels=2, label="bus"),
+    "two_level": lambda: Resonator(freq=6.5, levels=2, label="bus"),
+    "half_x": lambda: _HalfXLine(freq=6.5, levels=2, label="bus"),
 }
 
 
-def _flux_bus_chip(bus):
+def _rotated_bus(rotation):
+    """Return an earlier map of a two-level bus by *rotation*."""
+    projection = OperatorProjection(("bus",), (2,), ("bus",), (2,), rotation)
+    return (EffectiveTerms(("bus",), (2,), np.zeros((2, 2)), projection=projection, label="prior"),)
+
+
+def _flux_bus_chip(bus, approximation=None, effective_terms=()):
     a = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="a")
     b = DuffingTransmon(freq=5.3, anharmonicity=-0.25, levels=3, label="b")
     mode = _FLUX_BUSES[bus]()
-    return Chip([a, b, mode], [Capacitive(a, mode, g=0.06), Capacitive(b, mode, g=0.06)], approximation=RWA(),
+    return Chip([a, b, mode], [Capacitive(a, mode, g=0.06), Capacitive(b, mode, g=0.06)],
+                approximation=RWA() if approximation is None else approximation, effective_terms=effective_terms,
                 control_equipment=ControlEquipment([FluxDrive(mode, label="flux")]))
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("bus", ["duffing", "resonator", "shifted", "flux_tunable"])
-def test_flux_line_that_moves_level_k_by_k_converts_with_its_gain(bus):
-    """A flux line whose operator is N + beta I on the bus becomes a pump with gain (g^2/2)(1/Δ_a² + 1/Δ_b²)."""
-    result = eliminate(_flux_bus_chip(bus), "bus")
+@pytest.mark.parametrize("approximation", [RWA(), Exact()], ids=["rwa", "exact"])
+@pytest.mark.parametrize("bus", ["duffing", "resonator", "shifted", "flux_tunable", "identity_map"])
+def test_flux_line_that_moves_level_k_by_k_converts_with_its_gain(bus, approximation):
+    """A flux line whose operator is N + beta I on the bus becomes a pump with gain dJ_domega_c."""
+    chip = (_flux_bus_chip("two_level", approximation, _rotated_bus(np.eye(2))) if bus == "identity_map"
+            else _flux_bus_chip(bus, approximation))
+    result = eliminate(chip, "bus")
     (line,) = result.chip.control_equipment.lines
     (gain,) = result.chip.control_equipment.signal_chain
     assert isinstance(line, ParametricDrive)
     assert complex(gain.factor).real == float(result.effective_params["exchange"]["dJ_domega_c"])
-    assert complex(gain.factor).real == pytest.approx(0.06**2 / 2 * (1 / 1.5**2 + 1 / 1.2**2), rel=1e-12)
+    if isinstance(approximation, RWA):
+        # Under RWA() only |1_c> contributes, which gives (g^2/2)(1/Δ_a² + 1/Δ_b²).
+        assert complex(gain.factor).real == pytest.approx(0.06**2 / 2 * (1 / 1.5**2 + 1 / 1.2**2), rel=1e-12)
 
 
 @pytest.mark.unit
@@ -93,14 +115,24 @@ def test_flux_line_that_is_no_frequency_modulation_has_no_rule(bus):
 @pytest.mark.unit
 def test_flux_line_turned_transverse_by_an_earlier_map_has_no_rule():
     """An earlier pi/4 rotation of a two-level bus turns its N into (I + X)/2, which no rule converts."""
-    a, b, bus = Qubit(freq=5.0, label="a"), Qubit(freq=5.3, label="b"), Resonator(freq=6.5, levels=2, label="bus")
     rotation = np.array([[1.0, -1.0], [1.0, 1.0]]) / np.sqrt(2)
-    projection = OperatorProjection(("bus",), (2,), ("bus",), (2,), rotation)
-    prior = EffectiveTerms(("bus",), (2,), np.zeros((2, 2)), projection=projection, label="prior")
-    chip = Chip([a, b, bus], [Capacitive(a, bus, g=0.06), Capacitive(b, bus, g=0.06)], approximation=RWA(),
-                effective_terms=(prior,), control_equipment=ControlEquipment([FluxDrive(bus, label="flux")]))
     with pytest.raises(ValueError, match="no retarget rule converts it"):
-        eliminate(chip, "bus")
+        eliminate(_flux_bus_chip("two_level", RWA(), _rotated_bus(rotation)), "bus")
+
+
+@pytest.mark.unit
+def test_flux_line_with_carrier_bands_has_no_rule_after_a_map_to_n():
+    """A line (I + X)/2 that an earlier rotation maps to N raises, since RWA() filters its charge bands first."""
+    rotation = np.array([[1.0, 1.0], [-1.0, 1.0]]) / np.sqrt(2)
+    with pytest.raises(ValueError, match="no retarget rule converts it"):
+        eliminate(_flux_bus_chip("half_x", RWA(), _rotated_bus(rotation)), "bus")
+
+
+@pytest.mark.unit
+def test_flux_line_whose_band_the_source_drops_has_no_rule():
+    """A flux line raises when keep_bands of the source chip drops its zero-charge band."""
+    with pytest.raises(ValueError, match="no retarget rule converts it"):
+        eliminate(_flux_bus_chip("duffing", RWA(keep_bands={(1, -1), (-1, 1)})), "bus")
 
 
 def _flux_bridge_chip():

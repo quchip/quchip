@@ -125,6 +125,11 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     return RetargetResult(lines=tuple(lines), transforms=tuple(copies + gains), note=note)
 
 
+def _band_keys(bands: Any) -> list[tuple[Any, ...]]:
+    """Return the devices, charges, term and authored charge of each band that ``drive_bands`` returns."""
+    return [(record.devices, record.charges, term, charge) for record, _, term, charge in bands]
+
+
 def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     """Return whether the operator of *line* on *device* is ``N + beta I`` in the device's energy basis.
 
@@ -132,9 +137,13 @@ def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     energy basis, and ``beta`` is any real number, so the line moves level
     ``k`` by ``k`` times its signal, as the gain assumes. The operator is read
     from *chip* after its earlier coordinate maps, as a solve of *chip* applies
-    it, and is compared with ``N`` in the same solver coordinates. A device
-    without a flux operator, an operator that acts beyond the device, and a
-    traced operator or level operator give False.
+    it, and is compared with ``N`` in the same solver coordinates. The line
+    also needs one authored band of charge zero, which the approximation of
+    *chip* keeps, so that its whole signal multiplies the whole operator. An
+    authored operator with charge bands that an earlier map turns into ``N``
+    is refused also under ``Exact()``, which would apply it in full. A device without
+    a flux operator, an operator that acts beyond the device, and a traced
+    operator or level operator give False.
     """
     from quchip.algebra import active_algebra
     from quchip.approximations import Exact
@@ -147,7 +156,11 @@ def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     bases = resolve_system(chip, backend).bases
     # Exact() keeps every band, so the sum is the whole operator of the line.
     bands = drive_bands(chip, line, device, bases, (), backend, Exact(), embed=False)
-    if any(record.devices != (label,) for record, _, _, _ in bands):
+    applied = drive_bands(chip, line, device, bases, (), backend, chip.approximation, embed=False)
+    # One authored band of charge zero takes the whole signal under every approximation.
+    if not bands or {(term, charge) for *_, term, charge in bands} != {(bands[0][2], 0)}:
+        return False
+    if _band_keys(applied) != _band_keys(bands) or any(record.devices != (label,) for record, *_ in bands):
         return False
     matrices = [backend.to_array(operator) for _, operator, _, _ in bands]
     # The level operator holds the energy levels in the solver coordinates of the operator.
