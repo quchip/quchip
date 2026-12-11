@@ -439,12 +439,14 @@ This file records notable user-visible changes to quchip.
   `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
 
 - A call with traced parameters and `frame="auto"` plans its frame on the
-  bands of the same call with numbers when the structure of its operators is
-  known. `frame="auto"` is also the frame of a solve on a chip with no frame
+  bands of the structure of its operators, where that structure is known.
+  `frame="auto"` is also the frame of a solve on a chip with no frame
   whose rotating frame does not fit it. An operator with a traced factor now
   keeps the entries of its factors with numbers, so the traced model has the
-  bands of the model with numbers. Before, it carried further bands whose
-  entries were all zero, and the planner counted them. Take two two-level
+  bands of its structure. They are the bands of the model with numbers
+  unless a test on values removes one there (`PHYSICS.md` §4.4). Before,
+  the traced model carried further bands whose entries were all zero, and
+  the planner counted them. Take two two-level
   resonators at 5 and 6 GHz with these reference frequencies under
   `Exact()`, and a `Coupling` whose callback returns
   `z * bk.from_array(M)` with `M = 1 ⊗ X`. With numbers, the frames are
@@ -472,7 +474,8 @@ This file records notable user-visible changes to quchip.
   0 GHz has the frame 5.1 GHz with numbers, where a tone at 0 GHz is no
   constraint, and 0 GHz when the carrier is traced. A port network with
   numbers leaves a pair of ports out of the cascade when its routing gain is
-  within 1e-8 of zero, and a traced gain keeps the pair: two resonators
+  within 1e-8 of zero, and gives an output channel with only such sources no
+  carrier. A traced gain keeps the pair and the carrier: two resonators
   with the reference frequencies 5 and 6 GHz, cascaded through a beam splitter arm of the power transmission
   1e-18, have the frames (5, 6) GHz with numbers and (5, 5) GHz when the
   transmission is traced. With numbers the
@@ -492,7 +495,8 @@ This file records notable user-visible changes to quchip.
   0.28 s in 0.5.0, and the peak memory of the process is 775 MiB where it
   was 891 MiB. The static term holds 0.15 MB of diagonals, and a dense matrix
   of this dimension holds 16.8 MB. A traced model whose operators have a
-  known structure has the bands of the model with numbers (see Fixes).
+  known structure has the bands of that structure, which are those of the
+  model with numbers unless a test on values removes one there (see Fixes).
   `ArrayOperator.data` of such an operator is a
   `quchip.algebra.diagonals.Diagonals`, and `CanonicalOperator` has the new
   field `support` for the entries of a traced DIA operator.
