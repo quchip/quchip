@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import itertools
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Sequence
 
 import jax
@@ -379,6 +379,13 @@ class DressedResult:
         assert self._eigensystem is not None, "DressedResult holds its eigensystem"
         return self._eigensystem.leading_eigenstates(count)
 
+    def __getstate__(self) -> dict[str, Any]:
+        """Return the values without the built kets, which the loaded result builds on first use."""
+        state = self.__dict__.copy()
+        if self._eigensystem is not None:
+            state["_eigensystem"] = replace(self._eigensystem, _states_cache=None)
+        return state
+
 
 def materialize_dressed_result(
     eigenvalues: Any,
@@ -468,7 +475,6 @@ def dress_engine_result(
         hamiltonian, result.dims, context.reference)
     eigensystem = eigensystem_with_kets(eigenvalues, eigenvector_matrix, result.dims, backend)
     if result.excitation_space is not None:
-        from dataclasses import replace
         kernel_labeling = replace(kernel_labeling, keys=tuple(map(tuple, result.excitation_space.levels.tolist())))
     return materialize_dressed_result(
         eigensystem.eigenvalues,
@@ -500,15 +506,23 @@ def _labeled_kernel_eigensystem(matrix: Any, dims: Sequence[int], reference: Any
     return eigensystem.eigenvalues, xp.asarray(raw) * phases, labeling
 
 
+@dataclass(frozen=True, eq=False)
+class _ColumnKets:
+    """Build the kets of the first columns of an eigenvector matrix, as an object that pickle can save."""
+
+    eigenvector_matrix: Any
+    dims: list[list[int]]
+    algebra: Any
+
+    def __call__(self, count: int | None = None) -> list[Any]:
+        return [self.algebra.from_array(self.eigenvector_matrix[:, index:index + 1], dims=self.dims)
+                for index in range(self.eigenvector_matrix.shape[1] if count is None else count)]
+
+
 def eigensystem_with_kets(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence[int],
                           algebra: Any) -> EigensystemData:
     """Return a kernel eigensystem as a record whose kets *algebra* builds on first use, one per column."""
-    ket_dims = [list(dims), [1] * len(dims)]
-
-    def build_states(count: int | None = None) -> list[Any]:
-        return [algebra.from_array(eigenvector_matrix[:, index:index + 1], dims=ket_dims)
-                for index in range(eigenvector_matrix.shape[1] if count is None else count)]
-
+    build_states = _ColumnKets(eigenvector_matrix, [list(dims), [1] * len(dims)], algebra)
     return EigensystemData(eigenvalues=eigenvalues, eigenvector_matrix=eigenvector_matrix,
                            _states_builder=build_states, _leading_states_builder=build_states)
 
