@@ -54,7 +54,10 @@ class Diagonals:
     gives the values with zero there.
 
     A layout is fixed after it is built: an assignment to one of its
-    attributes raises ``AttributeError``.
+    attributes raises ``AttributeError``. A layout owns its support and its
+    read-only values after the constructor, a rule, a copy, a pickle and the
+    pytree functions. A caller who sets a ``writeable`` flag back, or who
+    reaches the memory through the buffer protocol, is outside this contract.
     """
 
     __slots__ = ("offsets", "values", "support", "_zeroed")
@@ -142,8 +145,10 @@ def _has_writable_base(array: np.ndarray) -> bool:
 def _rebuilt(offsets: tuple[int, ...], values: Any, support: np.ndarray | None, zeroed: bool) -> Diagonals:
     """Return the copy of a layout, for ``copy`` and ``pickle``."""
     own = None if support is None else np.array(support, dtype=bool)
-    if zeroed and isinstance(values, np.ndarray):
-        values.flags.writeable = False
+    if isinstance(values, np.ndarray):
+        # A pickle with out-of-band buffers restores an array on memory that the caller can write.
+        values = values.copy()
+        values.flags.writeable = not zeroed
     return _build(object.__new__(Diagonals), tuple(offsets), values, own, zeroed)
 
 
