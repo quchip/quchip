@@ -415,7 +415,21 @@ This file records notable user-visible changes to quchip.
   (3.0%), and 0.00212438 against 0.00209789 with a fluxonium. Values under
   `RWA()` do not change. At a coupler that is degenerate with a survivor,
   `method="exact"` reports NaN with a note, and a retargeted flux drive
-  raises `EliminationError`, where it reported inf.
+  raises `EliminationError`, where it reported inf. Under `jax.jit` the
+  conversion cannot raise, so the pump carries a NaN gain. Where a zero leg
+  of such a coupler would open a resonant path, `jax.grad` of `dJ_domega_c`
+  in that leg is NaN, where it was a finite number. The gain is the
+  quasistatic derivative of the exchange: for a pump at the difference
+  frequency of two survivors, it is 2.5% above the drive matrix element of
+  the source model on three two-level devices at 5, 5.3 and 6.5 GHz.
+- `eliminate()` converts a `FluxDrive` on an eliminated coupler only when the
+  line moves level k of the coupler by k times its signal, as on a Duffing
+  transmon, a resonator or a `FluxTunableTransmon`. A flux line on a
+  `Fluxonium` coupler (its phase operator), on a `ChargeBasisTransmon`
+  coupler (no flux operator), or on a coupler whose earlier map turns the
+  line transverse now raises `ValueError` before the reduction, which says to
+  unwire the line or to keep the coupler. Before, `eliminate()` turned each
+  of them into a frequency pump that the source chip does not have.
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any

@@ -3297,7 +3297,16 @@ parametric-gate context, not the conventions of quchip's coupling hooks.
 keyed by `(drive type, target type, result kind)`. The registry follows each
 type's MRO, so a rule registered for a base type also covers its subclasses.
 The built-in rule converts a `FluxDrive` on an eliminated exchange-mediating
-mode into one baseband `ParametricDrive` per emitted edge. The first pair's
+mode into one baseband `ParametricDrive` per emitted edge. It applies only when
+the operator of the line on the mode, in the mode's energy basis and after the
+chip's earlier coordinate maps, is `N + beta I` with `N = diag(0, 1, ..., d-1)`
+and any real `beta` (to 1e-12 of its norm). That line moves level `k` by `k`
+times its signal, the perturbation of the gain (§10.2). Duffing transmons,
+resonators and `FluxTunableTransmon` have it. A `Fluxonium` line is its phase
+operator, a `ChargeBasisTransmon` has no flux operator, and an earlier map can
+turn `N` transverse: such a line has no rule, so `eliminate()` raises before
+the reduction and says to unwire the line or keep the target. A traced
+operator whose entries cannot be read has no rule either. The first pair's
 pump keeps the flux line's label, and further edges receive unit-amplitude
 `Crosstalk` copies of the scheduled signal. Every pump carries its own
 `Gain(dJ_ab/domega_c)` (§10.2).
