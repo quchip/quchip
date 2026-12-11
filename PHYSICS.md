@@ -3349,10 +3349,11 @@ exchange of each emitted edge, so the conversion also raises an
 `EliminationError` unless the operator that the reduced chip applies for a unit
 pump signal, under its approximation and in its retained coordinates, has the
 element `<1_a 0_b|B|0_a 1_b> = u_ab` that the gain was normalized by, to a
-relative 1e-9. A traced element falls back to the bands: every band whose
-charges sum to zero under `Exact()` must be kept, and one must exist. It
-also raises when the
-label of a further pump already names a line of the source equipment or a line
+relative 1e-9. A gain that is a number and zero needs no check of the
+element: with `g_a = 0`, a chip whose pump lacks the element converts with a
+zero gain. Where the comparison is traced, as under `jax.jit`, a mismatch
+gives the pump a gain of NaN, as an undefined traced gain does, and a traced
+gain of zero stays zero. The conversion also raises when the label of a further pump already names a line of the source equipment or a line
 that a transform of its signal chain names, since a signal on that label would
 add to the pump. The survivors' second-order Lamb-shift modulation is omitted
 and recorded.
