@@ -302,7 +302,7 @@ def test_resolved_cascade_holds_the_exchange_with_its_sign() -> None:
     assert total[3, 1] == pytest.approx(np.conj(total[1, 3]), abs=1e-15)
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_dress_at_a_time_keeps_the_frame_and_the_time_of_the_resolved_model() -> None:
     """dress(at_time=t) of a driven model equals the eigenvalues of its Hamiltonian in its frame at that time."""
     chip, q, r = _pair()

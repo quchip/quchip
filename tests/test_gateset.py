@@ -1517,7 +1517,7 @@ class FixedCapacitive(Capacitive):
         return super().interaction(a, b, SimpleNamespace(g=0.06))
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_standard_needs_a_cr_within_5000_ns_on_the_chip_and_without_the_other_qubits():
     """Without pairs, standard() leaves out a pair without a CR within 5000 ns, on the chip or without other qubits."""
 

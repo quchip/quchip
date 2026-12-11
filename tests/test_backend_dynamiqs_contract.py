@@ -194,8 +194,9 @@ def test_prepared_hamiltonian_is_the_engine_hamiltonian(dynamiqs_backend) -> Non
                             2 * np.pi * np.asarray(result.hamiltonian().matrix(backend=chip.backend, t=t)), atol=1e-10)
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize("layout", ["dia", "dense"])
+@pytest.mark.parametrize(
+    "layout", [pytest.param("dia", marks=pytest.mark.e2e), pytest.param("dense", marks=pytest.mark.unit)]
+)
 def test_backend_operator_factories_match_dynamiqs(dynamiqs_backend, layout) -> None:
     """Ladder, number, identity and tensor products agree with dynamiqs in value, layout, dims and structure."""
     import dynamiqs as dq
@@ -233,9 +234,15 @@ def test_backend_operator_factories_match_dynamiqs(dynamiqs_backend, layout) -> 
         set_global_layout(previous)
 
 
-@pytest.mark.unit
 @pytest.mark.parametrize(
-    ("offsets", "batched"), [((), True), ((0,), False), ((-1, 0, 2), False), ((5,), True), ((-5,), False)],
+    ("offsets", "batched"),
+    [
+        pytest.param((), True, marks=pytest.mark.unit),
+        pytest.param((0,), False, marks=pytest.mark.unit),
+        pytest.param((-1, 0, 2), False, marks=pytest.mark.e2e),
+        pytest.param((5,), True, marks=pytest.mark.unit),
+        pytest.param((-5,), False, marks=pytest.mark.unit),
+    ],
 )
 def test_sparse_operator_payloads_preserve_values_and_gradients(dynamiqs_backend, offsets, batched) -> None:
     """Empty, diagonal, banded and padded sparse operators keep dynamiqs' structure, dimensions and payloads."""
@@ -423,7 +430,7 @@ def test_rebind_between_numpy_and_python_floats_matches_a_fresh_build(dynamiqs_b
 class TestDynamiqsPopulationHessians:
     """Populations of saved kets keep exact second derivatives where a level is empty."""
 
-    @pytest.mark.unit
+    @pytest.mark.e2e
     def test_ket_history_populations_have_the_analytic_hessian(self, dynamiqs_backend) -> None:
         """A ket history that starts with empty levels gives the analytic Hessian of a later population."""
         import jax
