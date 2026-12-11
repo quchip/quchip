@@ -9,7 +9,7 @@
 #   extra-imports-extra  an extras package imports an extras package that is not under it
 #   private-name         a module imports a private name of another package
 # The kind is module (runs at import), function (runs on a call) or typing (under
-# TYPE_CHECKING). The packages are those of the planned layout, by the table in the test.
+# TYPE_CHECKING). The package of a module is read from its path, as the test says.
 private-name function quchip.dynamics.states -> quchip.results._time
 private-name function quchip.dynamics.truncation -> quchip.results._batch
 private-name module quchip.dynamics.conditional_response -> quchip.engine.linear_response._build_vacuum_response_problem
