@@ -3352,7 +3352,8 @@ the reduced chip applies it, has a band whose charges sum to zero under
 also raises when the
 label of a further pump already names a line of the source equipment or a line
 that a transform of its signal chain names, since a signal on that label would
-add to the pump. The survivors' second-order Lamb-shift modulation is omitted and recorded.
+add to the pump. The survivors' second-order Lamb-shift modulation is omitted
+and recorded.
 [Yan et al.][yan] give tunable-coupler context.
 
 The gain is the quasistatic derivative of the exchange, so the conversion holds
