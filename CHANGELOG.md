@@ -457,8 +457,10 @@ This file records notable user-visible changes to quchip.
   returns `bk.from_array(z * M)` hands over a matrix whose entries are all
   traced. It has no known structure, so it keeps every candidate band and
   the frames (5, 5) GHz. A call with numbers drops a band at or below 1e-12
-  of the norm of its operator, which a traced call keeps, so the two
-  lab-frame Hamiltonians differ by that band. And a scheduled tone with a
+  of the norm of its operator under `RWA()`, and gives it no frame phase
+  under `Exact()`, where a traced call keeps it as a band. The two
+  lab-frame Hamiltonians then differ by that band, or by up to twice that
+  band under `Exact()`. And a scheduled tone with a
   traced amplitude has an unknown weight: one two-level resonator with two
   40 ns square tones in order, at 5.2 and 5.0 GHz with amplitudes 0.01 and
   0.05, has the frame 5.0 GHz with numbers and 5.2 GHz when both amplitudes

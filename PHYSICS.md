@@ -922,8 +922,10 @@ call with numbers reads a value that a traced call does not read:
   plan the frames (5, 6) GHz with 2 time-dependent terms. The traced
   `bk.from_array(z * M)` plans (5, 5) GHz with 6 terms, of which four are
   zero.
-- A call with numbers drops a band whose Frobenius norm is at or below 1e-12
-  of the norm of its operator. A traced call keeps every band of the
+- A call with numbers does not treat a band whose Frobenius norm is at or
+  below 1e-12 of the norm of its operator as a band. Under `RWA()` it drops
+  the band. Under `Exact()` it leaves the entries of the band in the static
+  term and gives them no frame phase. A traced call keeps every band of the
   structure, also one whose value is zero while its derivative is not.
 - A weight of the plan is unknown in the traced call: the weight of a
   scheduled tone when its amplitude, its envelope, its time, the amplitude of
@@ -954,13 +956,20 @@ when its value is zero: two identical cascaded lowering ports on one resonator
 give no network term with numbers, and one term of zeros when one rate is
 traced.
 
-In the first, the third and the fourth case the lab-frame Hamiltonian is the same, and
-the frame, the stored states of the integration frame and the terms of
-`chip.resolve()` differ (§4.1). In the second case the two lab-frame
-Hamiltonians differ by the dropped band. For one coupling operator with a
-unit `|11⟩⟨11|` term and an exchange of `g` = 5e-13 GHz under `RWA()` in
-the lab frame, the generator element between `|01⟩` and `|10⟩` is 0 with
-numbers and `2π g` = 3.14e-12 rad/ns in the traced call.
+In the first, the third and the fourth case the lab-frame Hamiltonian is the
+same, and the frame, the stored states of the integration frame and the terms
+of `chip.resolve()` differ (§4.1). In the second case the two lab-frame
+Hamiltonians differ, by a band at or below 1e-12 of the norm of its operator.
+Under `RWA()` the difference is the band, in every frame. Under `Exact()`
+each entry of the difference is the entry of the band times `1 - exp(iφ)`,
+with `φ` the frame phase of that entry at that time, so the difference is at
+most twice the band, and it is zero in the lab frame. Take one coupling operator with a unit `|11⟩⟨11|` term and
+an exchange of `g` = 5e-13 GHz between two two-level resonators at 5 and
+6 GHz. Under `RWA()` the generator element between `|01⟩` and `|10⟩` is
+0 with numbers and `2π g` = 3.14e-12 rad/ns in the traced call. Under
+`Exact()` with `frame="auto"`, the element of the lab-frame generator
+that is rebuilt at 0.5 ns is `-2π g` with numbers and `2π g` in the traced
+call.
 
 Stationary analyses such as VNA sweeps and steady states use a strict order:
 mandatory cascade constraints first, then exchange coupling bands with nonzero
