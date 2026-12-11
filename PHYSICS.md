@@ -3305,15 +3305,24 @@ keyed by `(drive type, target type, result kind)`. The registry follows each
 type's MRO, so a rule registered for a base type also covers its subclasses.
 The built-in rule converts a `FluxDrive` on an eliminated exchange-mediating
 mode into one baseband `ParametricDrive` per emitted edge. It applies only when
-the operator of the line on the mode, in the mode's energy basis and after the
-chip's earlier coordinate maps, is `N + beta I` with `N = diag(0, 1, ..., d-1)`
-and any real `beta` (to 1e-12 of its norm). That line moves level `k` by `k`
-times its signal, the perturbation of the gain (§10.2). Duffing transmons,
-resonators and `FluxTunableTransmon` have it. A `Fluxonium` line is its phase
-operator, a `ChargeBasisTransmon` has no flux operator, and an earlier map can
-turn `N` transverse: such a line has no rule, so `eliminate()` raises before
-the reduction and says to unwire the line or keep the target. A traced
-operator whose entries cannot be read has no rule either. The first pair's
+the line meets three conditions. Its authored operator has one band, of charge
+zero, so that the whole signal multiplies the whole operator under every
+approximation. The approximation of the source chip keeps that band. After the
+chip's earlier coordinate maps, the operator acts on the mode alone and is
+`N + beta I`, with `N` the level operator of the mode (`diag(0, 1, ..., d-1)`
+in its energy basis) in the same solver coordinates and any real `beta`, to
+1e-12 of the norm of the traceless part of `N`. That line shifts `E_k - E_0`
+by `k` times its signal, the perturbation of the gain (§10.2). Duffing
+transmons, resonators and `FluxTunableTransmon` have it. A `Fluxonium` line is
+its phase operator, a `ChargeBasisTransmon` has no flux operator, an earlier
+map can turn `N` transverse, and a native operator `diag(0, 1)` mixes the
+energy levels of a device whose Hamiltonian is not diagonal. Such a line has no
+rule, so `eliminate()` raises before the reduction and says to unwire the line
+or keep the target. A line with charge bands has no rule either, also when an
+earlier map turns it into `N`: under `RWA()` the source chip selects the
+carrier partner of each band before the map, and the rule refuses it under
+`Exact()` too, which is stricter than the physics needs. A traced operator or
+level operator whose entries cannot be read has no rule. The first pair's
 pump keeps the flux line's label, and further edges receive unit-amplitude
 `Crosstalk` copies of the scheduled signal. Every pump carries its own
 `Gain(dJ_ab/domega_c)` (§10.2).
@@ -3323,20 +3332,24 @@ the dispersive coupling, also when elimination uses `method="exact"`. It
 assumes modulation small compared with the detunings and holds the charge
 matrix elements fixed, so it is not the exact derivative of an exactly reduced
 edge. Where the weight is undefined (NaN, §10.2), the conversion raises an
-`EliminationError` when the weight is a number. A traced call, such as one
-under `jax.jit`, cannot raise for a traced weight, so its pump carries a NaN
-gain. The survivors' second-order Lamb-shift modulation is
-omitted and recorded. [Yan et al.][yan] give tunable-coupler context.
+`EliminationError`. The conversion checks a weight that is a number, and
+passes on NaN for an undefined traced weight, as under `jax.jit`. The
+survivors' second-order Lamb-shift modulation is omitted and recorded.
+[Yan et al.][yan] give tunable-coupler context.
 
 The gain is the quasistatic derivative of the exchange, so the conversion holds
 for a modulation frequency small compared with the detunings. For a pump at the
-difference frequency of two survivors, the leading matrix element of the source
-model is `g_a g_b / (Delta_a Delta_b)`, against the gain
+difference frequency of two survivors under `RWA()`, the leading matrix
+element of the source model is the single-path element
+`g_a g_b / (Delta_a Delta_b)` of the rotating exchange, against the gain
 `(g_a g_b / 2)(1/Delta_a^2 + 1/Delta_b^2)`. Three two-level devices at 5, 5.3
-and 6.5 GHz with legs of 0.006 GHz give the gain 2.05e-5 and the dressed drive
-matrix element 1.99984e-5, so the reduced chip drives that exchange 2.5% too
-strongly. Both coefficients take the same factor `A/2` for the resonant
-component of a real cosine of amplitude `A` (§11.1).
+and 6.5 GHz with legs of 0.006 GHz give the gain 2.05000e-5 and the dressed
+drive matrix element 1.99984e-5, so the reduced chip drives that exchange 2.5%
+too strongly. Under `Exact()`, the path through `|1_a 1_b 1_c>` also
+contributes at second order, and the same chip gives the gain 2.07654e-5 and
+the dressed element 2.02635e-5, again 2.5% apart. Both coefficients take the
+same factor `A/2` for the resonant component of a real cosine of amplitude `A`
+(§11.1).
 
 ### 11.3 Schedule portability
 

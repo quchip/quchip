@@ -204,7 +204,7 @@ def test_flux_gain_is_undefined_at_a_degenerate_coupler():
 @pytest.mark.e2e
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_traced_flux_conversion_at_a_degenerate_coupler_gives_a_nan_gain():
-    """Under jax.jit the conversion cannot raise for a traced gain, so the pump carries a NaN gain."""
+    """Under jax.jit the conversion passes on NaN for an undefined traced gain."""
     import jax
 
     def pump_gain(g):

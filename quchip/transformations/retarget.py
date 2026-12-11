@@ -5,7 +5,7 @@ eliminated or its coupling touched the eliminated mode. A converter replaces
 such a line with equivalent lines wired to the reduced chip: a
 :class:`~quchip.control.drive.FluxDrive` on an eliminated coupler becomes a
 :class:`~quchip.control.drive.ParametricDrive` that pumps each emitted edge,
-when the line moves level ``k`` of the coupler by ``k`` times its signal.
+when the line shifts ``E_k - E_0`` of the coupler by ``k`` times its signal.
 A target with no rule raises an error before the reduction starts, which says
 to unwire the line or keep the target.
 """
@@ -86,13 +86,13 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     dispersive coupling, including for exact elimination. It requires
     modulation small compared with detuning and holds charge elements fixed.
     The gain is the quasistatic derivative of the exchange, so it holds for a
-    modulation frequency small compared with the detunings. A pump at the
-    difference frequency of two survivors has the leading matrix element
-    ``g_a g_b / (Delta_a Delta_b)`` in the source model, not the gain.
+    modulation frequency small compared with the detunings. Under ``RWA()``, a
+    pump at the difference frequency of two survivors has the leading matrix
+    element ``g_a g_b / (Delta_a Delta_b)`` in the source model, not the gain.
     Survivor Lamb-shift modulation is omitted. An undefined gain, where an
-    eliminated state is degenerate with a survivor, raises an error when the
-    gain is a number. A traced gain, as under ``jax.jit``, cannot raise, so
-    the pump then carries a NaN gain.
+    eliminated state is degenerate with a survivor, raises an error. The
+    conversion checks a gain that is a number, and passes on NaN for an
+    undefined traced gain, as under ``jax.jit``.
     """
     from quchip.control.drive import ParametricDrive
     from quchip.control.signal import Crosstalk, Gain
@@ -134,8 +134,8 @@ def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     """Return whether the operator of *line* on *device* is ``N + beta I`` in the device's energy basis.
 
     ``N`` is the level operator of the device, ``diag(0, 1, ..., d-1)`` in its
-    energy basis, and ``beta`` is any real number, so the line moves level
-    ``k`` by ``k`` times its signal, as the gain assumes. The operator is read
+    energy basis, and ``beta`` is any real number, so the line shifts
+    ``E_k - E_0`` by ``k`` times its signal, as the gain assumes. The operator is read
     from *chip* after its earlier coordinate maps, as a solve of *chip* applies
     it, and is compared with ``N`` in the same solver coordinates. The line
     also needs one authored band of charge zero, which the approximation of
@@ -184,7 +184,7 @@ def retarget_rule(line: Any, target: Any, result_kind: str, chip: Any) -> Any | 
 
     The converter is called as ``rule(line, ctx)`` and returns a ``RetargetResult``.
 
-    A ``FluxDrive`` converts only when it moves level ``k`` of the target by
+    A ``FluxDrive`` converts only when it shifts ``E_k - E_0`` of the target by
     ``k`` times its signal, the modulation that its gain assumes.
     """
     if (isinstance(line, FluxDrive) and isinstance(target, BaseDevice) and result_kind == "edge"
