@@ -54,7 +54,7 @@ from quchip.engine.network import active_pairs, compiled_network
 from quchip.chip.states import normalize_device_state_mapping
 from quchip.devices.base import BaseDevice, validate_level_pair
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar
-from quchip.utils.values import TracedKey, scoped_entry, scoped_hit
+from quchip.utils.values import TracedKey, numbers_of, scoped_entry, scoped_hit
 from quchip.utils.labeling import LabelKeyedDict, bare_label_from_mapping, resolve_label, top_components
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AccuracyWarning
@@ -314,13 +314,17 @@ class ChipAnalysis:
 
         advisories: list[str] = []
         kernel = array_kernel()
-        with algebra_context(kernel):
-            result = build_static_analysis_result(
-                self._chip,
-                approximation=self._chip.approximation,
-                _local_resolution=None if _local_resolution is None else resolution_on(_local_resolution, kernel),
-                _advisories=advisories,
-            )
+
+        def build() -> EngineResult:
+            with algebra_context(kernel):
+                return build_static_analysis_result(
+                    self._chip,
+                    approximation=self._chip.approximation,
+                    _local_resolution=None if _local_resolution is None else resolution_on(_local_resolution, kernel),
+                    _advisories=advisories,
+                )
+
+        result = numbers_of(signature, build) if _local_resolution is None else build()
         self._engine_result_cache = scoped_entry(signature, (result, advisories), traced=result._contains_tracer())
         return _reported((result, advisories), _advise)
 
@@ -413,7 +417,9 @@ class ChipAnalysis:
         elif not scoped_hit(self._engine_result_cache, signature):
             self._engine_result_cache = scoped_entry(
                 signature, (engine_result, []), traced=engine_result._contains_tracer())
-        result = labeled_eigensystem(engine_result)
+        static = engine_result
+        result = (labeled_eigensystem(static) if static._contains_tracer()
+                  else numbers_of(signature, lambda: labeled_eigensystem(static)))
         eigenvalues, vectors, labeling = result
         traced = contains_tracer((eigenvalues, vectors, labeling.indices, labeling.overlaps))
         self._array_cache = scoped_entry(signature, result, traced=traced)
@@ -442,15 +448,19 @@ class ChipAnalysis:
         chip = self._chip
         kernel = array_kernel()
         advisories: list[str] = []
-        model = None
-        with algebra_context(kernel):
-            resolution = (resolve_system(chip, kernel) if _local_resolution is None
-                          else resolution_on(_local_resolution, kernel))
-            structure = excitation_structure(chip, chip.approximation, resolution=resolution)
-            if static_route(chip, structure).name == "sector_eigensystem":
-                model = SectorModel(chip, resolution=resolution, advisories=advisories)
-            elif (advisory := round_off_advisory(structure)) is not None:
-                advisories.append(advisory)
+
+        def build() -> SectorModel | None:
+            with algebra_context(kernel):
+                resolution = (resolve_system(chip, kernel) if _local_resolution is None
+                              else resolution_on(_local_resolution, kernel))
+                structure = excitation_structure(chip, chip.approximation, resolution=resolution)
+                if static_route(chip, structure).name == "sector_eigensystem":
+                    return SectorModel(chip, resolution=resolution, advisories=advisories)
+                if (advisory := round_off_advisory(structure)) is not None:
+                    advisories.append(advisory)
+            return None
+
+        model = numbers_of(signature, build) if _local_resolution is None else build()
         self._sector_cache = scoped_entry(signature, (model, advisories), traced=model is not None and model.traced)
         return _reported((model, advisories), _advise)
 

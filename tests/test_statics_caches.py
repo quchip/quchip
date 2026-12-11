@@ -187,6 +187,22 @@ def test_cached_statics_keep_no_value_of_a_trace(dynamiqs_default: None) -> None
 
 @pytest.mark.e2e
 @DYNAMIQS
+@pytest.mark.parametrize("warm", [False, True], ids=["cold", "warm"])
+def test_label_state_from_cached_numbers_takes_a_traced_start_time(warm: bool) -> None:
+    """Inside jax.jit, the dressed initial state of a chip with numbers at a traced start time is the concrete one."""
+    def state(chip: Chip, start: Any) -> Any:
+        problem = QuantumSequence(chip).build_problem(jax.numpy.stack([start, start + 1.0]), initial_state={"a": 1})
+        return jax.numpy.asarray(problem.initial_state.to_jax())
+
+    wanted = np.asarray(state(_pair(backend="dynamiqs", frame="rotating"), jax.numpy.asarray(0.7)))
+    chip = _pair(backend="dynamiqs", frame="rotating")
+    if warm:
+        chip.resolve()
+    np.testing.assert_allclose(np.asarray(jax.jit(lambda start: state(chip, start))(0.7)), wanted, rtol=0, atol=1e-12)
+
+
+@pytest.mark.e2e
+@DYNAMIQS
 def test_resolved_model_keeps_no_value_of_a_trace(dynamiqs_default: None) -> None:
     """resolve() and both Hamiltonians return the numbers of a new chip after jax.jit read them."""
     from quchip.algebra.array import array_kernel

@@ -14,10 +14,7 @@ import jax.tree_util as jtu
 import numpy as np
 from jax.core import Tracer
 
-try:
-    from jax.extend.core import get_opaque_trace_state
-except ImportError:  # JAX before 0.10 exports it only from jax.core.
-    from jax.core import get_opaque_trace_state  # type: ignore[attr-defined, no-redef, unused-ignore]
+from quchip.utils.jax_utils import get_opaque_trace_state, outside_trace, staging
 
 
 def copy_value(value: Any, *, readonly: bool = False) -> Any:
@@ -123,8 +120,21 @@ def scoped_entry(key: Any, value: _T, *, traced: bool) -> tuple[Any, Any, _T]:
     that trace, and quchip does not reuse it in a nested or later trace. Other
     entries are valid everywhere.
     """
-    scoped = traced or any(isinstance(leaf, TracedKey) for leaf in jtu.tree_leaves(key))
-    return key, get_opaque_trace_state() if scoped else None, value
+    return key, get_opaque_trace_state() if traced or _keyed_by_tracer(key) else None, value
+
+
+def _keyed_by_tracer(key: Any) -> bool:
+    return any(isinstance(leaf, TracedKey) for leaf in jtu.tree_leaves(key))
+
+
+def numbers_of(key: Any, compute: Callable[[], _T]) -> _T:
+    """Return ``compute()``, outside any JAX trace when *key* holds no traced value.
+
+    Inside ``jax.jit``, JAX stages the operations on numbers too, and a cache
+    of a chip with numbers would keep their tracers. Computed outside the
+    trace, the result holds numbers, and its cache entry serves every call.
+    """
+    return outside_trace(compute) if staging() and not _keyed_by_tracer(key) else compute()
 
 
 def scoped_hit(entry: tuple[Any, Any, _T] | None, key: Any) -> TypeGuard[tuple[Any, Any, _T]]:
