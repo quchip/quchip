@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import jax
 import numpy as np
 
 from quchip.analysis.sw import EliminationError
@@ -150,7 +151,9 @@ def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
         return False
     matrices = [backend.to_array(operator) for _, operator, _, _ in bands]
     # The level operator holds the energy levels in the solver coordinates of the operator.
-    levels = bases[label].level_operator()
+    # Concrete energy vectors give a concrete level operator, also inside a JAX trace.
+    with jax.ensure_compile_time_eval():
+        levels = bases[label].level_operator()
     if contains_tracer((matrices, levels)):
         return False
     dimension = bases[label].resolved_dim
