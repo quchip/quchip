@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 import quchip
-from quchip import Capacitive, Chip, DuffingTransmon, Exact, PortNetwork, QuantumSequence, Resonator
+from quchip import RWA, Capacitive, Chip, Coupling, DuffingTransmon, Exact, PortNetwork, QuantumSequence, Resonator
 from quchip.algebra import ArrayAlgebra
 from quchip.backend import reset_default_backend
 from quchip.declarative import DeviceModel, Scalar, parameter
@@ -29,6 +29,13 @@ class ShiftedMode(DeviceModel):
 
     def local_hamiltonian(self, op: Any, p: Any) -> Any:
         return (p.base + p.shift) * op.n
+
+
+class DrawnMode(DeviceModel):
+    """A mode whose frequency in GHz is 5 plus a number that jax.random draws from the key 0."""
+
+    def local_hamiltonian(self, op: Any, p: Any) -> Any:
+        return (5.0 + jax.random.uniform(jax.random.key(0))) * op.n
 
 
 def _pair(**options: Any) -> Chip:
@@ -265,3 +272,99 @@ def test_kernel_result_of_a_dynamiqs_chip_dresses_to_kernel_kets_after_the_chip_
     assert type(collected.eigenstates[0]) is type(alive.eigenstates[0])
     assert type(collected.eigenstates[0]).__name__ == "ArrayOperator"
     assert isinstance(collected.eigenvalues, np.ndarray)
+
+
+@pytest.mark.e2e
+def test_statics_inside_jax_jit_draw_with_the_generator_of_the_caller() -> None:
+    """Under jax.default_prng_impl("rbg"), a cold chip under jax.jit gives the frequency that it has eagerly."""
+    def drawn() -> Any:
+        return 5.0 + jax.random.uniform(jax.random.key(0))
+
+    def level(chip: Chip) -> Any:
+        return jax.numpy.real(jax.numpy.asarray(chip.resolve().static_terms[0].operator.to_dense())[1, 1]) / (2 * np.pi)
+
+    default = float(drawn())
+    with jax.default_prng_impl("rbg"):
+        wanted = float(drawn())
+        direct = float(jax.jit(drawn)())
+        eager = float(Chip([DrawnMode(levels=2, label="r")]).freq("r"))
+        resolved, dressed = Chip([DrawnMode(levels=2, label="r")]), Chip([DrawnMode(levels=2, label="r")])
+        values = [float(jax.jit(lambda x: x * level(resolved))(1.0)),
+                  float(jax.jit(lambda x: x * dressed.freq("r"))(1.0))]
+        cached = [float(level(resolved)), float(dressed.freq("r"))]
+    assert wanted != pytest.approx(default, abs=0.1)
+    assert [direct, eager, *values, *cached] == pytest.approx([wanted] * 6, rel=1e-12)
+
+
+def _exchange(first: Any, second: Any, algebra: Any) -> Any:
+    """The exchange a^dagger b + a b^dagger of two resonators."""
+    return (algebra.tensor(algebra.dag(first.lowering_operator()), second.lowering_operator())
+            + algebra.tensor(first.lowering_operator(), algebra.dag(second.lowering_operator())))
+
+
+def _resonators(coupling: Any, **options: Any) -> Chip:
+    """Two two-level resonators at 5 and 6 GHz with a coupling ab between them, under RWA."""
+    a = Resonator(freq=5.0, levels=2, label="a")
+    b = Resonator(freq=6.0, levels=2, label="b")
+    return Chip([a, b], [coupling(a, b)], approximation=RWA(), **options)
+
+
+@pytest.mark.e2e
+def test_a_callback_that_closes_over_a_traced_value_leaves_no_tracer_in_a_chip_with_numbers() -> None:
+    """Under jax.jit, a callback that reads a traced strength gives the traced frequency, and no cache keeps it."""
+    from tests.test_diagonal_layout import _tracers
+
+    strength = {"g": 0.1}
+    chip = _resonators(lambda a, b: Coupling(
+        a, b, g=1.0, interaction=lambda *ends: strength["g"] * _exchange(*ends), label="ab"))
+
+    def frequency(g: Any) -> Any:
+        strength["g"] = g
+        resolved = chip.resolve(frame="rotating").static_terms[0].operator.to_dense()
+        return jax.numpy.real(chip.freq("a")) + 0.0 * jax.numpy.real(jax.numpy.asarray(resolved)[0, 0])
+
+    value, slope = jax.jit(jax.value_and_grad(frequency))(0.1)
+    strength["g"] = 0.1
+    # f_a = (11 - sqrt(1 + 4 g^2)) / 2 in GHz.
+    assert [float(value), float(slope)] == pytest.approx([(11 - np.sqrt(1.04)) / 2, -0.196116135138], abs=1e-11)
+    assert _tracers(chip) == []
+    assert float(chip.freq("a")) == pytest.approx(float(value), abs=1e-12)
+
+
+@pytest.mark.e2e
+def test_a_traced_parameter_beside_a_callback_gives_the_result_of_a_declared_coupling() -> None:
+    """Under jax.jit, a traced g of a Coupling with a callback gives the frequency and slope of a Capacitive."""
+    plain = _resonators(lambda a, b: Capacitive(a, b, g=0.1, label="ab"))
+    opaque = _resonators(lambda a, b: Coupling(a, b, g=0.1, interaction=_exchange, label="ab"))
+    results = [jax.jit(jax.value_and_grad(lambda g: jax.numpy.real(chip.with_params({"ab.g": g}).freq("a"))))(0.1)
+               for chip in (plain, opaque)]
+    assert [float(item) for item in results[1]] == pytest.approx([float(item) for item in results[0]], abs=1e-12)
+    assert float(results[0][1]) == pytest.approx(-0.196116135138, abs=1e-11)
+
+
+@pytest.mark.e2e
+@DYNAMIQS
+@pytest.mark.parametrize("traced", [False, True], ids=["number", "traced"])
+def test_pulse_solve_under_jit_of_a_dynamiqs_chip_with_a_callback_on_its_algebra(traced: bool) -> None:
+    """Under jax.jit, a 20 ns pulse on a dynamiqs chip whose callback calls bk.dag gives its eager population."""
+    from quchip import ChargeDrive, Gaussian
+    from tests.test_diagonal_layout import _tracers
+
+    strength = {"g": 0.1}
+    chip = _resonators(lambda a, b: Coupling(
+        a, b, g=1.0, interaction=lambda *ends: strength["g"] * _exchange(*ends), label="ab"),
+        backend="dynamiqs", frame="rotating")
+    chip.wire(ChargeDrive(chip["a"], label="xy"))
+
+    def population(amplitude: Any) -> Any:
+        if traced:
+            strength["g"] = 5 * amplitude
+        sequence = QuantumSequence(chip)
+        sequence.schedule("xy", envelope=Gaussian(duration=20.0, sigmas=3.0, amplitude=amplitude), freq=4.99)
+        result = sequence.simulate(tlist=np.linspace(0.0, 20.0, 41), initial_state={"a": 0})
+        return jax.numpy.real(result.population("a", level=1)[-1])
+
+    value = float(jax.jit(population)(0.02))
+    strength["g"] = 0.1
+    assert value == pytest.approx(float(population(0.02)), abs=1e-10)
+    assert _tracers(chip) == []
