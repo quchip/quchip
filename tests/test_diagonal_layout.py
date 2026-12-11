@@ -496,14 +496,18 @@ def test_pickled_pytree_structure_restores_a_support_that_no_other_array_can_wri
 
 @pytest.mark.unit
 def test_constructor_and_pytree_functions_borrow_the_values_of_the_caller() -> None:
-    """A read-only broadcast of [1.] at D = 1: base[0] = 9 moves the trace of both layouts from 1 to 9."""
+    """A read-only broadcast of [1.] at D = 1: base[0] = 9 moves both traces from 1 to 9, and no copy or pickle."""
     base = np.array([1.0])
     values = np.broadcast_to(base, (1, 1))
     built = Diagonals((0,), values)
     unflattened = jax.tree.unflatten(jax.tree.structure(built), [values])
     assert [complex(diagonals.trace(layout)) for layout in (built, unflattened)] == [1.0, 1.0]
+    copies = [copy.copy(built), copy.deepcopy(built), pickle.loads(pickle.dumps(built))]
     base[0] = 9.0
     assert [complex(diagonals.trace(layout)) for layout in (built, unflattened)] == [9.0, 9.0]
+    # A copy and a pickle hold values of their own, which a layout from the constructor lets a caller write.
+    assert [complex(diagonals.trace(layout)) for layout in copies] == [1.0, 1.0, 1.0]
+    assert all(layout.values.flags.writeable for layout in copies)
 
 
 @pytest.mark.unit

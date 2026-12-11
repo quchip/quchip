@@ -56,10 +56,15 @@ class Diagonals:
     A layout is fixed after it is built: an assignment to one of its
     attributes raises ``AttributeError``. A layout owns its support. It
     borrows the values that a caller hands to the constructor or to the pytree
-    functions, and reads them through the support. The values of a rule
-    result, of a copy and of a pickle are its own and read-only. A caller who
-    sets a ``writeable`` flag back, or who reaches the memory through the
-    buffer protocol, is outside this contract.
+    functions, and reads them through the support. A rule result shows its
+    values read-only. On CPU, a sum of one term with the coefficient one can
+    share the NumPy storage of its operand, so a caller who writes to an
+    array that a layout borrows can change such a result too. A copy and a
+    pickle of a layout with NumPy values hold values of their own. These can
+    be written for a layout that masks when it is read, and are read-only
+    for a rule result and its copies. A caller who sets a ``writeable`` flag
+    back, or who reaches the memory through the buffer protocol, is outside
+    this contract.
     """
 
     __slots__ = ("offsets", "values", "support", "_zeroed")
