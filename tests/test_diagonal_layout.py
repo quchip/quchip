@@ -30,6 +30,7 @@ from quchip import (
 )
 from quchip.algebra import ArrayAlgebra, ArrayOperator, CanonicalOperator, diagonals
 from quchip.algebra.diagonals import Diagonals
+from quchip.control.field import CoherentInput
 from quchip.algebra.dims import embed_array
 from quchip.engine.bands import _decompose_product_canonical_bands
 from quchip.utils.jax_utils import contains_tracer
@@ -923,6 +924,44 @@ def test_traced_routing_gain_below_the_zero_test_keeps_the_cascade_constraint() 
     # The cascade term is (gain / 2i) b^dagger a + h.c. in rad/ns, with unit rates: -5e-10 i at (01, 10).
     assert _lab_generator(numbers, 0.3, np)[1, 2] == 0.0
     assert complex(element) == pytest.approx(-5e-10j, abs=1e-22)
+
+
+@pytest.mark.e2e
+def test_gain_below_the_zero_test_still_reaches_the_port_through_the_scattering() -> None:
+    """A unit coherent input through a beam splitter arm of gain 1e-9 drives the port with 1e-9 i rad/ns in each call."""
+    def element(eta: Any, xp: Any) -> Any:
+        resonator = Resonator(freq=5.0, levels=2, label="r")
+        network = PortNetwork(label="line")
+        port = network.port("p", target=resonator, rate=1.0)
+        splitter = network.beam_splitter("bs", eta=eta)
+        network.cascade(splitter.output_terminal("left"), port)
+        network.expose("line", input=splitter.input_terminal("left"), output=port.output)
+        network.expose("idle", input=splitter.input_terminal("right"), output=splitter.output_terminal("right"))
+        sequence = QuantumSequence(Chip([resonator], port_network=network))
+        sequence.schedule(CoherentInput("line"), envelope=Square(duration=40.0, amplitude=1.0), freq=0.0)
+        model = sequence.resolve(frame="auto")
+        return xp.asarray(model.slh.scattering)[0, 0], _lab_generator(model, 7.3, xp, ("r",))[0, 1]
+
+    for gain, drive in (element(1e-18, np), jax.jit(lambda eta: element(eta, jnp))(1e-18)):
+        assert complex(gain) == pytest.approx(1e-9, abs=1e-22) and complex(drive) == pytest.approx(1e-9j, abs=1e-22)
+
+
+@pytest.mark.e2e
+def test_network_shift_below_the_round_off_threshold_is_left_out_with_numbers_and_kept_traced() -> None:
+    """Two unit ports on one resonator with 1e-14 rad between them: the shift of |1> is 0 against 1e-14 rad/ns."""
+    def shift(phase: Any, xp: Any) -> Any:
+        resonator = Resonator(freq=5.0, levels=2, label="r")
+        network = PortNetwork(label="line")
+        first = network.port("p1", target=resonator, rate=1.0)
+        second = network.port("p2", target=resonator, rate=1.0)
+        network.cascade(first, network.phase_shift("phi", phase=phase), second)
+        network.expose("feedline", input=first.input, output=second.output)
+        terms = Chip([resonator], port_network=network).resolve(frame="lab").static_terms
+        return sum((xp.asarray(term.coefficient) * xp.asarray(term.operator.to_dense()))[1, 1]
+                   for term in terms if term.origin == "network")
+
+    assert shift(1e-14, np) == 0
+    assert complex(jax.jit(lambda phase: shift(phase, jnp))(1e-14)) == pytest.approx(1e-14, abs=1e-26)
 
 
 @pytest.mark.e2e
