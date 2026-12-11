@@ -403,6 +403,9 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- `pickle` and `copy.deepcopy` save the result of `chip.dress()` and of
+  `eliminate()`, which raised on a local function. A loaded dressed result
+  builds its kets on first use, as the original does.
 - A global `eliminate()` (`local=False`) after an earlier map that declares
   no excitation changes, such as a user `OperatorProjection`, no longer
   declares the level changes of its retained channels. The reduced chip now
