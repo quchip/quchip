@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from quchip.algebra.context import assembly_algebra
 from quchip.dynamics.field_statistics import propagate_noise, proper_spectrum, quadrature_spectrum
 from quchip.engine.routes import WORKFLOWS, SolveRoute, array_name
 from quchip.dynamics.routes import (
@@ -51,6 +52,7 @@ def capture_modes(chip: Any, operating: Any, modes: tuple[str, ...]) -> tuple[An
     from quchip.engine.observables import prepare_local_op
 
     backend = chip.backend
+    algebra = assembly_algebra(backend)
     xp = backend.array_module
     space = operating.engine.excitation_space
     labels = tuple(device.label for device in chip.devices)
@@ -61,8 +63,9 @@ def capture_modes(chip: Any, operating: Any, modes: tuple[str, ...]) -> tuple[An
         # Under an excitation cutoff, the state holds only the retained labels.
         state = (operating.state.reduced_state(label) if space is None
                  else space.reduced(operating.state.state, backend, (labels.index(label),)))
-        amplitudes.append(backend.expect(prepare_local_op(device, "a", basis, backend), state))
-        numbers.append(xp.real(backend.expect(prepare_local_op(device, "n", basis, backend), state)))
+        lowering, number = (backend.native_operator(prepare_local_op(device, name, basis, algebra)) for name in "an")
+        amplitudes.append(backend.expect(lowering, state))
+        numbers.append(xp.real(backend.expect(number, state)))
         frequencies.append(operating.engine.resolved_frame.frequencies[label])
     return xp.asarray(amplitudes), xp.asarray(numbers), xp.asarray(frequencies)
 

@@ -960,6 +960,8 @@ class QuTiPBackend(Backend):
             subsystem_labels=("0",),
         ))
 
+    dense_compact_operators = False
+
     def compact_operators_fit(self, size: int, count: int) -> bool:
         # CSR operators keep only their entries, which the generator's entries bound.
         return True
@@ -967,6 +969,11 @@ class QuTiPBackend(Backend):
     def linear_combination(self, terms: Sequence[tuple[Any, Operator]]) -> Operator:
         self._validate_input(terms)
         return super().linear_combination(terms)
+
+    def check_model(self, engine_result: Any) -> None:
+        terms = (*engine_result.static_terms, *engine_result.dynamic_terms, *engine_result.collapse_terms)
+        self._validate_input([term.operator.values for term in terms])
+        self._validate_input([term.coefficient for term in engine_result.static_terms])
 
     def _collapse_operators(self, engine_result: Any) -> list[Operator]:
         self._validate_input([term.rate for term in engine_result.collapse_terms])

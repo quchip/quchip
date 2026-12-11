@@ -11,6 +11,7 @@ import numpy as np
 
 from quchip.approximations import Approximation
 from quchip.algebra import active_algebra, algebra_context
+from quchip.algebra.context import solver_or_kernel
 from quchip.chip.ports import Port
 from quchip.declarative.expr import PhysicsExpr, bound_values, walk_expr, materialize_expr
 from quchip.devices.base import BaseDevice
@@ -260,7 +261,7 @@ def _with_mode_responses(problem: LinearResponseProblem, model: Any, order: Any)
     modes = () if network is None else network._mode_responses
     if not modes:
         return problem
-    backend = active_algebra()
+    backend = solver_or_kernel()
     xp = backend.array_module
     count, added = len(problem.mode_labels), len(modes)
     size = count + added
@@ -359,7 +360,7 @@ def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorRe
     sectors = chip.analysis.sector_model()
     if sectors is None:
         raise UnsupportedLinearModel("The static model does not conserve the total excitation N.")
-    backend = active_algebra()
+    backend = solver_or_kernel()
     labels = tuple(device.label for device in chip.devices)
     channels: list[list[tuple[Any, Any, tuple[int, ...]]]] = []
     hidden_keys: list[str] = []
@@ -369,7 +370,7 @@ def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorRe
         operator, rate, support = contribution.operator, contribution.rate, contribution.support
         source, name, owner = contribution.source_label, contribution.channel_name, contribution.owner
         operator_labels = tuple(labels[index] for index in support) if support else labels
-        changes = authored_excitation_changes(operator, operator_labels, backend, sectors.bases)
+        changes = authored_excitation_changes(operator, operator_labels, active_algebra(), sectors.bases)
         if maybe_concrete_scalar(_scalar_value(rate, backend)) != 0.0:
             if not lowers_by_one(changes) and (changes != {0} or isinstance(owner, Port)):
                 raise UnsupportedLinearModel(
@@ -435,7 +436,7 @@ def _build_linear_response_problem(
     if any(device.thermal_occupation is not None for device in chip.devices):
         raise UnsupportedLinearModel
 
-    backend = active_algebra()
+    backend = solver_or_kernel()
     xp = backend.array_module
     hamiltonian = xp.zeros((len(labels), len(labels)), dtype=complex)
     for device in chip.devices:

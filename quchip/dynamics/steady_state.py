@@ -59,6 +59,7 @@ def build_steadystate_problem(
     backend = chip.backend
     # The solver receives the model in the storage layout of its own backend.
     engine_result = chip._resolve(frame=frame, approximation=approximation)
+    backend.check_model(engine_result)
     if engine_result.dynamic_terms:
         raise ValueError(
             "steadystate() requires a static resolved Hamiltonian; "

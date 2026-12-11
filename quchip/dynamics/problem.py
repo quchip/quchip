@@ -16,7 +16,7 @@ from types import MappingProxyType
 import numpy as np
 
 from quchip.approximations import Approximation
-from quchip.algebra.context import on_solver
+from quchip.algebra.context import active_algebra, on_solver
 from quchip.backend import BatchSolveError
 from quchip.engine.states import (
     CompactState,
@@ -192,7 +192,7 @@ def prepare_solve_problem_context(
     from quchip.cutoff import active_cutoff
 
     strategy = chip.approximation if approximation is None else require_approximation(approximation)
-    resolution = resolve_system(chip, backend)
+    resolution = resolve_system(chip, active_algebra())
     policy = active_cutoff(chip)
     deterministic = solver in (None, "sesolve", "mesolve")
     if policy is not None and not deterministic:
@@ -356,6 +356,7 @@ def build_solve_batch_from_results(
 
     _validate_batch_skeleton(engine_results)
     ref = engine_results[0]
+    context.chip.backend.check_model(ref)
     batch_size = len(engine_results)
 
     if initial_states is None:
@@ -410,7 +411,7 @@ def _initial_state(chip, spec, result, start):
         native = backend.from_array(values, dims=[[spec.space.size],
                                     [1] if spec.values.shape[-1] == 1 else [spec.space.size]])
         spec = spec.space.lift(native, backend)
-    return materialize_state_spec(chip, spec, result.bases)
+    return chip.backend.coerce_state(materialize_state_spec(chip, spec, result.bases), dims=result.dims)
 
 
 def _reframe_state(chip, state, result, frame, start):
@@ -511,6 +512,7 @@ def _problem_from_context(context, drive_ops, initial_state, *, state_frame=None
         _base_result=context._base_result,
     )
     engine_result = replace(engine_result, dissipation=context.dissipation)
+    context.chip.backend.check_model(engine_result)
     _require_product_state(context, engine_result)
     e_ops_solver, e_ops_meta = _prepare_context_eops(context, engine_result)
     state = _initial_state(context.chip, initial_state, engine_result, context.tlist[0])
