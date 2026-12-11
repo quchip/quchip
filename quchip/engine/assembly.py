@@ -67,7 +67,7 @@ from quchip.engine.ir import (
     _as_time_coefficient,
 )
 from quchip.algebra.canonical import CanonicalOperator
-from quchip.algebra.context import solver_or_kernel
+from quchip.algebra.context import scoped_solver, solver_or_kernel
 from quchip.declarative.signals import (
     Carrier,
     Conjugate,
@@ -131,10 +131,10 @@ class _SystemResolution:
     def operator_dims(self):
         return self.dims if self.space is None else self.space.solver_dims
 
-    def embed(self, backend, operator, support):
+    def embed(self, backend, operator, support, solver=None):
         if self.space is None:
             return _embed_product(backend, operator, support, self.dims)
-        return self.space.embed(backend, operator, support)
+        return self.space.embed(backend, operator, support, solver)
 
 
 def support_semantic_transform(labels: Sequence[str], bases: Mapping[str, BasisRecord]) -> Any | None:
@@ -575,7 +575,7 @@ def _build_static_h0(
         with algebra_context(backend):
             record = resolution.bases[dev.label]
             level_operator = _resolved_frame_operator(record, backend)
-            n_emb = resolution.embed(backend, level_operator, (idx,))
+        n_emb = resolution.embed(backend, level_operator, (idx,))
         terms.append((-angular(omega_ref), n_emb))
     return backend.linear_combination(terms)
 
@@ -629,13 +629,15 @@ def _collect_collapse_terms(
     supports: list[tuple[str, ...]] = []
     ports_by_id = {id(port): port for port in chip.ports}
     port_counts = dict.fromkeys(ports_by_id, 0)
+    # The kernel scope for the authored channels hides the solver. Its compact storage and memory check still apply.
+    solver = scoped_solver()
     with algebra_context(backend):
         for contribution in chip.collapse_records(resolution.bases, owners):
             operator, rate, support = contribution.operator, contribution.rate, contribution.support
             source, channel = contribution.source_label, contribution.channel_name
             parameter_paths, owner = contribution.parameter_paths, contribution.owner
             compact = (None if resolution.space is None else
-                       resolution.space.authored(backend, operator, support))
+                       resolution.space.authored(backend, operator, support, solver))
             local = (None if compact is not None else
                      project_on_support(chip, operator, support, resolution.bases, backend))
             resolved_rate = materialize_expr(rate, backend)
@@ -677,7 +679,7 @@ def _collect_collapse_terms(
                 resolved_support = tuple(labels[index] for index in support)
                 if resolved_support not in supports:
                     supports.append(resolved_support)
-            embedded = compact if compact is not None else resolution.embed(backend, local, support)
+            embedded = compact if compact is not None else resolution.embed(backend, local, support, solver)
             canonical = backend.to_canonical_operator(embedded).with_metadata(
                 dims=resolution.operator_dims,
                 subsystem_labels=labels if resolution.space is None else ("excitation",),
