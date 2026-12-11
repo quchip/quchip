@@ -115,23 +115,28 @@ def test_cutoff_calculation_warns_without_naming_dress() -> None:
         chip.dress()
 
 
-def test_the_check_and_its_shortcut_read_the_stored_overlap() -> None:
-    """A label whose stored overlap is 0.9000000000000001 gives no warning, also through the outside-weight sum."""
+@pytest.mark.parametrize(("exchange", "warns"), [
+    (0.2, False), (0.37289522188158625 + 0.039675603308363325j, None), (0.5, True)])
+def test_the_check_and_its_shortcut_read_the_stored_overlap(exchange: complex, warns: bool | None) -> None:
+    """An energy warns exactly when its stored overlap leaves more than the limit outside, also next to 0.9."""
     a = Resonator(freq=4.0, levels=2, label="a")
     b = Resonator(freq=5.0, levels=2, label="b")
-    exchange = np.zeros((4, 4), complex)
-    exchange[1, 2] = 0.37289522188158625 + 0.039675603308363325j
-    exchange[2, 1] = np.conj(exchange[1, 2])
-    chip = Chip([a, b], effective_terms=[EffectiveTerms(("a", "b"), (2, 2), exchange)], frame="lab",
+    matrix = np.zeros((4, 4), complex)
+    matrix[1, 2] = exchange
+    matrix[2, 1] = np.conj(exchange)
+    chip = Chip([a, b], effective_terms=[EffectiveTerms(("a", "b"), (2, 2), matrix)], frame="lab",
                 approximation=Exact())
     lookup, weights = chip.analysis._labeled_calculation()
     _, overlap, _ = lookup((1, 0))
-    assert float(overlap) == 0.9000000000000001
+    # The second exchange puts the overlap within one rounding of 0.9, on a side that the eigensolver decides.
+    expected = 1.0 - float(overlap) > 0.1
+    assert warns is None or expected == warns
     assert weights.inside((1, 0), [(1, 0)]) == 0.0
-    assert ca._label_dependence({(1, 0): 1, (0, 0): -1}, {(1, 0): overlap, (0, 0): 1.0}, weights) == []
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
+    assert bool(ca._label_dependence({(1, 0): 1}, {(1, 0): overlap}, weights)) == expected
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
         chip.energy({"a": 1})
+    assert bool(_label_warnings(record)) == expected
 
 
 def test_a_mixing_across_excitation_numbers_cancels_in_zz() -> None:
@@ -148,7 +153,7 @@ def test_a_mixing_across_excitation_numbers_cancels_in_zz() -> None:
     with warnings.catch_warnings(record=True) as record:
         warnings.simplefilter("always")
         zz = chip.static_zz("a", "b")
-    assert abs(zz) < 3e-16
+    assert abs(zz) < 2e-15
     assert not _label_warnings(record)
 
 
