@@ -727,11 +727,14 @@ def test_traced_tone_amplitudes_plan_the_frame_of_the_first_tone() -> None:
 
 
 @pytest.mark.e2e
-def test_band_below_the_pruning_bound_differs_between_numbers_and_a_traced_call() -> None:
-    """An exchange of 5e-13 GHz beside a unit term: 0 against 2 pi g under RWA, -2 pi g against 2 pi g under Exact."""
+@pytest.mark.parametrize("position", [(1, 2), (0, 3)])
+def test_band_below_the_pruning_bound_differs_between_numbers_and_a_traced_call(position: tuple[int, int]) -> None:
+    """A band of 5e-13 GHz beside a unit term: RWA gives 0 against the band it keeps, Exact -2 pi g against 2 pi g."""
     exchange = 5e-13
     matrix = np.zeros((4, 4), dtype=complex)
-    matrix[3, 3], matrix[1, 2], matrix[2, 1] = 1.0, exchange, exchange
+    matrix[3, 3], matrix[position], matrix[position[::-1]] = 1.0, exchange, exchange
+    # RWA keeps the exchange band at (01, 10) and rejects the band at (00, 11), which then is zero in both calls.
+    kept = 2 * np.pi * exchange if position == (1, 2) else 0.0
 
     def element(strength: Any, approximation: Any, xp: Any) -> Any:
         a = Resonator(freq=5.0, levels=2, label="a")
@@ -739,13 +742,40 @@ def test_band_below_the_pruning_bound_differs_between_numbers_and_a_traced_call(
         coupling = Coupling(a, b, g=strength, label="ab",
                             interaction=lambda first, second, bk: bk.from_array(matrix, dims=[[2, 2], [2, 2]]))
         model = Chip([a, b], [coupling], approximation=approximation).resolve(frame="auto")
-        # At 0.5 ns the band between the frames 5 and 6 GHz has the phase pi.
-        return _lab_generator(model, 0.5, xp)[1, 2]
+        # At 0.5 ns each band between the frames 5 and 6 GHz has the phase pi or 11 pi, so exp(i phase) = -1.
+        return _lab_generator(model, 0.5, xp)[position]
 
-    for approximation, wanted in ((RWA(), 0.0), (Exact(), -2 * np.pi * exchange)):
+    for approximation, wanted, traced_wanted in (
+            (RWA(), 0.0, kept), (Exact(), -2 * np.pi * exchange, 2 * np.pi * exchange)):
         numbers = element(1.0, approximation, np)
         traced = complex(jax.jit(lambda strength: element(strength, approximation, jnp))(1.0))
-        assert numbers == pytest.approx(wanted, abs=1e-24) and traced == pytest.approx(2 * np.pi * exchange, abs=1e-24)
+        assert numbers == pytest.approx(wanted, abs=1e-24) and traced == pytest.approx(traced_wanted, abs=1e-24)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("approximation", [RWA(), Exact()], ids=["rwa", "exact"])
+def test_drive_band_below_the_pruning_bound_is_dropped_with_numbers_and_kept_traced(approximation: Any) -> None:
+    """A unit square drive of n + g X at 0 GHz, g = 5e-13: the lab element (0, 1) is 0 with numbers, 2 pi g traced."""
+    class NumberAndX(ChargeDrive):
+        strength: Any = 5e-13
+
+        def hamiltonian(self, device: Any, signal: Any) -> Any:
+            op = device._local_ops()
+            return signal.i * (op.adag @ op.a + self.strength * (op.a + op.adag))
+
+    def element(strength: Any, xp: Any) -> Any:
+        resonator = Resonator(freq=5.0, levels=2, label="r")
+        chip = Chip([resonator], approximation=approximation)
+        drive = NumberAndX(resonator, label="d")
+        drive.strength = strength
+        chip.wire(drive)
+        sequence = QuantumSequence(chip)
+        sequence.schedule(drive, envelope=Square(duration=40.0, amplitude=1.0), freq=0.0)
+        return _lab_generator(sequence.resolve(frame="auto"), 7.3, xp, ("r",))[0, 1]
+
+    assert element(5e-13, np) == 0.0
+    traced = complex(jax.jit(lambda strength: element(strength, jnp))(5e-13))
+    assert traced == pytest.approx(2 * np.pi * 5e-13, abs=1e-24)
 
 
 @pytest.mark.e2e
@@ -809,27 +839,63 @@ def test_traced_port_network_plans_the_frame_and_the_terms_of_its_numbers(name: 
 
 
 @pytest.mark.e2e
-def test_traced_port_network_keeps_its_static_term_when_the_value_is_zero() -> None:
-    """Two equal cascaded ports on one resonator: no network term with numbers, one of zeros with a traced rate."""
-    def resolved(rate: Any) -> Any:
+def test_traced_port_network_keeps_a_zero_static_term_only_when_the_traced_value_enters_it() -> None:
+    """Two equal cascaded ports on one resonator: a traced rate gives a network term of zeros, a later phase none."""
+    def resolved(rate: Any, phase: Any) -> Any:
         resonator = Resonator(freq=5.0, levels=3, label="r")
         network = PortNetwork(label="line")
         first = network.port("p1", target=resonator, rate=rate)
         second = network.port("p2", target=resonator, rate=0.04)
-        network.cascade(first, second)
-        network.expose("feedline", input=first.input, output=second.output)
+        # The phase shifter comes after both ports, so its phase is in no product of the cascade Hamiltonian.
+        shifter = network.phase_shift("phi", phase=phase)
+        network.cascade(first, second, shifter)
+        network.expose("feedline", input=first.input, output=shifter.output)
         return Chip([resonator], port_network=network).resolve(frame="auto")
 
     seen: list[list[str]] = []
 
-    def largest(rate: Any) -> Any:
-        model = resolved(rate)
+    def largest(rate: Any, phase: Any) -> Any:
+        model = resolved(rate, phase)
         seen.append([term.origin for term in model.static_terms])
         term = model.static_terms[-1]
         return jnp.max(jnp.abs(jnp.asarray(term.coefficient) * jnp.asarray(term.operator.to_dense())))
 
-    assert [term.origin for term in resolved(0.04).static_terms] == ["device"]
-    assert float(jax.jit(largest)(0.04)) == 0.0 and seen == [["device", "network"]]
+    assert [term.origin for term in resolved(0.04, 1.0).static_terms] == ["device"]
+    assert float(jax.jit(lambda rate: largest(rate, 1.0))(0.04)) == 0.0
+    jax.jit(lambda phase: largest(0.04, phase))(1.0)
+    assert seen == [["device", "network"], ["device"]]
+
+
+@pytest.mark.e2e
+def test_traced_routing_gain_below_the_zero_test_keeps_the_cascade_constraint() -> None:
+    """Two resonators through a beam splitter arm of gain 1e-9: frames (5, 6) with numbers, (5, 5) with a traced eta."""
+    def resolved(eta: Any) -> Any:
+        a = Resonator(freq=5.0, levels=2, label="a")
+        b = Resonator(freq=6.0, levels=2, label="b")
+        a.reference_freq, b.reference_freq = 5.0, 6.0
+        network = PortNetwork(label="line")
+        first = network.port("p1", target=a, rate=1.0)
+        second = network.port("p2", target=b, rate=1.0)
+        splitter = network.beam_splitter("bs", eta=eta)
+        network.cascade(first, splitter.input_terminal("left"))
+        network.cascade(splitter.output_terminal("left"), second)
+        network.expose("line", input=first.input, output=second.output)
+        network.expose("idle", input=splitter.input_terminal("right"), output=splitter.output_terminal("right"))
+        return Chip([a, b], port_network=network).resolve(frame="auto")
+
+    def lab(eta: Any) -> Any:
+        model = resolved(eta)
+        frames = [jnp.asarray(model.resolved_frame.frequencies[label], dtype=float) for label in ("a", "b")]
+        return frames, _lab_generator(model, 0.3, jnp)[1, 2]
+
+    # The gain sqrt(eta) = 1e-9 is below 1e-8, the absolute tolerance of the zero test of a call with numbers.
+    numbers = resolved(1e-18)
+    frames, element = jax.jit(lab)(1e-18)
+    assert [float(numbers.resolved_frame.frequencies[label]) for label in ("a", "b")] == [5.0, 6.0]
+    assert [float(frame) for frame in frames] == [5.0, 5.0]
+    # The cascade term is (gain / 2i) b^dagger a + h.c. in rad/ns, with unit rates: -5e-10 i at (01, 10).
+    assert _lab_generator(numbers, 0.3, np)[1, 2] == 0.0
+    assert complex(element) == pytest.approx(-5e-10j, abs=1e-22)
 
 
 @pytest.mark.e2e
