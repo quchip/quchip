@@ -344,6 +344,23 @@ def test_layout_holds_its_own_read_only_support() -> None:
 
 
 @pytest.mark.unit
+def test_layout_copies_a_read_only_support_that_has_a_writable_view() -> None:
+    """A read-only mask [False] set to [True] through an older view leaves the layout, and A @ A, at zero."""
+    mask = np.array([[False]])
+    view = mask.view()
+    mask.flags.writeable = False
+    layout = Diagonals((0,), jnp.asarray([[2.0]], dtype=complex), mask)
+    square = jax.jit(lambda matrix: diagonals.to_dense(diagonals.matmul(matrix, matrix)))
+    assert complex(square(layout)[0, 0]) == 0
+    view[...] = True
+    assert mask.all() and not layout.support.any()
+    eager = diagonals.to_dense(diagonals.matmul(layout, layout))
+    assert complex(eager[0, 0]) == complex(square(layout)[0, 0]) == 0
+    marked = Diagonals((0,), layout.values, mask)
+    assert complex(diagonals.to_dense(diagonals.matmul(marked, marked))[0, 0]) == complex(square(marked)[0, 0]) == 4
+
+
+@pytest.mark.unit
 def test_gradient_of_the_dense_matrix_reads_no_position_outside_the_matrix() -> None:
     """For a = |0><1| on offset +1, the entry (0, 0) of the dense matrix is zero for every stored value."""
     def corner(values: Any) -> Any:

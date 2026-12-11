@@ -42,8 +42,8 @@ class Diagonals:
     and None marks every position inside the matrix. A position of the support
     stays an entry when its traced value is zero. The layout is a JAX pytree
     with ``values`` as its leaf. The offsets and the support are its
-    structure, which a compiled function is cached by, so the layout holds a
-    read-only copy of a support that the caller could change.
+    structure, which a compiled function is cached by, so the layout holds its
+    own read-only copy of the support that a caller hands over.
     """
 
     __slots__ = ("offsets", "values", "support")
@@ -51,7 +51,8 @@ class Diagonals:
     def __init__(self, offsets: Iterable[int], values: Any, support: np.ndarray | None = None) -> None:
         self.offsets = tuple(int(offset) for offset in offsets)
         self.values = values
-        self.support = None if support is None else _frozen(support)
+        # An array of the caller can have a writable view, also when it is read-only itself.
+        self.support = None if support is None else _read_only(np.array(support, dtype=bool))
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -94,20 +95,17 @@ jax.tree_util.register_pytree_node(
     Diagonals, lambda matrix: ((matrix.values,), _Structure(matrix.offsets, matrix.support)), _from_values)
 
 
-def _frozen(support: Any) -> np.ndarray:
-    """Return a support as a read-only array of its own: itself when it is one, and a copy otherwise."""
-    if isinstance(support, np.ndarray) and support.dtype == bool and support.flags.owndata:
-        if not support.flags.writeable:
-            return support
-    frozen = np.array(support, dtype=bool)
-    frozen.flags.writeable = False
-    return frozen
-
-
-def _locked(support: np.ndarray) -> np.ndarray:
-    """Make a support that a rule has just built read-only, without a copy."""
+def _read_only(support: np.ndarray) -> np.ndarray:
     support.flags.writeable = False
     return support
+
+
+def _adopting(offsets: Iterable[int], values: Any, support: np.ndarray | None = None) -> Diagonals:
+    """Return the layout of a rule, which takes the support that the rule has just built with no copy."""
+    new = object.__new__(Diagonals)
+    new.offsets, new.values = tuple(int(offset) for offset in offsets), values
+    new.support = None if support is None else _read_only(support)
+    return new
 
 
 def _picked(values: Any, rows: Any, columns: np.ndarray, valid: np.ndarray) -> Any:
@@ -146,7 +144,6 @@ def _merged_support(rows: np.ndarray, support: np.ndarray, count: int) -> np.nda
         merged[rows] = support
     else:
         np.logical_or.at(merged, rows, support)
-    merged.flags.writeable = False
     return merged
 
 
@@ -160,13 +157,12 @@ def from_entries(rows: Any, columns: Any, values: Any, size: int) -> Diagonals:
     index = (diagonal.reshape(-1), columns)
     support = np.zeros((offsets.size, size), dtype=bool)
     support[index] = True
-    support.flags.writeable = False
     if isinstance(values, np.ndarray):
         stored: Any = np.zeros(support.shape, dtype=complex)
         np.add.at(stored, index, values)
     else:
         stored = jnp.zeros(support.shape, dtype=jnp.complex128).at[index].add(values)
-    return Diagonals(offsets, stored, support)
+    return _adopting(offsets, stored, support)
 
 
 def from_dense(matrix: Any) -> Diagonals:
@@ -198,7 +194,7 @@ def trace(matrix: Diagonals) -> Any:
 
 def scaled(matrix: Diagonals, factor: Any, *, divide: bool = False) -> Diagonals:
     """Return the matrix times a scalar, or divided by it."""
-    return Diagonals(matrix.offsets, matrix.values / factor if divide else matrix.values * factor, matrix.support)
+    return _adopting(matrix.offsets, matrix.values / factor if divide else matrix.values * factor, matrix.support)
 
 
 def dagger(matrix: Diagonals) -> Diagonals:
@@ -212,7 +208,7 @@ def dagger(matrix: Diagonals) -> Diagonals:
     values = np.conj(picked) if isinstance(picked, np.ndarray) else jnp.conj(picked)
     if matrix.support is None:
         return Diagonals(offsets, values)
-    return Diagonals(offsets, values, _locked(inside & matrix.support[source, np.clip(columns, 0, size - 1)]))
+    return _adopting(offsets, values, inside & matrix.support[source, np.clip(columns, 0, size - 1)])
 
 
 def combination(terms: Sequence[tuple[Any, Diagonals]]) -> Diagonals:
@@ -228,7 +224,7 @@ def combination(terms: Sequence[tuple[Any, Diagonals]]) -> Diagonals:
     if all(matrix.support is None for _, matrix in terms):
         return Diagonals(offsets, values)
     support = _merged_support(rows, np.concatenate([_support(matrix) for _, matrix in terms]), len(offsets))
-    return Diagonals(offsets, values, support)
+    return _adopting(offsets, values, support)
 
 
 def _is_one(coefficient: Any) -> bool:
@@ -256,7 +252,7 @@ def kron(left: Diagonals, right: Diagonals) -> Diagonals:
         where = np.where if isinstance(right_values, np.ndarray) else jnp.where
         right_values = where(right_entries, right_values, 0.0)
     values = sum_rows(rows, jnp.kron(left.values, right_values), offsets.size)
-    return Diagonals(offsets, values, _merged_support(rows, np.kron(left_entries, right_entries), offsets.size))
+    return _adopting(offsets, values, _merged_support(rows, np.kron(left_entries, right_entries), offsets.size))
 
 
 def matmul(left: Diagonals, right: Diagonals) -> Diagonals:
@@ -270,7 +266,7 @@ def matmul(left: Diagonals, right: Diagonals) -> Diagonals:
     pairs = [(row, column, a + b) for row, a in enumerate(left.offsets)
              for column, b in enumerate(right.offsets) if abs(a + b) < size]
     if not pairs:
-        return Diagonals((), jnp.zeros((0, size), dtype=jnp.complex128), np.zeros((0, size), dtype=bool))
+        return _adopting((), jnp.zeros((0, size), dtype=jnp.complex128), np.zeros((0, size), dtype=bool))
     left_rows, right_rows, candidates = (np.asarray(part) for part in zip(*pairs))
     offsets, rows = np.unique(candidates, return_inverse=True)
     rows = rows.reshape(-1)
@@ -282,7 +278,7 @@ def matmul(left: Diagonals, right: Diagonals) -> Diagonals:
     entries = inside & _support(left)[left_rows[:, None], shifted] & _support(right)[right_rows]
     products = jnp.where(entries, left.values[left_rows[:, None], shifted] * right.values[right_rows], 0.0)
     values = jnp.zeros((offsets.size, size), dtype=jnp.complex128).at[rows].add(products)
-    return Diagonals(offsets, values, _merged_support(rows, entries, offsets.size))
+    return _adopting(offsets, values, _merged_support(rows, entries, offsets.size))
 
 
 def embedded(matrix: Diagonals, subsystems: Sequence[int], dims: Sequence[int]) -> Diagonals:
@@ -301,11 +297,11 @@ def embedded(matrix: Diagonals, subsystems: Sequence[int], dims: Sequence[int]) 
     strides = np.asarray([prod(dims[index + 1:]) for index in subsystems], dtype=np.int64)
     local_offsets = np.asarray(matrix.offsets, dtype=np.int64)
     if not local_offsets.size:
-        return Diagonals((), jnp.zeros((0, size), dtype=jnp.complex128), np.zeros((0, size), dtype=bool))
+        return _adopting((), jnp.zeros((0, size), dtype=jnp.complex128), np.zeros((0, size), dtype=bool))
     if not subsystems:
         # A 1 x 1 operator on no subsystem is its scalar times the identity.
         scalar = jnp.where(_support(matrix), matrix.values, 0.0)
-        return Diagonals((0,), jnp.broadcast_to(scalar, (1, size)), np.broadcast_to(_support(matrix), (1, size)))
+        return _adopting((0,), jnp.broadcast_to(scalar, (1, size)), np.broadcast_to(_support(matrix), (1, size)))
     # The offsets of the full space, from the level changes of every entry of the local support.
     diagonal, local_column = np.nonzero(_support(matrix))
     local_row = local_column - local_offsets[diagonal]
@@ -328,7 +324,7 @@ def embedded(matrix: Diagonals, subsystems: Sequence[int], dims: Sequence[int]) 
     inside &= local_offsets[source] == local_column - local_row
     local_column = np.broadcast_to(local_column, inside.shape)
     support = inside & _support(matrix)[source, local_column]
-    return Diagonals(offsets, _picked(matrix.values, source, local_column, support), _locked(support))
+    return _adopting(offsets, _picked(matrix.values, source, local_column, support), support)
 
 
 def apply(matrix: Diagonals, columns: Any) -> Any:
