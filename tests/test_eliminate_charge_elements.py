@@ -146,6 +146,42 @@ def test_flux_gain_gradient_through_a_zero_leg():
     assert float(jax.grad(gain)(0.)) == pytest.approx(expected, rel=1e-12)
 
 
+@pytest.mark.e2e
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_flux_gain_gradient_is_undefined_where_a_leg_opens_a_resonant_path():
+    """At a coupler degenerate with a and g_a = 0, the gain is 0 and its derivative in g_a is NaN."""
+    import jax
+
+    def gain(g):
+        a, b, bus = Qubit(freq=5., label="a"), Qubit(freq=5.3, label="b"), Qubit(freq=5., label="bus")
+        couplings = [Capacitive(a, bus, g=g, label="a_bus"), Capacitive(b, bus, g=.06, label="b_bus")]
+        chip = Chip([a, b, bus], couplings, approximation=RWA())
+        return eliminate(chip, "bus", method="exact").effective_params["exchange"]["dJ_domega_c"]
+
+    assert float(gain(0.)) == 0.
+    # Any g_a != 0 gives NaN, so the derivative at 0 does not exist.
+    assert np.isnan(float(gain(1e-5)))
+    assert np.isnan(float(jax.grad(gain)(0.)))
+
+
+@pytest.mark.e2e
+def test_flux_gain_gradient_ignores_a_degenerate_state_that_no_survivor_couples_to():
+    """A degenerate eliminated state that neither survivor couples to keeps the gain and gradient of a detuned one."""
+    import jax
+
+    def gain(g, spectator):
+        a, b, bus = Qubit(freq=5., label="a"), Qubit(freq=5.3, label="b"), Qubit(freq=4.5, label="bus")
+        # |1_d 1_bus> sits at 0.5 + 4.5 = 5 GHz, on |1_a>, for the spectator at 0.5 GHz.
+        d = Qubit(freq=spectator, label="d")
+        couplings = [Capacitive(a, bus, g=g, label="a_bus"), Capacitive(b, bus, g=.06, label="b_bus")]
+        chip = Chip([a, b, bus, d], couplings, approximation=Exact())
+        return eliminate(chip, "bus").effective_params["exchange"]["dJ_domega_c"]
+
+    detuned = jax.grad(gain)(.06, .6)
+    assert float(gain(.06, .5)) == pytest.approx(float(gain(.06, .6)), rel=1e-12)
+    assert float(jax.grad(gain)(.06, .5)) == pytest.approx(float(detuned), rel=1e-12)
+
+
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_flux_gain_is_undefined_at_a_degenerate_coupler():
     """At a coupler degenerate with a survivor, method='exact' keeps j_eff and reports dJ_domega_c as NaN."""

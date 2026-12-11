@@ -28,6 +28,7 @@ from math import prod
 from typing import TYPE_CHECKING, Any
 
 import jax
+import jax.numpy as jnp
 import numpy as np
 
 from quchip.algebra import active_algebra
@@ -611,6 +612,26 @@ def _unit_exchange_element(edge: CouplingModel, bases: Any, backend: Any) -> Any
     return elements[0].conj() * elements[1]
 
 
+@jax.custom_jvp
+def _degenerate_path(lead: Any, trail: Any) -> Any:
+    """Return 0 for a path through a degenerate state when a leg element is zero, and NaN otherwise.
+
+    The derivative in one leg element is NaN while the other element is
+    nonzero, since that change opens a resonant path. It is 0 when both
+    elements are zero, so a state that neither survivor couples to keeps
+    finite gradients.
+    """
+    return jnp.where(lead * trail == 0.0, 0.0, jnp.nan).astype(jnp.result_type(lead, trail))
+
+
+@_degenerate_path.defjvp
+def _degenerate_path_jvp(primals: tuple[Any, Any], tangents: tuple[Any, Any]) -> tuple[Any, Any]:
+    lead, trail = primals
+    lead_slope = jnp.where(trail == 0.0, 0.0, jnp.nan)
+    trail_slope = jnp.where(lead == 0.0, 0.0, jnp.nan)
+    return _degenerate_path(lead, trail), lead_slope * tangents[0] + trail_slope * tangents[1]
+
+
 def _coupler_frequency_derivative(h: Any, labels: list[str], dims: tuple[int, ...], mode_label: str,
                                   label_a: str, label_b: str) -> Any:
     """Return the second-order ``dJ_ab/df_c`` of the bridge, in the coordinates of ``h``.
@@ -622,7 +643,9 @@ def _coupler_frequency_derivative(h: Any, labels: list[str], dims: tuple[int, ..
     level ``k`` of the mode moves by ``k df_c`` at fixed matrix elements.
     A zero product contributes zero, also through a zero denominator. A
     nonzero product over a zero denominator gives NaN, since the derivative
-    is not defined there. The inner guard keeps the gradient finite.
+    is not defined there. At a zero denominator the derivative in a zero leg
+    element is NaN when the other leg element is nonzero, and 0 when both are
+    zero. The inner guard keeps the other gradients finite.
     """
     xp = concrete_array_module(h)
     _, q_mask = mode_blocks(dims, labels, mode_label)
@@ -630,13 +653,19 @@ def _coupler_frequency_derivative(h: Any, labels: list[str], dims: tuple[int, ..
     quanta = np.indices(dims).reshape(len(dims), -1)[labels.index(mode_label)][eliminated]
     row_a, row_b = bare_index(labels, dims, label_a), bare_index(labels, dims, label_b)
     energies = xp.real(xp.diagonal(h))
-    paths = h[row_a, eliminated] * h[eliminated, row_b]
+    lead, trail = h[row_a, eliminated], h[eliminated, row_b]
+    paths = lead * trail
     total: Any = 0.0
     for row in (row_a, row_b):
         gap = energies[row] - energies[eliminated]
         degenerate = gap == 0.0
         weight = 1.0 / xp.where(degenerate, 1.0, gap) ** 2
-        total = total + xp.where(degenerate, xp.where(paths == 0.0, 0.0, xp.nan), paths * weight)
+        if xp is np:
+            singular = np.where(paths == 0.0, 0.0, np.nan)
+        else:
+            # Only degenerate states reach the rule, so its NaN slopes reach no other gradient.
+            singular = _degenerate_path(xp.where(degenerate, lead, 0.0), xp.where(degenerate, trail, 0.0))
+        total = total + xp.where(degenerate, singular, paths * weight)
     return xp.sum(quanta * total) / 2.0
 
 
