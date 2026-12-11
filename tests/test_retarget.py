@@ -51,6 +51,7 @@ def _flux_bus_chip(bus):
                 control_equipment=ControlEquipment([FluxDrive(mode, label="flux")]))
 
 
+@pytest.mark.unit
 @pytest.mark.parametrize("bus", ["duffing", "resonator", "shifted", "flux_tunable"])
 def test_flux_line_that_moves_level_k_by_k_converts_with_its_gain(bus):
     """A flux line whose operator is N + beta I on the bus becomes a pump with gain (g^2/2)(1/Δ_a² + 1/Δ_b²)."""
@@ -62,6 +63,7 @@ def test_flux_line_that_moves_level_k_by_k_converts_with_its_gain(bus):
     assert complex(gain.factor).real == pytest.approx(0.06**2 / 2 * (1 / 1.5**2 + 1 / 1.2**2), rel=1e-12)
 
 
+@pytest.mark.unit
 @pytest.mark.parametrize("bus", ["fluxonium", "charge_basis"])
 def test_flux_line_that_is_no_frequency_modulation_has_no_rule(bus):
     """A flux line on a fluxonium bus, or on a bus without a flux operator, raises before the reduction."""
@@ -69,6 +71,7 @@ def test_flux_line_that_is_no_frequency_modulation_has_no_rule(bus):
         eliminate(_flux_bus_chip(bus), "bus")
 
 
+@pytest.mark.unit
 def test_flux_line_turned_transverse_by_an_earlier_map_has_no_rule():
     """An earlier pi/4 rotation of a two-level bus turns its N into (I + X)/2, which no rule converts."""
     a, b, bus = Qubit(freq=5.0, label="a"), Qubit(freq=5.3, label="b"), Resonator(freq=6.5, levels=2, label="bus")
