@@ -83,7 +83,9 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     dispersive coupling, including for exact elimination. It requires
     modulation small compared with detuning and holds charge elements fixed.
     Survivor Lamb-shift modulation is omitted. An undefined gain, where an
-    eliminated state is degenerate with a survivor, raises an error.
+    eliminated state is degenerate with a survivor, raises an error when the
+    gain is a number. A traced gain, as under ``jax.jit``, cannot raise, so
+    the pump then carries a NaN gain.
     """
     from quchip.control.drive import ParametricDrive
     from quchip.control.signal import Crosstalk, Gain

@@ -201,6 +201,22 @@ def test_flux_gain_is_undefined_at_a_degenerate_coupler():
         eliminate(chip(control=True), "bus", method="exact")
 
 
+@pytest.mark.e2e
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_traced_flux_conversion_at_a_degenerate_coupler_gives_a_nan_gain():
+    """Under jax.jit the conversion cannot raise for a traced gain, so the pump carries a NaN gain."""
+    import jax
+
+    def pump_gain(g):
+        a, b = Qubit(freq=5., label="a"), Qubit(freq=5.3, label="b")
+        bus = FluxTunableTransmon(freq=5., anharmonicity=-.25, levels=2, label="bus")
+        chip = Chip([a, b, bus], [Capacitive(a, bus, g=g, label="a_bus"), Capacitive(b, bus, g=.06, label="b_bus")],
+                    approximation=RWA(), control_equipment=ControlEquipment([FluxDrive(bus, label="flux")]))
+        return eliminate(chip, "bus", method="exact").chip.control_equipment.signal_chain[-1].factor
+
+    assert np.isnan(float(jax.jit(pump_gain)(.02)))
+
+
 class LongitudinalSpin(SpinHalf):
     """A spin whose charge operator is sigma_z, so it has no 0-1 charge element."""
 

@@ -3301,7 +3301,9 @@ the dispersive coupling, also when elimination uses `method="exact"`. It
 assumes modulation small compared with the detunings and holds the charge
 matrix elements fixed, so it is not the exact derivative of an exactly reduced
 edge. Where the weight is undefined (NaN, §10.2), the conversion raises an
-`EliminationError`. The survivors' second-order Lamb-shift modulation is
+`EliminationError` when the weight is a number. A traced call, such as one
+under `jax.jit`, cannot raise for a traced weight, so its pump carries a NaN
+gain. The survivors' second-order Lamb-shift modulation is
 omitted and recorded. [Yan et al.][yan] give tunable-coupler context.
 
 ### 11.3 Schedule portability
