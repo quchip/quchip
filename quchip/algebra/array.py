@@ -250,9 +250,8 @@ class ArrayOperator:
 
     def dag(self) -> "ArrayOperator":
         """Return the Hermitian conjugate."""
-        if isinstance(self.data, Diagonals):
-            return self._with_data(diagonals.dagger(self.data))
-        return ArrayOperator(self.data.conj().T, self.column_dims, self.dims)
+        data = diagonals.dagger(self.data) if isinstance(self.data, Diagonals) else self.data.conj().T
+        return ArrayOperator(data, self.column_dims, self.dims)
 
     def to_array(self) -> Any:
         """Return the dense matrix: a NumPy array for numbers, a JAX array for traced values."""
@@ -383,7 +382,7 @@ def _matmul(left: ArrayOperator, right: ArrayOperator) -> ArrayOperator:
     a, b = left.data, right.data
     if isinstance(a, _TRACED) or isinstance(b, _TRACED):
         if left.isoper and right.isoper and _keeps_layout(a, b):
-            return left._with_data(diagonals.matmul(_layout(a), _layout(b)))
+            return ArrayOperator(diagonals.matmul(_layout(a), _layout(b)), left.dims, right.column_dims)
         # An operator in a sparse layout acts on a ket, or on a bra from the right, without its dense matrix.
         if right.isket and not isinstance(a, (np.ndarray, jax.Array)):
             return ArrayOperator(diagonals.apply(_layout(a), b), left.dims, right.column_dims)
@@ -540,9 +539,9 @@ class ArrayAlgebra(OperatorAlgebra):
         r"""Construct an operator on ``size`` compact excitation states from its entries.
 
         Repeated entries add. Numbers give a CSR array. Traced values give the
-        diagonal layout. When the entries lie on as many diagonals as the
-        operator has rows, that layout stores more than the dense matrix, and
-        traced values give a dense array, after the memory check of the default.
+        diagonal layout on any number of diagonals, so the operator keeps
+        which positions are entries. When the entries lie on every diagonal,
+        the layout stores up to twice the values of the dense matrix.
 
         Parameters
         ----------
@@ -556,10 +555,7 @@ class ArrayAlgebra(OperatorAlgebra):
         if not self.sparse:
             return super().compact_operator(rows, columns, values, size)
         if contains_tracer(values):
-            difference = np.asarray(columns, dtype=np.int64) - np.asarray(rows, dtype=np.int64)
-            if np.unique(difference).size < size:
-                return ArrayOperator(diagonals.from_entries(rows, columns, jnp.asarray(values), size))
-            return super().compact_operator(rows, columns, values, size)
+            return ArrayOperator(diagonals.from_entries(rows, columns, jnp.asarray(values), size))
         matrix = sparse.csr_array((np.asarray(values, dtype=complex), (rows, columns)), shape=(size, size))
         matrix.eliminate_zeros()
         return ArrayOperator(matrix)
@@ -579,7 +575,7 @@ class ArrayAlgebra(OperatorAlgebra):
         data = native.data
         if isinstance(data, Diagonals):
             return CanonicalOperator.from_dia(
-                data.values, np.asarray(data.offsets, dtype=int), shape=native.shape, dims=native.dims,
+                diagonals.entry_values(data), np.asarray(data.offsets, dtype=int), shape=native.shape, dims=native.dims,
                 subsystem_labels=labels, support=data.support,
             )
         if sparse.issparse(data):
@@ -603,12 +599,9 @@ class ArrayAlgebra(OperatorAlgebra):
                 rows = np.repeat(np.arange(canonical.shape[0]), np.diff(indptr))
                 return ArrayOperator(
                     diagonals.from_entries(rows, canonical.indices, canonical.values, canonical.shape[0]), dims)
-            offsets, support = np.asarray(canonical.offsets, dtype=np.int64), canonical.support
-            order = np.argsort(offsets)
-            stored = support[order] if support is not None else diagonals.inside(offsets[order], canonical.shape[0])
-            kept = jnp.asarray(canonical.values, dtype=complex)
-            kept = jnp.where(stored, kept if np.array_equal(order, np.arange(order.size)) else kept[order], 0.0)
-            return ArrayOperator(Diagonals(offsets[order], kept, None if support is None else stored), dims)
+            # A canonical operator can mark or fill a position outside the matrix, which is no entry.
+            return ArrayOperator(diagonals.from_diagonals(
+                canonical.offsets, canonical.values, canonical.support, canonical.shape[0]), dims)
         if canonical.layout == "dense" or not self.sparse or traced:
             dense = canonical.to_dense()
             return ArrayOperator(concrete_array_module(dense).asarray(dense, dtype=complex), dims)

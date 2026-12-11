@@ -786,6 +786,7 @@ class PulseGateSet:
 
     def _eager(self, fn: Callable[..., Any], *args: Any) -> Any:
         """Compute fixed work outside a JAX trace, or inline on a chip with traced values."""
+        # The fixed work builds solve problems, which dynamiqs cannot build inside jax.ensure_compile_time_eval().
         return fn(*args) if self._traced_chip else outside_trace(fn, *args)
 
     def _refuse_bound(self, action: str) -> None:
