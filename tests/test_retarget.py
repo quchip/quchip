@@ -199,7 +199,7 @@ def _exchange_terms_chip(keep_bands):
 @pytest.mark.filterwarnings("ignore:Coupling 'elim_bus' vanishes entirely")
 def test_flux_line_whose_pump_the_reduced_chip_drops_has_no_rule():
     """A flux line raises when the reduced chip's keep_bands drop the exchange bands of its pump."""
-    with pytest.raises(EliminationError, match="drops the exchange bands.*keep_bands.*unwire.*keep the coupler"):
+    with pytest.raises(EliminationError, match="lacks the exchange element.*keep_bands.*unwire.*keep the coupler"):
         eliminate(_exchange_terms_chip({(0,)}), "bus")
 
 
@@ -216,7 +216,22 @@ def test_flux_pump_read_in_retained_coordinates_without_exchange_has_no_rule():
     chip = Chip([a, b, bus], [Capacitive(a, bus, g=0.0), Capacitive(b, bus, g=0.0)],
                 approximation=RWA(keep_bands={(0,), (1, 1), (-1, -1)}), effective_terms=terms,
                 control_equipment=ControlEquipment([FluxDrive(bus, label="flux")]))
-    with pytest.raises(EliminationError, match="keeps no exchange band, or drops the exchange bands"):
+    with pytest.raises(EliminationError, match="lacks the exchange element"):
+        eliminate(chip, "bus")
+
+
+@pytest.mark.unit
+def test_flux_pump_whose_exchange_element_the_reduced_chip_prunes_has_no_rule():
+    """A pump whose exchange bands are pruned against a large diagonal charge element moves no exchange and raises."""
+    from quchip.interop.eigenbasis import EigenbasisDevice
+
+    charge = np.array([[0.0, 1.0], [1.0, 2e6]])
+    a = EigenbasisDevice([0.0, 5.0], charge_operator=charge, label="a")
+    b = EigenbasisDevice([0.0, 5.3], charge_operator=charge, label="b")
+    bus = Resonator(freq=6.5, levels=2, label="bus")
+    chip = Chip([a, b, bus], [Capacitive(a, bus, g=0.06), Capacitive(b, bus, g=0.06)], approximation=RWA(),
+                control_equipment=ControlEquipment([FluxDrive(bus, label="flux")]))
+    with pytest.raises(EliminationError, match="lacks the exchange element"):
         eliminate(chip, "bus")
 
 

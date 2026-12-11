@@ -441,9 +441,10 @@ This file records notable user-visible changes to quchip.
   carrier partners of the nonzero-charge bands of a single-device drive, and
   at a carrier of zero both partners stay. Before, each of these lines got
   the gain of a unit frequency modulation. A line whose pump, as the reduced
-  chip applies it, has no exchange band or loses one to the `keep_bands` of
-  the reduced chip now raises `EliminationError`, which says to keep those
-  bands, to unwire the line or to keep the coupler. So does a line whose
+  chip applies it, lacks the exchange element that its gain was normalized
+  by, such as through the `keep_bands` of the reduced chip, now raises
+  `EliminationError`, which says to keep the exchange bands, to unwire the
+  line or to keep the coupler. So does a line whose
   further pump would take a label that a line or a `Crosstalk` of the source
   equipment already names, where that signal doubled the pump, and an
   emitted edge whose label names a line of the source equipment, which a
