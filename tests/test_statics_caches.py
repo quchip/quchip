@@ -302,11 +302,11 @@ def _exchange(first: Any, second: Any, algebra: Any) -> Any:
             + algebra.tensor(first.lowering_operator(), algebra.dag(second.lowering_operator())))
 
 
-def _resonators(coupling: Any) -> Chip:
+def _resonators(coupling: Any, **options: Any) -> Chip:
     """Two two-level resonators at 5 and 6 GHz with a coupling ab between them, under RWA."""
     a = Resonator(freq=5.0, levels=2, label="a")
     b = Resonator(freq=6.0, levels=2, label="b")
-    return Chip([a, b], [coupling(a, b)], approximation=RWA())
+    return Chip([a, b], [coupling(a, b)], approximation=RWA(), **options)
 
 
 @pytest.mark.e2e
@@ -340,3 +340,31 @@ def test_a_traced_parameter_beside_a_callback_gives_the_result_of_a_declared_cou
                for chip in (plain, opaque)]
     assert [float(item) for item in results[1]] == pytest.approx([float(item) for item in results[0]], abs=1e-12)
     assert float(results[0][1]) == pytest.approx(-0.196116135138, abs=1e-11)
+
+
+@pytest.mark.e2e
+@DYNAMIQS
+@pytest.mark.parametrize("traced", [False, True], ids=["number", "traced"])
+def test_pulse_solve_under_jit_of_a_dynamiqs_chip_with_a_callback_on_its_algebra(traced: bool) -> None:
+    """Under jax.jit, a 20 ns pulse on a dynamiqs chip whose callback calls bk.dag gives its eager population."""
+    from quchip import ChargeDrive, Gaussian
+    from tests.test_diagonal_layout import _tracers
+
+    strength = {"g": 0.1}
+    chip = _resonators(lambda a, b: Coupling(
+        a, b, g=1.0, interaction=lambda *ends: strength["g"] * _exchange(*ends), label="ab"),
+        backend="dynamiqs", frame="rotating")
+    chip.wire(ChargeDrive(chip["a"], label="xy"))
+
+    def population(amplitude: Any) -> Any:
+        if traced:
+            strength["g"] = 5 * amplitude
+        sequence = QuantumSequence(chip)
+        sequence.schedule("xy", envelope=Gaussian(duration=20.0, sigmas=3.0, amplitude=amplitude), freq=4.99)
+        result = sequence.simulate(tlist=np.linspace(0.0, 20.0, 41), initial_state={"a": 0})
+        return jax.numpy.real(result.population("a", level=1)[-1])
+
+    value = float(jax.jit(population)(0.02))
+    strength["g"] = 0.1
+    assert value == pytest.approx(float(population(0.02)), abs=1e-10)
+    assert _tracers(chip) == []
