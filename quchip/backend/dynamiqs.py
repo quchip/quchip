@@ -411,6 +411,9 @@ class DynamiqsBackend(Backend):
             return jnp.asarray(op.to_jax(), dtype=jnp.complex128)
         if hasattr(op, "full"):
             return jnp.asarray(op.full(), dtype=jnp.complex128)
+        if isinstance(op, ArrayOperator):
+            # Kernel kets can carry tracers. Their NumPy array protocol is for concrete values.
+            op = op.to_array()
         return jnp.asarray(op, dtype=jnp.complex128)
 
     def norm(self, state_or_op: State | Operator) -> Any:
