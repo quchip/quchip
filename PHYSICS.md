@@ -2253,9 +2253,11 @@ give an `AccuracyWarning` when a label that they read has `w_out > 0.1`. The
 limit 0.1 is a convention. A label that mixes only with labels that `Q` does
 not read has `w_out = 1 - overlap`, so the warning starts where the state
 queries warn, at an overlap below 0.9. The warning names the label, its
-outside weight and the label of the eigenstate that holds most of that
-weight, from the overlaps and the assignment of the calculation, full space or
-sector, that gave the energy. `Chip.freq()` and `Chip.kerr_matrix()` give one
+outside weight and the label of the eigenstate that holds the largest single
+outside weight, from the overlaps and the assignment of the calculation, full
+space or sector, that gave the energy. The weight on the label's own state is
+its stored assignment overlap, so the check and its shortcut for an overlap of
+0.9 or more read the same number. `Chip.freq()` and `Chip.kerr_matrix()` give one
 warning per call that names each entry with its own coefficients. The call
 returns its value unchanged. A transition whose assignment is ambiguous
 still raises first, and a traced overlap is not checked. For two three-level
