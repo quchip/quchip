@@ -23,6 +23,7 @@ __all__ = [
     "embedded",
     "entry_values",
     "from_dense",
+    "from_diagonals",
     "from_entries",
     "inside",
     "kron",
@@ -44,16 +45,24 @@ class Diagonals:
     stays an entry when its traced value is zero. The layout is a JAX pytree
     with ``values`` as its leaf. The offsets and the support are its
     structure, which a compiled function is cached by, so the layout holds its
-    own read-only copy of the support that a caller hands over.
+    own read-only copy of the support that a caller hands over, without the
+    positions outside the matrix.
+
+    A stored value at a position that is no entry is not part of the
+    operator: no rule reads it, also as a derivative. :func:`entry_values`
+    gives the values with zero there.
     """
 
-    __slots__ = ("offsets", "values", "support")
+    __slots__ = ("offsets", "values", "support", "_zeroed")
 
     def __init__(self, offsets: Iterable[int], values: Any, support: np.ndarray | None = None) -> None:
         self.offsets = tuple(int(offset) for offset in offsets)
         self.values = values
         # An array of the caller can have a writable view, also when it is read-only itself.
-        self.support = None if support is None else _read_only(np.array(support, dtype=bool))
+        self.support = None if support is None else _read_only(
+            np.array(support, dtype=bool) & inside(self.offsets, int(values.shape[-1])))
+        # Whether the values are zero wherever a stored position is no entry, which holds for the result of a rule.
+        self._zeroed = False
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -86,7 +95,7 @@ class _Structure:
 
 def _from_values(structure: _Structure, leaves: Sequence[Any]) -> Diagonals:
     new = object.__new__(Diagonals)
-    new.offsets, new.values, new.support = structure.offsets, leaves[0], structure.support
+    new.offsets, new.values, new.support, new._zeroed = structure.offsets, leaves[0], structure.support, False
     return new
 
 
@@ -102,10 +111,14 @@ def _read_only(support: np.ndarray) -> np.ndarray:
 
 
 def _adopting(offsets: Iterable[int], values: Any, support: np.ndarray | None = None) -> Diagonals:
-    """Return the layout of a rule, which takes the support that the rule has just built with no copy."""
+    """Return the layout of a rule: it takes the support that the rule has just built with no copy.
+
+    The rule gives values that are zero wherever a stored position is no entry.
+    """
     new = object.__new__(Diagonals)
     new.offsets, new.values = tuple(int(offset) for offset in offsets), values
     new.support = None if support is None else _read_only(support)
+    new._zeroed = True
     return new
 
 
@@ -128,14 +141,19 @@ def _support(matrix: Diagonals) -> np.ndarray:
 
 
 def entry_values(matrix: Diagonals) -> Any:
-    """Return the stored values with zero outside the support, so that such a position gives no value or derivative.
+    """Return the stored values with zero wherever a stored position is no entry, also as a derivative.
 
-    Numbers are masked on the host. Traced values keep a select in the program.
+    The result of a rule holds such values already. The values of a layout
+    from the constructor or from a pytree are masked here: numbers on the
+    host, and traced values with a select that stays in the program.
     """
-    if matrix.support is None:
+    if matrix._zeroed:
+        return matrix.values
+    entries = _support(matrix)
+    if entries.all():
         return matrix.values
     where = np.where if isinstance(matrix.values, np.ndarray) else jnp.where
-    return where(matrix.support, matrix.values, 0.0)
+    return where(entries, matrix.values, 0.0)
 
 
 def sum_rows(rows: np.ndarray, values: Any, count: int) -> Any:
@@ -177,6 +195,21 @@ def from_entries(rows: Any, columns: Any, values: Any, size: int) -> Diagonals:
     return _adopting(offsets, stored, support)
 
 
+def from_diagonals(offsets: Any, values: Any, support: np.ndarray | None, size: int) -> Diagonals:
+    """Build the layout from traced diagonals in any order of offsets, with zero wherever a position is no entry.
+
+    A position that ``support`` marks outside the matrix of ``size`` rows is no entry.
+    """
+    offsets = np.asarray(offsets, dtype=np.int64)
+    order = np.argsort(offsets)
+    entries = inside(offsets[order], size)
+    if support is not None:
+        entries &= np.asarray(support, dtype=bool)[order]
+    values = jnp.asarray(values, dtype=complex)
+    values = jnp.where(entries, values if np.array_equal(order, np.arange(order.size)) else values[order], 0.0)
+    return _adopting(offsets[order], values, None if support is None else entries)
+
+
 def from_dense(matrix: Any) -> Diagonals:
     """Build the layout of a traced dense matrix, which has no structure: every diagonal, and every position."""
     size = int(matrix.shape[-1])
@@ -184,7 +217,7 @@ def from_dense(matrix: Any) -> Diagonals:
     rows = np.arange(size) - offsets[:, None]
     # A row outside the matrix reads the fill value.
     rows = np.where((rows >= 0) & (rows < size), rows, size)
-    return Diagonals(offsets, matrix.at[rows, np.arange(size)].get(mode="fill", fill_value=0))
+    return _adopting(offsets, matrix.at[rows, np.arange(size)].get(mode="fill", fill_value=0))
 
 
 def to_dense(matrix: Diagonals) -> Any:
@@ -206,7 +239,8 @@ def trace(matrix: Diagonals) -> Any:
 
 def scaled(matrix: Diagonals, factor: Any, *, divide: bool = False) -> Diagonals:
     """Return the matrix times a scalar, or divided by it."""
-    return _adopting(matrix.offsets, matrix.values / factor if divide else matrix.values * factor, matrix.support)
+    values = entry_values(matrix)
+    return _adopting(matrix.offsets, values / factor if divide else values * factor, matrix.support)
 
 
 def dagger(matrix: Diagonals) -> Diagonals:
@@ -216,10 +250,10 @@ def dagger(matrix: Diagonals) -> Diagonals:
     source = np.arange(count - 1, -1, -1)[:, None]
     columns = np.arange(size) - np.asarray(offsets, dtype=np.int64).reshape(-1, 1)
     inside = (columns >= 0) & (columns < size)
-    picked = _picked(matrix.values, source, columns, inside)
+    picked = _picked(entry_values(matrix), source, columns, inside)
     values = np.conj(picked) if isinstance(picked, np.ndarray) else jnp.conj(picked)
     if matrix.support is None:
-        return Diagonals(offsets, values)
+        return _adopting(offsets, values)
     return _adopting(offsets, values, inside & matrix.support[source, np.clip(columns, 0, size - 1)])
 
 
@@ -236,7 +270,7 @@ def combination(terms: Sequence[tuple[Any, Diagonals]]) -> Diagonals:
              for coefficient, matrix in terms]
     values = sum_rows(rows, parts[0] if len(parts) == 1 else jnp.concatenate(parts), len(offsets))
     if all(matrix.support is None for _, matrix in terms):
-        return Diagonals(offsets, values)
+        return _adopting(offsets, values)
     support = _merged_support(rows, np.concatenate([_support(matrix) for _, matrix in terms]), len(offsets))
     return _adopting(offsets, values, support)
 
@@ -257,16 +291,10 @@ def kron(left: Diagonals, right: Diagonals) -> Diagonals:
                   + np.asarray(right.offsets, dtype=np.int64)).reshape(-1)
     offsets, rows = np.unique(candidates, return_inverse=True)
     rows = rows.reshape(-1)
-    left_entries, right_entries = _support(left), _support(right)
-    right_values = right.values
-    if not right_entries.all():
-        # A position of the right factor outside its support lands inside the product matrix, on a
-        # diagonal that another pair of offsets fills, so it must add nothing there, also as a derivative.
-        # Numbers are masked on the host, which adds no operation to a traced program.
-        where = np.where if isinstance(right_values, np.ndarray) else jnp.where
-        right_values = where(right_entries, right_values, 0.0)
-    values = sum_rows(rows, jnp.kron(entry_values(left), right_values), offsets.size)
-    return _adopting(offsets, values, _merged_support(rows, np.kron(left_entries, right_entries), offsets.size))
+    # A stored position of a factor that is no entry lands inside the product matrix, on a diagonal that
+    # another pair of offsets fills, so it must add nothing there, also as a derivative.
+    values = sum_rows(rows, jnp.kron(entry_values(left), entry_values(right)), offsets.size)
+    return _adopting(offsets, values, _merged_support(rows, np.kron(_support(left), _support(right)), offsets.size))
 
 
 def matmul(left: Diagonals, right: Diagonals) -> Diagonals:
@@ -314,7 +342,7 @@ def embedded(matrix: Diagonals, subsystems: Sequence[int], dims: Sequence[int]) 
         return _adopting((), jnp.zeros((0, size), dtype=jnp.complex128), np.zeros((0, size), dtype=bool))
     if not subsystems:
         # A 1 x 1 operator on no subsystem is its scalar times the identity.
-        scalar = jnp.where(_support(matrix), matrix.values, 0.0)
+        scalar = entry_values(matrix)
         return _adopting((0,), jnp.broadcast_to(scalar, (1, size)), np.broadcast_to(_support(matrix), (1, size)))
     # The offsets of the full space, from the level changes of every entry of the local support.
     diagonal, local_column = np.nonzero(_support(matrix))
@@ -346,9 +374,6 @@ def apply(matrix: Diagonals, columns: Any) -> Any:
     size = matrix.shape[0]
     source = np.arange(size) + np.asarray(matrix.offsets, dtype=np.int64).reshape(-1, 1)
     valid = (source >= 0) & (source < size)
-    index = np.arange(len(matrix.offsets))[:, None]
-    if matrix.support is not None:
-        valid &= matrix.support[index, np.clip(source, 0, size - 1)]
-    weights = _picked(matrix.values, index, source, valid)
+    weights = _picked(entry_values(matrix), np.arange(len(matrix.offsets))[:, None], source, valid)
     picked = jnp.asarray(columns).at[np.where(valid, source, size)].get(mode="fill", fill_value=0)
     return jnp.einsum("rn,rnm->nm", weights, picked)

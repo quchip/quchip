@@ -599,15 +599,9 @@ class ArrayAlgebra(OperatorAlgebra):
                 rows = np.repeat(np.arange(canonical.shape[0]), np.diff(indptr))
                 return ArrayOperator(
                     diagonals.from_entries(rows, canonical.indices, canonical.values, canonical.shape[0]), dims)
-            offsets, support = np.asarray(canonical.offsets, dtype=np.int64), canonical.support
-            order = np.argsort(offsets)
             # A canonical operator can mark or fill a position outside the matrix, which is no entry.
-            stored = diagonals.inside(offsets[order], canonical.shape[0])
-            if support is not None:
-                stored &= np.asarray(support, dtype=bool)[order]
-            kept = jnp.asarray(canonical.values, dtype=complex)
-            kept = jnp.where(stored, kept if np.array_equal(order, np.arange(order.size)) else kept[order], 0.0)
-            return ArrayOperator(Diagonals(offsets[order], kept, None if support is None else stored), dims)
+            return ArrayOperator(diagonals.from_diagonals(
+                canonical.offsets, canonical.values, canonical.support, canonical.shape[0]), dims)
         if canonical.layout == "dense" or not self.sparse or traced:
             dense = canonical.to_dense()
             return ArrayOperator(concrete_array_module(dense).asarray(dense, dtype=complex), dims)
