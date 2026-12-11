@@ -908,13 +908,15 @@ the plan without conversion to Python scalars.
 The planner reads the bands of each operator. A band of a traced operator
 follows from the structure of the operator and never from a traced value
 (§13), so a traced call plans the frame of the same call with numbers wherever
-the structure is known. The frames can differ in two cases, in which the call
-with numbers reads a value that a traced call does not read:
+the structure is known. The frames can differ in three cases, in which the
+call with numbers reads a value that a traced call does not read:
 
-- A callback hands over a matrix whose entries are all traced, such as
-  `bk.from_array(z * M)` in a generic `Coupling` with a traced `z`. The
-  matrix has no known structure, counts as full, and keeps every candidate
-  band. `z * bk.from_array(M)` keeps the entries of `M`. For two two-level
+- A matrix whose entries are all traced has no known structure, counts as
+  full, and keeps every candidate band. Such a matrix is one that a callback
+  hands over, as `bk.from_array(z * M)` in a generic `Coupling` with a
+  traced `z`, and the `hamiltonian` of an `EffectiveTerms` that holds a
+  traced value. `z * bk.from_array(M)` keeps the entries of `M`, and
+  `bk.compact_operator()` keeps the entries that it receives. For two two-level
   resonators at 5 and 6 GHz with these reference frequencies, `Exact()` and
   `M = 1 ⊗ X`, the call with numbers and the traced `z * bk.from_array(M)`
   plan the frames (5, 6) GHz with 2 time-dependent terms. The traced
@@ -923,10 +925,21 @@ with numbers reads a value that a traced call does not read:
 - A call with numbers drops a band whose Frobenius norm is at or below 1e-12
   of the norm of its operator. A traced call keeps every band of the
   structure, also one whose value is zero while its derivative is not.
+- A weight of the plan is unknown in the traced call: the weight of a
+  scheduled tone whose amplitude, envelope or time is traced, and the weight
+  of a static coupling band whose value or window is traced. Constraints of
+  unknown weight keep the order of definition. One two-level resonator with two 40 ns square
+  tones in order, at 5.2 and 5.0 GHz with amplitudes 0.01 and 0.05, has the
+  frame 5.0 GHz with numbers, from the stronger tone, and 5.2 GHz when both
+  amplitudes are traced.
 
-The lab-frame Hamiltonian is the same in each case. The frame, the stored
-states of the integration frame and the terms of `chip.resolve()` differ
-(§4.1).
+In the first and the third case the lab-frame Hamiltonian is the same, and
+the frame, the stored states of the integration frame and the terms of
+`chip.resolve()` differ (§4.1). In the second case the two lab-frame
+Hamiltonians differ by the dropped band. For one coupling operator with a
+unit `|11⟩⟨11|` term and an exchange of `g` = 5e-13 GHz under `RWA()` in
+the lab frame, the generator element between `|01⟩` and `|10⟩` is 0 with
+numbers and `2π g` = 3.14e-12 rad/ns in the traced call.
 
 Stationary analyses such as VNA sweeps and steady states use a strict order:
 mandatory cascade constraints first, then exchange coupling bands with nonzero
