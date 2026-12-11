@@ -346,3 +346,93 @@ def test_drive_adjoint_with_signed_zeros_solves_like_its_unsigned_twin(backend):
         finals.append(backend.mesolve(hamiltonian, state, tlist, c_ops=collapse, options=options).final_state)
         np.testing.assert_allclose(finals[-1].full(), expected.full(), atol=1e-8)
     np.testing.assert_allclose(finals[0].full(), finals[1].full(), atol=1e-8)
+
+
+@pytest.mark.parametrize("approximation", [RWA(), Exact()])
+@pytest.mark.parametrize("g", [1e-13, 0.01])
+@pytest.mark.parametrize("solver", ["ket", "density", "matrix", "channel"])
+def test_qutip_keeps_both_directions_of_a_weak_exchange(monkeypatch, approximation, g, solver):
+    """An exchange beside a stronger one drives both directions at the rate and phase of its own coupling."""
+    import qutip
+    from qutip.solver.solver_base import Solver
+
+    from quchip import Capacitive, QuantumSequence, Resonator
+    from quchip.dynamics.solve import solve_problem
+
+    a = Resonator(freq=5.0, levels=2, label="a", T1=None if solver == "ket" else 100.0)
+    b = Resonator(freq=5.3, levels=2, label="b")
+    c = Resonator(freq=6.1, levels=2, label="c")
+    chip = Chip([a, b, c], [Capacitive(a, b, g=g), Capacitive(b, c, g=0.1)], backend="qutip")
+    time = 3.7
+    problem = QuantumSequence(chip).build_problem(
+        [0.0, time], frame="rotating", approximation=approximation, initial_state={"a": 1},
+        options={"matrix_form": True} if solver == "matrix" else {},
+    )
+    model = problem.engine_result
+    space = model.excitation_space
+    i, j = (2, 4) if space is None else (space.rows[0, 1, 0], space.rows[1, 0, 0])
+    frequencies = model.resolved_frame.frequencies
+    expected = 2 * np.pi * g * np.exp(2j * np.pi * (frequencies["b"] - frequencies["a"]) * time)
+    h = problem.backend.prepare_hamiltonian(model, problem.tlist).rhs(time)
+    generators = []
+    run = Solver.run
+
+    def record(self, *args, **kwargs):
+        generators.append(self.rhs)
+        return run(self, *args, **kwargs)
+
+    monkeypatch.setattr(Solver, "run", record)
+    if solver == "channel":
+        problem.backend.solve_propagator(problem, columns=np.eye(h.shape[0]**2, 1))
+    else:
+        solve_problem(problem)
+    (generator,) = generators
+    for row, column, value in [(i, j, expected), (j, i, expected.conjugate())]:
+        np.testing.assert_allclose(h.full()[row, column], value, rtol=1e-12, atol=0)
+        ket = qutip.basis(h.shape[0], column)
+        ket.dims = [h.dims[1], [1] * len(h.dims[1])]
+        # A diagonal starting density has zero dissipative derivative at this off-diagonal entry.
+        if solver == "ket":
+            action = generator.matmul(time, ket)
+            entry = action.full()[row, 0]
+        else:
+            rho = qutip.ket2dm(ket).to("dense")
+            if solver == "matrix":
+                action = generator.matmul(time, rho)
+            else:
+                action = qutip.vector_to_operator(generator.matmul(time, qutip.operator_to_vector(rho)))
+            entry = action.full()[row, column]
+        np.testing.assert_allclose(entry, -1j * value, rtol=1e-12, atol=0)
+
+
+def test_qutip_keeps_distinct_operators_with_nearly_equal_entries():
+    """Only the second operator drives the transition, so its own coefficient fixes the exchange rate."""
+    import qutip
+
+    from quchip.backend.qutip import _assemble_qobjevo
+    from quchip.declarative.signals import Constant
+
+    first = np.diag([1.0, 0.0, 0.0])
+    second = first.copy()
+    second[1, 2] = second[2, 1] = 5e-13
+    pairs = [(qutip.Qobj(first), Constant(1.0)), (qutip.Qobj(second), Constant(2.0))]
+    h = _assemble_qobjevo(None, pairs, [0.0, 1.0])
+    np.testing.assert_allclose(h(0.5).full(), first + 2 * second, rtol=1e-12, atol=0)
+
+
+def test_trajectory_workers_receive_a_weak_exchange_after_pickle_and_solver_copies():
+    """Each direction keeps its own phase when a trajectory worker rebuilds the Hamiltonian."""
+    import pickle
+
+    import qutip
+
+    from quchip.backend.qutip import _assemble_qobjevo, _for_compressing_solver
+
+    down = 5e-13 * qutip.destroy(2)
+    pairs = [(down, Carrier(0.3)), (down.dag(), Carrier(-0.3))]
+    h = _assemble_qobjevo(None, pairs, [0.0, 1.0])
+    restored = pickle.loads(pickle.dumps(_for_compressing_solver(h)))
+    copied = qutip.QobjEvo(qutip.QobjEvo(restored))
+    for t in (0.0, 0.6, 1.0):
+        entry = 5e-13 * np.exp(-0.3j * t)
+        np.testing.assert_allclose(copied(t).full(), [[0, entry], [entry.conjugate(), 0]], rtol=1e-12, atol=0)

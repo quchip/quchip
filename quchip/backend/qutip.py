@@ -414,15 +414,14 @@ def _warn_callable_windows() -> None:
     )
 
 
+def _carrier(rate: complex, t: float, *args: Any, **kwargs: Any) -> complex:
+    """Evaluate a carrier at a concrete time, with a module-level callable for trajectory workers."""
+    return cmath.exp(rate * t)
+
+
 def _carrier_coefficient(freq: Any) -> Any:
-    """Keep exp(i·freq·t) analytic, with angular freq in rad/ns.
-    QuTiP evaluates the closure only at concrete times. This is not a JAX-traced path."""
-    rate = 1j * complex(freq)
-
-    def _carrier(t: float, *args: Any, **kwargs: Any) -> complex:
-        return cmath.exp(rate * t)
-
-    return qutip.coefficient(_carrier)
+    """Keep exp(i·freq·t) analytic, with angular freq in rad/ns."""
+    return qutip.coefficient(partial(_carrier, 1j * complex(freq)))
 
 
 def _summed_envelope_coefficient(envelopes: Sequence[Any], sample_tlist: Any,
@@ -483,7 +482,6 @@ def _assemble_qobjevo(static_rhs: Qobj | None, op_signal_pairs: Any, sample_tlis
     pulses and crosstalk paths drive it. ``rtol`` sets the sample rate of
     windowed envelopes, and a window over the sample cap appends to ``oversized``.
     """
-    terms: list[Any] = [] if static_rhs is None else [static_rhs]
     groups: dict[tuple, tuple[Qobj, Any, list[Any]]] = {}
     for op, signal in op_signal_pairs:
         QuTiPBackend._validate_input(signal)
@@ -491,12 +489,39 @@ def _assemble_qobjevo(static_rhs: Qobj | None, op_signal_pairs: Any, sample_tlis
         for band in decompose_carrier_bands(signal):
             freq = maybe_concrete_scalar(band.freq)
             groups.setdefault((key, id(band) if freq is None else freq), (op, band.freq, []))[2].append(band.envelope)
-    for op, freq, envelopes in groups.values():
+    # QuTiP's compression can drop a weak operator or merge two that differ by a small transition.
+    # Sum the coefficients of identical operators only, keeping the static term last.
+    parts: dict[tuple, list[Any]] = {}
+    for (key, _), (op, freq, envelopes) in groups.items():
         coefficient = _summed_envelope_coefficient(envelopes, sample_tlist, rtol, oversized)
         if maybe_concrete_scalar(freq) != 0.0:
             coefficient = coefficient * _carrier_coefficient(freq)
-        terms.append([op, coefficient])
-    return qutip.QobjEvo(terms)
+        if key in parts:
+            parts[key][1] = parts[key][1] + coefficient
+        else:
+            parts[key] = [op, coefficient]
+    terms: list[Any] = list(parts.values())
+    if static_rhs is not None:
+        terms.append(static_rhs)
+    return qutip.QobjEvo(terms, compress=False)
+
+
+def _operator_at_time(operator: qutip.QobjEvo, t: float) -> Qobj:
+    """Evaluate a QobjEvo through a Python signature that QuTiP can inspect and pickle."""
+    return operator(t)
+
+
+def _for_compressing_solver(rhs: Any) -> Any:
+    """Protect an operator that QuTiP compresses in a Liouvillian, matrix form or trajectory solver.
+
+    A copy of a time-dependent operator can lose parts, even its last varying part. In that case pass the
+    assembled operator as one function of time. Copies then retain its exact grouping.
+    """
+    if isinstance(rhs, qutip.QobjEvo):
+        copied = qutip.QobjEvo(rhs)
+        if copied.num_elements != rhs.num_elements or copied.isconstant != rhs.isconstant:
+            return qutip.QobjEvo(partial(_operator_at_time, rhs))
+    return rhs
 
 
 def _canonical_key(op: Qobj) -> tuple:
@@ -559,7 +584,9 @@ def _lindblad_generator(hamiltonian: Any, collapse_ops: Sequence[Any], tlist: An
     if not dynamic or not (static or collapse_ops) or not _is_hermitian_sum(dynamic, tlist):
         return None
     constant = qutip.liouvillian(sum(static[1:], start=static[0]) if static else None, list(collapse_ops))
-    generator = qutip.QobjEvo([[-1j * (qutip.spre(op) - qutip.spost(op)), coefficient] for op, coefficient in dynamic])
+    generator = qutip.QobjEvo(
+        [[-1j * (qutip.spre(op) - qutip.spost(op)), coefficient] for op, coefficient in dynamic], compress=False,
+    )
     return generator, constant
 
 
@@ -1253,7 +1280,8 @@ class QuTiPBackend(Backend):
                     remedy="Reduce the device cutoffs.",
                 )
         native = getattr(qutip, problem.solver)(
-            rhs, self.coerce_state(problem.initial_state, dims=problem.engine_result.dims), problem.tlist, **kwargs)
+            _for_compressing_solver(rhs), self.coerce_state(problem.initial_state, dims=problem.engine_result.dims),
+            problem.tlist, **kwargs)
         return SolverResult(times=problem.tlist, solver=problem.solver, native=native)
 
     def solve_propagator(self, problem: Any, columns: Any = None) -> Any:
@@ -1269,7 +1297,7 @@ class QuTiPBackend(Backend):
                     rhs, collapse_ops, task="QuTiP's D²×D² propagator superoperator",
                     remedy="Reduce the device cutoffs, or set an excitation cutoff.",
                 )
-            generator = qutip.liouvillian(rhs, collapse_ops)
+            generator = qutip.liouvillian(_for_compressing_solver(rhs), collapse_ops)
             solver = MESolver(generator, options=options)
             if columns is None:
                 return solver.run(qutip.qeye_like(generator), tlist).final_state.full()
@@ -1363,6 +1391,8 @@ class QuTiPBackend(Backend):
             options["matrix_form"] = True
         lifted = (None if solver == "sesolve" or options.get("matrix_form")
                   else _lindblad_generator(rhs, c_ops or [], tlist))
+        if solver == "mesolve" and lifted is None:
+            rhs = _for_compressing_solver(rhs)
 
         def solve(state: State, e_ops: list[Operator] | None) -> SolverResult:
             if solver == "sesolve":
@@ -1891,7 +1921,7 @@ class QuTiPBackend(Backend):
         """Ensure *H* is a ``Qobj`` or ``QobjEvo`` accepted by QuTiP solvers."""
         if isinstance(H, (Qobj, qutip.QobjEvo)):
             return H
-        return qutip.QobjEvo(H)
+        return qutip.QobjEvo(H, compress=False)
 
     @staticmethod
     def _canonical_to_qobj(canonical: Any) -> Qobj:
