@@ -101,6 +101,9 @@ def test_flux_line_that_moves_level_k_by_k_converts_with_its_gain(bus, approxima
     (gain,) = result.chip.control_equipment.signal_chain
     assert isinstance(line, ParametricDrive)
     assert complex(gain.factor).real == float(result.effective_params["exchange"]["dJ_domega_c"])
+    # The exchange-band check keeps both ordinary bridges, with their gains bit for bit.
+    expected = 0.0020499999999999967 if isinstance(approximation, RWA) else 0.002076537905747047
+    assert complex(gain.factor).real == expected
     if isinstance(approximation, RWA):
         # Under RWA() only |1_c> contributes, which gives (g^2/2)(1/Δ_a² + 1/Δ_b²).
         assert complex(gain.factor).real == pytest.approx(0.06**2 / 2 * (1 / 1.5**2 + 1 / 1.2**2), rel=1e-12)

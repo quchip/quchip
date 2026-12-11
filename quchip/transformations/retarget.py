@@ -93,8 +93,8 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     Survivor Lamb-shift modulation is omitted. An undefined gain, where an
     eliminated state with a nonzero path product is degenerate with a
     survivor, raises an error, and so
-    does an approximation of the reduced chip that drops a band of the pump
-    that ``RWA()`` keeps, an exchange band of zero total charge. The
+    does an approximation of the reduced chip that drops an exchange band of
+    the pump, a band whose charges sum to zero. The
     conversion checks a gain that is a number, and passes on NaN for an
     undefined traced gain, as under ``jax.jit``.
     """
@@ -103,7 +103,7 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
 
     assert ctx.edges  # guaranteed by result_kind == "edge"
     from quchip.algebra import active_algebra
-    from quchip.approximations import RWA
+    from quchip.approximations import Exact
     from quchip.engine.assembly import drive_bands, resolve_system
 
     backend = active_algebra()
@@ -125,10 +125,11 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
             )
         pump_label = line.label if position == 0 else f"{line.label}_{label_a}_{label_b}"
         pump = ParametricDrive(edge, label=pump_label)
-        # The gain moves the exchange, so the reduced chip must keep every band that RWA() keeps of the pump.
-        exchange, kept = (Counter(record.charges for record, *_ in drive_bands(
-            ctx.reduced_chip, pump, edge, bases, (), backend, strategy, embed=False))
-            for strategy in (RWA(), approximation))
+        # The gain moves the exchange, so the reduced chip must keep every band of the pump whose charges sum to zero.
+        exchange = Counter(record.charges for record, *_ in drive_bands(
+            ctx.reduced_chip, pump, edge, bases, (), backend, Exact(), embed=False) if sum(record.charges) == 0)
+        kept = Counter(record.charges for record, *_ in drive_bands(
+            ctx.reduced_chip, pump, edge, bases, (), backend, approximation, embed=False))
         if exchange - kept:
             raise EliminationError(
                 f"Flux line '{line.label}' cannot become a pump of edge '{entry['coupling']}': the approximation "
