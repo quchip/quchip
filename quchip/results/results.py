@@ -797,12 +797,27 @@ class SimulationResult:
         backend = self._backend
         if self._excitation_space is not None:
             from math import prod
+            from quchip.utils.jax_utils import squared_magnitude
             from quchip.utils.memory import require_memory
             require_memory((256 + 8 * len(self.dims) + 16 * len(self.times)) * prod(self.dims),
                            task="Full product population dictionary",
                            remedy="Use population(device, level) instead.")
-            states = self._backend.stack_states(self.states)
-            values = backend.array_module.real(backend.populations_over_time(states))
+            space, xp = self._excitation_space, backend.array_module
+            if all(space.bases[label].energy_to_solver() is None for label in space.labels):
+                # The energy labels are the solver labels, so each saved amplitude or diagonal entry belongs to one
+                # label, and no state is lifted.
+                saved = xp.asarray(backend.to_array(self._stacked_states()), dtype=complex)
+                ket = self._is_ket_trajectory()
+                saved = saved[..., 0] if ket else xp.diagonal(saved, axis1=1, axis2=2)
+                columns = np.ravel_multi_index(tuple(space.levels.T), space.dims)
+                lifted = xp.zeros((saved.shape[0], prod(self.dims)), dtype=complex)
+                if xp is np:
+                    lifted[:, columns] = saved
+                else:
+                    lifted = lifted.at[:, columns].set(saved)
+                values = squared_magnitude(lifted) if ket else xp.real(lifted)
+            else:
+                values = xp.real(backend.populations_over_time(backend.stack_states(self.states)))
             return {label: values[:, i] for i, label in enumerate(self._basis_labels)}
         basis_labels = self._basis_labels
 

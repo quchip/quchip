@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy.linalg import logm
-from scipy.optimize import least_squares, minimize
 
 from quchip.gateset.ideals import pauli_components
 from quchip.gateset.native import ResolvedKnob
@@ -430,6 +429,8 @@ class _Residual:
         def residual(p: np.ndarray) -> np.ndarray:
             return self.vector(block, leaked, p[:n_phases], float(p[-1]))
 
+        from scipy.optimize import least_squares
+
         best = least_squares(residual, start, method="lm", xtol=1e-14, ftol=1e-14)
         for trial in itertools.product((0.0, np.pi / 2, np.pi, -np.pi / 2), repeat=min(n_phases, 2)):
             if not any(trial):
@@ -466,6 +467,8 @@ def fit_block(
     costs one solve, with only the phases fitted. The ``keep`` best become
     starts, and with ``max_nfev=0`` all compete.
     """
+    from scipy.optimize import least_squares, minimize
+
     began = time.perf_counter()
     residual = _Residual(evaluate, ideal, z_bits, knobs)
     n_knobs = len(knobs)
