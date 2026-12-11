@@ -67,6 +67,7 @@ from quchip.engine.ir import (
     _as_time_coefficient,
 )
 from quchip.algebra.canonical import CanonicalOperator
+from quchip.algebra.context import solver_or_kernel
 from quchip.declarative.signals import (
     Carrier,
     Conjugate,
@@ -743,7 +744,7 @@ def _compact_network_hamiltonian(chip: "Chip", resolution: _SystemResolution, ba
         entries.append(resolution.space.entries(backend, local, joint))
     size = resolution.space.size
     # Products of different pairs can share entries, which the sum adds.
-    if backend.array_module is np:
+    if solver_or_kernel().array_module is np:
         return sum((sparse.csr_matrix((values, (rows, columns)), shape=(size, size))
                     for rows, columns, values in entries), start=sparse.csr_matrix((size, size), dtype=complex))
     xp = concrete_array_module(*(values for *_, values in entries))
