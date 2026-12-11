@@ -36,6 +36,8 @@ from quchip.utils.memory import dense_bytes, require_memory
 from quchip.backend._response import stationary_condition_number, trace_row
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.values import DeferredValue
+from quchip.algebra import diagonals  # noqa: E402
+from quchip.algebra.diagonals import Diagonals  # noqa: E402
 from quchip.algebra.dims import (  # noqa: E402
     embed_array,
     default_solver_steps,
@@ -163,49 +165,6 @@ def _dia_parts(op: Any) -> tuple[tuple[int, ...], Any] | None:
     if isinstance(op, QArray) and op.layout is dq.dia and op.ndim == 2:
         return tuple(int(offset) for offset in op.data.offsets), op.data.diags
     return None
-
-
-def _sum_rows(rows: np.ndarray, values: Any, count: int) -> Any:
-    """Add ``values`` into ``count`` complex rows at host indices ``rows``, where distinct rows need no scatter."""
-    values = jnp.asarray(values, dtype=jnp.complex128)
-    if np.unique(rows).size < rows.size:
-        return jnp.zeros((count, values.shape[-1]), dtype=jnp.complex128).at[rows].add(values)
-    order = np.argsort(rows)
-    if rows.size == count and np.array_equal(rows[order], np.arange(count)):
-        return values if np.array_equal(order, np.arange(count)) else values[order]
-    return jnp.zeros((count, values.shape[-1]), dtype=jnp.complex128).at[rows].set(values)
-
-
-def _kron_dia_traced(left: tuple[tuple[int, ...], Any],
-                     right: tuple[tuple[int, ...], Any]) -> tuple[tuple[int, ...], Any]:
-    """:func:`_kron_dia` for diagonals that can be traced."""
-    (left_offsets, left_diags), (right_offsets, right_diags) = left, right
-    offsets = (np.asarray(left_offsets)[:, None] * right_diags.shape[-1] + np.asarray(right_offsets)).ravel()
-    unique, inverse = np.unique(offsets, return_inverse=True)
-    product = jnp.kron(left_diags, right_diags)
-    return tuple(int(offset) for offset in unique), _sum_rows(inverse.ravel(), product, unique.size)
-
-
-def _matmul_dia_traced(left: tuple[tuple[int, ...], Any],
-                       right: tuple[tuple[int, ...], Any]) -> tuple[tuple[int, ...], Any]:
-    """Product of two sparse-DIA operators whose diagonals can be traced, on dynamiqs' output offsets.
-
-    Entry ``k`` of output diagonal ``p + q`` gathers ``left[p][k - q]·right[q][k]``
-    for every pair of input offsets in one vectorized step.
-    """
-    (left_offsets, left_diags), (right_offsets, right_diags) = left, right
-    n = left_diags.shape[-1]
-    pairs = [(row, column, lo + ro) for row, lo in enumerate(left_offsets)
-             for column, ro in enumerate(right_offsets) if abs(lo + ro) < n]
-    if not pairs:
-        return (), jnp.zeros((0, n), dtype=jnp.complex128)
-    rows, columns, offsets = (np.asarray(values) for values in zip(*pairs))
-    unique, inverse = np.unique(offsets, return_inverse=True)
-    shifted = np.arange(n) - np.asarray(right_offsets)[columns][:, None]
-    inside = (shifted >= 0) & (shifted < n)
-    products = jnp.where(inside, left_diags[rows[:, None], np.clip(shifted, 0, n - 1)] * right_diags[columns], 0.0)
-    diags = jnp.zeros((unique.size, n), dtype=jnp.complex128).at[inverse.ravel()].add(products)
-    return tuple(int(offset) for offset in unique), diags
 
 
 def _dense_linear_combination(terms: Sequence[tuple[Any, Any]], dims: tuple[int, ...]) -> QArray:
@@ -644,7 +603,8 @@ class DynamiqsBackend(Backend):
             left_dia, right_dia = _dia_parts(a), _dia_parts(b)
             if left_dia is None or right_dia is None:
                 return super().matmul(a, b)
-            return _dia_qarray(tuple(a.dims), *_matmul_dia_traced(left_dia, right_dia))
+            product = diagonals.matmul(Diagonals(*left_dia), Diagonals(*right_dia))
+            return _dia_qarray(tuple(a.dims), product.offsets, product.values)
         product = left @ right
         if a.layout is dq.dia and b.layout is dq.dia:
             return _dia_qarray(tuple(a.dims), *_dense_to_dia(product))
@@ -678,7 +638,7 @@ class DynamiqsBackend(Backend):
             positions = np.asarray([index[offset] for term_offsets, _ in parts for offset in term_offsets],
                                    dtype=np.intp)
             scaled = [diags if is_unit(raw) else raw * diags for (raw, _), (_, diags) in zip(terms, parts)]
-            total = _sum_rows(positions, scaled[0] if len(scaled) == 1 else jnp.concatenate(scaled), shape[0])
+            total = diagonals.sum_rows(positions, scaled[0] if len(scaled) == 1 else jnp.concatenate(scaled), shape[0])
         return _dia_qarray(dims.pop(), tuple(offsets), total)
 
     def tensor(self, *operators: Operator) -> Operator:
@@ -695,10 +655,8 @@ class DynamiqsBackend(Backend):
                     return dq.asqarray(reduce(jnp.kron, [op.to_jax() for op in operators]),
                                        dims=tuple(dim for op in operators for dim in op.dims))
                 return dq.tensor(*operators)
-            product = traced_dia[0]
-            for factor in traced_dia[1:]:
-                product = _kron_dia_traced(product, factor)
-            return _dia_qarray(tuple(dim for op in operators for dim in op.dims), *product)
+            product = reduce(diagonals.kron, [Diagonals(*part) for part in traced_dia])
+            return _dia_qarray(tuple(dim for op in operators for dim in op.dims), product.offsets, product.values)
         # Concrete factors: the same product dynamiqs forms, computed on the host.
         dims = tuple(dim for op in operators for dim in op.dims)
         host_dia = [factor for factor in sparse if factor is not None]

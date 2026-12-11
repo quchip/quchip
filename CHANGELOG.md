@@ -403,6 +403,22 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- A chip with numbers that is first resolved inside `jax.jit` kept traced
+  values in its caches after the call: the frame of `chip.resolve()` and the
+  labeling of `chip.freq()`. Inside `jax.jit`, such a chip now computes its
+  model and its statics in `jax.ensure_compile_time_eval()`, where an
+  operation on numbers gives numbers and an operation with a traced input is
+  traced. Its caches hold numbers, a later call reuses them, and the compiled
+  function holds the numbers in place of the operations that gave them. A
+  traced value whose input the cache key does not show, such as that of a
+  callback that closes over a traced value, is not cached. `chip.dress()`
+  of a chip with numbers now also runs inside `jax.jit` before its first
+  eager call. The first call pays for this. For `jax.jit(jax.grad(...))` of
+  the dressed frequency of a transmon and a resonator, with the chip built
+  from the traced coupling, the first call of a new process takes 1.63 s
+  where it took 0.92 s, with 74 single compilations where the trace had 2.
+  A second compilation of the same function takes 97 ms where it took 75 ms,
+  and a warm call does not change. ([#264](https://github.com/quchip/quchip/pull/264))
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any
@@ -427,6 +443,51 @@ This file records notable user-visible changes to quchip.
   at n levels and not normalized, which differs by 0.0217 at 5 levels and by
   0.235 at 2 levels for alpha = 1. Only a custom backend that inherits
   `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
+
+- For an operator with traced values, the planner of `frame="auto"` uses
+  the candidate bands that the stored entries of the operator and its
+  defined excitation changes allow. A dense traced matrix with neither
+  restriction supplies every candidate band. An operator with numbers is
+  still pruned by its values inside a traced call. With reliable references
+  and no frame defined, a time-domain solve tries `rotating`, `auto` and
+  `lab` in that order until it finds a frame that fits. An operator with a
+  traced factor now keeps the entries of its factors with numbers. Before,
+  the traced model carried further bands whose entries were all zero, and
+  the planner counted them. Take two two-level resonators at 5 and 6 GHz
+  with these reference frequencies under `Exact()`, and a `Coupling` whose
+  callback returns `z * bk.from_array(M)` with `M = 1 ⊗ X`. Take the
+  coefficient of `1 ⊗ X` to be 0.03 GHz in this example. With numbers, the
+  frames are (5, 6) GHz and the model has 2 time-dependent terms. Under
+  `jax.jit`, 0.5.0 gave (5, 5) GHz and 6 terms, of which four were zero,
+  and the frames are now (5, 6) GHz with 2 terms. `result.frame`, the stored
+  states of the integration frame and the terms of `chip.resolve()` follow
+  the frame. A change of the integration frame alone keeps the lab-frame
+  energies and states, and the expectation values of observables that are
+  transformed consistently (`PHYSICS.md` §4.1). A call with numbers also
+  applies tests on values, which a traced call cannot apply to a traced
+  value. Where such a test decides, the two calls can still differ, as in
+  0.5.0. The known cases are in `PHYSICS.md` §4.4. One of them touches this
+  change: a callback that returns `bk.from_array(z * M)` hands over a dense
+  traced matrix. Neither stored entries nor defined excitation changes
+  restrict it, so it supplies every candidate band and keeps the frames
+  (5, 5) GHz. ([#264](https://github.com/quchip/quchip/pull/264))
+
+#### Performance
+
+- A chip with traced parameters builds its model on the array kernel, where
+  0.5.0 built it with the solver backend of the chip. The kernel stores the
+  traced terms of `chip.resolve()`, `sequence.resolve()` and the statics
+  that have a structure in diagonal form where possible, with fixed offsets
+  and traced values. A Hamiltonian that a port network generates can stay
+  dense. For a chain of five 4-level transmons (dimension 1,024) with every
+  parameter traced, one value and
+  gradient of the static term of `chip.resolve()` takes 0.18 s where it took
+  0.28 s in 0.5.0, and the peak memory of the process is 775 MiB where it
+  was 891 MiB. The static term holds 0.15 MB of diagonals, and a dense matrix
+  of this dimension holds 16.8 MB. `ArrayOperator.data` of an operator in
+  diagonal form is a
+  `quchip.algebra.diagonals.Diagonals`, and `CanonicalOperator` has the new
+  field `support` for the entries of a traced DIA operator. ([#264](https://github.com/quchip/quchip/pull/264))
 
 #### Development
 
