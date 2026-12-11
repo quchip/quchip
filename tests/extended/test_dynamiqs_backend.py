@@ -26,6 +26,7 @@ from quchip.engine.ir import (  # noqa: E402
     ResolvedSLH,
 )
 from quchip.algebra.canonical import CanonicalOperator  # noqa: E402
+from quchip.algebra.array import array_kernel  # noqa: E402
 from quchip.declarative.signals import Constant, ScalarModulation, Window  # noqa: E402
 
 
@@ -40,6 +41,17 @@ def test_dynamiqs_backend_enables_float64(backend: DynamiqsBackend) -> None:
     """Dynamiqs backend forces JAX float64 mode for physics accuracy."""
     assert jax.config.read("jax_enable_x64") is True
     assert backend.array_module is jnp
+
+
+@pytest.mark.unit
+def test_dynamiqs_reads_a_traced_kernel_ket(backend: DynamiqsBackend) -> None:
+    """Reading a kernel ket as a JAX array preserves its complex amplitudes and derivatives."""
+    def weight(g):
+        ket = array_kernel().from_array(jnp.array([[1.], [1j * g]]), dims=[[2], [1]])
+        return backend.to_array(ket)[1, 0].imag ** 2
+
+    # The dyadic input and its square are exactly representable.
+    npt.assert_array_equal(jax.jit(jax.value_and_grad(weight))(.125), (.015625, .25))
 
 
 @pytest.mark.unit

@@ -1,4 +1,4 @@
-"""First derivatives of deterministic solves in a rotating frame at a local energy tie."""
+"""First derivatives of deterministic solves in lab and rotating frames."""
 
 import numpy as np
 import pytest
@@ -69,6 +69,55 @@ def test_second_offset_of_a_tied_triplet_rotates_twice_as_fast():
     value, slope = jax.jvp(entry, (0.,), (1.,))
     np.testing.assert_allclose(value, 0., atol=1e-14)
     np.testing.assert_allclose(slope, -2j * np.pi * np.sqrt(2.), atol=2e-14, rtol=0)
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize("selected", [False, True])
+def test_native_propagator_traces_its_default_ket(selected):
+    """The first column of exp(−i2πgt X) gives the same transition amplitude in a full or partial solve."""
+    backend = DynamiqsBackend()
+    columns = np.eye(2)[:, :1] if selected else None
+
+    def amplitude(g):
+        chip = Chip([_Doublet(g=g, levels=2, label="q")], basis="native", frame="lab",
+                    backend=backend, approximation=Exact())
+        prop = QuantumSequence(chip).propagator(
+            [.125, .375], columns=columns, dissipation=False, options={"method": dq.method.Expm()},
+        )
+        return prop.matrix[1, 0].imag
+
+    rate = 2 * np.pi * .25
+    angle = rate * .125
+    # A two-dimensional matrix exponential and its derivative agree with the closed form to roundoff.
+    actual = jax.jit(jax.value_and_grad(amplitude))(.125)
+    np.testing.assert_allclose(actual, (-np.sin(angle), -rate * np.cos(angle)), atol=2e-14, rtol=0)
+
+
+@pytest.mark.validation
+def test_native_ground_label_is_traceable_as_an_input_and_an_overlap_target():
+    """The native excited coordinate has weight (1 − f/√(f²+4g²))/2 in the ground eigenstate."""
+    class Detuned(_Doublet):
+        def local_hamiltonian(self, op, p):
+            return .7 * op.n + p.g * op.sigma_x
+
+    backend = DynamiqsBackend()
+
+    def weights(g):
+        chip = Chip([Detuned(g=g, levels=2, label="q")], basis="native", frame={"q": 1.},
+                    backend=backend, approximation=Exact())
+        seq = QuantumSequence(chip)
+        options = {"method": dq.method.Expm()}
+        ground = seq.simulate([0., .25], initial_state={"q": 0}, options=options)
+        excited = backend.from_array(jnp.eye(2)[:, 1:])
+        fixed = seq.simulate([0., .25], initial_state=excited, options=options)
+        weight = abs(backend.to_array(ground.state_at(.25, frame="lab"))[1, 0])**2
+        return jnp.stack([weight, fixed.overlap({"q": 0})[0]])
+
+    gap = np.sqrt(.7**2 + 4 * .125**2)
+    actual, slope = jax.jit(lambda g: jax.jvp(weights, (g,), (1.,)))(.125)
+    # Only a two-level eigensystem, frame rotations and a constant exponential contribute roundoff.
+    np.testing.assert_allclose(actual, .5 * (1 - .7 / gap), atol=2e-14, rtol=0)
+    np.testing.assert_allclose(slope, 1.4 * .125 / gap**3, atol=2e-14, rtol=0)
 
 
 @pytest.mark.validation
