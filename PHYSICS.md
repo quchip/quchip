@@ -3327,8 +3327,9 @@ rule, so `eliminate()` raises before the reduction and says to unwire the line
 or keep the target. A line with charge bands has no rule either, also when an
 earlier map turns it into `N`: at a nonzero carrier, the default `RWA()`
 filters the carrier partners of the nonzero-charge bands of a single-device
-drive before the map (at a carrier of zero both partners stay), and the rule refuses such a line under `Exact()` too,
-which is stricter than the physics needs. A traced operator or level operator
+drive before the map (at a carrier of zero both partners stay), and the rule
+refuses such a line under `Exact()` too, which is stricter than the physics
+needs. A traced operator or level operator
 whose entries cannot be read has no rule. The first pair's
 pump keeps the flux line's label, and further edges receive unit-amplitude
 `Crosstalk` copies of the scheduled signal. Every pump carries its own
