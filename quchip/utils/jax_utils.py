@@ -164,7 +164,9 @@ def outside_trace(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     result. JAX keeps its trace state per thread, so a worker thread computes
     ``fn`` eagerly, on the caller's default device. ``fn`` must not read a
     traced value. Warnings that ``fn`` raises are raised again in the calling
-    thread.
+    thread. The worker does not have the JAX configuration that a context
+    manager sets in the caller's thread, such as ``jax.default_prng_impl``, so
+    quchip uses it only for a solve, which fails inside :func:`numbers_of`.
     """
     if not staging():
         return fn(*args, **kwargs)
