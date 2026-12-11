@@ -22,6 +22,7 @@ from quchip import (
     Resonator,
     TunableCapacitive,
 )
+from quchip.analysis.sw import EliminationError
 from quchip.chip.effective import EffectiveTerms, OperatorProjection
 from quchip.declarative.expr import as_operator_expr
 from quchip.transformations import eliminate
@@ -154,6 +155,36 @@ def test_flux_line_that_overrides_its_hamiltonian_has_no_rule():
                 control_equipment=ControlEquipment([_QuadratureFluxLine(bus, label="flux")]))
     with pytest.raises(ValueError, match="no retarget rule converts it"):
         eliminate(chip, "bus")
+
+
+def _exchange_terms_chip(keep_bands):
+    """Return the 5.0/5.3/6.5 GHz chip whose 0.06 GHz exchange legs are EffectiveTerms, under RWA(keep_bands)."""
+    a = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="a")
+    b = DuffingTransmon(freq=5.3, anharmonicity=-0.25, levels=3, label="b")
+    bus = DuffingTransmon(freq=6.5, anharmonicity=-0.25, levels=3, label="bus")
+    lower = np.diag(np.sqrt([1.0, 2.0]), 1)
+    leg = 0.06 * (np.kron(lower.T, lower) + np.kron(lower, lower.T))
+    legs = tuple(EffectiveTerms((label, "bus"), (3, 3), leg, label=f"leg_{label}") for label in ("a", "b"))
+    # Couplings of zero strength make a and b the survivors of the bus.
+    return Chip([a, b, bus], [Capacitive(a, bus, g=0.0), Capacitive(b, bus, g=0.0)],
+                approximation=RWA(keep_bands=keep_bands), effective_terms=legs,
+                control_equipment=ControlEquipment([FluxDrive(bus, label="flux")]))
+
+
+@pytest.mark.unit
+@pytest.mark.filterwarnings("ignore:Coupling 'elim_bus' vanishes entirely")
+def test_flux_line_whose_pump_the_reduced_chip_drops_has_no_rule():
+    """A flux line raises when the reduced chip's keep_bands drop the exchange bands of its pump."""
+    with pytest.raises(EliminationError, match="drops the exchange bands.*keep_bands.*unwire.*keep the coupler"):
+        eliminate(_exchange_terms_chip({(0,)}), "bus")
+
+
+@pytest.mark.unit
+def test_flux_line_whose_pump_keeps_its_exchange_bands_converts():
+    """The same chip with keep_bands that hold the exchange bands converts with the gain dJ_domega_c."""
+    result = eliminate(_exchange_terms_chip({(0,), (1, -1), (-1, 1)}), "bus")
+    (gain,) = result.chip.control_equipment.signal_chain
+    assert complex(gain.factor).real == pytest.approx(0.06**2 / 2 * (1 / 1.5**2 + 1 / 1.2**2), rel=1e-12)
 
 
 def _flux_bridge_chip():

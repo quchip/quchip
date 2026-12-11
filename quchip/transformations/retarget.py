@@ -12,6 +12,7 @@ to unwire the line or keep the target.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -90,7 +91,9 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     pump at the difference frequency of two survivors has the leading matrix
     element ``g_a g_b / (Delta_a Delta_b)`` in the source model, not the gain.
     Survivor Lamb-shift modulation is omitted. An undefined gain, where an
-    eliminated state is degenerate with a survivor, raises an error. The
+    eliminated state is degenerate with a survivor, raises an error, and so
+    does an approximation of the reduced chip that drops a band of the pump
+    that ``RWA()`` keeps, an exchange band of zero total charge. The
     conversion checks a gain that is a number, and passes on NaN for an
     undefined traced gain, as under ``jax.jit``.
     """
@@ -98,6 +101,13 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     from quchip.control.signal import Crosstalk, Gain
 
     assert ctx.edges  # guaranteed by result_kind == "edge"
+    from quchip.algebra import active_algebra
+    from quchip.approximations import RWA
+    from quchip.engine.assembly import drive_bands, resolve_system
+
+    backend = active_algebra()
+    bases = resolve_system(ctx.reduced_chip, backend).bases
+    approximation = ctx.reduced_chip.approximation
     lines: list[Any] = []
     copies: list[Any] = []
     gains: list[Any] = []
@@ -113,9 +123,21 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
                 f"(chip.unwire('{line.label}'))."
             )
         pump_label = line.label if position == 0 else f"{line.label}_{label_a}_{label_b}"
+        pump = ParametricDrive(edge, label=pump_label)
+        # The gain moves the exchange, so the reduced chip must keep every band that RWA() keeps of the pump.
+        exchange, kept = (Counter(record.charges for record, *_ in drive_bands(
+            ctx.reduced_chip, pump, edge, bases, (), backend, strategy, embed=False))
+            for strategy in (RWA(), approximation))
+        if exchange - kept:
+            raise EliminationError(
+                f"Flux line '{line.label}' cannot become a pump of edge '{entry['coupling']}': the approximation "
+                f"{approximation!r} of the reduced chip drops the exchange bands {sorted(exchange - kept)} of "
+                f"the pump. Keep the exchange bands in keep_bands, unwire the line first "
+                f"(chip.unwire('{line.label}')), or keep the coupler."
+            )
         if position > 0:
             copies.append(Crosstalk(line.label, pump_label, beta=1.0))
-        lines.append(ParametricDrive(edge, label=pump_label))
+        lines.append(pump)
         gains.append(Gain(pump_label, gain))
         pump_labels.append(f"'{entry['coupling']}'")
     note = (
