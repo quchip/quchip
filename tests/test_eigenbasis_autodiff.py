@@ -109,7 +109,7 @@ def test_canonical_energy_vector_phase_and_derivative_agree():
     np.testing.assert_allclose(jax.jit(jax.grad(loss))(value), reference, atol=1e-8)
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_resolved_small_gap_keeps_its_analytic_eigenvector_derivative():
     """A resolved small gap retains its inverse-gap response in forward and reverse mode."""
     gap = 1e-10

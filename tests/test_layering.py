@@ -39,8 +39,6 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.unit
-
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
 KNOWN_FILE = TESTS / "layering_known.txt"
@@ -236,6 +234,7 @@ def violations(imports: tuple[Import, ...] | None = None) -> set[str]:
     return lines
 
 
+@pytest.mark.unit
 def test_every_module_has_a_package():
     """Every module under quchip/ sits in a package of the layout, so a new package is placed on purpose."""
     unplaced = [module for module in quchip_modules() if package_of(module) is None]
@@ -246,6 +245,7 @@ def test_every_module_has_a_package():
     assert FACADES - {"quchip.algebra.context"} <= set(quchip_modules())
 
 
+@pytest.mark.e2e
 def test_imports_follow_the_layering_rules():
     """The forbidden imports under quchip/ are exactly the lines of layering_known.txt."""
     known = _data_lines(KNOWN_FILE)
@@ -260,6 +260,7 @@ def test_imports_follow_the_layering_rules():
     assert not message, "\n".join(message)
 
 
+@pytest.mark.unit
 def test_scanner_tells_the_three_kinds_of_import():
     """The scanner resolves relative imports and separates module-level, function-level and typing imports."""
     source = """
@@ -291,6 +292,7 @@ class Model:
     assert [(i.module, i.name) for i in in_package] == [("quchip.chip.chip", "Chip")]
 
 
+@pytest.mark.unit
 def test_rules_flag_each_forbidden_import():
     """Each rule flags its import, and only a facade function can import an upper package."""
 
@@ -325,6 +327,7 @@ def test_rules_flag_each_forbidden_import():
     }
 
 
+@pytest.mark.unit
 def test_core_only_lane_imports_no_extras():
     """Each test module of the core-only lane exists and imports no extras package and no optional library."""
     listed = _data_lines(CORE_ONLY_FILE)

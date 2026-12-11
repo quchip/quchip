@@ -229,7 +229,7 @@ def test_joins_require_matching_accessibility_and_carrier() -> None:
         feedback_reduce(pair, output="g.0", input="d.0")
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_concrete_jax_operands_stay_in_jax() -> None:
     """Concrete JAX payloads are composed with JAX, not coerced to NumPy."""
     jax = pytest.importorskip("jax")
