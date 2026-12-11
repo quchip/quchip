@@ -328,6 +328,10 @@ class Coupling(_BaseCoupling, type_key="quchip.chip.couplings.Coupling"):
                 + bk.tensor(a.lowering_operator(), bk.dag(b.lowering_operator()))
             ))
 
+    A traced factor stays outside ``from_array``: ``z * bk.from_array(M)``
+    keeps the entries of ``M``, and ``bk.from_array(z * M)`` is a traced
+    matrix with no known entries (``PHYSICS.md`` §4.4).
+
     The selected chip approximation is applied to the complete user-supplied
     operator after the physics that the user defines is assembled.
 

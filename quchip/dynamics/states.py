@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+import jax
 import numpy as np
 
 from quchip.algebra import State
@@ -20,7 +21,7 @@ from quchip.engine.states import (
     materialize_state_spec,
     sector_label_ket,
 )
-from quchip.utils.jax_utils import array_namespace
+from quchip.utils.jax_utils import array_namespace, contains_tracer
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
@@ -95,7 +96,8 @@ def label_state(chip: "Chip", spec: Any, result: Any, start: Any) -> State:
     else:
         labels = tuple(device.label for device in chip.devices)
         bases = result.bases if space is None else space.bases
-        xp = array_namespace(vector)
+        # A vector of numbers from the chip's cache can meet a traced start time.
+        xp = jax.numpy if contains_tracer(start) else array_namespace(vector)
         frame_map = FrameMap.create(result.resolved_frame, labels, bases, xp, space=space)
         vector = frame_map.kets(vector, start) * xp.exp(-1j * TWO_PI * start * frame_map.label_energy(levels))
     if space is not None:
