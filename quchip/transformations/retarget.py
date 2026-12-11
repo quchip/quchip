@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 import jax
 import numpy as np
@@ -66,12 +66,15 @@ class RetargetResult:
     ``transforms`` are appended in application order: the equipment applies its
     chain front to back, so a transform that feeds a line must come before a
     transform that scales it. ``note`` is one line appended to
-    :attr:`EliminationResult.notes`.
+    :attr:`EliminationResult.notes`. ``check`` is called with the reduced chip
+    once the replacement lines act in its retained coordinates, and raises
+    when a line does not hold what the converter computed.
     """
 
     lines: tuple[Any, ...]
     transforms: tuple[Any, ...] = ()
     note: str = ""
+    check: Callable[[Any], None] | None = None
 
 
 def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
@@ -104,13 +107,6 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     from quchip.control.signal import Crosstalk, Gain
 
     assert ctx.edges  # guaranteed by result_kind == "edge"
-    from quchip.algebra import active_algebra
-    from quchip.approximations import Exact
-    from quchip.engine.assembly import drive_bands, resolve_system
-
-    backend = active_algebra()
-    bases = resolve_system(ctx.reduced_chip, backend).bases
-    approximation = ctx.reduced_chip.approximation
     # A generated pump label must not already name a line or a signal of the source equipment.
     equipment = ctx.chip.control_equipment
     reserved = {source.label for source in equipment.lines} | {
@@ -137,18 +133,6 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
                 f"entry, or unwire the line first (chip.unwire('{line.label}'))."
             )
         pump = ParametricDrive(edge, label=pump_label)
-        # The gain moves the exchange, so the reduced chip must keep every band of the pump whose charges sum to zero.
-        exchange = Counter(record.charges for record, *_ in drive_bands(
-            ctx.reduced_chip, pump, edge, bases, (), backend, Exact(), embed=False) if sum(record.charges) == 0)
-        kept = Counter(record.charges for record, *_ in drive_bands(
-            ctx.reduced_chip, pump, edge, bases, (), backend, approximation, embed=False))
-        if exchange - kept:
-            raise EliminationError(
-                f"Flux line '{line.label}' cannot become a pump of edge '{entry['coupling']}': the approximation "
-                f"{approximation!r} of the reduced chip drops the exchange bands {sorted(exchange - kept)} of "
-                f"the pump. Keep the exchange bands in keep_bands, unwire the line first "
-                f"(chip.unwire('{line.label}')), or keep the coupler."
-            )
         if position > 0:
             copies.append(Crosstalk(line.label, pump_label, beta=1.0))
         lines.append(pump)
@@ -158,7 +142,36 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
         f"drive '{line.label}': FluxDrive('{ctx.mode_label}') → ParametricDrive on "
         f"{', '.join(pump_labels)}, Gain ∂J/∂ω_c per edge (small-signal, δω_c ≪ Δ)"
     )
-    return RetargetResult(lines=tuple(lines), transforms=tuple(copies + gains), note=note)
+
+    def check(reduced_chip: Any) -> None:
+        _require_exchange_bands(line.label, lines, reduced_chip)
+
+    return RetargetResult(lines=tuple(lines), transforms=tuple(copies + gains), note=note, check=check)
+
+
+def _require_exchange_bands(label: str, pumps: list[Any], reduced_chip: Any) -> None:
+    """Raise when a pump, read as *reduced_chip* resolves it, lacks the exchange bands that its gain moves."""
+    from quchip.algebra import active_algebra
+    from quchip.approximations import Exact
+    from quchip.engine.assembly import drive_bands, resolve_system
+
+    backend = active_algebra()
+    bases = resolve_system(reduced_chip, backend).bases
+    approximation = reduced_chip.approximation
+    for pump in pumps:
+        edge = reduced_chip.coupling(pump.target_label)
+        exchange = Counter(record.charges for record, *_ in drive_bands(
+            reduced_chip, pump, edge, bases, (), backend, Exact(), embed=False) if sum(record.charges) == 0)
+        kept = Counter(record.charges for record, *_ in drive_bands(
+            reduced_chip, pump, edge, bases, (), backend, approximation, embed=False))
+        # The pump of the reduced chip has the exchange element that the gain was computed for.
+        if not exchange or exchange - kept:
+            raise EliminationError(
+                f"Flux line '{label}' cannot become a pump of edge '{edge.label}': the approximation "
+                f"{approximation!r} of the reduced chip keeps no exchange band, or drops the exchange bands "
+                f"{sorted(exchange - kept)}, of the pump that the reduced chip applies. Keep the exchange bands in "
+                f"keep_bands, unwire the line first (chip.unwire('{label}')), or keep the coupler."
+            )
 
 
 def _band_keys(bands: Any) -> list[tuple[Any, ...]]:

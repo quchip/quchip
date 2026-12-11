@@ -119,6 +119,7 @@ def reattach_equipment(
         return
     retargeted_lines: list[Any] = []
     retargeted_transforms: list[Any] = []
+    checks: list[Any] = []
     if retarget_plan:
         ctx = RetargetContext(
             chip=source_chip,
@@ -133,6 +134,8 @@ def reattach_equipment(
             retargeted_transforms.extend(converted.transforms)
             if converted.note:
                 notes.append(converted.note)
+            if converted.check is not None:
+                checks.append(converted.check)
     if retargeted_lines:
         replace_effective_terms(final_chip, tuple(
             replace(terms, projection=terms.projection.with_current_operators(
@@ -140,6 +143,8 @@ def reattach_equipment(
             if terms.projection is not None else terms
             for terms in final_chip.effective_terms
         ))
+    for check in checks:
+        check(final_chip)
     # copy() clones the surviving lines and rebinds them to the reduced
     # chip's device (and coupling) map; retargeted lines already target
     # the reduced chip and are appended as-is. The signal chain is

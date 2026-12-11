@@ -204,6 +204,23 @@ def test_flux_line_whose_pump_the_reduced_chip_drops_has_no_rule():
 
 
 @pytest.mark.unit
+def test_flux_pump_read_in_retained_coordinates_without_exchange_has_no_rule():
+    """A pump that an earlier X map on a survivor leaves with pair-creation bands alone raises."""
+    a, b = Resonator(freq=5.0, levels=2, label="a"), Resonator(freq=5.3, levels=2, label="b")
+    bus = Resonator(freq=6.5, levels=2, label="bus")
+    lower = np.array([[0.0, 1.0], [0.0, 0.0]])
+    leg = 0.06 * (np.kron(lower.T, lower) + np.kron(lower, lower.T))
+    flip = OperatorProjection(("a",), (2,), ("a",), (2,), np.array([[0.0, 1.0], [1.0, 0.0]]))
+    terms = (EffectiveTerms(("a",), (2,), np.zeros((2, 2)), projection=flip, label="prior"),
+             *(EffectiveTerms((label, "bus"), (2, 2), leg, label=f"leg_{label}") for label in ("a", "b")))
+    chip = Chip([a, b, bus], [Capacitive(a, bus, g=0.0), Capacitive(b, bus, g=0.0)],
+                approximation=RWA(keep_bands={(0,), (1, 1), (-1, -1)}), effective_terms=terms,
+                control_equipment=ControlEquipment([FluxDrive(bus, label="flux")]))
+    with pytest.raises(EliminationError, match="keeps no exchange band, or drops the exchange bands"):
+        eliminate(chip, "bus")
+
+
+@pytest.mark.unit
 def test_flux_line_whose_pump_keeps_its_exchange_bands_converts():
     """The same chip with keep_bands that hold the exchange bands converts with the gain dJ_domega_c."""
     result = eliminate(_exchange_terms_chip({(0,), (1, -1), (-1, 1)}), "bus")
