@@ -6,18 +6,79 @@ import numpy as np
 import pytest
 
 from quchip import (
+    RWA,
     Capacitive,
+    ChargeBasisTransmon,
     ChargeDrive,
     Chip,
     ControlEquipment,
     DuffingTransmon,
     FluxDrive,
+    Fluxonium,
     FluxTunableTransmon,
     ParametricDrive,
+    Qubit,
     Resonator,
     TunableCapacitive,
 )
+from quchip.chip.effective import EffectiveTerms, OperatorProjection
 from quchip.transformations import eliminate
+
+
+class _ShiftedLine(Resonator):
+    """A resonator whose flux line also adds a constant, N + 2 I, which moves no level spacing."""
+
+    def flux_coupling_operator(self):
+        return np.diag(np.arange(3) + 2.0).astype(complex)
+
+
+_FLUX_BUSES = {
+    "duffing": lambda: DuffingTransmon(freq=6.5, anharmonicity=-0.25, levels=3, label="bus"),
+    "resonator": lambda: Resonator(freq=6.5, levels=3, label="bus"),
+    "shifted": lambda: _ShiftedLine(freq=6.5, levels=3, label="bus"),
+    "flux_tunable": lambda: FluxTunableTransmon(freq=6.5, anharmonicity=-0.25, levels=3, label="bus"),
+    # The fluxonium's flux line is its phase operator, and the charge-basis transmon has none.
+    "fluxonium": lambda: Fluxonium(E_C=1.0, E_J=4.0, E_L=1.0, levels=3, basis="eigen", num_basis=60, label="bus"),
+    "charge_basis": lambda: ChargeBasisTransmon(E_C=0.24, E_J=30.0, levels=3, basis="eigen", num_basis=31, label="bus"),
+}
+
+
+def _flux_bus_chip(bus):
+    a = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="a")
+    b = DuffingTransmon(freq=5.3, anharmonicity=-0.25, levels=3, label="b")
+    mode = _FLUX_BUSES[bus]()
+    return Chip([a, b, mode], [Capacitive(a, mode, g=0.06), Capacitive(b, mode, g=0.06)], approximation=RWA(),
+                control_equipment=ControlEquipment([FluxDrive(mode, label="flux")]))
+
+
+@pytest.mark.parametrize("bus", ["duffing", "resonator", "shifted", "flux_tunable"])
+def test_flux_line_that_moves_level_k_by_k_converts_with_its_gain(bus):
+    """A flux line whose operator is N + beta I on the bus becomes a pump with gain (g^2/2)(1/Δ_a² + 1/Δ_b²)."""
+    result = eliminate(_flux_bus_chip(bus), "bus")
+    (line,) = result.chip.control_equipment.lines
+    (gain,) = result.chip.control_equipment.signal_chain
+    assert isinstance(line, ParametricDrive)
+    assert complex(gain.factor).real == float(result.effective_params["exchange"]["dJ_domega_c"])
+    assert complex(gain.factor).real == pytest.approx(0.06**2 / 2 * (1 / 1.5**2 + 1 / 1.2**2), rel=1e-12)
+
+
+@pytest.mark.parametrize("bus", ["fluxonium", "charge_basis"])
+def test_flux_line_that_is_no_frequency_modulation_has_no_rule(bus):
+    """A flux line on a fluxonium bus, or on a bus without a flux operator, raises before the reduction."""
+    with pytest.raises(ValueError, match="no retarget rule converts it.*or keep the target"):
+        eliminate(_flux_bus_chip(bus), "bus")
+
+
+def test_flux_line_turned_transverse_by_an_earlier_map_has_no_rule():
+    """An earlier pi/4 rotation of a two-level bus turns its N into (I + X)/2, which no rule converts."""
+    a, b, bus = Qubit(freq=5.0, label="a"), Qubit(freq=5.3, label="b"), Resonator(freq=6.5, levels=2, label="bus")
+    rotation = np.array([[1.0, -1.0], [1.0, 1.0]]) / np.sqrt(2)
+    projection = OperatorProjection(("bus",), (2,), ("bus",), (2,), rotation)
+    prior = EffectiveTerms(("bus",), (2,), np.zeros((2, 2)), projection=projection, label="prior")
+    chip = Chip([a, b, bus], [Capacitive(a, bus, g=0.06), Capacitive(b, bus, g=0.06)], approximation=RWA(),
+                effective_terms=(prior,), control_equipment=ControlEquipment([FluxDrive(bus, label="flux")]))
+    with pytest.raises(ValueError, match="no retarget rule converts it"):
+        eliminate(chip, "bus")
 
 
 def _flux_bridge_chip():

@@ -801,7 +801,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             ),
         )
 
-    survivor_lines, retarget_plan = plan_stranded_lines(equipment, classify, result_kind)
+    survivor_lines, retarget_plan = plan_stranded_lines(chip, equipment, classify, result_kind)
 
     reduction = REDUCTION_METHODS[method]
 
