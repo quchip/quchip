@@ -675,6 +675,28 @@ def test_traced_tone_amplitudes_plan_the_frame_of_the_first_tone() -> None:
 
 
 @pytest.mark.e2e
+def test_band_below_the_pruning_bound_differs_between_numbers_and_a_traced_call() -> None:
+    """An exchange of 5e-13 GHz beside a unit term: 0 against 2 pi g under RWA, -2 pi g against 2 pi g under Exact."""
+    exchange = 5e-13
+    matrix = np.zeros((4, 4), dtype=complex)
+    matrix[3, 3], matrix[1, 2], matrix[2, 1] = 1.0, exchange, exchange
+
+    def element(strength: Any, approximation: Any, xp: Any) -> Any:
+        a = Resonator(freq=5.0, levels=2, label="a")
+        b = Resonator(freq=6.0, levels=2, label="b")
+        coupling = Coupling(a, b, g=strength, label="ab",
+                            interaction=lambda first, second, bk: bk.from_array(matrix, dims=[[2, 2], [2, 2]]))
+        model = Chip([a, b], [coupling], approximation=approximation).resolve(frame="auto")
+        # At 0.5 ns the band between the frames 5 and 6 GHz has the phase pi.
+        return _lab_generator(model, 0.5, xp)[1, 2]
+
+    for approximation, wanted in ((RWA(), 0.0), (Exact(), -2 * np.pi * exchange)):
+        numbers = element(1.0, approximation, np)
+        traced = complex(jax.jit(lambda strength: element(strength, approximation, jnp))(1.0))
+        assert numbers == pytest.approx(wanted, abs=1e-24) and traced == pytest.approx(2 * np.pi * exchange, abs=1e-24)
+
+
+@pytest.mark.e2e
 def test_traced_carriers_are_planned_as_symbols_and_not_by_their_values() -> None:
     """A traced carrier of 0 GHz sets the frame 0 where numbers give 5.1 GHz, and equal traced carriers do not merge."""
     def resolved(carriers: Any, amplitudes: tuple[float, ...]) -> Any:
