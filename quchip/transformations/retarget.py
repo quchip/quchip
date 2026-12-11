@@ -12,7 +12,6 @@ to unwire the line or keep the target.
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -23,7 +22,7 @@ from quchip.analysis.sw import EliminationError
 from quchip.control.drive import FluxDrive
 from quchip.devices.base import BaseDevice
 from quchip.devices.protocols import FluxCoupled
-from quchip.utils.jax_utils import contains_tracer
+from quchip.utils.jax_utils import concrete_array_module, contains_tracer
 
 
 @dataclass(frozen=True)
@@ -67,8 +66,9 @@ class RetargetResult:
     chain front to back, so a transform that feeds a line must come before a
     transform that scales it. ``note`` is one line appended to
     :attr:`EliminationResult.notes`. ``check`` is called with the reduced chip
-    once the replacement lines act in its retained coordinates, and raises
-    when a line does not hold what the converter computed.
+    once the replacement lines act in its retained coordinates. It raises when
+    a line does not hold what the converter computed, or sets a traced factor
+    of the converter's transforms to NaN.
     """
 
     lines: tuple[Any, ...]
@@ -101,7 +101,8 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     that already
     names a line or a signal-chain entry of the source equipment. The
     conversion checks a gain that is a number, and passes on NaN for an
-    undefined traced gain, as under ``jax.jit``. PHYSICS.md §11.2 lists the
+    undefined traced gain, as under ``jax.jit``, and for a nonzero traced gain
+    whose pump lacks the element ``u_ab``. PHYSICS.md §11.2 lists the
     limits of the conversion.
     """
     from quchip.control.drive import ParametricDrive
@@ -145,23 +146,23 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     )
 
     def check(reduced_chip: Any) -> None:
-        _require_exchange_element(line.label, list(zip(lines, [gain.factor for gain in gains])), reduced_chip)
+        _require_exchange_element(line.label, list(zip(lines, gains)), reduced_chip)
 
     return RetargetResult(lines=tuple(lines), transforms=tuple(copies + gains), note=note, check=check)
 
 
 def _require_exchange_element(label: str, pumps: list[tuple[Any, Any]], reduced_chip: Any) -> None:
-    """Raise when a pump that *reduced_chip* applies lacks the exchange element that its gain was normalized by.
+    """Raise, or set a NaN gain, when a pump that *reduced_chip* applies lacks the exchange element of its gain.
 
-    Each pump comes with its gain. The operator that the reduced chip applies
-    for a unit pump signal, under its approximation and in its retained
+    Each pump comes with its ``Gain``. The operator that the reduced chip
+    applies for a unit pump signal, under its approximation and in its retained
     coordinates, must have the element ``<1_a 0_b|B|0_a 1_b>`` of the emitted
-    edge per unit strength, ``u_ab``, to a relative 1e-9. A zero gain needs no
-    element. A traced element falls back to the band charges: every band whose
-    charges sum to zero under ``Exact()`` must be kept, and one must exist.
+    edge per unit strength, ``u_ab``, to a relative 1e-9. A gain that is a
+    number and zero needs no element. A comparison that is a number raises on a
+    mismatch. A traced comparison sets a nonzero gain to NaN on a mismatch, as
+    an undefined traced gain is.
     """
     from quchip.algebra import active_algebra
-    from quchip.approximations import Exact
     from quchip.engine.assembly import drive_bands, resolve_system
     from quchip.transformations.eliminate_device import _unit_exchange_element
 
@@ -169,22 +170,19 @@ def _require_exchange_element(label: str, pumps: list[tuple[Any, Any]], reduced_
     bases = resolve_system(reduced_chip, backend).bases
     approximation = reduced_chip.approximation
     for pump, gain in pumps:
-        if not contains_tracer(gain) and complex(gain) == 0:
+        if not contains_tracer(gain.factor) and complex(gain.factor) == 0:
             continue
         edge = reduced_chip.coupling(pump.target_label)
-        applied = drive_bands(reduced_chip, pump, edge, bases, (), backend, approximation, embed=False)
-        matrices = [backend.to_array(operator) for _, operator, *_ in applied]
+        element = sum((_exchange_element(record.devices, backend.to_array(operator), edge, bases)
+                       for record, operator, *_ in drive_bands(
+                           reduced_chip, pump, edge, bases, (), backend, approximation, embed=False)), 0.0)
         unit = _unit_exchange_element(edge, bases, backend)
-        if contains_tracer((matrices, unit, [record.energy_vectors for record in bases.values()])):
-            exchange = Counter(record.charges for record, *_ in drive_bands(
-                reduced_chip, pump, edge, bases, (), backend, Exact(), embed=False) if sum(record.charges) == 0)
-            missing = not exchange or bool(exchange - Counter(record.charges for record, *_ in applied))
-        else:
-            element = sum((_exchange_element(record.devices, np.asarray(matrix), edge, bases)
-                           for (record, *_), matrix in zip(applied, matrices)), 0.0)
-            missing = abs(complex(element) - complex(unit)) > 1e-9 * abs(complex(unit))
+        xp = concrete_array_module(element, unit, gain.factor)
         # The pump that the reduced chip applies has the element <1_a 0_b|B|0_a 1_b> that the gain was computed for.
-        if missing:
+        holds = xp.abs(element - unit) <= 1e-9 * xp.abs(unit)
+        if contains_tracer(holds):
+            gain.factor = xp.where(holds | (gain.factor == 0), gain.factor, xp.nan)
+        elif not holds:
             raise EliminationError(
                 f"Flux line '{label}' cannot become a pump of edge '{edge.label}': the pump that the reduced chip "
                 f"applies under {approximation!r} lacks the exchange element of the edge that its gain moves. "
@@ -195,11 +193,13 @@ def _require_exchange_element(label: str, pumps: list[tuple[Any, Any]], reduced_
 
 def _exchange_element(devices: tuple[str, ...], matrix: Any, edge: Any, bases: Any) -> Any:
     """Return ``<1_a 0_b|B|0_a 1_b>`` of a band operator on *devices*, with every other device in its ground state."""
-    bra, ket = np.ones(1, dtype=complex), np.ones(1, dtype=complex)
-    for device in devices:
-        bra = np.kron(bra, np.asarray(bases[device].energy_state(1 if device == edge.device_a_label else 0)))
-        ket = np.kron(ket, np.asarray(bases[device].energy_state(1 if device == edge.device_b_label else 0)))
-    return bra.conj() @ matrix @ ket
+    states = [(bases[device].energy_state(1 if device == edge.device_a_label else 0),
+               bases[device].energy_state(1 if device == edge.device_b_label else 0)) for device in devices]
+    xp = concrete_array_module(matrix, states)
+    bra, ket = xp.ones(1, dtype=complex), xp.ones(1, dtype=complex)
+    for row, column in states:
+        bra, ket = xp.kron(bra, xp.asarray(row)), xp.kron(ket, xp.asarray(column))
+    return bra.conj() @ xp.asarray(matrix) @ ket
 
 
 def _band_keys(bands: Any) -> list[tuple[Any, ...]]:

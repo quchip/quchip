@@ -217,6 +217,44 @@ def test_traced_flux_conversion_at_a_degenerate_coupler_gives_a_nan_gain():
     assert np.isnan(float(jax.jit(pump_gain)(.02)))
 
 
+def _flux_pump_gain(a, b, bus):
+    """Return the pump gain of the bus's flux line as a function of the leg a-bus, for devices built outside a trace."""
+    def gain(g):
+        chip = Chip([a, b, bus], [Capacitive(a, bus, g=g, label="a_bus"), Capacitive(b, bus, g=.06, label="b_bus")],
+                    approximation=RWA(), control_equipment=ControlEquipment([FluxDrive(bus, label="flux")]))
+        return eliminate(chip, "bus").chip.control_equipment.signal_chain[-1].factor.real
+
+    return gain
+
+
+@pytest.mark.e2e
+def test_traced_flux_pump_without_the_exchange_element_gets_a_nan_gain():
+    """Under jax.jit a pump whose exchange bands are pruned gets a NaN gain, and a zero gain stays zero."""
+    import jax
+
+    from quchip.interop.eigenbasis import EigenbasisDevice
+
+    charge = np.array([[0., 1.], [1., 2e6]])
+    gain = jax.jit(_flux_pump_gain(EigenbasisDevice([0., 5.], charge_operator=charge, label="a"),
+                                   EigenbasisDevice([0., 5.3], charge_operator=charge, label="b"),
+                                   Resonator(freq=6.5, levels=2, label="bus")))
+    assert np.isnan(float(gain(.06)))
+    assert float(gain(0.)) == 0.
+
+
+@pytest.mark.e2e
+def test_traced_flux_pump_of_an_ordinary_bridge_keeps_its_gain_and_gradient():
+    """Under jax.jit the ordinary bridge keeps the gain (g_a g_b / 2)(1/Δ_a² + 1/Δ_b²) and its gradient in g_a."""
+    import jax
+
+    gain = _flux_pump_gain(DuffingTransmon(freq=5., anharmonicity=-.25, levels=3, label="a"),
+                           DuffingTransmon(freq=5.3, anharmonicity=-.25, levels=3, label="b"),
+                           DuffingTransmon(freq=6.5, anharmonicity=-.25, levels=3, label="bus"))
+    slope = .06 / 2 * (1 / 1.5**2 + 1 / 1.2**2)
+    assert float(jax.jit(gain)(.06)) == pytest.approx(.06 * slope, rel=1e-12)
+    assert float(jax.jit(jax.grad(gain))(.06)) == pytest.approx(slope, rel=1e-12)
+
+
 class LongitudinalSpin(SpinHalf):
     """A spin whose charge operator is sigma_z, so it has no 0-1 charge element."""
 

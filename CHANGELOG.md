@@ -444,12 +444,13 @@ This file records notable user-visible changes to quchip.
   chip applies it, lacks the exchange element that its gain was normalized
   by, such as through the `keep_bands` of the reduced chip, now raises
   `EliminationError`, which says to keep the exchange bands, to unwire the
-  line or to keep the coupler. So does a line whose
-  further pump would take a label that a line or a `Crosstalk` of the source
-  equipment already names, where that signal doubled the pump, and an
-  emitted edge whose label names a line of the source equipment, which a
-  schedule on the reduced chip reached in place of the line. `PHYSICS.md`
-  §11.2 lists the limits of the conversion.
+  line or to keep the coupler, and under `jax.jit` such a pump gets a NaN
+  gain. `EliminationError` is also raised for a line whose further pump
+  would take a label that a line or a `Crosstalk` of the source equipment
+  already names, where that signal doubled the pump, and for an emitted
+  edge whose label names a line of the source equipment, which a schedule on
+  the reduced chip reached in place of the line. `PHYSICS.md` §11.2 lists
+  the limits of the conversion.
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any
