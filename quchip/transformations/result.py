@@ -145,8 +145,10 @@ class EliminationResult:
         of the mediated exchange, and the retained correction keeps the remainder.
         ``dJ_domega_c`` is the second-order derivative of the exchange when
         every coupler level ``k`` moves by ``k`` times a frequency shift, at
-        fixed matrix elements and fixed endpoint energies. It includes the
-        counter-rotating paths under ``Exact()``. It stays second order with
+        fixed matrix elements and fixed endpoint energies. It is the
+        quasistatic derivative, so it holds for a modulation frequency small
+        compared with the detunings. It includes the counter-rotating paths
+        under ``Exact()``. It stays second order with
         ``method="exact"``, so it is not the exact derivative of ``j_eff``
         there. It is NaN where an eliminated state with a nonzero path is
         degenerate with a survivor. ``zz`` is available for the exact route and ``pathways``

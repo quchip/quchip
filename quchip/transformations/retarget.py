@@ -82,6 +82,10 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     The conversion is linear in frequency modulation and second order in
     dispersive coupling, including for exact elimination. It requires
     modulation small compared with detuning and holds charge elements fixed.
+    The gain is the quasistatic derivative of the exchange, so it holds for a
+    modulation frequency small compared with the detunings. A pump at the
+    difference frequency of two survivors has the leading matrix element
+    ``g_a g_b / (Delta_a Delta_b)`` in the source model, not the gain.
     Survivor Lamb-shift modulation is omitted. An undefined gain, where an
     eliminated state is degenerate with a survivor, raises an error when the
     gain is a number. A traced gain, as under ``jax.jit``, cannot raise, so

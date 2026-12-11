@@ -2618,13 +2618,19 @@ S_ab = (1/2) sum_m k_m <1_a|H|m><m|H|1_b> (1/(E_a - E_m)^2 + 1/(E_b - E_m)^2)
 The diagnostic name `omega_c` denotes the ordinary coupler frequency in GHz.
 The derivative moves each coupler level `k` by `k domega_c`, a common shift of
 adjacent transition frequencies at fixed anharmonicities, and holds the matrix
-elements and the endpoint energies `E_a` and `E_b` fixed. Under `RWA()` only
-`|m> = |1_c>` contributes, which gives
+elements and the endpoint energies `E_a` and `E_b` fixed. It is the
+quasistatic derivative of the exchange, so it holds for a modulation frequency
+small compared with the detunings (§11.2). When the incoming Hamiltonian
+conserves the excitation number, as under `RWA()` with no earlier terms that
+change it, only `|m> = |1_c>` contributes, which gives
 `Re(L_a conj(L_b) / u_ab) (1/Delta_a^2 + 1/Delta_b^2) / 2` with the resolved leg
 elements `L_s = <1_s|H|1_c>`. Capacitive legs give
 `L_a conj(L_b) / u_ab = g_a g_b |<0|Q_c|1>|^2`, so a resonator or Duffing coupler
 gives `(g_a*g_b/2)(1/Delta_a^2 + 1/Delta_b^2)`. Under `Exact()`,
-counter-rotating paths such as `|1_a 1_b 1_c>` also contribute. The value is
+counter-rotating paths such as `|1_a 1_b 1_c>` also contribute. Retained
+pair-creation terms on the legs restore these paths under `RWA()` too: on three
+two-level devices at 5, 5.3 and 6.5 GHz with legs of 0.06 GHz, they move the
+value from 0.00205000 to 0.00207654. The value is
 the second-order derivative also with `method="exact"`, where `j_eff` is exact,
 so it is not the exact derivative of that `j_eff`. A path with a zero amplitude
 product contributes zero. A path with a nonzero product and a zero denominator
@@ -3305,6 +3311,16 @@ edge. Where the weight is undefined (NaN, §10.2), the conversion raises an
 under `jax.jit`, cannot raise for a traced weight, so its pump carries a NaN
 gain. The survivors' second-order Lamb-shift modulation is
 omitted and recorded. [Yan et al.][yan] give tunable-coupler context.
+
+The gain is the quasistatic derivative of the exchange, so the conversion holds
+for a modulation frequency small compared with the detunings. For a pump at the
+difference frequency of two survivors, the leading matrix element of the source
+model is `g_a g_b / (Delta_a Delta_b)`, against the gain
+`(g_a g_b / 2)(1/Delta_a^2 + 1/Delta_b^2)`. Three two-level devices at 5, 5.3
+and 6.5 GHz with legs of 0.006 GHz give the gain 2.05e-5 and the dressed drive
+matrix element 1.99984e-5, so the reduced chip drives that exchange 2.5% too
+strongly. Both coefficients take the same factor `A/2` for the resonant
+component of a real cosine of amplitude `A` (§11.1).
 
 ### 11.3 Schedule portability
 
