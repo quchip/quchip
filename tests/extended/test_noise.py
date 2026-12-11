@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import numpy.testing as npt
+import pytest
 
-from quchip.backend.protocol import Backend
 from quchip.chip.chip import Chip
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.dynamics.solve import simulate
@@ -50,25 +52,30 @@ class TestDephasing:
     DURATION = 20_000  # 2 × T2
     N_POINTS = 51
 
-    def test_offdiag_decay_rate(self, backend: Backend) -> None:
-        """Off-diagonal |rho_01| decays at analytically predicted rate."""
+    @pytest.fixture(scope="class")
+    @classmethod
+    def trajectory(cls) -> tuple[np.ndarray, Any]:
+        """Return the time grid and one solve from |+⟩ under T1 and T2, which both tests of the class read."""
+        from quchip.backend.qutip import QuTiPBackend
+
+        backend = QuTiPBackend()
         q = DuffingTransmon(
-            freq=self.FREQ,
-            anharmonicity=self.ALPHA,
-            levels=self.LEVELS,
+            freq=cls.FREQ,
+            anharmonicity=cls.ALPHA,
+            levels=cls.LEVELS,
             label="q",
-            T1=self.T1,
-            T2=self.T2,
+            T1=cls.T1,
+            T2=cls.T2,
         )
         chip = Chip([q])
         chip.set_frame("rotating")
 
         # Superposition |+⟩ = (|0⟩ + |1⟩) / √2
-        ket0 = backend.basis(self.LEVELS, 0)
-        ket1 = backend.basis(self.LEVELS, 1)
+        ket0 = backend.basis(cls.LEVELS, 0)
+        ket1 = backend.basis(cls.LEVELS, 1)
         psi_plus = (ket0 + ket1).unit()
 
-        tlist = np.linspace(0, self.DURATION, self.N_POINTS)
+        tlist = np.linspace(0, cls.DURATION, cls.N_POINTS)
         result = simulate(
             chip,
             [],
@@ -76,7 +83,11 @@ class TestDephasing:
             initial_state=psi_plus,
             options={"nsteps": 5000},
         )
+        return tlist, result
 
+    def test_offdiag_decay_rate(self, trajectory: tuple[np.ndarray, Any]) -> None:
+        """Off-diagonal |rho_01| decays at analytically predicted rate."""
+        tlist, result = trajectory
         offdiag = np.array([abs(complex(result.dm_at(t)[0, 1])) for t in tlist])
 
         # Analytical decay rate for n̂-based dephasing with the sqrt(2*gamma_phi)
@@ -96,32 +107,9 @@ class TestDephasing:
             ),
         )
 
-    def test_populations_preserved_under_dephasing(self, backend: Backend) -> None:
+    def test_populations_preserved_under_dephasing(self, trajectory: tuple[np.ndarray, Any]) -> None:
         """Pure dephasing does not change diagonal populations: P0, P1 stay near 0.5 from |+⟩."""
-        q = DuffingTransmon(
-            freq=self.FREQ,
-            anharmonicity=self.ALPHA,
-            levels=self.LEVELS,
-            label="q",
-            T1=self.T1,
-            T2=self.T2,
-        )
-        chip = Chip([q])
-        chip.set_frame("rotating")
-
-        ket0 = backend.basis(self.LEVELS, 0)
-        ket1 = backend.basis(self.LEVELS, 1)
-        psi_plus = (ket0 + ket1).unit()
-
-        tlist = np.linspace(0, self.DURATION, self.N_POINTS)
-        result = simulate(
-            chip,
-            [],
-            tlist,
-            initial_state=psi_plus,
-            options={"nsteps": 5000},
-        )
-
+        _, result = trajectory
         p0 = result.population("q", 0)
         p1 = result.population("q", 1)
 
