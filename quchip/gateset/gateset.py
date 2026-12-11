@@ -2219,18 +2219,17 @@ def _chip_fingerprint(chip: "Chip") -> str:
         data = chip.to_dict()
     else:
         from quchip.chip.serialization import serialize_chip
-        from quchip.control.signal import _encode_field
         from quchip.declarative.parameters import saved_field_names
 
         data = serialize_chip(_ChipWithoutEquipment(chip))  # type: ignore[arg-type]
-        data["control_equipment"] = {
-            "lines": [line.to_dict() for line in equipment.lines],
-            "signal_chain": [
+        # The repr of a field value writes every entry of an array, each to the precision that reads it back.
+        with np.printoptions(threshold=sys.maxsize, floatmode="unique"):
+            chain = [
                 transform.to_dict() if transform._serializable else {
                     "type": type(transform)._type_key(),
-                    **{name: _encode_field(getattr(transform, name)) for name in saved_field_names(type(transform))},
+                    **{name: repr(getattr(transform, name)) for name in saved_field_names(type(transform))},
                 }
                 for transform in equipment.signal_chain
-            ],
-        }
+            ]
+        data["control_equipment"] = {"lines": [line.to_dict() for line in equipment.lines], "signal_chain": chain}
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=repr).encode()).hexdigest()
