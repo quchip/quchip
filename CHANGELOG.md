@@ -453,7 +453,7 @@ This file records notable user-visible changes to quchip.
   `result.frame`, the stored states of the integration frame and the terms
   of `chip.resolve()` follow the frame. Energies, expectation values and
   lab-frame states do not change (`PHYSICS.md` §4.1). The frames can still
-  differ in three cases, as in 0.5.0 (`PHYSICS.md` §4.4). A callback that
+  differ in four cases, as in 0.5.0 (`PHYSICS.md` §4.4). A callback that
   returns `bk.from_array(z * M)` hands over a matrix whose entries are all
   traced. It has no known structure, so it keeps every candidate band and
   the frames (5, 5) GHz. A call with numbers drops a band at or below 1e-12
@@ -462,7 +462,10 @@ This file records notable user-visible changes to quchip.
   traced amplitude has an unknown weight: one two-level resonator with two
   40 ns square tones in order, at 5.2 and 5.0 GHz with amplitudes 0.01 and
   0.05, has the frame 5.0 GHz with numbers and 5.2 GHz when both amplitudes
-  are traced.
+  are traced. And the planner compares traced frequencies as symbols: one
+  5.1 GHz resonator with one 40 ns square tone of amplitude 0.02 at a
+  carrier of 0 GHz has the frame 5.1 GHz with numbers, where a tone at
+  0 GHz is no constraint, and 0 GHz when the carrier is traced.
 
 #### Performance
 

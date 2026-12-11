@@ -908,7 +908,7 @@ the plan without conversion to Python scalars.
 The planner reads the bands of each operator. A band of a traced operator
 follows from the structure of the operator and never from a traced value
 (§13), so a traced call plans the frame of the same call with numbers wherever
-the structure is known. The frames can differ in three cases, in which the
+the structure is known. The frames can differ in four cases, in which the
 call with numbers reads a value that a traced call does not read:
 
 - A matrix whose entries are all traced has no known structure, counts as
@@ -926,12 +926,25 @@ call with numbers reads a value that a traced call does not read:
   of the norm of its operator. A traced call keeps every band of the
   structure, also one whose value is zero while its derivative is not.
 - A weight of the plan is unknown in the traced call: the weight of a
-  scheduled tone whose amplitude, envelope or time is traced, and the weight
-  of a static coupling band whose value or window is traced. Constraints of
-  unknown weight keep the order of definition. One two-level resonator with two 40 ns square
-  tones in order, at 5.2 and 5.0 GHz with amplitudes 0.01 and 0.05, has the
-  frame 5.0 GHz with numbers, from the stronger tone, and 5.2 GHz when both
-  amplitudes are traced.
+  scheduled tone when its amplitude, its envelope, its time, the amplitude of
+  its operator band or the gain of a port network to the port that it feeds
+  is traced, and the weight of a static coupling band whose value or window
+  is traced. Constraints of unknown weight keep the order of definition. One
+  two-level resonator with two 40 ns square tones in order, at 5.2 and
+  5.0 GHz with amplitudes 0.01 and 0.05, has the frame 5.0 GHz with numbers,
+  from the stronger tone, and 5.2 GHz when both amplitudes are traced.
+- A frequency of the plan is traced. The planner compares traced frequencies
+  as symbols and never by their values. With numbers a tone at 0 GHz is no
+  constraint, two constraints with equal frequencies merge and add their
+  weights, and a constraint that the chosen frame satisfies exactly is
+  static. A traced carrier of 0 GHz stays a constraint, and two traced
+  frequencies are equal only when they are one value of the program. One
+  5.1 GHz resonator with one 40 ns square tone of amplitude 0.02 at 0 GHz
+  has the frame 5.1 GHz with numbers and 0 GHz when the carrier is traced,
+  where the tone has the known weight 0.032. With three tones at 5.2, 5.0
+  and 5.0 GHz of amplitudes 0.03, 0.025 and 0.025, the two equal tones add
+  to the weight 0.1 and set the frame 5.0 GHz with numbers, and traced
+  carriers give 5.2 GHz from the weight 0.072.
 
 The Hamiltonian that a port network generates is one static term, which the
 planner does not split into bands. With numbers the term is left out when each
@@ -941,7 +954,7 @@ when its value is zero: two identical cascaded lowering ports on one resonator
 give no network term with numbers, and one term of zeros when one rate is
 traced.
 
-In the first and the third case the lab-frame Hamiltonian is the same, and
+In the first, the third and the fourth case the lab-frame Hamiltonian is the same, and
 the frame, the stored states of the integration frame and the terms of
 `chip.resolve()` differ (§4.1). In the second case the two lab-frame
 Hamiltonians differ by the dropped band. For one coupling operator with a

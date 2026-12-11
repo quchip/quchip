@@ -674,6 +674,40 @@ def test_traced_tone_amplitudes_plan_the_frame_of_the_first_tone() -> None:
         np.testing.assert_allclose(generator, wanted, rtol=0, atol=1e-12)
 
 
+@pytest.mark.e2e
+def test_traced_carriers_are_planned_as_symbols_and_not_by_their_values() -> None:
+    """A traced carrier of 0 GHz sets the frame 0 where numbers give 5.1 GHz, and equal traced carriers do not merge."""
+    def resolved(carriers: Any, amplitudes: tuple[float, ...]) -> Any:
+        resonator = Resonator(freq=5.1, levels=2, label="r")
+        chip = Chip([resonator])
+        drive = ChargeDrive(resonator, label="d")
+        chip.wire(drive)
+        sequence = QuantumSequence(chip)
+        for carrier, amplitude in zip(carriers, amplitudes, strict=True):
+            sequence.schedule(drive, envelope=Square(duration=40.0, amplitude=amplitude), freq=carrier)
+        return sequence.resolve(frame="auto")
+
+    # With numbers a tone at 0 GHz is no constraint, and the reference frequency sets the frame. With numbers
+    # the two tones at 5.0 GHz add their weights, 0.05 each, and pass the tone at 5.2 GHz of weight 0.072.
+    for carriers, amplitudes, wanted, traced_frame, weight in (
+            ((0.0,), (0.02,), 5.1, 0.0, 0.032), ((5.2, 5.0, 5.0), (0.03, 0.025, 0.025), 5.0, 5.2, 0.072)):
+        numbers = resolved(carriers, amplitudes)
+        seen: list[Any] = []
+
+        def lab(values: Any) -> Any:
+            seen.append(resolved(list(values), amplitudes))
+            return (jnp.asarray(seen[-1].resolved_frame.frequencies["r"], dtype=float),
+                    _lab_generator(seen[-1], 7.3, jnp, ("r",)))
+
+        frame, generator = jax.jit(lab)(jnp.asarray(carriers))
+        assert float(numbers.resolved_frame.frequencies["r"]) == wanted and float(frame) == traced_frame
+        assert [tone.weight for tone in seen[0].resolved_frame.plan.tones] == [pytest.approx(weight)]
+        assert len(seen[0].dynamic_terms) == len(numbers.dynamic_terms)
+        reference = _lab_generator(numbers, 7.3, np, ("r",))
+        assert abs(reference[0, 1]) > 1e-3
+        np.testing.assert_allclose(np.asarray(generator), reference, rtol=0, atol=1e-12)
+
+
 @pytest.mark.parametrize("name", [
     pytest.param("feedline", marks=pytest.mark.e2e),
     pytest.param("cascade_pair", marks=pytest.mark.e2e),
