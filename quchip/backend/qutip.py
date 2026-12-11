@@ -356,8 +356,28 @@ _MAX_STATIC_HILBERT_DIM = 64
 _MAX_STATIC_LIOUVILLIAN_DIM = 1024
 
 
+_Interpolants = list[tuple[list[tuple[float, float]], np.ndarray, np.ndarray, Any]]
+
+
+def _interpolant(grid: np.ndarray, values: np.ndarray, bounds: list[tuple[float, float]],
+                 shared: _Interpolants | None) -> Any:
+    """Reuse a sampled coefficient only for identical windows, knots and values.
+
+    The windows also select the interpolation order. QuTiP's coefficient equality uses a tolerance.
+    """
+    if shared is not None:
+        for edges, times, samples, coefficient in shared:
+            if edges == bounds and np.array_equal(times, grid) and np.array_equal(samples, values):
+                return coefficient
+    coefficient = (qutip.coefficient(values, tlist=grid, order=_WINDOWED_COEFFICIENT_ORDER)
+                   if bounds else qutip.coefficient(values, tlist=grid))
+    if shared is not None:
+        shared.append((bounds, grid, values, coefficient))
+    return coefficient
+
+
 def _envelope_coefficient(envelope: Any, sample_tlist: Any, rtol: float = _QUTIP_DEFAULT_RTOL,
-                          oversized: list[bool] | None = None) -> Any:
+                          oversized: list[bool] | None = None, shared: _Interpolants | None = None) -> Any:
     """Sample windowed envelopes locally with linear interpolation to avoid edge ringing.
     Use the base grid otherwise, or an exact callable when no concrete grid is available
     or a window needs too many samples. Such a window appends to ``oversized``."""
@@ -370,14 +390,7 @@ def _envelope_coefficient(envelope: Any, sample_tlist: Any, rtol: float = _QUTIP
         if oversized is not None and isinstance(error, _OversizedWindow):
             oversized.append(True)
         return qutip.coefficient(_coeff_callable(envelope))
-    arr = _sample_coeff_array(envelope, grid)
-    if bounds:
-        return qutip.coefficient(
-            np.asarray(arr, dtype=complex),
-            tlist=np.asarray(grid, dtype=float),
-            order=_WINDOWED_COEFFICIENT_ORDER,
-        )
-    return qutip.coefficient(np.asarray(arr, dtype=complex), tlist=np.asarray(grid, dtype=float))
+    return _interpolant(grid, _sample_coeff_array(envelope, grid), bounds, shared)
 
 
 def _task_rtol(task: Any) -> float:
@@ -425,7 +438,7 @@ def _carrier_coefficient(freq: Any) -> Any:
 
 
 def _summed_envelope_coefficient(envelopes: Sequence[Any], sample_tlist: Any,
-                                 rtol: float = _QUTIP_DEFAULT_RTOL, oversized: list[bool] | None = None) -> Any:
+                                 rtol: float, oversized: list[bool] | None, shared: _Interpolants | None) -> Any:
     """Return one coefficient equal to the sum of the envelopes' own coefficients.
 
     Linear interpolants of windowed envelopes add exactly on the union of
@@ -434,11 +447,12 @@ def _summed_envelope_coefficient(envelopes: Sequence[Any], sample_tlist: Any,
     grid keep their exact callables.
     """
     if sample_tlist is None or len(envelopes) == 1:
-        parts = [_envelope_coefficient(envelope, sample_tlist, rtol, oversized) for envelope in envelopes]
+        parts = [_envelope_coefficient(envelope, sample_tlist, rtol, oversized, shared) for envelope in envelopes]
     else:
         parts = []
         linear: list[tuple[np.ndarray, np.ndarray]] = []
         cubic: list[tuple[np.ndarray, np.ndarray]] = []
+        bounds: list[tuple[float, float]] = []
         for envelope in envelopes:
             try:
                 grid = np.asarray(_augmented_sample_grid(envelope, sample_tlist, rtol), dtype=float)
@@ -448,9 +462,12 @@ def _summed_envelope_coefficient(envelopes: Sequence[Any], sample_tlist: Any,
                 parts.append(qutip.coefficient(_coeff_callable(envelope)))
                 continue
             samples = _sample_coeff_array(envelope, grid)
-            (linear if _collect_window_bounds(envelope) else cubic).append((grid, samples))
+            edges = _collect_window_bounds(envelope)
+            bounds.extend(edges)
+            (linear if edges else cubic).append((grid, samples))
         if cubic and all(np.array_equal(grid, cubic[0][0]) for grid, _ in cubic):
-            parts.append(qutip.coefficient(sum(samples for _, samples in cubic), tlist=cubic[0][0]))
+            total = np.asarray(sum(samples for _, samples in cubic))
+            parts.append(_interpolant(cubic[0][0], total, [], shared))
         else:
             parts.extend(qutip.coefficient(samples, tlist=grid) for grid, samples in cubic)
         if linear:
@@ -465,7 +482,7 @@ def _summed_envelope_coefficient(envelopes: Sequence[Any], sample_tlist: Any,
                 hi = np.searchsorted(union, grid[min(nonzero[-1] + 1, grid.size - 1)], side="right")
                 nodes = union[lo:hi]
                 total[lo:hi] += np.interp(nodes, grid, samples.real) + 1j * np.interp(nodes, grid, samples.imag)
-            parts.append(qutip.coefficient(total, tlist=union, order=_WINDOWED_COEFFICIENT_ORDER))
+            parts.append(_interpolant(union, total, bounds, shared))
     total = parts[0]
     for part in parts[1:]:
         total = total + part
@@ -490,17 +507,30 @@ def _assemble_qobjevo(static_rhs: Qobj | None, op_signal_pairs: Any, sample_tlis
             freq = maybe_concrete_scalar(band.freq)
             groups.setdefault((key, id(band) if freq is None else freq), (op, band.freq, []))[2].append(band.envelope)
     # QuTiP's compression can drop a weak operator or merge two that differ by a small transition.
-    # Sum the coefficients of identical operators only, keeping the static term last.
+    # Sum the coefficients of identical operators, retaining analytic carriers.
+    shared: _Interpolants = []
     parts: dict[tuple, list[Any]] = {}
     for (key, _), (op, freq, envelopes) in groups.items():
-        coefficient = _summed_envelope_coefficient(envelopes, sample_tlist, rtol, oversized)
-        if maybe_concrete_scalar(freq) != 0.0:
+        carrier = maybe_concrete_scalar(freq) != 0.0
+        coefficient = _summed_envelope_coefficient(envelopes, sample_tlist, rtol, oversized,
+                                                   None if carrier else shared)
+        if carrier:
             coefficient = coefficient * _carrier_coefficient(freq)
         if key in parts:
             parts[key][1] = parts[key][1] + coefficient
         else:
             parts[key] = [op, coefficient]
-    terms: list[Any] = list(parts.values())
+    # Apply a common interpolant once so the integrator sees both directions as one drive.
+    # Add the underlying matrices directly because Qobj addition can tidy away a small CSR entry.
+    drives: dict[tuple[int, str], list[Any]] = {}
+    for op, coefficient in parts.values():
+        identity = id(coefficient), repr(op.dims)
+        if identity in drives:
+            pair = drives[identity]
+            pair[0] = Qobj(pair[0].data_as(copy=False) + op.data_as(copy=False), dims=op.dims, copy=False)
+        else:
+            drives[identity] = [op, coefficient]
+    terms: list[Any] = list(drives.values())
     if static_rhs is not None:
         terms.append(static_rhs)
     return qutip.QobjEvo(terms, compress=False)

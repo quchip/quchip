@@ -436,3 +436,36 @@ def test_trajectory_workers_receive_a_weak_exchange_after_pickle_and_solver_copi
     for t in (0.0, 0.6, 1.0):
         entry = 5e-13 * np.exp(-0.3j * t)
         np.testing.assert_allclose(copied(t).full(), [[0, entry], [entry.conjugate(), 0]], rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.0 + 1e-6])
+def test_qubit_drives_share_only_identical_interpolants(scale):
+    """Two quadratures have independent amplitudes even when their samples agree within a tolerance."""
+    import qutip
+
+    from quchip.backend.qutip import _assemble_qobjevo, _for_compressing_solver
+    from quchip.declarative.signals import Constant
+
+    pairs = [(qutip.sigmax(), Constant(1.0)), (qutip.sigmay(), Constant(scale))]
+    h = _assemble_qobjevo(None, pairs, [0.0, 1.0])
+    assert h.num_elements == (1 if scale == 1.0 else 2)
+    for rhs in (h, qutip.QobjEvo(_for_compressing_solver(h))):
+        np.testing.assert_allclose(rhs(0.5).full(), [[0, 1 - 1j * scale], [1 + 1j * scale, 0]], rtol=1e-13, atol=0)
+
+
+def test_a_shared_envelope_keeps_small_sparse_entries():
+    """A weak transition survives the sum of two CSR operators with one common coefficient."""
+    import qutip
+    from scipy.sparse import csr_matrix
+
+    from quchip.backend.qutip import _assemble_qobjevo
+    from quchip.declarative.signals import Constant
+
+    g = 5e-15
+    strong = qutip.Qobj(csr_matrix([[1.0, 0.0], [0.0, 0.0]]))
+    weak = qutip.Qobj(csr_matrix([[0.0, g], [g, 0.0]]))
+    h = _assemble_qobjevo(None, [(strong, Constant(1.0)), (weak, Constant(1.0))], [0.0, 1.0])
+    ((operator, coefficient),) = h.to_list()
+    assert isinstance(operator.data, qutip.data.CSR)
+    np.testing.assert_array_equal(operator.full() * coefficient(0.5), [[1, g], [g, 0]])
+    np.testing.assert_array_equal(h.matmul(0.5, qutip.basis(2, 1)).full(), [[g], [0]])
