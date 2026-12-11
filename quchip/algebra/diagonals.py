@@ -52,18 +52,33 @@ class Diagonals:
     A stored value at a position that is no entry is not part of the
     operator: no rule reads it, also as a derivative. :func:`entry_values`
     gives the values with zero there.
+
+    A layout is fixed after it is built: an assignment to one of its
+    attributes raises ``AttributeError``.
     """
 
     __slots__ = ("offsets", "values", "support", "_zeroed")
 
+    offsets: tuple[int, ...]
+    values: Any
+    support: np.ndarray | None
+    _zeroed: bool
+
     def __init__(self, offsets: Iterable[int], values: Any, support: np.ndarray | None = None) -> None:
-        self.offsets = tuple(int(offset) for offset in offsets)
-        self.values = values
+        offsets = tuple(int(offset) for offset in offsets)
         # An array of the caller can have a writable view, also when it is read-only itself.
-        self.support = None if support is None else _read_only(
-            np.array(support, dtype=bool) & inside(self.offsets, int(values.shape[-1])))
-        # Whether the values are zero wherever a stored position is no entry, which holds for the result of a rule.
-        self._zeroed = False
+        own = None if support is None else np.array(support, dtype=bool) & inside(offsets, int(values.shape[-1]))
+        # The values of a caller can hold anything where a stored position is no entry.
+        _build(self, offsets, values, own, False)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise AttributeError(f"A Diagonals is fixed after it is built, so {name!r} cannot be set.")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError(f"A Diagonals is fixed after it is built, so {name!r} cannot be deleted.")
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _rebuilt, (self.offsets, self.values, self.support, self._zeroed)
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -94,10 +109,35 @@ class _Structure:
         return self.support is other.support or np.array_equal(self.support, other.support)
 
 
+_set = object.__setattr__
+
+
+def _build(layout: Diagonals, offsets: tuple[int, ...], values: Any, support: np.ndarray | None,
+           zeroed: bool) -> Diagonals:
+    """Fill the attributes of a new layout. The support becomes read-only.
+
+    ``zeroed`` states that the values are zero wherever a stored position is no entry.
+    """
+    if support is not None:
+        support.flags.writeable = False
+    _set(layout, "offsets", offsets)
+    _set(layout, "values", values)
+    _set(layout, "support", support)
+    _set(layout, "_zeroed", zeroed)
+    return layout
+
+
+def _rebuilt(offsets: tuple[int, ...], values: Any, support: np.ndarray | None, zeroed: bool) -> Diagonals:
+    """Return the copy of a layout, for ``copy`` and ``pickle``."""
+    own = None if support is None else np.array(support, dtype=bool)
+    if zeroed and isinstance(values, np.ndarray):
+        values.flags.writeable = False
+    return _build(object.__new__(Diagonals), tuple(offsets), values, own, zeroed)
+
+
 def _from_values(structure: _Structure, leaves: Sequence[Any]) -> Diagonals:
-    new = object.__new__(Diagonals)
-    new.offsets, new.values, new.support, new._zeroed = structure.offsets, leaves[0], structure.support, False
-    return new
+    # The values of a pytree can hold anything where a stored position is no entry.
+    return _build(object.__new__(Diagonals), structure.offsets, leaves[0], structure.support, False)
 
 
 # The diagonals are the one leaf, so the JAX transformations and `contains_tracer` see the traced values,
@@ -106,24 +146,15 @@ jax.tree_util.register_pytree_node(
     Diagonals, lambda matrix: ((matrix.values,), _Structure(matrix.offsets, matrix.support)), _from_values)
 
 
-def _read_only(support: np.ndarray) -> np.ndarray:
-    support.flags.writeable = False
-    return support
-
-
 def _adopting(offsets: Iterable[int], values: Any, support: np.ndarray | None = None) -> Diagonals:
     """Return the layout of a rule: it takes the support that the rule has just built with no copy.
 
     The rule gives values that are zero wherever a stored position is no entry.
     """
-    new = object.__new__(Diagonals)
-    new.offsets, new.values = tuple(int(offset) for offset in offsets), values
-    new.support = None if support is None else _read_only(support)
     if isinstance(values, np.ndarray):
         # The values are read with no mask, so a write must not put a value where there is no entry.
         values.flags.writeable = False
-    new._zeroed = True
-    return new
+    return _build(object.__new__(Diagonals), tuple(int(offset) for offset in offsets), values, support, True)
 
 
 def _picked(values: Any, rows: Any, columns: np.ndarray, valid: np.ndarray) -> Any:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import pickle
 import tracemalloc
 from math import prod
 from typing import Any
@@ -429,6 +431,22 @@ def test_stored_value_outside_the_support_gives_no_entry_and_no_derivative() -> 
     for value in (0.0, 3.0):
         np.testing.assert_array_equal(np.asarray(outputs(value)), np.zeros(7))
         np.testing.assert_array_equal(np.asarray(jax.jacfwd(outputs)(value)), np.zeros(7))
+
+
+@pytest.mark.unit
+def test_layout_is_fixed_after_it_is_built() -> None:
+    """No attribute of a layout takes an assignment, so the zero operator at D = 1 keeps the trace 0, also as a copy."""
+    layout = diagonals.scaled(Diagonals((0,), np.ones((1, 1), dtype=complex), np.array([[False]])), 1)
+    built = Diagonals((0,), np.ones((1, 1), dtype=complex), np.array([[False]]))
+    for fixed in (layout, built, copy.deepcopy(layout), pickle.loads(pickle.dumps(layout)),
+                  jax.tree_util.tree_map(lambda values: values, layout)):
+        for name, value in (("values", np.ones((1, 1))), ("offsets", (1,)), ("support", None), ("_zeroed", False)):
+            with pytest.raises(AttributeError, match="fixed"):
+                setattr(fixed, name, value)
+        with pytest.raises(AttributeError, match="fixed"):
+            del fixed.values
+        assert fixed.support is not None and not fixed.support.flags.writeable
+        assert complex(diagonals.trace(fixed)) == 0.0
 
 
 @pytest.mark.unit
