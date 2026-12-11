@@ -104,7 +104,7 @@ class PulseSpace:
         """
         return _compact_operator(backend, *self.entries(backend, operator, support), self.size, solver)
 
-    def authored(self, backend, operator, support):
+    def authored(self, backend, operator, support, solver=None):
         """Build the backend operator of a factored sum, as the devices define it, directly in energy coordinates."""
         from quchip.declarative.expr import PhysicsExpr
         from quchip.engine.assembly import _local_products
@@ -115,7 +115,7 @@ class PulseSpace:
         terms = _local_products(operator, labels, self.bases)
         if terms is None:
             return None
-        return _compact_operator(backend, *self._authored_entries(terms, labels), self.size)
+        return _compact_operator(backend, *self._authored_entries(terms, labels), self.size, solver)
 
     def _authored_entries(self, terms, labels):
         """Return the rows, columns and values of a sum of local products, with repeated entries."""
