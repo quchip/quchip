@@ -3311,7 +3311,9 @@ approximation. The approximation of the source chip keeps that band. After the
 chip's earlier coordinate maps, the operator acts on the mode alone and is
 `N + beta I`, with `N` the level operator of the mode (`diag(0, 1, ..., d-1)`
 in its energy basis) in the same solver coordinates and any real `beta`, to
-1e-12 of the norm of the traceless part of `N`. That line shifts `E_k - E_0`
+1e-12 of the norm of the traceless part of `N` once the mean diagonal of the
+operator is removed, so an identity offset of any size moves no level and has
+no rule. That line shifts `E_k - E_0`
 by `k` times its signal, the perturbation of the gain (§10.2). Duffing
 transmons, resonators and `FluxTunableTransmon` have it. A `Fluxonium` line is
 its phase operator, a `ChargeBasisTransmon` has no flux operator, an earlier
@@ -3319,10 +3321,13 @@ map can turn `N` transverse, and a native operator `diag(0, 1)` mixes the
 energy levels of a device whose Hamiltonian is not diagonal. Such a line has no
 rule, so `eliminate()` raises before the reduction and says to unwire the line
 or keep the target. A line with charge bands has no rule either, also when an
-earlier map turns it into `N`: under `RWA()` the source chip selects the
-carrier partner of each band before the map, and the rule refuses it under
-`Exact()` too, which is stricter than the physics needs. A traced operator or
-level operator whose entries cannot be read has no rule. The first pair's
+earlier map turns it into `N`: when a carrier is present, the default `RWA()`
+filters the carrier partners of the nonzero-charge bands of a single-device
+drive before the map, and the rule refuses such a line under `Exact()` too,
+which is stricter than the physics needs. A traced operator or level operator
+whose entries cannot be read has no rule, and neither has a `FluxDrive`
+subclass that overrides `hamiltonian()`, since the gain holds for the
+in-phase term of `FluxDrive` alone. The first pair's
 pump keeps the flux line's label, and further edges receive unit-amplitude
 `Crosstalk` copies of the scheduled signal. Every pump carries its own
 `Gain(dJ_ab/domega_c)` (§10.2).
@@ -3331,9 +3336,14 @@ The conversion is linear in coupler-frequency modulation and second order in
 the dispersive coupling, also when elimination uses `method="exact"`. It
 assumes modulation small compared with the detunings and holds the charge
 matrix elements fixed, so it is not the exact derivative of an exactly reduced
-edge. Where the weight is undefined (NaN, §10.2), the conversion raises an
-`EliminationError`. The conversion checks a weight that is a number, and
-passes on NaN for an undefined traced weight, as under `jax.jit`. The
+edge. Where the weight is undefined, at a nonzero path product over a zero
+detuning (NaN, §10.2), the conversion raises an `EliminationError`. A zero
+path product at zero detuning gives the weight 0, and the line converts with a
+zero gain. The conversion checks a weight that is a number, and passes on NaN
+for an undefined traced weight, as under `jax.jit`. The gain moves the
+exchange of each emitted edge, so the conversion also raises an
+`EliminationError` when the approximation of the reduced chip drops a band of
+a pump that `RWA()` keeps, an exchange band of zero total charge. The
 survivors' second-order Lamb-shift modulation is omitted and recorded.
 [Yan et al.][yan] give tunable-coupler context.
 

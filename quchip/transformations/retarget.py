@@ -91,7 +91,8 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     pump at the difference frequency of two survivors has the leading matrix
     element ``g_a g_b / (Delta_a Delta_b)`` in the source model, not the gain.
     Survivor Lamb-shift modulation is omitted. An undefined gain, where an
-    eliminated state is degenerate with a survivor, raises an error, and so
+    eliminated state with a nonzero path product is degenerate with a
+    survivor, raises an error, and so
     does an approximation of the reduced chip that drops a band of the pump
     that ``RWA()`` keeps, an exchange band of zero total charge. The
     conversion checks a gain that is a number, and passes on NaN for an
