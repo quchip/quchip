@@ -961,10 +961,10 @@ the terms of the model or in the lab-frame Hamiltonian. The known cases are:
   5.0 GHz with amplitudes 0.01 and 0.05, has the frame 5.0 GHz with numbers,
   from the stronger tone, and 5.2 GHz when both amplitudes are traced.
 - With numbers, the planner compares frequencies by their values. It
-  compares traced frequencies as symbols and never by their values. With numbers a tone at 0 GHz is no
-  constraint, two constraints with equal frequencies merge and add their
-  weights, and a constraint that the chosen frame satisfies exactly is
-  static. A traced carrier of 0 GHz stays a constraint, and two traced
+  compares traced frequencies as symbols and never by their values. With
+  numbers a tone at 0 GHz is no constraint, two constraints with equal
+  frequencies merge and add their weights, and a constraint that the chosen
+  frame satisfies exactly is static. A traced carrier of 0 GHz stays a constraint, and two traced
   frequencies are equal only when they are one value of the program. One
   5.1 GHz resonator with one 40 ns square tone of amplitude 0.02 at 0 GHz
   has the frame 5.1 GHz with numbers and 0 GHz when the carrier is traced,
