@@ -334,6 +334,28 @@ def test_flux_pump_label_that_the_source_signal_chain_names_has_no_rule():
         eliminate(chip, "fc")
 
 
+@pytest.mark.unit
+def test_flux_line_named_like_an_emitted_edge_raises():
+    """A flux line named like the edge that eliminate() emits for a and d raises, since the edge would shadow it."""
+    survivors = [DuffingTransmon(freq=f, anharmonicity=-0.25, levels=3, label=label)
+                 for label, f in (("a", 5.0), ("b", 5.3), ("d", 5.5))]
+    bus = DuffingTransmon(freq=6.5, anharmonicity=-0.25, levels=3, label="c")
+    chip = Chip([*survivors, bus], [Capacitive(q, bus, g=0.06) for q in survivors],
+                control_equipment=ControlEquipment([FluxDrive(bus, label="elim_c_a_d")]))
+    with pytest.raises(EliminationError, match="emitted edge 'elim_c_a_d'.*Rename the line"):
+        eliminate(chip, "c")
+
+
+@pytest.mark.unit
+def test_survivor_line_named_like_the_emitted_edge_raises():
+    """A charge line of a survivor named like the emitted edge raises, since the edge would shadow it."""
+    chip, flux = _flux_bridge_chip()
+    chip = Chip(chip.devices, couplings=chip.couplings, control_equipment=ControlEquipment(
+        [flux, ChargeDrive(chip["q0"], label="elim_fc")]))
+    with pytest.raises(EliminationError, match="emitted edge 'elim_fc'.*Rename the line"):
+        eliminate(chip, "fc")
+
+
 @pytest.mark.validation
 def test_flux_drive_on_three_survivor_mode_converts_one_pump_per_edge():
     """One flux knob moves every pairwise J; the conversion emits one weighted pump per emitted edge."""

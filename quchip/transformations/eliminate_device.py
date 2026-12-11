@@ -49,6 +49,7 @@ from quchip.chip.ports import Port
 from quchip.engine.bands import embed_on_support
 from quchip.engine.assembly import analysis_matrix_ghz
 from quchip.analysis.sw import (
+    EliminationError,
     exact_eigensystem,
     bare_hamiltonian,
     bare_index,
@@ -1017,6 +1018,8 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
         pairs = list(combinations(touching_labels, 2))
         single_pair = len(pairs) == 1
         used_labels = set(survivor_labels) | {edge.label for edge in kept_couplings}
+        # schedule() resolves a coupling label before a line label, so an emitted edge must not take a line's label.
+        line_labels = {line.label for line in equipment.lines} if equipment is not None else set()
         for label_a, label_b in pairs:
             fresh_label = f"elim_{mode_label}" if single_pair else f"elim_{mode_label}_{label_a}_{label_b}"
             edge_label = fresh_label
@@ -1024,6 +1027,12 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             while edge_label in used_labels:
                 edge_label = f"{fresh_label}_{suffix}"
                 suffix += 1
+            if edge_label in line_labels:
+                raise EliminationError(
+                    f"The emitted edge '{edge_label}' of '{label_a}' and '{label_b}' would take the label of the "
+                    f"control line '{edge_label}', and schedule('{edge_label}') on the reduced chip would reach the "
+                    f"edge instead of the line. Rename the line first."
+                )
 
             # Strengths use the units of an edge authored between the
             # survivors: each resolved element is divided by the emitted
