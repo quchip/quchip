@@ -34,7 +34,7 @@ import numpy as np
 from scipy import sparse
 
 from quchip.approximations import Approximation, RWA, require_approximation
-from quchip.algebra import Operator, OperatorAlgebra, active_algebra, algebra_context
+from quchip.algebra import Operator, OperatorAlgebra, active_algebra, algebra_context, diagonals
 from quchip.utils.memory import INDEX_BYTES, dense_bytes, require_memory
 from quchip.control.drive import BaseDrive, CouplingDrive
 from quchip.chip.effective import EffectiveTerms, retained_operator
@@ -84,6 +84,7 @@ from quchip.engine.reference import carrier_transfer, has_filter, time_shift
 from quchip.engine.network import cascade_supports, compiled_network, composed_slh, fed_ports, generated_hamiltonian
 from quchip.engine.basis import (
     BasisRecord,
+    _resolve_local_eigensystem,
     product_map,
     resolve_local_basis,
 )
@@ -157,16 +158,27 @@ def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
         with jax.ensure_compile_time_eval():
             authored = device.unresolved_hamiltonian()
             matrix = materialize_array(authored)
-            record = resolve_local_basis(matrix, basis=policy, levels=levels, authored_hamiltonian=authored)
+            record, upper = _resolve_local_eigensystem(
+                matrix, basis=policy, levels=levels, authored_hamiltonian=authored)
         bases[device.label] = record
         dims.append(record.resolved_dim)
         if record.kind == "native":
             hamiltonians.append(materialize_expr(authored, backend))
-        else:
-            # In its eigenbasis the Hamiltonian is diagonal by construction; V† H V stores rounding entries beside it.
+        elif upper is None:
             hamiltonians.append(
                 backend.diag(record.energies, dims=[[record.resolved_dim], [record.resolved_dim]])
             )
+        else:
+            # A traced eigensolve can have a tie anywhere. Keep the same offsets throughout a sweep.
+            size = record.resolved_dim
+            main = np.arange(size)
+            rows, cols = np.triu_indices(size, 1)
+            values = array_namespace(upper).concatenate((record.energies, upper, upper.conj()))
+            bands = diagonals.from_entries(np.r_[main, rows, cols], np.r_[main, cols, rows], values, size)
+            hamiltonians.append(backend.from_canonical_operator(CanonicalOperator.from_dia(
+                bands.values, np.asarray(bands.offsets), shape=(size, size), dims=(size,),
+                subsystem_labels=(device.label,),
+            )))
     return _SystemResolution(
         bases=bases,
         hamiltonians=tuple(hamiltonians),

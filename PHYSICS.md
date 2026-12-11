@@ -3490,6 +3490,12 @@ cannot define a unique eigenvector derivative at a degeneracy, and resolved
 small gaps keep their inverse-gap response, which can be large. Higher
 derivatives require nondegenerate eigensystems and stable phase pivots.
 
+For a retained block of unresolved levels the local Hamiltonian is diagonal,
+but its first-order change includes the off-diagonal entries of `V† dH V`.
+Here `V` contains the retained local energy vectors. For a resolved pair the
+change of basis cancels those entries. A derivative of the retained subspace
+requires a gap between retained and discarded levels.
+
 When the algebra that the device defines proves that a local Hamiltonian is diagonal, the
 coordinate axes are its energy vectors. Plain evaluation sorts the diagonal
 energies, and equal energies keep the order that the device defines. Concrete device values

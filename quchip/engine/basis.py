@@ -31,21 +31,22 @@ def product_map(xp: Any, maps: Sequence[Any], dims: Sequence[int] = ()) -> Any:
                             for index, local in enumerate(maps)])
 
 
-def _eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
-    """Return the lowest ``levels`` eigenpairs from a plain Hermitian eigensolve."""
-    values, vectors = jnp.linalg.eigh(matrix)
-    return values[:levels], vectors[:, :levels]
+def _retained(values: Any, vectors: Any, levels: int) -> tuple[Any, Any, Any]:
+    """Keep the lowest eigenpairs and the strictly upper entries of the projected Hamiltonian."""
+    upper = jnp.zeros(levels * (levels - 1) // 2, dtype=vectors.dtype)
+    return values[:levels], vectors[:, :levels], upper
 
 
 @partial(jax.custom_jvp, nondiff_argnums=(1,))
-def _differentiable_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
-    return _eigenpairs(matrix, levels)
+def _differentiable_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any, Any]:
+    values, vectors = jnp.linalg.eigh(matrix)
+    return _retained(values, vectors, levels)
 
 
 @_differentiable_eigenpairs.defjvp
 def _eigenpairs_jvp(
     levels: int, primals: tuple[Any], tangents: tuple[Any]
-) -> tuple[tuple[Any, Any], tuple[Any, Any]]:
+) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
     """Return first-order tangents for the retained Hermitian eigenpairs.
 
     The rule Hermitianizes ``dH`` and evaluates
@@ -58,6 +59,11 @@ def _eigenpairs_jvp(
     connection is zero, fixing the parallel-transport gauge
     ``v_i† dv_i = 0``, and eigenvalue tangents are real.
 
+    For B = V† H V, dB_ij = (V† dH V)_ij + (λ_i − λ_j) (V† dV)_ij.
+    The connection cancels the off-diagonal perturbation for a resolved
+    gap. At an unresolved gap the connection vanishes, so the perturbation
+    survives even though B itself is exactly diagonal.
+
     The rule is linear in ``dH``, so JAX obtains reverse mode by transposition,
     and ``grad``, ``jacfwd``, and ``hessian`` work through traced device parameters.
     An exact degeneracy uses a zero eigenvector connection instead of a NaN.
@@ -67,14 +73,16 @@ def _eigenpairs_jvp(
     (matrix,) = primals
     (dmatrix,) = tangents
     values, vectors = jnp.linalg.eigh(matrix)
-    retained = vectors[:, :levels]
-    overlaps, dvectors = _masked_connection(values, vectors, dmatrix, values[:levels], retained)
+    retained = _retained(values, vectors, levels)
+    overlaps, dvectors, resolved = _masked_connection(values, vectors, dmatrix, retained[0], retained[1])
     dvalues = jnp.real(jnp.diagonal(overlaps))
-    return (values[:levels], retained), (dvalues, dvectors)
+    rows, cols = np.triu_indices(levels, 1)
+    dupper = jnp.where(resolved[rows, cols], 0, overlaps[rows, cols])
+    return retained, (dvalues, dvectors, dupper)
 
 
-def _masked_connection(values: Any, vectors: Any, dmatrix: Any, energies: Any, columns: Any) -> tuple[Any, Any]:
-    """Return ``<v_j|dH|columns>`` and the masked first-order change of ``columns``.
+def _masked_connection(values: Any, vectors: Any, dmatrix: Any, energies: Any, columns: Any) -> tuple[Any, Any, Any]:
+    """Return ``<v_j|dH|columns>``, the first-order change of ``columns`` and the resolved gaps.
 
     ``(values, vectors)`` is the full eigensystem. Each column in ``columns``
     is its eigenvector at the corresponding entry in ``energies``.
@@ -85,7 +93,7 @@ def _masked_connection(values: Any, vectors: Any, dmatrix: Any, energies: Any, c
     tolerance = values.shape[0] * jnp.finfo(values.dtype).eps * (values[-1] - values[0])
     resolved = jnp.abs(gaps) > tolerance
     inverse_gaps = jnp.where(resolved, 1.0 / jnp.where(resolved, gaps, 1.0), 0.0)
-    return overlaps, vectors @ (inverse_gaps * overlaps)
+    return overlaps, vectors @ (inverse_gaps * overlaps), resolved
 
 
 @jax.custom_jvp
@@ -101,24 +109,34 @@ def differentiable_eigenvector(matrix: Any, energy: Any, values: Any, vectors: A
 @differentiable_eigenvector.defjvp
 def _eigenvector_jvp(primals: tuple[Any, ...], tangents: tuple[Any, ...]) -> tuple[Any, Any]:
     _, energy, values, vectors, vector = primals
-    _, dvectors = _masked_connection(values, vectors, tangents[0], jnp.reshape(energy, (1,)), vector[:, None])
+    _, dvectors, _ = _masked_connection(values, vectors, tangents[0], jnp.reshape(energy, (1,)), vector[:, None])
     return vector, dvectors[:, 0]
 
 
 def lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
     """Return the lowest ``levels`` eigenpairs without staging a constant matrix."""
+    values, vectors, _ = _lowest_eigensystem(matrix, levels)
+    return values, vectors
+
+
+def _lowest_eigensystem(matrix: Any, levels: int) -> tuple[Any, Any, Any]:
+    """Apply the same column phases to the energy vectors and the retained operator."""
     if contains_tracer(matrix):
-        values, vectors = _differentiable_eigenpairs(matrix, levels)
+        values, vectors, upper = _differentiable_eigenpairs(matrix, levels)
         xp: Any = jnp
     else:
         values, vectors = np.linalg.eigh(np.asarray(matrix))
         values, vectors = values[:levels], vectors[:, :levels]
+        upper = None
         xp = np
     # Fix each phase by its largest authored-basis component (first on ties).
     # The pivot is locally constant; derivatives include the phase adjustment.
     pivots = vectors[xp.argmax(xp.abs(vectors), axis=0), xp.arange(levels)]
     phases = xp.conj(pivots) / xp.abs(pivots)
-    return values, vectors * phases
+    if upper is not None:
+        rows, cols = np.triu_indices(levels, 1)
+        upper = phases[rows].conj() * upper * phases[cols]
+    return values, vectors * phases, upper
 
 
 @dataclass(frozen=True)
@@ -191,7 +209,7 @@ class BasisRecord:
         return jnp.asarray((vectors * indices) @ vectors.conj().T)
 
 
-def _diagonal_eigenpairs(hamiltonian: Any, levels: int, label: str | None = None) -> tuple[Any, Any]:
+def _diagonal_eigenpairs(hamiltonian: Any, levels: int, label: str | None = None) -> tuple[Any, Any, None]:
     """Return the lowest ``levels`` eigenpairs of a Hamiltonian that is diagonal by construction.
 
     The coordinate axes are the eigenvectors. Plain evaluation sorts the
@@ -204,7 +222,7 @@ def _diagonal_eigenpairs(hamiltonian: Any, levels: int, label: str | None = None
     if not contains_tracer(hamiltonian):
         values = np.real(np.diagonal(np.asarray(hamiltonian)))
         order = np.argsort(values, kind="stable")[:levels]
-        return values[order], axes[:, order]
+        return values[order], axes[:, order], None
     energies = jnp.real(jnp.diagonal(hamiltonian))
     kept = energies[:levels]
     reordered = jnp.any(jnp.diff(kept) < 0)
@@ -212,7 +230,7 @@ def _diagonal_eigenpairs(hamiltonian: Any, levels: int, label: str | None = None
         reordered = reordered | (jnp.max(kept) > jnp.min(energies[levels:]))
     jax.debug.callback(partial(_reject_reordered_levels, label), reordered)
     # If the check is skipped, results that read these energies become NaN.
-    return jnp.where(reordered, jnp.nan, kept), axes[:, :levels]
+    return jnp.where(reordered, jnp.nan, kept), axes[:, :levels], None
 
 
 def _reject_reordered_levels(label: str | None, reordered: Any) -> None:
@@ -238,6 +256,15 @@ def resolve_local_basis(
     ``authored_hamiltonian`` is ``hamiltonian`` in the form that the device defines. The
     record keeps it, and its algebra can prove a diagonal matrix.
     """
+    record, _ = _resolve_local_eigensystem(
+        hamiltonian, basis=basis, levels=levels, authored_hamiltonian=authored_hamiltonian)
+    return record
+
+
+def _resolve_local_eigensystem(
+    hamiltonian: Any, *, basis: Literal["native", "eigen"], levels: int | None, authored_hamiltonian: Any,
+) -> tuple[BasisRecord, Any]:
+    """Resolve the basis and any upper entries needed to differentiate its local Hamiltonian."""
     from quchip.declarative.expr import PhysicsExpr, authored_entry_support
     from quchip.utils.values import copy_value
 
@@ -250,13 +277,13 @@ def resolve_local_basis(
                 and not np.any(support & ~np.eye(native_dim, dtype=bool)))
     labels = authored_hamiltonian.labels if isinstance(authored_hamiltonian, PhysicsExpr) else ()
     label = labels[0] if len(labels) == 1 else None
-    eigenpairs = partial(_diagonal_eigenpairs, label=label) if diagonal else lowest_eigenpairs
+    eigenpairs = partial(_diagonal_eigenpairs, label=label) if diagonal else _lowest_eigensystem
     authored = (authored_hamiltonian if isinstance(authored_hamiltonian, PhysicsExpr)
                 else copy_value(authored_hamiltonian, readonly=True))
     if basis == "native":
         if levels is not None:
             raise ValueError("levels is only valid when basis='eigen'.")
-        energies, energy_vectors = copy_value(eigenpairs(hamiltonian, native_dim), readonly=True)
+        energies, energy_vectors, _ = copy_value(eigenpairs(hamiltonian, native_dim), readonly=True)
         return BasisRecord(
             kind="native",
             vectors=copy_value(np.eye(native_dim, dtype=hamiltonian.dtype), readonly=True),
@@ -265,14 +292,14 @@ def resolve_local_basis(
             native_dim=native_dim,
             resolved_dim=native_dim,
             authored_hamiltonian=authored,
-        )
+        ), None
     if basis != "eigen":
         raise ValueError(f"basis must be 'native' or 'eigen', got {basis!r}.")
     if levels is None:
         raise ValueError("levels is required when basis='eigen'.")
     if levels < 1 or levels > native_dim:
         raise ValueError(f"levels must be between 1 and {native_dim}, got {levels}.")
-    energies, vectors = copy_value(eigenpairs(hamiltonian, levels), readonly=True)
+    energies, vectors, upper = copy_value(eigenpairs(hamiltonian, levels), readonly=True)
     return BasisRecord(
         kind="eigen",
         vectors=vectors,
@@ -281,7 +308,7 @@ def resolve_local_basis(
         native_dim=native_dim,
         resolved_dim=levels,
         authored_hamiltonian=authored,
-    )
+    ), upper
 
 
 def resolve_device_basis(
