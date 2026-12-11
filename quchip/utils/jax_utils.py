@@ -141,6 +141,20 @@ def staging() -> bool:
     return get_opaque_trace_state() != _NO_TRACE and isinstance(jnp.zeros(()), Tracer)
 
 
+def numbers_of(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
+    """Return ``fn(*args, **kwargs)``, with each operation on numbers evaluated at once, also inside ``jax.jit``.
+
+    Inside ``jax.jit``, JAX stages every operation, also an operation on
+    numbers, and a cache of a chip with numbers would keep its tracers. Inside
+    :func:`jax.ensure_compile_time_eval`, an operation whose inputs are all
+    numbers gives numbers, and an operation with a traced input is staged as
+    usual. ``fn`` runs in the caller's thread, under the caller's JAX
+    configuration.
+    """
+    with jax.ensure_compile_time_eval():
+        return fn(*args, **kwargs)
+
+
 def outside_trace(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     """Return ``fn(*args, **kwargs)``, computed outside any JAX trace.
 

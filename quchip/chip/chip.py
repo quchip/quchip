@@ -26,10 +26,10 @@ from quchip.control.signal import Crosstalk, SignalTransform
 from quchip.declarative.dissipation import CollapseContribution
 from quchip.declarative.expr import PhysicsExpr
 from quchip.devices.base import BaseDevice
-from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
+from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar, numbers_of
 from quchip.utils.labeling import LabelKeyedDict, resolve_label
 from quchip.utils.stack import user_stacklevel
-from quchip.utils.values import TracedKey, copy_value, numbers_of, scoped_entry, scoped_hit
+from quchip.utils.values import TracedKey, cache_entry, copy_value, scoped_hit
 from quchip.utils.warning_categories import AccuracyWarning
 
 if TYPE_CHECKING:
@@ -469,8 +469,8 @@ class Chip:
         assert H is not None
         for terms in self.effective_terms:
             H = H + terms.expression().embed(labels, self.authored_dims)
-        # Expressions whose values belong to a JAX trace are reused only inside that trace.
-        self._unresolved_hamiltonian_cache = scoped_entry(signature, H, traced=contains_tracer(H.numeric_values()))
+        # An expression whose values belong to a JAX trace is reused only inside that trace.
+        self._unresolved_hamiltonian_cache = cache_entry(signature, H, traced=contains_tracer(H.numeric_values()))
         return H
 
     def hamiltonian(self) -> PhysicsExpr:
@@ -608,11 +608,11 @@ class Chip:
                 _check_collapse_frames=_check_collapse_frames,
             )
 
-        # A chip with numbers resolves outside a trace that holds it, so that the cached model holds numbers.
-        result = numbers_of(signature, build) if signature is not None and _resolution is None else build()
+        # Inside jax.jit, a chip with numbers resolves to numbers, so that the cached model holds no tracer.
+        result = numbers_of(build)
         if signature is not None:
             # A traced resolution is reused only inside the JAX trace that produced it.
-            self._resolved_result_cache = scoped_entry(signature, result, traced=result._contains_tracer())
+            self._resolved_result_cache = cache_entry(signature, result, traced=result._contains_tracer())
         return result
 
     # ------------------------------------------------------------------
