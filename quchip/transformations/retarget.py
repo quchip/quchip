@@ -127,11 +127,13 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
 def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     """Return whether the operator of *line* on *device* is ``N + beta I`` in the device's energy basis.
 
-    ``N = diag(0, 1, ..., d-1)`` and ``beta`` is any real number, so the line
-    moves level ``k`` by ``k`` times its signal, as the gain assumes. The
-    operator is read from *chip* after its earlier coordinate maps, as a solve
-    of *chip* applies it. A device without a flux operator, an operator that
-    acts beyond the device, and a traced operator give False.
+    ``N`` is the level operator of the device, ``diag(0, 1, ..., d-1)`` in its
+    energy basis, and ``beta`` is any real number, so the line moves level
+    ``k`` by ``k`` times its signal, as the gain assumes. The operator is read
+    from *chip* after its earlier coordinate maps, as a solve of *chip* applies
+    it, and is compared with ``N`` in the same solver coordinates. A device
+    without a flux operator, an operator that acts beyond the device, and a
+    traced operator or level operator give False.
     """
     from quchip.algebra import active_algebra
     from quchip.approximations import Exact
@@ -147,11 +149,13 @@ def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     if any(record.devices != (label,) for record, _, _, _ in bands):
         return False
     matrices = [backend.to_array(operator) for _, operator, _, _ in bands]
-    if contains_tracer(matrices):
+    # The level operator holds the energy levels in the solver coordinates of the operator.
+    levels = bases[label].level_operator()
+    if contains_tracer((matrices, levels)):
         return False
     dimension = bases[label].resolved_dim
     operator = sum((np.asarray(matrix) for matrix in matrices), np.zeros((dimension, dimension), dtype=complex))
-    levels = np.diag(np.arange(dimension, dtype=float))
+    levels = np.asarray(levels)
     beta = np.trace(operator - levels).real / dimension
     residual = operator - levels - beta * np.eye(dimension)
     return bool(np.linalg.norm(residual) <= 1e-12 * np.linalg.norm(operator))

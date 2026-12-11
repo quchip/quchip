@@ -25,6 +25,16 @@ from quchip.chip.effective import EffectiveTerms, OperatorProjection
 from quchip.transformations import eliminate
 
 
+class _TransverseBus(Qubit):
+    """A two-level bus with H = 3.25 X, whose flux line diag(0, 1) mixes its two energy levels."""
+
+    def local_hamiltonian(self, op, p):
+        return 3.25 * (op.a + op.adag)
+
+    def flux_coupling_operator(self):
+        return np.diag([0.0, 1.0]).astype(complex)
+
+
 class _ShiftedLine(Resonator):
     """A resonator whose flux line also adds a constant, N + 2 I, which moves no level spacing."""
 
@@ -40,6 +50,7 @@ _FLUX_BUSES = {
     # The fluxonium's flux line is its phase operator, and the charge-basis transmon has none.
     "fluxonium": lambda: Fluxonium(E_C=1.0, E_J=4.0, E_L=1.0, levels=3, basis="eigen", num_basis=60, label="bus"),
     "charge_basis": lambda: ChargeBasisTransmon(E_C=0.24, E_J=30.0, levels=3, basis="eigen", num_basis=31, label="bus"),
+    "transverse": lambda: _TransverseBus(freq=1.0, label="bus"),
 }
 
 
@@ -64,9 +75,9 @@ def test_flux_line_that_moves_level_k_by_k_converts_with_its_gain(bus):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("bus", ["fluxonium", "charge_basis"])
+@pytest.mark.parametrize("bus", ["fluxonium", "charge_basis", "transverse"])
 def test_flux_line_that_is_no_frequency_modulation_has_no_rule(bus):
-    """A flux line on a fluxonium bus, or on a bus without a flux operator, raises before the reduction."""
+    """A flux line that is not N + beta I in the levels of its bus, or has no operator, raises before the reduction."""
     with pytest.raises(ValueError, match="no retarget rule converts it.*or keep the target"):
         eliminate(_flux_bus_chip(bus), "bus")
 
