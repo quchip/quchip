@@ -2635,7 +2635,14 @@ the second-order derivative also with `method="exact"`, where `j_eff` is exact,
 so it is not the exact derivative of that `j_eff`. A path with a zero amplitude
 product contributes zero. A path with a nonzero product and a zero denominator
 makes the derivative undefined: the value is NaN, and a note of the result says
-so. The flux-drive retarget rule uses this weight (§11) and inherits its limits.
+so. Under JAX differentiation, the derivative in a zero leg element of a
+degenerate state is NaN when the other leg element is nonzero, since a change
+of that leg opens a resonant path, and 0 when both leg elements are zero. This
+rule has two limits. At such a point the NaN also reaches the derivatives in
+the other parameters of the Hamiltonian, also where they are zero. Where both
+leg elements vanish, the rule gives 0, which is right for a state that the
+survivors do not couple to and not for one parameter that sets both legs. The
+flux-drive retarget rule uses this weight (§11) and inherits its limits.
 
 The virtual-state attribution of a retained element `(i, j)` lists the
 contribution `(1/2) V_ik V_kj (1/(E_i−E_k) + 1/(E_j−E_k))` of each intermediate

@@ -645,7 +645,11 @@ def _coupler_frequency_derivative(h: Any, labels: list[str], dims: tuple[int, ..
     nonzero product over a zero denominator gives NaN, since the derivative
     is not defined there. At a zero denominator the derivative in a zero leg
     element is NaN when the other leg element is nonzero, and 0 when both are
-    zero. The inner guard keeps the other gradients finite.
+    zero. The rule has two limits. At such a point the NaN also reaches the
+    derivatives in the other parameters of ``h``, also where they are zero.
+    Where both leg elements vanish, the rule gives 0, which is right for a
+    state that the survivors do not couple to and not for one parameter that
+    sets both legs.
     """
     xp = concrete_array_module(h)
     _, q_mask = mode_blocks(dims, labels, mode_label)
@@ -663,7 +667,7 @@ def _coupler_frequency_derivative(h: Any, labels: list[str], dims: tuple[int, ..
         if xp is np:
             singular = np.where(paths == 0.0, 0.0, np.nan)
         else:
-            # Only degenerate states reach the rule, so its NaN slopes reach no other gradient.
+            # Only degenerate states reach the rule.
             singular = _degenerate_path(xp.where(degenerate, lead, 0.0), xp.where(degenerate, trail, 0.0))
         total = total + xp.where(degenerate, singular, paths * weight)
     return xp.sum(quanta * total) / 2.0
