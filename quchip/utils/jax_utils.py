@@ -141,6 +141,30 @@ def staging() -> bool:
     return get_opaque_trace_state() != _NO_TRACE and isinstance(jnp.zeros(()), Tracer)
 
 
+def numbers_of(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
+    """Return ``fn(*args, **kwargs)``, with each operation on numbers evaluated at once, also inside ``jax.jit``.
+
+    Inside ``jax.jit``, JAX stages every operation, also an operation on
+    numbers, and a cache of a chip with numbers would keep its tracers. Inside
+    :func:`jax.ensure_compile_time_eval`, an operation whose inputs are all
+    numbers gives numbers, and an operation with a traced input is staged as
+    usual. ``fn`` runs in the caller's thread, under the caller's JAX
+    configuration.
+
+    Under another algebra than the array kernel, ``fn`` runs in the trace as
+    usual: an equinox check runs its error callback while JAX traces inside the
+    context, so dynamiqs operators cannot be built there.
+    """
+    from quchip.algebra.array import array_kernel
+    from quchip.algebra.context import active_algebra
+
+    # Outside jax.jit the context would add nothing, and it would run a jitted function one operation at a time.
+    if not staging() or active_algebra() is not array_kernel():
+        return fn(*args, **kwargs)
+    with jax.ensure_compile_time_eval():
+        return fn(*args, **kwargs)
+
+
 def outside_trace(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     """Return ``fn(*args, **kwargs)``, computed outside any JAX trace.
 
@@ -150,7 +174,10 @@ def outside_trace(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     result. JAX keeps its trace state per thread, so a worker thread computes
     ``fn`` eagerly, on the caller's default device. ``fn`` must not read a
     traced value. Warnings that ``fn`` raises are raised again in the calling
-    thread.
+    thread. The worker does not have the JAX configuration that a context
+    manager sets in the caller's thread, such as ``jax.default_prng_impl``.
+    quchip uses it for the fixed work of a gate set, which builds and runs
+    solves that cannot run inside :func:`numbers_of`.
     """
     if not staging():
         return fn(*args, **kwargs)
