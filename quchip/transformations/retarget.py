@@ -96,8 +96,9 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     Survivor Lamb-shift modulation is omitted. An undefined gain, where an
     eliminated state with a nonzero path product is degenerate with a
     survivor, raises an error, and so
-    does an approximation of the reduced chip that drops an exchange band of
-    the pump, a band whose charges sum to zero, and a pump label that already
+    does a pump that, as the reduced chip applies it, has no exchange band (a
+    band whose charges sum to zero) or loses one to the approximation of the
+    reduced chip, and a pump label that already
     names a line or a signal-chain entry of the source equipment. The
     conversion checks a gain that is a number, and passes on NaN for an
     undefined traced gain, as under ``jax.jit``. PHYSICS.md §11.2 lists the

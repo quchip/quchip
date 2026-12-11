@@ -2633,7 +2633,11 @@ two-level devices at 5, 5.3 and 6.5 GHz with legs of 0.06 GHz, they move the
 value from 0.00205000 to 0.00207654. The value is
 the second-order derivative also with `method="exact"`, where `j_eff` is exact,
 so it is not the exact derivative of that `j_eff`. A path with a zero amplitude
-product contributes zero. A path with a nonzero product and a zero denominator
+product contributes zero, also at a zero denominator, and the other paths still
+count: a three-level harmonic coupler at 2.5 GHz has `|2_c>` degenerate with a
+5 GHz survivor at a zero path product under `RWA()`, and the `|1_c>` path
+gives 0.00051759184 for a second survivor at 5.3 GHz and legs of 0.06 GHz. A
+path with a nonzero product and a zero denominator
 makes the derivative undefined: the value is NaN, and a note of the result says
 so. Under JAX differentiation, the derivative in a zero leg element of a
 degenerate state is NaN when the other leg element is nonzero, since a change
@@ -3311,9 +3315,9 @@ approximation. The approximation of the source chip keeps that band. After the
 chip's earlier coordinate maps, the operator acts on the mode alone and is
 `N + beta I`, with `N` the level operator of the mode (`diag(0, 1, ..., d-1)`
 in its energy basis) in the same solver coordinates and any real `beta`, to
-1e-12 of the norm of the traceless part of `N` once the mean diagonal of the
-operator is removed, so an identity offset of any size moves no level and has
-no rule. That line shifts `E_k - E_0`
+1e-12 of the norm of the traceless part of `N` once the real first diagonal
+element of the operator is subtracted, so an identity offset of any size moves
+no level and has no rule. That line shifts `E_k - E_0`
 by `k` times its signal, the perturbation of the gain (§10.2). Duffing
 transmons, resonators and `FluxTunableTransmon` have it. A `Fluxonium` line is
 its phase operator, a `ChargeBasisTransmon` has no flux operator, an earlier
@@ -3321,9 +3325,9 @@ map can turn `N` transverse, and a native operator `diag(0, 1)` mixes the
 energy levels of a device whose Hamiltonian is not diagonal. Such a line has no
 rule, so `eliminate()` raises before the reduction and says to unwire the line
 or keep the target. A line with charge bands has no rule either, also when an
-earlier map turns it into `N`: when a carrier is present, the default `RWA()`
+earlier map turns it into `N`: at a nonzero carrier, the default `RWA()`
 filters the carrier partners of the nonzero-charge bands of a single-device
-drive before the map, and the rule refuses such a line under `Exact()` too,
+drive before the map (at a carrier of zero both partners stay), and the rule refuses such a line under `Exact()` too,
 which is stricter than the physics needs. A traced operator or level operator
 whose entries cannot be read has no rule. The first pair's
 pump keeps the flux line's label, and further edges receive unit-amplitude
@@ -3335,13 +3339,15 @@ the dispersive coupling, also when elimination uses `method="exact"`. It
 assumes modulation small compared with the detunings and holds the charge
 matrix elements fixed, so it is not the exact derivative of an exactly reduced
 edge. Where the weight is undefined, at a nonzero path product over a zero
-detuning (NaN, §10.2), the conversion raises an `EliminationError`. A zero
-path product at zero detuning gives the weight 0, and the line converts with a
-zero gain. The conversion checks a weight that is a number, and passes on NaN
+detuning (NaN, §10.2), the conversion raises an `EliminationError`. A path
+with a zero product at zero detuning contributes 0, and the other paths still
+count, so the line converts with the gain of those paths. The conversion checks a weight that is a number, and passes on NaN
 for an undefined traced weight, as under `jax.jit`. The gain moves the
 exchange of each emitted edge, so the conversion also raises an
-`EliminationError` when the approximation of the reduced chip drops a band of
-a pump whose charges sum to zero, an exchange band. It also raises when the
+`EliminationError` unless the pump, read in the retained coordinates in which
+the reduced chip applies it, has a band whose charges sum to zero under
+`Exact()` and the approximation of the reduced chip keeps every such band. It
+also raises when the
 label of a further pump already names a line of the source equipment or a line
 that a transform of its signal chain names, since a signal on that label would
 add to the pump. The survivors' second-order Lamb-shift modulation is omitted and recorded.
@@ -3361,8 +3367,9 @@ the dressed element 2.02635e-5, again 2.5% apart. Both coefficients take the
 same factor `A/2` for the resonant component of a real cosine of amplitude `A`
 (§11.1).
 
-The conversion reproduces one quantity: the derivative of the
-single-excitation exchange between two survivors at the operating point, at
+The conversion reproduces one quantity: the real gain `Re(S_ab/u_ab)` of each
+emitted edge (§10.2), the derivative of the single-excitation exchange between
+two survivors along the operator of that edge, at the operating point and at
 second order in the legs. Limits of the conversion:
 
 - Other matrix elements are not converted: higher levels, conditional shifts
@@ -3370,6 +3377,9 @@ second order in the legs. Limits of the conversion:
   -0.25 GHz, legs 0.06 GHz, `Exact()`) has the `|11>`-`|20>` derivative
   0.00263737 in the source and 0.00293667 from the pump. The pair-creation
   element of an emitted capacitive edge under `Exact()` takes the exchange gain.
+- An exchange derivative that is not along the operator of the emitted edge is
+  lost: with exchange-leg elements 0.06i and 0.06 GHz, the source derivative
+  is +0.00205i and the pump gain is 0.
 - Lines are converted one by one, so a signal that reaches the coupler and a
   survivor is not converted as one input.
 - A response outside the emitted edges, such as through a leg of the coupler
@@ -3379,10 +3389,13 @@ second order in the legs. Limits of the conversion:
   not update it: a pump built under `Exact()` keeps 0.00207654 when the
   reduced chip is solved under `RWA()`, where a reduction under `RWA()` gives
   0.00205.
-- A direct coupling of the two survivors that is not small against their
-  detuning is outside the second-order gain.
-- Loss is not modulated: the collapse channels and the port response of the
-  reduced chip stay at the operating point.
+- Mixing inside the retained or the eliminated block, such as a direct
+  coupling of the two survivors or a coupling through a spectator, is held
+  fixed, so mixing that is not small against the detunings is outside the
+  second-order gain.
+- Loss is not modulated: the collapse channels, the port response and the
+  coherent Hamiltonian of a cascade of the reduced chip stay at the operating
+  point.
 - A schedule that names the removed device, such as `vz` on it, raises on
   replay on the reduced chip.
 - The quasistatic limit and the omitted Lamb-shift modulation are stated above.
@@ -3391,7 +3404,9 @@ second order in the legs. Limits of the conversion:
 
 The retargeted line keeps its label, and `schedule()` resolves drive-line
 labels in device → coupling → line order, so the same schedule call runs on
-the full and reduced chips.
+the full and reduced chips. An emitted edge whose label names a line of the
+source equipment would shadow that line, so `eliminate()` raises an
+`EliminationError` that says to rename the line.
 [`tests/physics_sentinel/test_eliminate_portability.py`](https://github.com/quchip/quchip/blob/main/tests/physics_sentinel/test_eliminate_portability.py)
 applies identical schedules to both models and compares them with tolerances
 derived from the validity metrics (`g/Delta`, `delta_omega/Delta`).

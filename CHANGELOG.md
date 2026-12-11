@@ -419,9 +419,9 @@ This file records notable user-visible changes to quchip.
   an eliminated state is degenerate with a survivor and its path has a
   nonzero product of leg elements, `method="exact"` reports NaN with a note,
   and a retargeted flux drive raises `EliminationError`, where it reported
-  inf. A zero path product at zero detuning gives 0, and the flux drive
-  converts with a zero gain. The conversion checks a gain that is a number, and passes
-  on NaN for an undefined traced gain, as under `jax.jit`. Where a zero leg
+  inf. A path with a zero product at zero detuning contributes 0, and the
+  other paths still count. The conversion checks a gain that is a number,
+  and passes on NaN for an undefined traced gain, as under `jax.jit`. Where a zero leg
   of such a coupler would open a resonant path, `jax.grad` of `dJ_domega_c`
   in that leg is NaN, where it was a finite number. The gain is the
   quasistatic derivative of the exchange: for a pump at the difference
@@ -437,14 +437,17 @@ This file records notable user-visible changes to quchip.
   reduction, which says to unwire the line or to keep the coupler. So does a
   line that mixes the energy levels of its coupler, a line that is an
   identity offset of any size, any subclass of `FluxDrive`, and a line with
-  charge bands: when a carrier is present, the default `RWA()` filters the
-  carrier partners of the nonzero-charge bands of a single-device drive. Before, each of these lines got the gain
-  of a unit frequency modulation. A line whose pump loses its exchange bands
-  to the `keep_bands` of the reduced chip now raises `EliminationError`,
-  which says to keep those bands, to unwire the line or to keep the coupler.
-  So does a line whose further pump would take a label that a line or a
-  `Crosstalk` of the source equipment already names, where that signal
-  doubled the pump. `PHYSICS.md` §11.2 lists the limits of the conversion.
+  charge bands: at a nonzero carrier, the default `RWA()` filters the
+  carrier partners of the nonzero-charge bands of a single-device drive, and
+  at a carrier of zero both partners stay. Before, each of these lines got
+  the gain of a unit frequency modulation. A line whose pump, as the reduced
+  chip applies it, has no exchange band or loses one to the `keep_bands` of
+  the reduced chip now raises `EliminationError`, which says to keep those
+  bands, to unwire the line or to keep the coupler. So does a line whose
+  further pump would take a label that a line or a `Crosstalk` of the source
+  equipment already names, where that signal doubled the pump, and an
+  emitted edge whose label names a line of the source equipment, which a
+  schedule on the reduced chip reached in place of the line. `PHYSICS.md` §11.2 lists the limits of the conversion.
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any
