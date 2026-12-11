@@ -8,8 +8,11 @@ import jax
 import numpy as np
 import pytest
 
-from quchip import AccuracyWarning, Capacitive, Chip, DuffingTransmon, Exact
+from quchip import (
+    AccuracyWarning, Capacitive, Chip, DuffingTransmon, EffectiveTerms, Exact, ExcitationCutoff, Resonator,
+)
 from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
+from quchip.analysis import chip_analysis as ca
 from quchip.engine.dressing import compute_overlaps, label_weights
 
 pytestmark = pytest.mark.unit
@@ -17,11 +20,11 @@ pytestmark = pytest.mark.unit
 MESSAGE = "can depend on which dressed states carry its labels"
 
 
-def _pair(freq_b: float, *, anharmonicity: float = -0.3, approximation=None) -> Chip:
+def _pair(freq_b: float, *, anharmonicity: float = -0.3, approximation=None, space=None) -> Chip:
     a = DuffingTransmon(freq=5.0, anharmonicity=anharmonicity, levels=3, label="a")
     b = DuffingTransmon(freq=freq_b, anharmonicity=anharmonicity, levels=3, label="b")
     options = {} if approximation is None else {"approximation": approximation}
-    return Chip([a, b], couplings=[Capacitive(a, b, g=0.01)], **options)
+    return Chip([a, b], couplings=[Capacitive(a, b, g=0.01)], space=space, **options)
 
 
 def _label_warnings(record) -> list[str]:
@@ -35,16 +38,18 @@ def test_values_near_a_11_20_resonance_name_label_weight_and_competitor() -> Non
         frequency = chip.freq("a", when={"b": 1})
     assert frequency == pytest.approx(5.01463882, abs=1e-8)
     (message,) = _label_warnings(record)
-    assert "label (1, 1) has 0.494381 outside, most in the state of (2, 0)" in message
+    assert "label (1, 1) has 0.494381 outside, the largest single outside weight is in the state of (2, 0)" in message
+    assert "chip.dress()" not in message
     assert record[0].filename == __file__
     with pytest.warns(AccuracyWarning, match=r"E\(1, 1\) - E\(1, 0\) - E\(0, 1\) \+ E\(0, 0\): label \(1, 1\)"):
         assert chip.static_zz("a", "b") == pytest.approx(0.014305858, abs=1e-9)
 
 
-def test_values_far_from_a_resonance_do_not_warn() -> None:
-    """At f_b = 5.5 GHz no labelled value warns."""
+def test_values_far_from_a_resonance_give_no_label_warning() -> None:
+    """At f_b = 5.5 GHz no labelled value gives the label warning."""
     chip = _pair(5.5)
     with warnings.catch_warnings():
+        # Labels with a level 2 can still give the truncation warning of a 3-level device.
         warnings.simplefilter("error")
         chip.freq()
         chip.freq("a", when={"b": 1})
@@ -78,17 +83,73 @@ def test_kerr_matrix_warns_once_with_the_entries_that_mix() -> None:
     assert "K['a', 'b']" not in message
 
 
-def test_tied_two_excitation_energies_warn_and_dress_is_unchanged() -> None:
-    """energy() of the tied labels (0, 2) and (2, 0) warns with each outside weight, and dress() keeps its result."""
+def test_tied_two_excitation_energies_warn_with_the_weight_of_the_returned_level() -> None:
+    """energy() of the tied labels (0, 2) and (2, 0) warns with the outside weight of the level that it returns."""
+    # Either tied level can take either label, depending on the eigensolver, so the test accepts both.
+    weights = {9.75: "0.5", 9.748410111: "0.50314"}
     chip = _pair(5.0, anharmonicity=-0.25)
-    with pytest.warns(AccuracyWarning, match=r"label \(0, 2\) has 0\.50314 outside"):
-        assert chip.energy({"a": 0, "b": 2}) == pytest.approx(9.748410111, abs=1e-9)
-    with pytest.warns(AccuracyWarning, match=r"label \(2, 0\) has 0\.5 outside"):
-        assert chip.energy({"a": 2, "b": 0}) == pytest.approx(9.75, abs=1e-9)
+    returned = []
+    for label in ((0, 2), (2, 0)):
+        with pytest.warns(AccuracyWarning, match=MESSAGE) as record:
+            energy = float(chip.energy({"a": label[0], "b": label[1]}))
+        level = min(weights, key=lambda value: abs(value - energy))
+        assert energy == pytest.approx(level, abs=1e-9)
+        assert f"label {label} has {weights[level]} outside" in _label_warnings(record)[0]
+        returned.append(level)
+    assert sorted(returned) == sorted(weights)
     with pytest.warns(AccuracyWarning, match="overlap_threshold"):
         dressed = chip.dress()
-    assert dressed.dressed_eigenvalues[(0, 2)] == pytest.approx(9.75, abs=1e-9)
-    assert dressed.dressed_eigenvalues[(2, 0)] == pytest.approx(9.748410111, abs=1e-9)
+    levels = [float(dressed.dressed_eigenvalues[label]) for label in ((0, 2), (2, 0))]
+    assert sorted(levels) == pytest.approx(sorted(weights), abs=1e-9)
+
+
+def test_cutoff_calculation_warns_without_naming_dress() -> None:
+    """Under ExcitationCutoff(2) the 4.70 GHz pair warns from its sector, and the text names no call that raises."""
+    chip = _pair(4.70, space=ExcitationCutoff(2))
+    with pytest.warns(AccuracyWarning, match=MESSAGE) as record:
+        assert chip.freq("a", when={"b": 1}) == pytest.approx(5.01463882, abs=1e-8)
+    (message,) = _label_warnings(record)
+    assert "label (1, 1) has 0.494381 outside" in message
+    assert "chip.dress()" not in message
+    with pytest.raises(ValueError):
+        chip.dress()
+
+
+def test_the_check_and_its_shortcut_read_the_stored_overlap() -> None:
+    """A label whose stored overlap is 0.9000000000000001 gives no warning, also through the outside-weight sum."""
+    a = Resonator(freq=4.0, levels=2, label="a")
+    b = Resonator(freq=5.0, levels=2, label="b")
+    exchange = np.zeros((4, 4), complex)
+    exchange[1, 2] = 0.37289522188158625 + 0.039675603308363325j
+    exchange[2, 1] = np.conj(exchange[1, 2])
+    chip = Chip([a, b], effective_terms=[EffectiveTerms(("a", "b"), (2, 2), exchange)], frame="lab",
+                approximation=Exact())
+    lookup, weights = chip.analysis._labeled_calculation()
+    _, overlap, _ = lookup((1, 0))
+    assert float(overlap) == 0.9000000000000001
+    assert weights.inside((1, 0), [(1, 0)]) == 0.0
+    assert ca._label_dependence({(1, 0): 1, (0, 0): -1}, {(1, 0): overlap, (0, 0): 1.0}, weights) == []
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        chip.energy({"a": 1})
+
+
+def test_a_mixing_across_excitation_numbers_cancels_in_zz() -> None:
+    """With |00> and |11> mixed alone under a cutoff, each energy warns at 0.235001 and ZZ stays zero without one."""
+    a = Resonator(freq=0.2, levels=3, label="a")
+    b = Resonator(freq=0.3, levels=3, label="b")
+    mixing = np.zeros((9, 9))
+    mixing[0, 4] = mixing[4, 0] = 0.4
+    chip = Chip([a, b], approximation=Exact(), effective_terms=[EffectiveTerms(("a", "b"), (3, 3), mixing)],
+                space=ExcitationCutoff(2))
+    for label in ({}, {"a": 1, "b": 1}):
+        with pytest.warns(AccuracyWarning, match=r"has 0\.235001 outside"):
+            chip.energy(label)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        zz = chip.static_zz("a", "b")
+    assert abs(zz) < 3e-16
+    assert not _label_warnings(record)
 
 
 def test_traced_values_do_not_warn() -> None:

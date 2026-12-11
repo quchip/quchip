@@ -211,7 +211,8 @@ class _LabelWeights:
     """Read the bare weights behind the labelled energies of one concrete calculation.
 
     ``inside(label, others)`` gives the bare weight of the label's product in
-    the dressed states assigned to ``others``, and ``weights(label)`` its squared
+    the dressed states assigned to ``others``, without the state assigned to
+    the label itself, whose weight is the stored assignment overlap, and ``weights(label)`` its squared
     overlap with each dressed state of the calculation, with the label
     assigned to each of those states.
     """
@@ -278,13 +279,16 @@ def _label_dependence(
             overlap = maybe_concrete_scalar(overlap)
         if overlap is None or 1.0 - overlap <= LABEL_WEIGHT_LIMIT:
             continue
-        outside = 1.0 - weights.inside(label, [other for other, value in coefficients.items() if value == coefficient])
+        # The own state enters through the stored overlap, so the skip above and this sum read one number.
+        group = [other for other, value in coefficients.items() if value == coefficient and other != label]
+        outside = 1.0 - overlap - weights.inside(label, group)
         if outside <= LABEL_WEIGHT_LIMIT:
             continue
         row, owners = weights.weights(label)
         rival = max((index for index, owner in enumerate(owners)
                      if owner is None or coefficients.get(owner, 0) != coefficient), key=lambda index: row[index])
-        notes.append(f"label {tuple(label)} has {outside:.6g} outside, most in the state of {owners[rival]}")
+        notes.append(f"label {tuple(label)} has {outside:.6g} outside, the largest single outside weight is in the "
+                     f"state of {owners[rival]}")
     return notes
 
 
@@ -308,7 +312,7 @@ def _warn_label_dependence(
     warnings.warn(
         f"A dressed value can depend on which dressed states carry its labels ({'; '.join(parts)}). Each named "
         f"label keeps more than {LABEL_WEIGHT_LIMIT:g} of its bare weight outside the dressed states of the labels "
-        "that enter the value with its coefficient. chip.dress().assignment_overlaps lists the overlaps.",
+        "that enter the value with its coefficient.",
         AccuracyWarning,
         stacklevel=user_stacklevel(),
     )
@@ -655,6 +659,7 @@ class ChipAnalysis:
                 space, indices, vectors = system.space, system.labeling.indices, system.eigenvectors
                 row = space.row(label)
                 columns = {int(indices[space.row(other)]) for other in others if sum(other) in space.totals}
+                columns.discard(int(indices[row]))
                 return sum(abs(complex(vectors[row, column])) ** 2 for column in columns)
 
             def sector_weights(label: tuple[int, ...]) -> tuple[np.ndarray, list[tuple[int, ...] | None]]:
@@ -679,8 +684,9 @@ class ChipAnalysis:
             ) -> tuple[np.ndarray, list[tuple[int, ...] | None]]:
                 context = engine_result._dressing_context
                 assert context is not None, "a resolved analysis captures its dressing reference"
+                own = int(labeling.indices[self._bare_label_index(label)])
                 columns = None if others is None else sorted(
-                    {int(labeling.indices[self._bare_label_index(other)]) for other in others})
+                    {int(labeling.indices[self._bare_label_index(other)]) for other in others} - {own})
                 row = label_weights(context.reference, vectors, self._bare_label_index(label), columns)
                 return row, [] if others is not None else _owners(labeling.indices, labeling.keys, row.size)
 
