@@ -484,6 +484,21 @@ def test_layout_is_fixed_after_it_is_built() -> None:
 
 
 @pytest.mark.unit
+def test_pickle_with_out_of_band_buffers_restores_values_that_the_buffers_cannot_write() -> None:
+    """The zero operator at D = 1, restored from bytearray buffers of protocol 5: 9 in the buffer leaves the trace 0."""
+    layout = diagonals.scaled(Diagonals((0,), np.ones((1, 1), dtype=complex), np.array([[False]])), 1)
+    buffers: list[pickle.PickleBuffer] = []
+    data = pickle.dumps(layout, protocol=5, buffer_callback=buffers.append)
+    writable = [bytearray(buffer) for buffer in buffers]
+    restored = pickle.loads(data, buffers=writable)
+    assert complex(diagonals.trace(restored)) == 0.0
+    values = [np.frombuffer(memory, dtype=complex) for memory in writable if len(memory) == 16]
+    assert len(values) == 1
+    values[0][:] = 9.0
+    assert complex(diagonals.trace(restored)) == 0.0 and not restored.values.flags.writeable
+
+
+@pytest.mark.unit
 def test_result_of_a_rule_with_numpy_values_is_read_only() -> None:
     """diag(1, 0) from the one entry (0, 0) rejects a write at the stored position (1, 1), and its trace stays 1."""
     layout = diagonals.from_entries([0], [0], np.array([1.0 + 0j]), 2)
