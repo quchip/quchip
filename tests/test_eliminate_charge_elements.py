@@ -4,29 +4,33 @@ import numpy as np
 import pytest
 
 from quchip import (
-    RWA, Capacitive, ChargeBasisTransmon, Chip, DuffingTransmon, Exact, Fluxonium, Resonator, eliminate,
+    RWA, Capacitive, ChargeBasisTransmon, Chip, ControlEquipment, DuffingTransmon, Exact, FluxDrive, Fluxonium,
+    FluxTunableTransmon, Qubit, Resonator, eliminate,
 )
+from quchip.transformations import EliminationError
 from quchip.chip.effective import EffectiveTerms
 from tests.extension_guide import SpinHalf
 
 # |<0|n|1>| is about 1.15 for this charge-basis transmon. The fluxonium's
 # <0|n|1> is imaginary.
 _PARTNERS = {
+    "duffing": lambda: DuffingTransmon(freq=5.3, anharmonicity=-.25, levels=3, label="b"),
     "charge_basis": lambda: ChargeBasisTransmon(E_C=.24, E_J=15., levels=3, basis="eigen", num_basis=31, label="b"),
     "fluxonium": lambda: Fluxonium(E_C=1., E_J=4., E_L=1., levels=3, basis="eigen", num_basis=60, label="b"),
 }
 _BUSES = {
     "resonator": lambda: Resonator(freq=6.5, levels=3, label="bus"),
+    "duffing": lambda: DuffingTransmon(freq=6.5, anharmonicity=-.25, levels=3, label="bus"),
     "charge_basis": lambda: ChargeBasisTransmon(E_C=.24, E_J=30., levels=3, basis="eigen", num_basis=31, label="bus"),
 }
 
 
-def _bus_chip(partner, bus="resonator", effective_terms=()):
+def _bus_chip(partner, bus="resonator", effective_terms=(), approximation=RWA()):
     a = DuffingTransmon(freq=5., anharmonicity=-.25, levels=3, label="a")
     b = _PARTNERS[partner]()
     mode = _BUSES[bus]()
     couplings = [Capacitive(a, mode, g=.06, label="a_bus"), Capacitive(b, mode, g=.06, label="b_bus")]
-    return Chip([a, b, mode], couplings, effective_terms=effective_terms, approximation=RWA())
+    return Chip([a, b, mode], couplings, effective_terms=effective_terms, approximation=approximation)
 
 
 def _element(chip, row, column):
@@ -96,6 +100,121 @@ def test_flux_gain_is_the_coupler_frequency_derivative_of_the_edge_strength():
     # Second-order SW exchange through the single coupler excitation: the central
     # difference has truncation error (step/Δ)² ≈ 2e-9 and round-off near 1e-8.
     assert derivative == pytest.approx(float(exchange(0.)["dJ_domega_c"]), rel=1e-6)
+
+
+@pytest.mark.parametrize(("partner", "bus", "expected"), [
+    ("duffing", "charge_basis", .00149767),
+    ("fluxonium", "duffing", .00212438),
+])
+def test_flux_gain_under_exact_is_the_derivative_of_the_edge_strength(partner, bus, expected):
+    """Under Exact(), dJ_domega_c includes the counter-rotating paths, such as |1_a 1_b 1_bus>.
+
+    The perturbation moves every coupler level k by k times the shift, at fixed
+    charge elements and fixed anharmonicities.
+    """
+    source = _bus_chip(partner, bus, approximation=Exact())
+    vectors = np.asarray(source.resolve(frame="lab").bases["bus"].energy_vectors)
+    levels = vectors @ np.diag(np.arange(vectors.shape[1])) @ vectors.conj().T
+
+    def exchange(shift):
+        terms = EffectiveTerms(("bus",), (vectors.shape[0],), shift * levels, label="shift")
+        return eliminate(_bus_chip(partner, bus, (terms,), Exact()), "bus").effective_params["exchange"]
+
+    step = 1e-4
+    derivative = (float(exchange(step)["j_eff"]) - float(exchange(-step)["j_eff"])) / (2 * step)
+    gain = float(exchange(0.)["dJ_domega_c"])
+    assert gain == pytest.approx(derivative, rel=1e-5)
+    assert gain == pytest.approx(expected, abs=5e-9)
+
+
+@pytest.mark.e2e
+def test_flux_gain_gradient_through_a_zero_leg():
+    """The gradient of dJ_domega_c in one leg strength stays finite and exact at a zero leg under Exact()."""
+    import jax
+
+    def chip(g):
+        a, b, bus = Qubit(freq=5., label="a"), Qubit(freq=5.3, label="b"), Qubit(freq=6.5, label="bus")
+        couplings = [Capacitive(a, bus, g=g, label="a_bus"), Capacitive(b, bus, g=.06, label="b_bus")]
+        return Chip([a, b, bus], couplings, approximation=Exact())
+
+    def gain(g):
+        return eliminate(chip(g), "bus").effective_params["exchange"]["dJ_domega_c"]
+
+    # Every path holds one a-leg element, so the gain is linear in g_a.
+    expected = float(gain(.06)) / .06
+    assert float(gain(0.)) == 0.
+    assert float(jax.grad(gain)(0.)) == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.e2e
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_flux_gain_gradient_is_undefined_where_a_leg_opens_a_resonant_path():
+    """At a coupler degenerate with a and g_a = 0, the gain is 0 and its derivative in g_a is NaN."""
+    import jax
+
+    def gain(g):
+        a, b, bus = Qubit(freq=5., label="a"), Qubit(freq=5.3, label="b"), Qubit(freq=5., label="bus")
+        couplings = [Capacitive(a, bus, g=g, label="a_bus"), Capacitive(b, bus, g=.06, label="b_bus")]
+        chip = Chip([a, b, bus], couplings, approximation=RWA())
+        return eliminate(chip, "bus", method="exact").effective_params["exchange"]["dJ_domega_c"]
+
+    assert float(gain(0.)) == 0.
+    # Any g_a != 0 gives NaN, so the derivative at 0 does not exist.
+    assert np.isnan(float(gain(1e-5)))
+    assert np.isnan(float(jax.grad(gain)(0.)))
+
+
+@pytest.mark.e2e
+def test_flux_gain_gradient_ignores_a_degenerate_state_that_no_survivor_couples_to():
+    """A degenerate eliminated state that neither survivor couples to keeps the gain and gradient of a detuned one."""
+    import jax
+
+    def gain(g, spectator):
+        a, b, bus = Qubit(freq=5., label="a"), Qubit(freq=5.3, label="b"), Qubit(freq=4.5, label="bus")
+        # |1_d 1_bus> sits at 0.5 + 4.5 = 5 GHz, on |1_a>, for the spectator at 0.5 GHz.
+        d = Qubit(freq=spectator, label="d")
+        couplings = [Capacitive(a, bus, g=g, label="a_bus"), Capacitive(b, bus, g=.06, label="b_bus")]
+        chip = Chip([a, b, bus, d], couplings, approximation=Exact())
+        return eliminate(chip, "bus").effective_params["exchange"]["dJ_domega_c"]
+
+    detuned = jax.grad(gain)(.06, .6)
+    assert float(gain(.06, .5)) == pytest.approx(float(gain(.06, .6)), rel=1e-12)
+    assert float(jax.grad(gain)(.06, .5)) == pytest.approx(float(detuned), rel=1e-12)
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_flux_gain_is_undefined_at_a_degenerate_coupler():
+    """At a coupler degenerate with a survivor, method='exact' keeps j_eff and reports dJ_domega_c as NaN."""
+    def chip(control=False):
+        a, b = Qubit(freq=5., label="a"), Qubit(freq=5.3, label="b")
+        bus = FluxTunableTransmon(freq=5., anharmonicity=-.25, levels=2, label="bus")
+        lines = ControlEquipment([FluxDrive(bus, label="flux")]) if control else None
+        return Chip([a, b, bus], [Capacitive(a, bus, g=.02, label="a_bus"), Capacitive(b, bus, g=.06, label="b_bus")],
+                    approximation=RWA(), control_equipment=lines)
+
+    result = eliminate(chip(), "bus", method="exact")
+    exchange = result.effective_params["exchange"]
+    assert float(exchange["j_eff"]) == pytest.approx(.0224585504, abs=1e-10)
+    assert np.isnan(float(exchange["dJ_domega_c"]))
+    assert any("dJ_domega_c" in note and "undefined" in note for note in result.notes)
+    with pytest.raises(EliminationError, match="Flux line 'flux' cannot become a pump"):
+        eliminate(chip(control=True), "bus", method="exact")
+
+
+@pytest.mark.e2e
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_traced_flux_conversion_at_a_degenerate_coupler_gives_a_nan_gain():
+    """Under jax.jit the conversion cannot raise for a traced gain, so the pump carries a NaN gain."""
+    import jax
+
+    def pump_gain(g):
+        a, b = Qubit(freq=5., label="a"), Qubit(freq=5.3, label="b")
+        bus = FluxTunableTransmon(freq=5., anharmonicity=-.25, levels=2, label="bus")
+        chip = Chip([a, b, bus], [Capacitive(a, bus, g=g, label="a_bus"), Capacitive(b, bus, g=.06, label="b_bus")],
+                    approximation=RWA(), control_equipment=ControlEquipment([FluxDrive(bus, label="flux")]))
+        return eliminate(chip, "bus", method="exact").chip.control_equipment.signal_chain[-1].factor
+
+    assert np.isnan(float(jax.jit(pump_gain)(.02)))
 
 
 class LongitudinalSpin(SpinHalf):

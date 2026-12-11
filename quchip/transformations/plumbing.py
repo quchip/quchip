@@ -23,11 +23,12 @@ class StrandedLine:
 
 
 def plan_stranded_lines(
+    chip: Any,
     equipment: Any,
     classify: Callable[[Any], StrandedLine | None],
     result_kind: str,
 ) -> tuple[list[Any], list[tuple[Any, Any]]]:
-    """Classify lines and resolve retarget rules before computing the reduction.
+    """Classify the lines of *chip* and resolve retarget rules before computing the reduction.
 
     ``classify(line)`` returns ``None`` for a survivor or a ``StrandedLine``
     for a removed target. ``result_kind`` selects the rule (``edge``,
@@ -43,7 +44,7 @@ def plan_stranded_lines(
         if stranded is None:
             survivor_lines.append(line)
             continue
-        rule = retarget_rule(line, stranded.rule_target, result_kind)
+        rule = retarget_rule(line, stranded.rule_target, result_kind, chip)
         if rule is None:
             raise ValueError(stranded.missing_rule_message)
         retarget_plan.append((line, rule))

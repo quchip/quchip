@@ -2606,18 +2606,37 @@ The complete retained correction carries all remaining matrix elements,
 including any part of `M_ab` that the edge's real strength cannot carry.
 Sequential shifts and detunings use the incoming Hamiltonian's diagonal,
 including earlier retained corrections. With `J`, the bridge reduction records
-its linearization in the same edge units, from the resolved leg elements
-`L_s = <1_s|H|1_c>`:
+the coupler-frequency derivative of the exchange in the same edge units. It is
+the second-order derivative from the incoming Hamiltonian `H` in bare product
+coordinates, with `E_i = H_ii` (earlier retained corrections included), summed
+over the eliminated states `|m>` that hold `k_m >= 1` coupler quanta:
 
 ```text
-dJ/domega_c = Re(L_a conj(L_b) / u_ab) (1/Delta_a^2 + 1/Delta_b^2) / 2
+dJ/domega_c = Re(S_ab / u_ab)
+S_ab = (1/2) sum_m k_m <1_a|H|m><m|H|1_b> (1/(E_a - E_m)^2 + 1/(E_b - E_m)^2)
 ```
 
 The diagnostic name `omega_c` denotes the ordinary coupler frequency in GHz.
-The flux-drive retarget rule uses this weight (§11). It varies the coupler's
-first transition while holding the charge matrix elements fixed. Capacitive
-legs give `L_a conj(L_b) / u_ab = g_a g_b |<0|Q_c|1>|^2`, so a resonator or
-Duffing coupler gives `(g_a*g_b/2)(1/Delta_a^2 + 1/Delta_b^2)`.
+The derivative moves each coupler level `k` by `k domega_c`, a common shift of
+adjacent transition frequencies at fixed anharmonicities, and holds the matrix
+elements and the endpoint energies `E_a` and `E_b` fixed. It is the
+quasistatic derivative of the exchange, so it holds for a modulation frequency
+small compared with the detunings (§11.2). When the incoming Hamiltonian
+conserves the excitation number, as under `RWA()` with no earlier terms that
+change it, only `|m> = |1_c>` contributes, which gives
+`Re(L_a conj(L_b) / u_ab) (1/Delta_a^2 + 1/Delta_b^2) / 2` with the resolved leg
+elements `L_s = <1_s|H|1_c>`. Capacitive legs give
+`L_a conj(L_b) / u_ab = g_a g_b |<0|Q_c|1>|^2`, so a resonator or Duffing coupler
+gives `(g_a*g_b/2)(1/Delta_a^2 + 1/Delta_b^2)`. Under `Exact()`,
+counter-rotating paths such as `|1_a 1_b 1_c>` also contribute. Retained
+pair-creation terms on the legs restore these paths under `RWA()` too: on three
+two-level devices at 5, 5.3 and 6.5 GHz with legs of 0.06 GHz, they move the
+value from 0.00205000 to 0.00207654. The value is
+the second-order derivative also with `method="exact"`, where `j_eff` is exact,
+so it is not the exact derivative of that `j_eff`. A path with a zero amplitude
+product contributes zero. A path with a nonzero product and a zero denominator
+makes the derivative undefined: the value is NaN, and a note of the result says
+so. The flux-drive retarget rule uses this weight (§11) and inherits its limits.
 
 The virtual-state attribution of a retained element `(i, j)` lists the
 contribution `(1/2) V_ik V_kj (1/(E_i−E_k) + 1/(E_j−E_k))` of each intermediate
@@ -3279,7 +3298,16 @@ parametric-gate context, not the conventions of quchip's coupling hooks.
 keyed by `(drive type, target type, result kind)`. The registry follows each
 type's MRO, so a rule registered for a base type also covers its subclasses.
 The built-in rule converts a `FluxDrive` on an eliminated exchange-mediating
-mode into one baseband `ParametricDrive` per emitted edge. The first pair's
+mode into one baseband `ParametricDrive` per emitted edge. It applies only when
+the operator of the line on the mode, in the mode's energy basis and after the
+chip's earlier coordinate maps, is `N + beta I` with `N = diag(0, 1, ..., d-1)`
+and any real `beta` (to 1e-12 of its norm). That line moves level `k` by `k`
+times its signal, the perturbation of the gain (§10.2). Duffing transmons,
+resonators and `FluxTunableTransmon` have it. A `Fluxonium` line is its phase
+operator, a `ChargeBasisTransmon` has no flux operator, and an earlier map can
+turn `N` transverse: such a line has no rule, so `eliminate()` raises before
+the reduction and says to unwire the line or keep the target. A traced
+operator whose entries cannot be read has no rule either. The first pair's
 pump keeps the flux line's label, and further edges receive unit-amplitude
 `Crosstalk` copies of the scheduled signal. Every pump carries its own
 `Gain(dJ_ab/domega_c)` (§10.2).
@@ -3288,8 +3316,21 @@ The conversion is linear in coupler-frequency modulation and second order in
 the dispersive coupling, also when elimination uses `method="exact"`. It
 assumes modulation small compared with the detunings and holds the charge
 matrix elements fixed, so it is not the exact derivative of an exactly reduced
-edge. The survivors' second-order Lamb-shift modulation is omitted and
-recorded. [Yan et al.][yan] give tunable-coupler context.
+edge. Where the weight is undefined (NaN, §10.2), the conversion raises an
+`EliminationError` when the weight is a number. A traced call, such as one
+under `jax.jit`, cannot raise for a traced weight, so its pump carries a NaN
+gain. The survivors' second-order Lamb-shift modulation is
+omitted and recorded. [Yan et al.][yan] give tunable-coupler context.
+
+The gain is the quasistatic derivative of the exchange, so the conversion holds
+for a modulation frequency small compared with the detunings. For a pump at the
+difference frequency of two survivors, the leading matrix element of the source
+model is `g_a g_b / (Delta_a Delta_b)`, against the gain
+`(g_a g_b / 2)(1/Delta_a^2 + 1/Delta_b^2)`. Three two-level devices at 5, 5.3
+and 6.5 GHz with legs of 0.006 GHz give the gain 2.05e-5 and the dressed drive
+matrix element 1.99984e-5, so the reduced chip drives that exchange 2.5% too
+strongly. Both coefficients take the same factor `A/2` for the resonant
+component of a real cosine of amplitude `A` (§11.1).
 
 ### 11.3 Schedule portability
 

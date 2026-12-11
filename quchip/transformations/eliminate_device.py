@@ -28,6 +28,7 @@ from math import prod
 from typing import TYPE_CHECKING, Any
 
 import jax
+import jax.numpy as jnp
 import numpy as np
 
 from quchip.algebra import active_algebra
@@ -611,6 +612,63 @@ def _unit_exchange_element(edge: CouplingModel, bases: Any, backend: Any) -> Any
     return elements[0].conj() * elements[1]
 
 
+@jax.custom_jvp
+def _degenerate_path(lead: Any, trail: Any) -> Any:
+    """Return 0 for a path through a degenerate state when a leg element is zero, and NaN otherwise.
+
+    The derivative in one leg element is NaN while the other element is
+    nonzero, since that change opens a resonant path. It is 0 when both
+    elements are zero, so a state that neither survivor couples to keeps
+    finite gradients.
+    """
+    return jnp.where(lead * trail == 0.0, 0.0, jnp.nan).astype(jnp.result_type(lead, trail))
+
+
+@_degenerate_path.defjvp
+def _degenerate_path_jvp(primals: tuple[Any, Any], tangents: tuple[Any, Any]) -> tuple[Any, Any]:
+    lead, trail = primals
+    lead_slope = jnp.where(trail == 0.0, 0.0, jnp.nan)
+    trail_slope = jnp.where(lead == 0.0, 0.0, jnp.nan)
+    return _degenerate_path(lead, trail), lead_slope * tangents[0] + trail_slope * tangents[1]
+
+
+def _coupler_frequency_derivative(h: Any, labels: list[str], dims: tuple[int, ...], mode_label: str,
+                                  label_a: str, label_b: str) -> Any:
+    """Return the second-order ``dJ_ab/df_c`` of the bridge, in the coordinates of ``h``.
+
+    Each eliminated product state ``|m>`` with ``k_m >= 1`` quanta in the
+    removed mode contributes
+    ``k_m <1_a|h|m><m|h|1_b> (1/(E_a - E_m)^2 + 1/(E_b - E_m)^2) / 2``, with
+    ``E_i = h_ii``: the derivative of the second-order exchange when every
+    level ``k`` of the mode moves by ``k df_c`` at fixed matrix elements.
+    A zero product contributes zero, also through a zero denominator. A
+    nonzero product over a zero denominator gives NaN, since the derivative
+    is not defined there. At a zero denominator the derivative in a zero leg
+    element is NaN when the other leg element is nonzero, and 0 when both are
+    zero. The inner guard keeps the other gradients finite.
+    """
+    xp = concrete_array_module(h)
+    _, q_mask = mode_blocks(dims, labels, mode_label)
+    eliminated = np.flatnonzero(q_mask)
+    quanta = np.indices(dims).reshape(len(dims), -1)[labels.index(mode_label)][eliminated]
+    row_a, row_b = bare_index(labels, dims, label_a), bare_index(labels, dims, label_b)
+    energies = xp.real(xp.diagonal(h))
+    lead, trail = h[row_a, eliminated], h[eliminated, row_b]
+    paths = lead * trail
+    total: Any = 0.0
+    for row in (row_a, row_b):
+        gap = energies[row] - energies[eliminated]
+        degenerate = gap == 0.0
+        weight = 1.0 / xp.where(degenerate, 1.0, gap) ** 2
+        if xp is np:
+            singular = np.where(paths == 0.0, 0.0, np.nan)
+        else:
+            # Only degenerate states reach the rule, so its NaN slopes reach no other gradient.
+            singular = _degenerate_path(xp.where(degenerate, lead, 0.0), xp.where(degenerate, trail, 0.0))
+        total = total + xp.where(degenerate, singular, paths * weight)
+    return xp.sum(quanta * total) / 2.0
+
+
 def _in_edge_units(element: Any, unit: Any) -> Any:
     """Return the real edge strength that reproduces ``element`` from the edge's ``unit`` element.
 
@@ -743,7 +801,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             ),
         )
 
-    survivor_lines, retarget_plan = plan_stranded_lines(equipment, classify, result_kind)
+    survivor_lines, retarget_plan = plan_stranded_lines(chip, equipment, classify, result_kind)
 
     reduction = REDUCTION_METHODS[method]
 
@@ -946,9 +1004,6 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
         # The full matrix remains authoritative; an explicit mediated edge
         # supplies its exchange component and a target for converted flux drives.
         # Authored direct edges retain their parameters, channels and controls.
-        mode_freq = incoming_frequencies[mode_label]
-        leg_delta = {lbl: incoming_frequencies[lbl] - mode_freq for lbl in touching_labels}
-
         capacitive_legs = all(isinstance(edge, (Capacitive, TunableCapacitive)) for _, edge in survivors)
         edge_type: type[CouplingModel]
         if not capacitive_legs:
@@ -977,10 +1032,14 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             )
             before = ctx.h[bare_index(labels, dims, label_a), bare_index(labels, dims, label_b)]
             mediated_strength = _in_edge_units(pair_params[("J", label_a, label_b)] - before, unit)
-            dj_domega_c = (
-                _in_edge_units(leg_element[label_a] * leg_element[label_b].conj(), unit) / 2.0
-                * (1.0 / leg_delta[label_a] ** 2 + 1.0 / leg_delta[label_b] ** 2)
+            dj_domega_c = _in_edge_units(
+                _coupler_frequency_derivative(ctx.h, labels, dims, mode_label, label_a, label_b), unit,
             )
+            if not contains_tracer(dj_domega_c) and np.isnan(float(dj_domega_c)):
+                notes.append(
+                    f"dJ_domega_c of edge '{edge_label}' is undefined (NaN): an eliminated state that couples "
+                    f"'{label_a}' to '{label_b}' is degenerate with one of them."
+                )
             zz = reduction.residual_zz(ctx, pair_params, label_a, label_b)
             pathways = reduction.pathways(ctx, pair_params, label_a, label_b)
             if pathways is not None:
@@ -1210,10 +1269,15 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             conserving=sectors is not None,
         )
     else:
+        # The step's channels cross every earlier map, so their level changes
+        # hold only when each of those maps declares that it conserves them.
+        lineage_conserves = sectors is not None and all(
+            t.excitation_changes is not None for t in chip.effective_terms if t.projection is not None
+        )
         terms = EffectiveTerms(tuple(numeric_survivors), tuple(numeric_final.authored_dims), correction,
                                tuple(inherited_channels), label=_unique_label(f"retained_{mode_label}", taken),
                                projection=projection, notes=(*inherited_notes(numeric), *notes),
-                               excitation_changes=None if sectors is None else channel_changes,
+                               excitation_changes=channel_changes if lineage_conserves else None,
                                omitted_responses=channel_responses)
         effective_terms = (terms,)
     final = rebuild_chip(chip, devices=reduced_devices, couplings=kept_couplings,

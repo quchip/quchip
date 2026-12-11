@@ -4,7 +4,8 @@ A control line's target has no image in the reduced model when its device was
 eliminated or its coupling touched the eliminated mode. A converter replaces
 such a line with equivalent lines wired to the reduced chip: a
 :class:`~quchip.control.drive.FluxDrive` on an eliminated coupler becomes a
-:class:`~quchip.control.drive.ParametricDrive` that pumps each emitted edge.
+:class:`~quchip.control.drive.ParametricDrive` that pumps each emitted edge,
+when the line moves level ``k`` of the coupler by ``k`` times its signal.
 A target with no rule raises an error before the reduction starts, which says
 to unwire the line or keep the target.
 """
@@ -14,8 +15,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+
+from quchip.analysis.sw import EliminationError
 from quchip.control.drive import FluxDrive
 from quchip.devices.base import BaseDevice
+from quchip.devices.protocols import FluxCoupled
+from quchip.utils.jax_utils import contains_tracer
 
 
 @dataclass(frozen=True)
@@ -78,7 +84,14 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     The conversion is linear in frequency modulation and second order in
     dispersive coupling, including for exact elimination. It requires
     modulation small compared with detuning and holds charge elements fixed.
-    Survivor Lamb-shift modulation is omitted.
+    The gain is the quasistatic derivative of the exchange, so it holds for a
+    modulation frequency small compared with the detunings. A pump at the
+    difference frequency of two survivors has the leading matrix element
+    ``g_a g_b / (Delta_a Delta_b)`` in the source model, not the gain.
+    Survivor Lamb-shift modulation is omitted. An undefined gain, where an
+    eliminated state is degenerate with a survivor, raises an error when the
+    gain is a number. A traced gain, as under ``jax.jit``, cannot raise, so
+    the pump then carries a NaN gain.
     """
     from quchip.control.drive import ParametricDrive
     from quchip.control.signal import Crosstalk, Gain
@@ -90,11 +103,19 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     pump_labels: list[str] = []
     for position, ((label_a, label_b), entry) in enumerate(ctx.edges.items()):
         edge = ctx.reduced_chip.coupling(entry["coupling"])
+        gain = entry["dJ_domega_c"]
+        if not contains_tracer(gain) and not np.isfinite(complex(gain)):
+            raise EliminationError(
+                f"Flux line '{line.label}' cannot become a pump of edge '{entry['coupling']}': its gain "
+                f"dJ_domega_c is {complex(gain).real}, since an eliminated state that couples '{label_a}' to "
+                f"'{label_b}' is degenerate with one of them. Detune the coupler, or unwire the line first "
+                f"(chip.unwire('{line.label}'))."
+            )
         pump_label = line.label if position == 0 else f"{line.label}_{label_a}_{label_b}"
         if position > 0:
             copies.append(Crosstalk(line.label, pump_label, beta=1.0))
         lines.append(ParametricDrive(edge, label=pump_label))
-        gains.append(Gain(pump_label, entry["dJ_domega_c"]))
+        gains.append(Gain(pump_label, gain))
         pump_labels.append(f"'{entry['coupling']}'")
     note = (
         f"drive '{line.label}': FluxDrive('{ctx.mode_label}') → ParametricDrive on "
@@ -103,8 +124,48 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     return RetargetResult(lines=tuple(lines), transforms=tuple(copies + gains), note=note)
 
 
-def retarget_rule(line: Any, target: Any, result_kind: str) -> Any | None:
-    """Return the converter of *line* on the eliminated *target*, as ``rule(line, ctx) -> RetargetResult``, or None."""
-    if isinstance(line, FluxDrive) and isinstance(target, BaseDevice) and result_kind == "edge":
+def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
+    """Return whether the operator of *line* on *device* is ``N + beta I`` in the device's energy basis.
+
+    ``N = diag(0, 1, ..., d-1)`` and ``beta`` is any real number, so the line
+    moves level ``k`` by ``k`` times its signal, as the gain assumes. The
+    operator is read from *chip* after its earlier coordinate maps, as a solve
+    of *chip* applies it. A device without a flux operator, an operator that
+    acts beyond the device, and a traced operator give False.
+    """
+    from quchip.algebra import active_algebra
+    from quchip.approximations import Exact
+    from quchip.engine.assembly import drive_bands, resolve_system
+
+    label = device.label
+    if not isinstance(device, FluxCoupled):
+        return False
+    backend = active_algebra()
+    bases = resolve_system(chip, backend).bases
+    # Exact() keeps every band, so the sum is the whole operator of the line.
+    bands = drive_bands(chip, line, device, bases, (), backend, Exact(), embed=False)
+    if any(record.devices != (label,) for record, _, _, _ in bands):
+        return False
+    matrices = [backend.to_array(operator) for _, operator, _, _ in bands]
+    if contains_tracer(matrices):
+        return False
+    dimension = bases[label].resolved_dim
+    operator = sum((np.asarray(matrix) for matrix in matrices), np.zeros((dimension, dimension), dtype=complex))
+    levels = np.diag(np.arange(dimension, dtype=float))
+    beta = np.trace(operator - levels).real / dimension
+    residual = operator - levels - beta * np.eye(dimension)
+    return bool(np.linalg.norm(residual) <= 1e-12 * np.linalg.norm(operator))
+
+
+def retarget_rule(line: Any, target: Any, result_kind: str, chip: Any) -> Any | None:
+    """Return the converter of *line* on the eliminated *target* of *chip*, or None.
+
+    The converter is called as ``rule(line, ctx)`` and returns a ``RetargetResult``.
+
+    A ``FluxDrive`` converts only when it moves level ``k`` of the target by
+    ``k`` times its signal, the modulation that its gain assumes.
+    """
+    if (isinstance(line, FluxDrive) and isinstance(target, BaseDevice) and result_kind == "edge"
+            and _shifts_level_k_by_k(chip, line, target)):
         return _flux_edge_pump_rule
     return None
