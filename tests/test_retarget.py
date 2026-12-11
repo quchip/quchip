@@ -35,6 +35,13 @@ class _TransverseBus(Qubit):
         return np.diag([0.0, 1.0]).astype(complex)
 
 
+class _OffsetLine(Resonator):
+    """A two-level resonator whose flux line is 1e12 I, which moves no level spacing."""
+
+    def flux_coupling_operator(self):
+        return 1e12 * np.eye(2, dtype=complex)
+
+
 class _ShiftedLine(Resonator):
     """A resonator whose flux line also adds a constant, N + 2 I, which moves no level spacing."""
 
@@ -51,6 +58,7 @@ _FLUX_BUSES = {
     "fluxonium": lambda: Fluxonium(E_C=1.0, E_J=4.0, E_L=1.0, levels=3, basis="eigen", num_basis=60, label="bus"),
     "charge_basis": lambda: ChargeBasisTransmon(E_C=0.24, E_J=30.0, levels=3, basis="eigen", num_basis=31, label="bus"),
     "transverse": lambda: _TransverseBus(freq=1.0, label="bus"),
+    "offset": lambda: _OffsetLine(freq=6.5, levels=2, label="bus"),
 }
 
 
@@ -75,7 +83,7 @@ def test_flux_line_that_moves_level_k_by_k_converts_with_its_gain(bus):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("bus", ["fluxonium", "charge_basis", "transverse"])
+@pytest.mark.parametrize("bus", ["fluxonium", "charge_basis", "transverse", "offset"])
 def test_flux_line_that_is_no_frequency_modulation_has_no_rule(bus):
     """A flux line that is not N + beta I in the levels of its bus, or has no operator, raises before the reduction."""
     with pytest.raises(ValueError, match="no retarget rule converts it.*or keep the target"):

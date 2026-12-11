@@ -158,7 +158,9 @@ def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     levels = np.asarray(levels)
     beta = np.trace(operator - levels).real / dimension
     residual = operator - levels - beta * np.eye(dimension)
-    return bool(np.linalg.norm(residual) <= 1e-12 * np.linalg.norm(operator))
+    # The scale is the traceless part of N, so an identity offset of the line cannot widen the tolerance.
+    scale = np.linalg.norm(levels - np.trace(levels) / dimension * np.eye(dimension))
+    return bool(np.linalg.norm(residual) <= 1e-12 * scale)
 
 
 def retarget_rule(line: Any, target: Any, result_kind: str, chip: Any) -> Any | None:
