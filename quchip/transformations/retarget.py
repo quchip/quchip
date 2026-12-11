@@ -210,12 +210,10 @@ def retarget_rule(line: Any, target: Any, result_kind: str, chip: Any) -> Any | 
     The converter is called as ``rule(line, ctx)`` and returns a ``RetargetResult``.
 
     A ``FluxDrive`` converts only when it shifts ``E_k - E_0`` of the target by
-    ``k`` times its signal, the modulation that its gain assumes. A subclass
-    that overrides ``hamiltonian()`` has no rule, since the gain holds for the
-    in-phase term of ``FluxDrive`` alone.
+    ``k`` times its signal, the modulation that its gain assumes. A subclass of
+    ``FluxDrive`` has no rule, since it can change the signal or its operator.
     """
-    if (isinstance(line, FluxDrive) and type(line).hamiltonian is FluxDrive.hamiltonian
-            and isinstance(target, BaseDevice) and result_kind == "edge"
+    if (type(line) is FluxDrive and isinstance(target, BaseDevice) and result_kind == "edge"
             and _shifts_level_k_by_k(chip, line, target)):
         return _flux_edge_pump_rule
     return None

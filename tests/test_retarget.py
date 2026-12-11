@@ -145,14 +145,27 @@ class _QuadratureFluxLine(FluxDrive):
                                            dims=(device.local_space().dimension,), name="H_q")
 
 
+class _DoubledFluxLine(FluxDrive):
+    """A flux line that delivers twice the scheduled waveform."""
+
+    def signal(self, pulse, target):
+        return super().signal(pulse, target).polar_scaled(2.0, 0.0)
+
+
+class _PlainFluxLine(FluxDrive):
+    """A subclass of FluxDrive that changes nothing."""
+
+
 @pytest.mark.unit
-def test_flux_line_that_overrides_its_hamiltonian_has_no_rule():
-    """A FluxDrive subclass with its own hamiltonian() raises before the reduction, since the gain is for signal.i N."""
+@pytest.mark.parametrize("line_type", [_QuadratureFluxLine, _DoubledFluxLine, _PlainFluxLine],
+                         ids=["quadrature", "doubled", "plain"])
+def test_flux_line_of_a_subclass_has_no_rule(line_type):
+    """A FluxDrive subclass raises before the reduction, since it can change the signal or the operator."""
     a = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="a")
     b = DuffingTransmon(freq=5.3, anharmonicity=-0.25, levels=3, label="b")
     bus = DuffingTransmon(freq=6.5, anharmonicity=-0.25, levels=3, label="bus")
     chip = Chip([a, b, bus], [Capacitive(a, bus, g=0.06), Capacitive(b, bus, g=0.06)],
-                control_equipment=ControlEquipment([_QuadratureFluxLine(bus, label="flux")]))
+                control_equipment=ControlEquipment([line_type(bus, label="flux")]))
     with pytest.raises(ValueError, match="no retarget rule converts it"):
         eliminate(chip, "bus")
 
@@ -219,11 +232,8 @@ def test_flux_drive_on_eliminated_bridge_converts_to_parametric_pump():
     assert np.isclose(complex(gain.factor).real, float(res.effective_params["exchange"]["dJ_domega_c"]))
 
 
-def test_subclasses_of_the_flux_drive_and_of_the_coupler_take_the_flux_rule():
-    """A subclass of FluxDrive on a subclass of the coupler converts as FluxDrive does, with a positive gain."""
-    class BiasLine(FluxDrive):
-        pass
-
+def test_flux_drive_on_a_subclass_of_the_coupler_takes_the_flux_rule():
+    """A FluxDrive on a subclass of the coupler converts as on the coupler, with a positive gain."""
     class Coupler(FluxTunableTransmon):
         pass
 
@@ -231,7 +241,7 @@ def test_subclasses_of_the_flux_drive_and_of_the_coupler_take_the_flux_rule():
     q1 = DuffingTransmon(freq=5.2, anharmonicity=-0.24, levels=3, label="q1")
     fc = Coupler(freq=6.3, anharmonicity=-0.2, levels=3, label="fc")
     chip = Chip([q0, q1, fc], couplings=[Capacitive(q0, fc, g=0.08, label="leg0"), Capacitive(q1, fc, g=0.08)],
-                control_equipment=ControlEquipment([BiasLine(fc, label="bias")]))
+                control_equipment=ControlEquipment([FluxDrive(fc, label="bias")]))
 
     res = eliminate(chip, "fc")
 
