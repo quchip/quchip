@@ -436,13 +436,15 @@ This file records notable user-visible changes to quchip.
   earlier map turns the line transverse now raises `ValueError` before the
   reduction, which says to unwire the line or to keep the coupler. So does a
   line that mixes the energy levels of its coupler, a line that is an
-  identity offset of any size, a `FluxDrive` subclass that overrides
-  `hamiltonian()`, and a line with charge bands: when a carrier is present,
+  identity offset of any size, any subclass of `FluxDrive`, and a line with charge bands: when a carrier is present,
   the default `RWA()` filters the carrier partners of the nonzero-charge
   bands of a single-device drive. Before, each of these lines got the gain
   of a unit frequency modulation. A line whose pump loses its exchange bands
   to the `keep_bands` of the reduced chip now raises `EliminationError`,
   which says to keep those bands, to unwire the line or to keep the coupler.
+  So does a line whose further pump would take a label that a line or a
+  `Crosstalk` of the source equipment already names, where that signal
+  doubled the pump. `PHYSICS.md` §11.2 lists the limits of the conversion.
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any

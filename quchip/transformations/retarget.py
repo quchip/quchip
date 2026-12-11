@@ -97,7 +97,8 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     the pump, a band whose charges sum to zero, and a pump label that already
     names a line or a signal-chain entry of the source equipment. The
     conversion checks a gain that is a number, and passes on NaN for an
-    undefined traced gain, as under ``jax.jit``.
+    undefined traced gain, as under ``jax.jit``. PHYSICS.md §11.2 lists the
+    limits of the conversion.
     """
     from quchip.control.drive import ParametricDrive
     from quchip.control.signal import Crosstalk, Gain

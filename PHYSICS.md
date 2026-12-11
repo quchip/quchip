@@ -3300,11 +3300,11 @@ parametric-gate context, not the conventions of quchip's coupling hooks.
 
 ### 11.2 Retargeting stranded control (`transformations/retarget.py`)
 
-`eliminate()` converts control lines whose target it removes through a registry
-keyed by `(drive type, target type, result kind)`. The registry follows each
-type's MRO, so a rule registered for a base type also covers its subclasses.
-The built-in rule converts a `FluxDrive` on an eliminated exchange-mediating
-mode into one baseband `ParametricDrive` per emitted edge. It applies only when
+`eliminate()` converts control lines whose target it removes when a rule exists
+for the line. The built-in rule converts a line of the class `FluxDrive` on an
+eliminated exchange-mediating mode into one baseband `ParametricDrive` per
+emitted edge. A subclass of `FluxDrive` has no rule, since it can change the
+signal or the operator of the line. It applies only when
 the line meets three conditions. Its authored operator has one band, of charge
 zero, so that the whole signal multiplies the whole operator under every
 approximation. The approximation of the source chip keeps that band. After the
@@ -3325,9 +3325,7 @@ earlier map turns it into `N`: when a carrier is present, the default `RWA()`
 filters the carrier partners of the nonzero-charge bands of a single-device
 drive before the map, and the rule refuses such a line under `Exact()` too,
 which is stricter than the physics needs. A traced operator or level operator
-whose entries cannot be read has no rule, and neither has a `FluxDrive`
-subclass that overrides `hamiltonian()`, since the gain holds for the
-in-phase term of `FluxDrive` alone. The first pair's
+whose entries cannot be read has no rule. The first pair's
 pump keeps the flux line's label, and further edges receive unit-amplitude
 `Crosstalk` copies of the scheduled signal. Every pump carries its own
 `Gain(dJ_ab/domega_c)` (§10.2).
@@ -3343,8 +3341,10 @@ zero gain. The conversion checks a weight that is a number, and passes on NaN
 for an undefined traced weight, as under `jax.jit`. The gain moves the
 exchange of each emitted edge, so the conversion also raises an
 `EliminationError` when the approximation of the reduced chip drops a band of
-a pump that `RWA()` keeps, an exchange band of zero total charge. The
-survivors' second-order Lamb-shift modulation is omitted and recorded.
+a pump whose charges sum to zero, an exchange band. It also raises when the
+label of a further pump already names a line of the source equipment or a line
+that a transform of its signal chain names, since a signal on that label would
+add to the pump. The survivors' second-order Lamb-shift modulation is omitted and recorded.
 [Yan et al.][yan] give tunable-coupler context.
 
 The gain is the quasistatic derivative of the exchange, so the conversion holds
@@ -3360,6 +3360,32 @@ contributes at second order, and the same chip gives the gain 2.07654e-5 and
 the dressed element 2.02635e-5, again 2.5% apart. Both coefficients take the
 same factor `A/2` for the resonant component of a real cosine of amplitude `A`
 (§11.1).
+
+The conversion reproduces one quantity: the derivative of the
+single-excitation exchange between two survivors at the operating point, at
+second order in the legs. Limits of the conversion:
+
+- Other matrix elements are not converted: higher levels, conditional shifts
+  and excited spectators. A three-level Duffing survivor (anharmonicity
+  -0.25 GHz, legs 0.06 GHz, `Exact()`) has the `|11>`-`|20>` derivative
+  0.00263737 in the source and 0.00293667 from the pump. The pair-creation
+  element of an emitted capacitive edge under `Exact()` takes the exchange gain.
+- Lines are converted one by one, so a signal that reaches the coupler and a
+  survivor is not converted as one input.
+- A response outside the emitted edges, such as through a leg of the coupler
+  that only `EffectiveTerms` supply, gets no pump.
+- The gain is a number of the reduction. A later `with_params()`, another
+  approximation at the solve, or a background modulation of the coupler does
+  not update it: a pump built under `Exact()` keeps 0.00207654 when the
+  reduced chip is solved under `RWA()`, where a reduction under `RWA()` gives
+  0.00205.
+- A direct coupling of the two survivors that is not small against their
+  detuning is outside the second-order gain.
+- Loss is not modulated: the collapse channels and the port response of the
+  reduced chip stay at the operating point.
+- A schedule that names the removed device, such as `vz` on it, raises on
+  replay on the reduced chip.
+- The quasistatic limit and the omitted Lamb-shift modulation are stated above.
 
 ### 11.3 Schedule portability
 
