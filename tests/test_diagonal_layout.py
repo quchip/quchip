@@ -134,6 +134,8 @@ def test_structure_is_concrete_and_a_zero_value_keeps_its_diagonal() -> None:
     def build(z: Any) -> Any:
         operator = KERNEL.embed(z * lowering, 1, (2, 3)) + KERNEL.embed(z * lowering.dag() @ lowering, 1, (2, 3))
         seen.append(operator.data)
+        canonical = KERNEL.to_canonical_operator(operator)
+        assert canonical.layout == "dia" and canonical.support is operator.data.support
         return operator.to_array()
 
     zero, one = jax.jit(build)(0.0), jax.jit(build)(1.0)
@@ -143,18 +145,19 @@ def test_structure_is_concrete_and_a_zero_value_keeps_its_diagonal() -> None:
         # The main diagonal holds n = 1, 2 of each block, and the next one the two lowering entries of each block.
         np.testing.assert_array_equal(data.support, [[False, True, True, False, True, True],
                                                      [False, True, True, False, True, True]])
-    canonical = KERNEL.to_canonical_operator(ArrayOperator(seen[0], (2, 3)))
-    assert canonical.layout == "dia" and canonical.support is seen[0].support
 
 
 def _sparse_layout(size: int, seed: int, *, full: bool = False) -> tuple[tuple[int, ...], np.ndarray]:
-    """Three offsets and a support with holes that keeps both ends of each diagonal, or every position for full."""
+    """Three offsets and a support that keeps both ends of each diagonal and has a hole in each of three or more
+    positions, or every position for full."""
     rng = np.random.default_rng(seed)
     offsets = tuple(sorted(rng.choice(np.arange(1 - size, size), size=min(3, 2 * size - 1), replace=False).tolist()))
     valid = diagonals.inside(offsets, size)
     support = valid & (rng.random(valid.shape) < 0.6)
     for row, offset in enumerate(offsets):
         support[row, [max(offset, 0), size - 1 + min(offset, 0)]] = True
+        if size - abs(offset) > 2:
+            support[row, max(offset, 0) + 1] = False
     return offsets, valid if full else support
 
 
@@ -181,14 +184,16 @@ RULES = {
 
 @pytest.mark.e2e
 @pytest.mark.parametrize("name", list(RULES))
-def test_each_rule_follows_every_entry_alone_and_no_position_outside_the_matrix(name: str) -> None:
-    """Each rule and its action on a ket equal the dense rule in the derivative of every entry, and read no padding."""
+def test_each_rule_follows_every_entry_alone_and_no_stored_position_that_is_no_entry(name: str) -> None:
+    """Each rule, its action on a ket and its trace follow the dense rule in every entry, and no other stored value."""
     sizes, rule, dense_rule = RULES[name]
     layouts = [_sparse_layout(size, 20 + index) for index, size in enumerate(sizes)]
     entries = [_entries_of(*layout) for layout in layouts]
+    # The first operand has a stored position inside the matrix that is no entry.
+    assert (~layouts[0][1] & diagonals.inside(layouts[0][0], sizes[0])).any()
     rng = np.random.default_rng(5)
-    # The real and the imaginary part of every stored value, with zero outside the support.
-    point = [jnp.asarray(rng.normal(size=(2, *support.shape)) * support) for _, support in layouts]
+    # The real and the imaginary part of every stored value, also outside the support and outside the matrix.
+    point = [jnp.asarray(rng.normal(size=(2, *support.shape))) for _, support in layouts]
     ket = jnp.asarray(_random(12 if name == "embedded" else 6, 9)[:, :2])
 
     def with_layout(parts: Any) -> Any:
@@ -212,7 +217,7 @@ def test_each_rule_follows_every_entry_alone_and_no_position_outside_the_matrix(
             assert padding.any()
             np.testing.assert_allclose(np.asarray(slope)[..., support], np.asarray(dense_slope)[..., support],
                                        rtol=0, atol=1e-12)
-            assert not np.asarray(slope)[..., padding].any()
+            assert not np.asarray(slope)[..., ~support].any()
 
 
 @pytest.mark.e2e
@@ -358,6 +363,24 @@ def test_layout_copies_a_read_only_support_that_has_a_writable_view() -> None:
     assert complex(eager[0, 0]) == complex(square(layout)[0, 0]) == 0
     marked = Diagonals((0,), layout.values, mask)
     assert complex(diagonals.to_dense(diagonals.matmul(marked, marked))[0, 0]) == complex(square(marked)[0, 0]) == 4
+
+
+@pytest.mark.unit
+def test_stored_value_outside_the_support_gives_no_entry_and_no_derivative() -> None:
+    """For D = 1 and the support [False], the dense matrix, trace, action and export are 0 for every stored value."""
+    def outputs(value: Any) -> Any:
+        layout = Diagonals((0,), jnp.reshape(value + 0j, (1, 1)), np.array([[False]]))
+        exported = KERNEL.to_canonical_operator(ArrayOperator(layout))
+        total = diagonals.combination([(1, layout), (2.0, Diagonals((0,), np.ones((1, 1), dtype=complex)))])
+        product = diagonals.kron(layout, Diagonals((0,), np.ones((1, 1), dtype=complex)))
+        return jnp.real(jnp.stack([
+            diagonals.to_dense(layout)[0, 0], diagonals.trace(layout), diagonals.apply(layout, jnp.ones((1, 1)))[0, 0],
+            exported.values[0, 0], exported.to_dense()[0, 0], diagonals.to_dense(total)[0, 0] - 2.0,
+            diagonals.to_dense(product)[0, 0]]))
+
+    for value in (0.0, 3.0):
+        np.testing.assert_array_equal(np.asarray(outputs(value)), np.zeros(7))
+        np.testing.assert_array_equal(np.asarray(jax.jacfwd(outputs)(value)), np.zeros(7))
 
 
 @pytest.mark.unit

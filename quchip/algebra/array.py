@@ -578,7 +578,7 @@ class ArrayAlgebra(OperatorAlgebra):
         data = native.data
         if isinstance(data, Diagonals):
             return CanonicalOperator.from_dia(
-                data.values, np.asarray(data.offsets, dtype=int), shape=native.shape, dims=native.dims,
+                diagonals.entry_values(data), np.asarray(data.offsets, dtype=int), shape=native.shape, dims=native.dims,
                 subsystem_labels=labels, support=data.support,
             )
         if sparse.issparse(data):

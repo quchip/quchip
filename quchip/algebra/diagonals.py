@@ -21,6 +21,7 @@ __all__ = [
     "combination",
     "dagger",
     "embedded",
+    "entry_values",
     "from_dense",
     "from_entries",
     "inside",
@@ -126,6 +127,17 @@ def _support(matrix: Diagonals) -> np.ndarray:
     return inside(matrix.offsets, matrix.shape[0]) if matrix.support is None else matrix.support
 
 
+def entry_values(matrix: Diagonals) -> Any:
+    """Return the stored values with zero outside the support, so that such a position gives no value or derivative.
+
+    Numbers are masked on the host. Traced values keep a select in the program.
+    """
+    if matrix.support is None:
+        return matrix.values
+    where = np.where if isinstance(matrix.values, np.ndarray) else jnp.where
+    return where(matrix.support, matrix.values, 0.0)
+
+
 def sum_rows(rows: np.ndarray, values: Any, count: int) -> Any:
     """Add ``values`` into ``count`` complex rows at host indices ``rows``, where distinct rows need no scatter."""
     values = jnp.asarray(values, dtype=jnp.complex128)
@@ -182,14 +194,14 @@ def to_dense(matrix: Diagonals) -> Any:
     rows = columns - np.asarray(matrix.offsets, dtype=np.int64).reshape(-1, 1)
     # A position outside the matrix gets a row past the last one, which the scatter drops with its derivative.
     rows = np.where((rows >= 0) & (rows < size), rows, size)
-    return jnp.zeros((size, size), dtype=jnp.complex128).at[rows, columns].add(matrix.values, mode="drop")
+    return jnp.zeros((size, size), dtype=jnp.complex128).at[rows, columns].add(entry_values(matrix), mode="drop")
 
 
 def trace(matrix: Diagonals) -> Any:
     """Return the trace."""
     if 0 not in matrix.offsets:
         return 0j
-    return jnp.sum(matrix.values[matrix.offsets.index(0)])
+    return jnp.sum(entry_values(matrix)[matrix.offsets.index(0)])
 
 
 def scaled(matrix: Diagonals, factor: Any, *, divide: bool = False) -> Diagonals:
@@ -219,7 +231,9 @@ def combination(terms: Sequence[tuple[Any, Diagonals]]) -> Diagonals:
     offsets = sorted({offset for _, matrix in terms for offset in matrix.offsets})
     row = {offset: index for index, offset in enumerate(offsets)}
     rows = np.asarray([row[offset] for _, matrix in terms for offset in matrix.offsets], dtype=np.intp)
-    parts = [matrix.values if _is_one(coefficient) else coefficient * matrix.values for coefficient, matrix in terms]
+    # A position outside the support of one matrix can be an entry of another, so each matrix adds its entries only.
+    parts = [entry_values(matrix) if _is_one(coefficient) else coefficient * entry_values(matrix)
+             for coefficient, matrix in terms]
     values = sum_rows(rows, parts[0] if len(parts) == 1 else jnp.concatenate(parts), len(offsets))
     if all(matrix.support is None for _, matrix in terms):
         return Diagonals(offsets, values)
@@ -251,7 +265,7 @@ def kron(left: Diagonals, right: Diagonals) -> Diagonals:
         # Numbers are masked on the host, which adds no operation to a traced program.
         where = np.where if isinstance(right_values, np.ndarray) else jnp.where
         right_values = where(right_entries, right_values, 0.0)
-    values = sum_rows(rows, jnp.kron(left.values, right_values), offsets.size)
+    values = sum_rows(rows, jnp.kron(entry_values(left), right_values), offsets.size)
     return _adopting(offsets, values, _merged_support(rows, np.kron(left_entries, right_entries), offsets.size))
 
 
@@ -332,6 +346,9 @@ def apply(matrix: Diagonals, columns: Any) -> Any:
     size = matrix.shape[0]
     source = np.arange(size) + np.asarray(matrix.offsets, dtype=np.int64).reshape(-1, 1)
     valid = (source >= 0) & (source < size)
-    weights = _picked(matrix.values, np.arange(len(matrix.offsets))[:, None], source, valid)
+    index = np.arange(len(matrix.offsets))[:, None]
+    if matrix.support is not None:
+        valid &= matrix.support[index, np.clip(source, 0, size - 1)]
+    weights = _picked(matrix.values, index, source, valid)
     picked = jnp.asarray(columns).at[np.where(valid, source, size)].get(mode="fill", fill_value=0)
     return jnp.einsum("rn,rnm->nm", weights, picked)
