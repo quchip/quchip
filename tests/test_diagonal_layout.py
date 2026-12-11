@@ -512,6 +512,18 @@ def test_pickled_pytree_structure_restores_a_support_that_no_other_array_can_wri
 
 
 @pytest.mark.unit
+def test_constructor_and_pytree_functions_borrow_the_values_of_the_caller() -> None:
+    """A read-only broadcast of [1.] at D = 1: base[0] = 9 moves the trace of both layouts from 1 to 9."""
+    base = np.array([1.0])
+    values = np.broadcast_to(base, (1, 1))
+    built = Diagonals((0,), values)
+    unflattened = jax.tree.unflatten(jax.tree.structure(built), [values])
+    assert [complex(diagonals.trace(layout)) for layout in (built, unflattened)] == [1.0, 1.0]
+    base[0] = 9.0
+    assert [complex(diagonals.trace(layout)) for layout in (built, unflattened)] == [9.0, 9.0]
+
+
+@pytest.mark.unit
 def test_result_of_a_rule_with_numpy_values_is_read_only() -> None:
     """diag(1, 0) from the one entry (0, 0) rejects a write at the stored position (1, 1), and its trace stays 1."""
     layout = diagonals.from_entries([0], [0], np.array([1.0 + 0j]), 2)
@@ -781,6 +793,24 @@ def test_band_below_the_pruning_bound_differs_between_numbers_and_a_traced_call(
 
 
 @pytest.mark.e2e
+def test_band_of_known_entries_below_the_pruning_bound_is_a_frame_constraint_only_when_traced() -> None:
+    """A unit |11><11| term and an exchange of 5e-13 GHz under Exact: frames (5, 6) with numbers, (5, 5) traced."""
+    matrix = np.zeros((4, 4), dtype=complex)
+    matrix[3, 3], matrix[1, 2], matrix[2, 1] = 1.0, 5e-13, 5e-13
+
+    def frames(strength: Any, xp: Any) -> Any:
+        a = Resonator(freq=5.0, levels=2, label="a")
+        b = Resonator(freq=6.0, levels=2, label="b")
+        coupling = Coupling(a, b, g=strength, label="ab",
+                            interaction=lambda first, second, bk: bk.from_array(matrix, dims=[[2, 2], [2, 2]]))
+        model = Chip([a, b], [coupling], approximation=Exact()).resolve(frame="auto")
+        return [xp.asarray(model.resolved_frame.frequencies[label], dtype=float) for label in ("a", "b")]
+
+    assert [float(frame) for frame in frames(1.0, np)] == [5.0, 6.0]
+    assert [float(frame) for frame in jax.jit(lambda strength: frames(strength, jnp))(1.0)] == [5.0, 5.0]
+
+
+@pytest.mark.e2e
 @pytest.mark.parametrize("approximation", [RWA(), Exact()], ids=["rwa", "exact"])
 def test_drive_band_below_the_pruning_bound_is_dropped_with_numbers_and_kept_traced(approximation: Any) -> None:
     """A unit square drive of n + g X at 0 GHz, g = 5e-13: the lab element (0, 1) is 0 with numbers, 2 pi g traced."""
@@ -944,6 +974,35 @@ def test_gain_below_the_zero_test_still_reaches_the_port_through_the_scattering(
 
     for gain, drive in (element(1e-18, np), jax.jit(lambda eta: element(eta, jnp))(1e-18)):
         assert complex(gain) == pytest.approx(1e-9, abs=1e-22) and complex(drive) == pytest.approx(1e-9j, abs=1e-22)
+
+
+@pytest.mark.e2e
+def test_output_channel_of_a_gain_below_the_zero_test_has_no_carrier_with_numbers() -> None:
+    """A splitter of gain 1e-9 after a 5 GHz port, driven at its free input: K_01 is -2e-9 i with numbers, 0 traced."""
+    def model(eta: Any) -> Any:
+        resonator = Resonator(freq=5.0, levels=2, label="r")
+        network = PortNetwork(label="line")
+        port = network.port("p", target=resonator, rate=1.0)
+        splitter = network.beam_splitter("bs", eta=eta)
+        network.cascade(port, splitter.input_terminal("left"))
+        network.expose("main", input=port.input, output=splitter.output_terminal("left"))
+        network.expose("side", input=splitter.input_terminal("right"), output=splitter.output_terminal("right"))
+        sequence = QuantumSequence(Chip([resonator], port_network=network))
+        sequence.schedule(CoherentInput("side"), envelope=Square(duration=40.0, amplitude=1.0), freq=0.0)
+        return sequence.resolve(frame="auto")
+
+    def summary(eta: Any, xp: Any) -> Any:
+        resolved = model(eta)
+        assert [term.origin for term in resolved.static_terms] == ["device"]
+        # At 0.1 ns the frame of 5 GHz has the phase pi.
+        return (xp.asarray(resolved.resolved_frame.frequencies["r"], dtype=float), xp.asarray(resolved.slh.scattering),
+                _lab_generator(resolved, 0.1, xp, ("r",))[0, 1])
+
+    frame, scattering, element = summary(1e-18, np)
+    traced_frame, traced_scattering, traced_element = jax.jit(lambda eta: summary(eta, jnp))(1e-18)
+    assert float(frame) == float(traced_frame) == 5.0
+    np.testing.assert_array_equal(np.asarray(traced_scattering), scattering)
+    assert complex(element) == pytest.approx(-2e-9j, abs=1e-22) and complex(traced_element) == 0.0
 
 
 @pytest.mark.e2e

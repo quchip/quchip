@@ -931,15 +931,17 @@ Hamiltonian. The known cases are:
   the two lab-frame generators differ by the band if `RWA()` keeps it, and
   are equal if `RWA()` rejects it. Under `Exact()` the call with numbers
   leaves the entries of the band in the static term and gives them no frame
-  phase. The traced lab-frame generator minus the one with numbers is then
-  the entry times `1 - exp(iφ)` in each entry of the band, with
+  phase. For the pruned band `B` in GHz, in the product basis of the local
+  energy levels, the rebuilt lab-frame generator of the traced call minus
+  the one of the call with numbers is then
+  `ΔK_rc = 2π B_rc (1 - exp(iφ))`, with
   `φ = 2π t Σ_d f_d (n_{c,d} - n_{r,d})`. Here `f_d` is the frame frequency
   of device `d` in the call with numbers, and `n_{r,d}` and `n_{c,d}` are
-  its levels in the row and in the column of the entry. The bound 1e-12
-  limits the norm of the pruned band relative to its operator. The
-  difference of the generators can reach twice the angular matrix element
-  of the band, which is `2π` times the entry in GHz, and it is zero in the
-  lab frame. Take one coupling
+  its levels in the row `r` and in the column `c`. The bound 1e-12 is on
+  the norm of the band, relative to the norm of its operator. The difference
+  can reach twice the angular matrix element `2π B_rc`, and it is zero for
+  a model that is assembled with `frame="lab"`. The band is also a frame
+  constraint only in the traced call. Take one coupling
   operator with a unit `|11⟩⟨11|` term and an exchange of `g` = 5e-13 GHz
   between two two-level resonators at 5 and 6 GHz. Under `RWA()` the
   generator element between `|01⟩` and `|10⟩` is 0 with numbers and
@@ -947,7 +949,9 @@ Hamiltonian. The known cases are:
   in place of the exchange, the element between `|00⟩` and `|11⟩` is 0 in
   both calls. Under `Exact()` with `frame="auto"`, the element of the
   lab-frame generator that is rebuilt at 0.5 ns is `-2π g` with numbers and
-  `2π g` in the traced call, for both operators. A band of a drive operator
+  `2π g` in the traced call, for both operators. For the exchange under
+  `Exact()`, the call with numbers plans the frames (5, 6) GHz and the
+  traced call plans (5, 5) GHz. A band of a drive operator
   below the bound is dropped by the call with numbers under both
   approximations. A two-level device with a square drive of amplitude 1,
   of the operator `n + g X` with `g` = 5e-13 and a carrier of 0 GHz, has
@@ -968,9 +972,11 @@ Hamiltonian. The known cases are:
   numbers a tone at 0 GHz is no constraint, and two constraints on the same
   devices and charges with equal frequencies merge and add their weights.
   Constraints on other devices or charges stay apart: two independent
-  devices that are driven at 5 GHz keep two constraints. A tone whose
-  constraint the chosen frame satisfies exactly has no carrier phase left,
-  and its envelope can still vary. A traced carrier of 0 GHz stays a
+  devices that are driven at 5 GHz keep two constraints. When the chosen
+  frame satisfies the constraint of a tone exactly, only the matched
+  sideband of the tone loses its carrier phase: a real square `ChargeDrive`
+  at the 5 GHz of its resonator under `Exact()` keeps a component at 10 GHz
+  in the integration frame. A traced carrier of 0 GHz stays a
   constraint, and two traced frequencies are equal only when they are one
   value of the program. One
   5.1 GHz resonator with one 40 ns square tone of amplitude 0.02 at 0 GHz
@@ -981,9 +987,10 @@ Hamiltonian. The known cases are:
   carriers give 5.2 GHz from the weight 0.072.
 - With numbers, the compiler of a port network tests a routing gain against
   zero with `numpy.allclose`, whose absolute tolerance is 1e-8, where it
-  decides if a pair of ports enters the cascade and if a source of a channel
-  is active. A traced gain always passes as not zero. The test is no cut on
-  the field: the scattering still carries a smaller gain. Take two two-level
+  decides three things: if a pair of ports enters the cascade, if a source
+  of a channel is active, and with it the carrier of the channel. A traced
+  gain always passes as not zero. The test does not cut the numerical
+  scattering matrix `S`, which still carries a smaller gain. Take two two-level
   resonators with the reference frequencies 5 and 6 GHz and lowering ports
   of rate 1, cascaded through one arm of a beam splitter with the power
   transmission `η` = 1e-18. With numbers the gain `√η` = 1e-9 counts as
@@ -994,7 +1001,14 @@ Hamiltonian. The known cases are:
   `-5e-10 i` rad/ns in the traced call. With one lowering port of rate 1
   after the same arm and a coherent input of amplitude 1 at a carrier of
   0 GHz, the scattering element is 1e-9 and the lab-frame element with the
-  row `|0⟩` and the column `|1⟩` is `+1e-9 i` rad/ns in both calls.
+  row `|0⟩` and the column `|1⟩` is `+1e-9 i` rad/ns in both calls. Now
+  put the splitter after one lowering port of rate 1 on a 5 GHz resonator,
+  and drive the free input of the splitter with the amplitude 1 at a carrier
+  of 0 GHz. Both calls plan the frame 5 GHz, have the same `S` and have no
+  cascade Hamiltonian. The call with numbers gives the weak output channel
+  no carrier, and the traced call gives it 5 GHz. The lab-frame element
+  with the row `|0⟩` and the column `|1⟩` that is rebuilt at 0.1 ns is
+  `-2e-9 i` rad/ns with numbers and 0 in the traced call.
 - The Hamiltonian that a port network generates is one static term, which
   the planner does not split into bands. With numbers the term is left out
   when each of its elements is at or below the round-off threshold of the
@@ -1015,8 +1029,9 @@ lab-frame Hamiltonian is the same, and the frame, the stored states of the
 integration frame and the terms of `chip.resolve()` can differ (§4.1). In
 the other cases the two lab-frame Hamiltonians can differ: by a band whose
 norm is at or below 1e-12 of the norm of its operator, by the cascade term
-of a gain within 1e-8 of zero, or by a network term at or below the round-off
-threshold of its products. A network term of zeros adds a term and changes
+of a gain within 1e-8 of zero, by the drive term of a channel whose carrier
+that test decides, or by a network term at or below the round-off threshold
+of its products. A network term of zeros adds a term and changes
 no Hamiltonian.
 
 Stationary analyses such as VNA sweeps and steady states use a strict order:
