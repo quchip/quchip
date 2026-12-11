@@ -94,7 +94,8 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     eliminated state with a nonzero path product is degenerate with a
     survivor, raises an error, and so
     does an approximation of the reduced chip that drops an exchange band of
-    the pump, a band whose charges sum to zero. The
+    the pump, a band whose charges sum to zero, and a pump label that already
+    names a line or a signal-chain entry of the source equipment. The
     conversion checks a gain that is a number, and passes on NaN for an
     undefined traced gain, as under ``jax.jit``.
     """
@@ -109,6 +110,10 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
     backend = active_algebra()
     bases = resolve_system(ctx.reduced_chip, backend).bases
     approximation = ctx.reduced_chip.approximation
+    # A generated pump label must not already name a line or a signal of the source equipment.
+    equipment = ctx.chip.control_equipment
+    reserved = {source.label for source in equipment.lines} | {
+        label for transform in equipment.signal_chain for label in transform.referenced_lines()}
     lines: list[Any] = []
     copies: list[Any] = []
     gains: list[Any] = []
@@ -124,6 +129,12 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
                 f"(chip.unwire('{line.label}'))."
             )
         pump_label = line.label if position == 0 else f"{line.label}_{label_a}_{label_b}"
+        if position > 0 and pump_label in reserved:
+            raise EliminationError(
+                f"Flux line '{line.label}' cannot become a pump of edge '{entry['coupling']}': the pump's label "
+                f"'{pump_label}' already names a line or a signal-chain entry of the source chip. Rename that "
+                f"entry, or unwire the line first (chip.unwire('{line.label}'))."
+            )
         pump = ParametricDrive(edge, label=pump_label)
         # The gain moves the exchange, so the reduced chip must keep every band of the pump whose charges sum to zero.
         exchange = Counter(record.charges for record, *_ in drive_bands(

@@ -291,11 +291,22 @@ def test_parametric_drive_on_doomed_leg_edge_raises():
     assert "chip.unwire('pump')" in message and "or keep the target" in message
 
 
-def _three_survivor_chip():
+def _three_survivor_chip(signal_chain=None):
     qs = [DuffingTransmon(freq=f, anharmonicity=-0.25, levels=3, label=f"q{i}") for i, f in enumerate([5.0, 5.2, 5.4])]
     fc = FluxTunableTransmon(freq=6.3, anharmonicity=-0.2, levels=3, label="fc")
     legs = [Capacitive(q, fc, g=0.08, label=f"leg{i}") for i, q in enumerate(qs)]
-    return Chip(qs + [fc], couplings=legs, control_equipment=ControlEquipment([FluxDrive(fc, label="cflux")]))
+    equipment = ControlEquipment([FluxDrive(fc, label="cflux")], signal_chain=signal_chain)
+    return Chip(qs + [fc], couplings=legs, control_equipment=equipment)
+
+
+@pytest.mark.unit
+def test_flux_pump_label_that_the_source_signal_chain_names_has_no_rule():
+    """A generated pump label that a Crosstalk of the source already feeds raises, since that signal would add to it."""
+    from quchip.control.signal import Crosstalk
+
+    chip = _three_survivor_chip(signal_chain=[Crosstalk("cflux", "cflux_q0_q2", beta=1.0)])
+    with pytest.raises(EliminationError, match="label 'cflux_q0_q2' already names"):
+        eliminate(chip, "fc")
 
 
 @pytest.mark.validation
