@@ -421,9 +421,9 @@ This file records notable user-visible changes to quchip.
   and a retargeted flux drive raises `EliminationError`, where it reported
   inf. A path with a zero product at zero detuning contributes 0, and the
   other paths still count. The conversion checks a gain that is a number,
-  and passes on NaN for an undefined traced gain, as under `jax.jit`. Where a zero leg
-  of such a coupler would open a resonant path, `jax.grad` of `dJ_domega_c`
-  in that leg is NaN, where it was a finite number. The gain is the
+  and passes on NaN for an undefined traced gain, as under `jax.jit`. Where
+  a zero leg of such a coupler would open a resonant path, `jax.grad` of
+  `dJ_domega_c` in that leg is NaN, where it was a finite number. The gain is the
   quasistatic derivative of the exchange: for a pump at the difference
   frequency of two survivors, it is 2.5% above the drive matrix element of
   the source model on three two-level devices at 5, 5.3 and 6.5 GHz, under
@@ -447,7 +447,8 @@ This file records notable user-visible changes to quchip.
   further pump would take a label that a line or a `Crosstalk` of the source
   equipment already names, where that signal doubled the pump, and an
   emitted edge whose label names a line of the source equipment, which a
-  schedule on the reduced chip reached in place of the line. `PHYSICS.md` §11.2 lists the limits of the conversion.
+  schedule on the reduced chip reached in place of the line. `PHYSICS.md`
+  §11.2 lists the limits of the conversion.
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any
