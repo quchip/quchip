@@ -656,9 +656,10 @@ solver-basis policy.
 
 `Chip(..., basis="native")` keeps each device's own coordinate basis and
 dimension. `basis="eigen"` diagonalizes each device's exact local Hamiltonian,
-as the device defines it, and then projects all Hamiltonians, coupling and drive operators,
-states, observables and collapse operators into the retained local energy
-subspace. A device can override the chip-wide policy with its own `basis` and
+as the device defines it. In that basis the Hamiltonian of the device is the
+diagonal matrix of its retained eigenvalues. Its other Hamiltonian terms,
+coupling and drive operators, states, observables and collapse operators are
+projected into the retained local energy subspace. A device can override the chip-wide policy with its own `basis` and
 select the retained energy dimension with `projection_levels`.
 
 A multi-device operator that is a sum of scalar-weighted single-device products

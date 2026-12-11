@@ -163,11 +163,9 @@ def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
         if record.kind == "native":
             hamiltonians.append(materialize_expr(authored, backend))
         else:
+            # In its eigenbasis the Hamiltonian is diagonal by construction; V† H V stores rounding entries beside it.
             hamiltonians.append(
-                backend.from_array(
-                    record.transform_operator(matrix),
-                    dims=[[record.resolved_dim], [record.resolved_dim]],
-                )
+                backend.diag(record.energies, dims=[[record.resolved_dim], [record.resolved_dim]])
             )
     return _SystemResolution(
         bases=bases,
