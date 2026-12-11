@@ -325,7 +325,7 @@ This file records notable user-visible changes to quchip.
   `chip.backend` names only the solver: the backend of the call, the backend
   of the chip, then the default. On an install without a solver library it
   raises `ImportError` with the install line, and the first
-  `chip.bare_state()` of a new process no longer imports QuTiP.
+  `chip.bare_state()` of a new process no longer imports QuTiP. ([#263](https://github.com/quchip/quchip/pull/263))
 - A Python callback that builds operators, such as the `interaction` of a
   `Coupling`, a custom `interaction_hamiltonian()` or the operator code of a
   custom device, receives `ArrayAlgebra` and its `ArrayOperator` objects
@@ -386,11 +386,11 @@ This file records notable user-visible changes to quchip.
   `VmappedBatch`, is removed, and each backend solves a batch with its own
   `solve_batch()`. The sector solve of a steady state no longer goes through
   the backend. A custom backend defines `prepare_batch()`, `solve_batch()`,
-  `coerce_state()`, `resolve_solver_options()` and `stationary_bytes()`.
+  `coerce_state()`, `resolve_solver_options()` and `stationary_bytes()`. ([#263](https://github.com/quchip/quchip/pull/263))
 - A statics call builds the cache key of the chip once and passes it down,
   where a call such as `chip.dress()` or `chip.freq()` built it up to four
   times. On a cached chain of four transmons `chip.freq()` takes 0.14 ms,
-  from 0.36 ms. The numbers do not change.
+  from 0.36 ms. The numbers do not change. ([#263](https://github.com/quchip/quchip/pull/263))
 
 #### New features
 
@@ -416,10 +416,10 @@ This file records notable user-visible changes to quchip.
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any
-  `coupling_channel` and each device took a negative threshold.
+  `coupling_channel` and each device took a negative threshold. ([#263](https://github.com/quchip/quchip/pull/263))
 - A time coefficient leaves out of `to_dict()` a parameter defined with
   `serialize=False`, as the devices, couplings, drives and envelopes do,
-  and loads it at its default.
+  and loads it at its default. ([#263](https://github.com/quchip/quchip/pull/263))
 - `get_default_backend()` returns the shared QuTiP backend that
   `backend="qutip"` names. Before, the default was a second instance with its
   own operator cache. ([#258](https://github.com/quchip/quchip/pull/258))
