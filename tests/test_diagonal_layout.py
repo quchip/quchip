@@ -928,7 +928,7 @@ def test_traced_routing_gain_below_the_zero_test_keeps_the_cascade_constraint() 
 
 @pytest.mark.e2e
 def test_gain_below_the_zero_test_still_reaches_the_port_through_the_scattering() -> None:
-    """A unit coherent input through a beam splitter arm of gain 1e-9 drives the port with 1e-9 i rad/ns in each call."""
+    """A unit input through a beam splitter arm of gain 1e-9 drives the port with 1e-9 i rad/ns in each call."""
     def element(eta: Any, xp: Any) -> Any:
         resonator = Resonator(freq=5.0, levels=2, label="r")
         network = PortNetwork(label="line")
