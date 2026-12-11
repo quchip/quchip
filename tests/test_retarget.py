@@ -45,6 +45,13 @@ class _OffsetLine(Resonator):
         return 1e16 * np.eye(2, dtype=complex)
 
 
+class _LargeOffsetLine(Resonator):
+    """A three-level resonator whose flux line is 1.5e32 I, which moves no level spacing."""
+
+    def flux_coupling_operator(self):
+        return 1.5e32 * np.eye(3, dtype=complex)
+
+
 class _HalfXLine(Resonator):
     """A two-level resonator whose flux line is (I + X)/2, which an earlier rotation can map to N."""
 
@@ -69,6 +76,7 @@ _FLUX_BUSES = {
     "charge_basis": lambda: ChargeBasisTransmon(E_C=0.24, E_J=30.0, levels=3, basis="eigen", num_basis=31, label="bus"),
     "transverse": lambda: _TransverseBus(freq=1.0, label="bus"),
     "offset": lambda: _OffsetLine(freq=6.5, levels=2, label="bus"),
+    "large_offset": lambda: _LargeOffsetLine(freq=6.5, levels=3, label="bus"),
     "two_level": lambda: Resonator(freq=6.5, levels=2, label="bus"),
     "half_x": lambda: _HalfXLine(freq=6.5, levels=2, label="bus"),
 }
@@ -110,7 +118,7 @@ def test_flux_line_that_moves_level_k_by_k_converts_with_its_gain(bus, approxima
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("bus", ["fluxonium", "charge_basis", "transverse", "offset"])
+@pytest.mark.parametrize("bus", ["fluxonium", "charge_basis", "transverse", "offset", "large_offset"])
 def test_flux_line_that_is_no_frequency_modulation_has_no_rule(bus):
     """A flux line that is not N + beta I in the levels of its bus, or has no operator, raises before the reduction."""
     with pytest.raises(ValueError, match="no retarget rule converts it.*or keep the target"):

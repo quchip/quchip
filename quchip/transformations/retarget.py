@@ -208,8 +208,9 @@ def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     dimension = bases[label].resolved_dim
     operator = sum((np.asarray(matrix) for matrix in matrices), np.zeros((dimension, dimension), dtype=complex))
     levels = np.asarray(levels)
-    # Removing the line's own diagonal offset first keeps the level spacing of N + beta I at a large beta.
-    operator = operator - np.trace(operator).real / dimension * np.eye(dimension)
+    # Subtracting the real first diagonal element is exact for the stored numbers, so a large offset of the
+    # line keeps its level spacing.
+    operator = operator - operator[0, 0].real * np.eye(dimension)
     beta = np.trace(operator - levels).real / dimension
     residual = operator - levels - beta * np.eye(dimension)
     # The scale is the traceless part of N, so an identity offset of the line cannot widen the tolerance.
