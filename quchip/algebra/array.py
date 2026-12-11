@@ -539,9 +539,9 @@ class ArrayAlgebra(OperatorAlgebra):
         r"""Construct an operator on ``size`` compact excitation states from its entries.
 
         Repeated entries add. Numbers give a CSR array. Traced values give the
-        diagonal layout. When the entries lie on as many diagonals as the
-        operator has rows, that layout stores more than the dense matrix, and
-        traced values give a dense array, after the memory check of the default.
+        diagonal layout on any number of diagonals, so the operator keeps
+        which positions are entries. When the entries lie on every diagonal,
+        the layout stores up to twice the values of the dense matrix.
 
         Parameters
         ----------
@@ -555,10 +555,7 @@ class ArrayAlgebra(OperatorAlgebra):
         if not self.sparse:
             return super().compact_operator(rows, columns, values, size)
         if contains_tracer(values):
-            difference = np.asarray(columns, dtype=np.int64) - np.asarray(rows, dtype=np.int64)
-            if np.unique(difference).size < size:
-                return ArrayOperator(diagonals.from_entries(rows, columns, jnp.asarray(values), size))
-            return super().compact_operator(rows, columns, values, size)
+            return ArrayOperator(diagonals.from_entries(rows, columns, jnp.asarray(values), size))
         matrix = sparse.csr_array((np.asarray(values, dtype=complex), (rows, columns)), shape=(size, size))
         matrix.eliminate_zeros()
         return ArrayOperator(matrix)

@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 import scipy.sparse
 
-from quchip import RWA, Capacitive, Chip, Coupling, DuffingTransmon, Exact, Resonator
+from quchip import RWA, Capacitive, Chip, Coupling, DuffingTransmon, Exact, ExcitationCutoff, Resonator
 from quchip.algebra import ArrayAlgebra, ArrayOperator, CanonicalOperator, diagonals
 from quchip.algebra.diagonals import Diagonals
 from quchip.algebra.dims import embed_array
@@ -568,6 +568,32 @@ def test_traced_coupling_with_a_known_structure_plans_the_frame_of_its_numbers()
         assert len(seen[0].dynamic_terms) == count
         assert [float(numbers.resolved_frame.frequencies[label]) for label in ("a", "b")] == [5.0, 6.0]
         assert len(numbers.dynamic_terms) == 2
+
+
+@pytest.mark.e2e
+def test_traced_compact_operator_on_every_diagonal_plans_the_frame_of_its_numbers() -> None:
+    """The entries of 1 (x) X + X (x) 1 with a traced value, under ExcitationCutoff(1): frames (5, 6), four terms."""
+    rows, columns = np.nonzero(np.kron(np.eye(2), [[0, 1], [1, 0]]) + np.kron([[0, 1], [1, 0]], np.eye(2)))
+
+    def resolved(frequency: Any) -> Any:
+        a = Resonator(freq=frequency, levels=2, label="a")
+        b = Resonator(freq=6.0, levels=2, label="b")
+        a.reference_freq, b.reference_freq = 5.0, 6.0
+
+        def interaction(first: Any, second: Any, algebra: Any) -> Any:
+            # Four entries on the four diagonals of a 4 x 4 operator, each 0.006 f_a = 0.03 GHz.
+            operator = algebra.compact_operator(rows, columns, 0.006 * frequency * np.ones(rows.size), 4)
+            return algebra.from_array(operator, dims=[[2, 2], [2, 2]])
+
+        chip = Chip([a, b], [Coupling(a, b, g=1.0, interaction=interaction, label="ab")], approximation=Exact())
+        return chip.with_space(ExcitationCutoff(1)).resolve(frame="auto")
+
+    seen: list[Any] = []
+    jax.jit(lambda frequency: (seen.append(resolved(frequency)), frequency)[1])(5.0)
+    assert all(term.operator.layout == "dia" for term in seen[0].dynamic_terms)
+    for model in (resolved(5.0), seen[0]):
+        assert [float(model.resolved_frame.frequencies[label]) for label in ("a", "b")] == [5.0, 6.0]
+        assert len(model.dynamic_terms) == 4 and len(model.static_terms) == len(seen[0].static_terms)
 
 
 def _chain(count: int, levels: int) -> tuple[Chip, list[str], Any]:
