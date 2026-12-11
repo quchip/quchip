@@ -54,10 +54,12 @@ class Diagonals:
     gives the values with zero there.
 
     A layout is fixed after it is built: an assignment to one of its
-    attributes raises ``AttributeError``. A layout owns its support and its
-    read-only values after the constructor, a rule, a copy, a pickle and the
-    pytree functions. A caller who sets a ``writeable`` flag back, or who
-    reaches the memory through the buffer protocol, is outside this contract.
+    attributes raises ``AttributeError``. A layout owns its support. It
+    borrows the values that a caller hands to the constructor or to the pytree
+    functions, and reads them through the support. The values of a rule
+    result, of a copy and of a pickle are its own and read-only. A caller who
+    sets a ``writeable`` flag back, or who reaches the memory through the
+    buffer protocol, is outside this contract.
     """
 
     __slots__ = ("offsets", "values", "support", "_zeroed")
