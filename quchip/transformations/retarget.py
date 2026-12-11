@@ -175,7 +175,7 @@ def _require_exchange_element(label: str, pumps: list[tuple[Any, Any]], reduced_
         applied = drive_bands(reduced_chip, pump, edge, bases, (), backend, approximation, embed=False)
         matrices = [backend.to_array(operator) for _, operator, *_ in applied]
         unit = _unit_exchange_element(edge, bases, backend)
-        if contains_tracer((matrices, unit, [bases[label].energy_vectors for label in bases])):
+        if contains_tracer((matrices, unit, [record.energy_vectors for record in bases.values()])):
             exchange = Counter(record.charges for record, *_ in drive_bands(
                 reduced_chip, pump, edge, bases, (), backend, Exact(), embed=False) if sum(record.charges) == 0)
             missing = not exchange or bool(exchange - Counter(record.charges for record, *_ in applied))
