@@ -440,11 +440,12 @@ This file records notable user-visible changes to quchip.
   charge bands: at a nonzero carrier, the default `RWA()` filters the
   carrier partners of the nonzero-charge bands of a single-device drive, and
   at a carrier of zero both partners stay. Before, each of these lines got
-  the gain of a unit frequency modulation. A line whose pump, as the reduced
-  chip applies it, lacks the exchange element that its gain was normalized
-  by, such as through the `keep_bands` of the reduced chip, now raises
-  `EliminationError`, which says to keep the exchange bands, to unwire the
-  line or to keep the coupler, and under `jax.jit` such a pump gets a NaN
+  the gain of a unit frequency modulation. For a gain that is not zero, a
+  pump that lacks the exchange element that its gain was normalized by, as
+  the reduced chip applies it, such as through the `keep_bands` of the
+  reduced chip, now raises `EliminationError` when the comparison is made on
+  numbers, which says to keep the exchange bands, to unwire the line or to
+  keep the coupler. When the comparison is traced, the pump gets a NaN
   gain. `EliminationError` is also raised for a line whose further pump
   would take a label that a line or a `Crosstalk` of the source equipment
   already names, where that signal doubled the pump, and for an emitted
