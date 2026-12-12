@@ -146,6 +146,23 @@ def test_feedback_reduce_matches_textbook_rule() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("operation", ["series", "feedback"])
+def test_weak_slh_correction_accumulates_finite_phase(operation):
+    """A quarter-turn scatterer gives γ n in series and γ n / 2 in a closed loop."""
+    gamma = 1.e-12
+    jump = np.sqrt(gamma) * _lowering()
+    shifted = _system("s", np.array([[1j]]), [jump], None)
+    if operation == "series":
+        result = series_product(_system("g", np.eye(1), [jump], None), shifted)
+        expected = 1.
+    else:
+        result = feedback_reduce(shifted, output="s.0", input="s.0")
+        expected = .5
+    phase = _dense_h(result) / gamma
+    np.testing.assert_allclose(phase, expected * np.diag(np.arange(_DIM)), rtol=2.e-15, atol=0.)
+
+
+@pytest.mark.unit
 def test_feedback_reduce_rejects_singular_loop() -> None:
     """A loop with unit round-trip scattering has no instantaneous solution."""
     a = _lowering()

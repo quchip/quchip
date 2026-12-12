@@ -646,8 +646,11 @@ H_tilde = H + ((sum_j L_j† S_jy) g L_x - h.c.) / 2i.
 Hilbert space, and joined or closed legs need empty reference runs. A concrete
 loop with `1 - S_xy = 0` is singular and raises. If channel keys collide,
 concatenation requires `prefixes=`. Feedback from `x` to a different `y` gives
-the merged channel the key `x->y`. Hamiltonian corrections from composition
-are static terms of network origin.
+the merged channel the key `x->y`. Hamiltonian corrections from these
+operations are static terms of network origin. A nonzero correction stays
+at any rate. For `L₁ = L₂ = √γ a` and `S₂ = i`, the series product adds
+`γ n` in rad/ns. Closing a single port with `S = i` adds `γ n/2`. At
+`t = 1/γ` the phase advances by 1 and 1/2 rad per excitation, respectively.
 
 ### 3.4 Device local spaces and solver bases
 
@@ -748,8 +751,8 @@ different phases in it, for example the jump that an eliminated bus carries
 onto two transmons (§10.4), a collective decay of two detuned devices, and a
 port network that composes ports at different frequencies. A solve on such a
 chip uses the frame that `"auto"` plans (§4.4), and the warning gives its
-frequencies and the reason. That frame gives one frequency to devices on one
-network cascade, and usually to devices that share an exchange coupling, so it
+frequencies and the reason. That frame gives one carrier to the ports on a
+network cascade and usually one frequency to devices that share an exchange coupling, so it
 fits an operator whose devices are tied in this way. When it does not fit
 either, the solve uses the lab frame. Both keep every band of the operator.
 The planned frame is usually the faster and more accurate one. Take two
@@ -903,7 +906,9 @@ term, so no floating-point residue of about 1e-14 GHz separates them.
 
 For example, a two-photon cavity pump at 10.2 GHz sets
 `2 f_frame,cavity = 10.2 GHz` and pins the cavity frame to 5.1 GHz. Network
-cascades add coupling constraints. Dispersive and cross-Kerr terms have a zero
+cascades equate the signed carriers of the connected ports. Two ports with
+weights +1 and −1 on devices A and B require `f_frame,A = −f_frame,B`.
+Dispersive and cross-Kerr terms have a zero
 charge vector, so they do not constrain the frame.
 
 Drive constraints come from the signals that the control equipment delivers

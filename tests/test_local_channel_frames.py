@@ -374,3 +374,27 @@ def test_traced_ladder_has_one_known_charge_without_projecting_the_matrix(monkey
         return term.operator.values[0, 1].real
 
     assert jax.jit(jax.grad(entry))(0.) == 1.
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("explicit", [False, True])
+def test_cascade_planner_matches_the_signed_port_carriers(explicit):
+    q = _Atom(label="q", levels=2, freq=.47)
+    r = _Atom(label="r", levels=2, freq=-.38)
+    q.reference_freq = .47
+    r.reference_freq = .38
+    network = PortNetwork(label="line")
+    a = network.port("a", target=q, rate=.31)
+    b = network.port("b", target=r, rate=.31, operator=A if explicit else None)
+    network.cascade(a, b)
+    network.expose("feed", input=a.input, output=b.output)
+    sequence = QuantumSequence(Chip([q, r], port_network=network, basis="native", approximation=Exact()))
+    frame = {"q": .47, "r": -.47}
+    assert sequence.resolve(frame="auto").resolved_frame.frequencies == frame
+    with pytest.warns(AutoChoiceWarning, match="frame"):
+        assert sequence.build_problem(TIMES).resolved_frame.frequencies == frame
+    with pytest.raises(IncompatibleFrameError):
+        sequence.resolve(frame=.47)
+    sequence.schedule(CoherentInput("feed"), envelope=Square(duration=1., amplitude=.02), freq=.411)
+    driven = sequence.resolve(frame="auto").resolved_frame.frequencies
+    np.testing.assert_allclose([driven["q"], driven["r"]], [.411, -.411], rtol=0, atol=1.e-15)

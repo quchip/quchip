@@ -721,8 +721,8 @@ def _common_frame_frequency(
         raise IncompatibleFrameError(
             f"PortNetwork cannot statically compose {boundary} from ports {list(sources)} on devices "
             f"{devices}. In the selected frame, {reason} Use frame=\"lab\". When the ports change the "
-            "total excitation number by the same amount, as lowering ports do, a common frame for these "
-            "devices also works, and frame=\"auto\" gives one to devices on one cascade. Time-dependent "
+            "total excitation number by the same amount, a common frame for these devices also works. "
+            "Use frame=\"auto\" to match the signed port carriers on a cascade. Time-dependent "
             "collapse channels are not supported."
         )
     return reference
