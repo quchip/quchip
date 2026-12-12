@@ -640,7 +640,7 @@ class ChipAnalysis:
         from quchip.declarative.expr import is_energy_diagonal
         from quchip.engine.assembly import interaction_contributions
         from quchip.declarative.excitation import authored_excitation_changes
-        from quchip.engine.excitation import _retained_pair_ports, keeps_zero_total_only
+        from quchip.engine.excitation import keeps_zero_total_only, retained_pair_ports
 
         chip = self._chip
         position = {name: index for index, name in enumerate(self._device_labels())}
@@ -663,7 +663,7 @@ class ChipAnalysis:
         network = chip.port_network
         if network is not None:
             pairs = active_pairs(compiled_network(network).generated_pairs)
-            ports = _retained_pair_ports(chip, bases, pairs)
+            ports = retained_pair_ports(chip, bases, pairs)
             for downstream, upstream, _ in pairs:
                 # A generated pair L_down^dagger L_up changes the total by up - down.
                 (up_labels, up), (down_labels, down) = ports[upstream], ports[downstream]

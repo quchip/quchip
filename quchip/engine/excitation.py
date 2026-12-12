@@ -202,7 +202,7 @@ class ExcitationTerm:
     largest_entry: float | None = None
 
 
-def _retained_pair_ports(
+def retained_pair_ports(
     chip: Any, bases: Mapping[str, Any], pairs: Sequence[tuple[str, str, Any]],
 ) -> dict[str, tuple[tuple[str, ...], frozenset[int] | None]]:
     """Return the support and changes of each port in a generated Hamiltonian, before the excitation cutoff."""
@@ -405,7 +405,7 @@ class ExcitationStructure:
 
     @cached_property
     def _port_changes(self) -> dict[str, frozenset[int] | None]:
-        ports = _retained_pair_ports(self._chip, self._bases, self._pairs)
+        ports = retained_pair_ports(self._chip, self._bases, self._pairs)
         return {label: changes for label, (_, changes) in ports.items()}
 
     def _pair_changes(self, downstream: str, upstream: str) -> frozenset[int] | None:
