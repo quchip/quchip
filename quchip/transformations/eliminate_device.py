@@ -672,7 +672,7 @@ def _coupler_frequency_derivative(h: Any, labels: list[str], dims: tuple[int, ..
     return xp.sum(quanta * total) / 2.0
 
 
-def _in_edge_units(element: Any, unit: Any) -> Any:
+def _in_edge_units(element: Any, unit: Any, *, derivative: bool = False) -> Any:
     """Return the real edge strength that reproduces ``element`` from the edge's ``unit`` element.
 
     A survivor whose charge operator has no ``0-1`` element gives a zero
@@ -683,6 +683,10 @@ def _in_edge_units(element: Any, unit: Any) -> Any:
     xp = concrete_array_module(element, unit)
     nonzero = unit != 0.0
     strength = xp.real(element / xp.where(nonzero, unit, 1.0))
+    if derivative:
+        # Multiplying by zero keeps a NaN from a pole in the value or its
+        # tangent. Selecting a constant zero would hide the forward tangent.
+        return (strength * xp.where(nonzero, 1., 0.))[()]
     return xp.where(nonzero, strength, xp.where(xp.isnan(element), xp.nan, 0.0))[()]
 
 
@@ -1041,6 +1045,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             mediated_strength = _in_edge_units(pair_params[("J", label_a, label_b)] - before, unit)
             dj_domega_c = _in_edge_units(
                 _coupler_frequency_derivative(ctx.h, labels, dims, mode_label, label_a, label_b), unit,
+                derivative=True,
             )
             if not contains_tracer(dj_domega_c) and np.isnan(float(dj_domega_c)):
                 notes.append(

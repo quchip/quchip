@@ -518,11 +518,10 @@ This file records notable user-visible changes to quchip.
   for `method="exact"`. ([#268](https://github.com/quchip/quchip/pull/268))
 - At zero detuning a path with zero product contributes zero. A nonzero
   product makes `dJ_domega_c` undefined, even on an edge with zero unit
-  exchange element. `method="exact"` reports NaN and
-  adds a note. Converting a flux line then raises `EliminationError` or
-  gives a traced gain of NaN. Opening a resonant path by varying a zero
-  leg gives a gradient of NaN. See `PHYSICS.md` §10.2 for the limits of
-  that gradient. ([#268](https://github.com/quchip/quchip/pull/268))
+  exchange element. `method="exact"` reports NaN and adds a note. Converting
+  a flux line then raises `EliminationError` or gives a traced gain of NaN.
+  Opening a resonant path by varying a zero leg gives NaN in forward and
+  reverse mode. See `PHYSICS.md` §10.2 for the limits of that gradient. ([#268](https://github.com/quchip/quchip/pull/268))
 - `eliminate()` converts a `FluxDrive` only when its signal moves the
   coupler's level spacings together. Unsupported lines, including a
   fluxonium phase drive and a line on a charge-basis transmon, raise

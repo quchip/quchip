@@ -285,15 +285,23 @@ def test_dark_edge_preserves_a_pole_from_retained_terms():
 
 
 @pytest.mark.validation
-def test_traced_dark_edge_preserves_a_resonant_path_in_the_pump():
-    """A traced pump reports a pole even when its edge has a zero unit element."""
+@pytest.mark.parametrize("frequency", [5., 6.5])
+def test_traced_dark_edge_preserves_a_resonant_path_in_the_pump(frequency):
+    """An infinitesimal change of one leg opens a pole only when the coupler is resonant."""
     import jax
 
+    @jax.jit
     def gain(g):
-        result = eliminate(_dark_edge(5., g=g, control=True), "bus", method="exact")
-        return result.chip.control_equipment.signal_chain[-1].factor
+        result = eliminate(_dark_edge(frequency, g=g, control=True), "bus", method="exact")
+        return result.chip.control_equipment.signal_chain[-1].factor.real
 
-    assert np.isnan(float(jax.jit(gain)(.02)))
+    value, tangent = jax.jvp(gain, (0.,), (1.,))
+    assert float(value) == 0.
+    for probe in (gain(.02), gain(-1.e-8), gain(1.e-8), tangent, jax.grad(gain)(0.)):
+        if frequency == 5.:
+            assert np.isnan(float(probe))
+        else:
+            assert float(probe) == 0.
 
 
 @pytest.mark.e2e

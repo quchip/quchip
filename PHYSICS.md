@@ -2881,10 +2881,11 @@ makes the derivative undefined: the value is NaN, and a note of the result says
 so. This holds even when the edge has `u_ab = 0`. An earlier retained
 interaction can supply a resonant path even if the charge operator cannot
 drive the transition. With no such pole, `u_ab = 0` gives zero edge strength
-and zero gain. Under JAX differentiation, the derivative in a zero leg element of a
-degenerate state is NaN when the other leg element is nonzero, since a change
-of that leg opens a resonant path, and 0 when both leg elements are zero. This
-rule has two limits. At such a point the NaN also reaches the derivatives in
+and zero gain. At a degeneracy, varying a zero leg element while the other leg
+is nonzero opens a resonant path. Both forward and reverse JAX differentiation
+give NaN for this derivative, even when `u_ab = 0`. When both leg elements
+vanish, the derivative is zero. This rule has two limits.
+At a pole the NaN also reaches the derivatives in
 the other parameters of the Hamiltonian, also where they are zero. Where both
 leg elements vanish, the rule gives 0, which is right for a state that the
 survivors do not couple to and not for one parameter that sets both legs. The
