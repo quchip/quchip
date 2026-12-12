@@ -24,7 +24,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.engine.dressing import (
     BareProductReference,
     Labeling,
@@ -245,7 +245,7 @@ class SectorModel:
                  approximation: Any = None) -> None:
         from quchip.cutoff import active_cutoff
 
-        resolution = resolve_system(chip, active_algebra()) if resolution is None else resolution
+        resolution = resolve_system(chip, array_kernel()) if resolution is None else resolution
         self.chip = chip
         self.bases = resolution.bases
         self.dims = tuple(int(dimension) for dimension in resolution.dims)
@@ -314,7 +314,7 @@ class SectorModel:
         and ``support`` holds device indices in the operator's tensor order. An empty
         support denotes an operator on the whole chip.
         """
-        chip, backend = self.chip, active_algebra()
+        chip, backend = self.chip, array_kernel()
         projected = project_on_support(chip, operator, support, self.bases, backend)
         labels = tuple(chip.devices[index].label for index in support or range(len(chip.devices)))
         return energy_operator(projected, labels, self.bases, backend)
@@ -325,7 +325,7 @@ class SectorModel:
         An empty support denotes the whole chip, and ``phase`` is the port phase in radians.
         """
         matrix = self.local_operator(operator, support)
-        rate = materialize_expr(rate, active_algebra())
+        rate = materialize_expr(rate, array_kernel())
         xp = concrete_array_module(matrix, rate, phase)
         scale = xp.sqrt(xp.asarray(rate))
         if phase is not None:

@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 import jax
 import numpy as np
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, squared_magnitude
 from quchip.utils.values import DeferredValue
 from quchip.chip.couplings import Capacitive, TunableCapacitive
@@ -95,10 +95,9 @@ class _MediatedExchange(CouplingModel, type_key="quchip.chip.transformations.eli
         return p.g * self.parametric_interaction(a, b, p)
 
     def parametric_interaction(self, a: Any, b: Any, p: Any) -> Any:
-        from quchip.algebra import active_algebra
         from quchip.declarative.expr import as_operator_expr
 
-        backend = active_algebra()
+        backend = array_kernel()
         operator = (backend.tensor(a.device.sigma_plus, b.device.sigma_minus)
                     + backend.tensor(a.device.sigma_minus, b.device.sigma_plus))
         return as_operator_expr(operator, labels=(a.label, b.label),
@@ -194,7 +193,7 @@ def _level_dependent(chip: "Chip", operator: Any, labels: tuple[str, ...], label
     from quchip.engine.assembly import project_on_support, support_semantic_transform
 
     support = tuple(chip.device_index(name) for name in labels)
-    backend = active_algebra()
+    backend = array_kernel()
     with jax.ensure_compile_time_eval():
         local = materialize_expr(operator, backend, local_bases=bases)
         matrix = _array(backend.to_array(project_on_support(chip, local, support, bases, backend)))
@@ -666,7 +665,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     if affected_ports:
         from quchip.engine.linear_response import is_linear_mode
 
-        if boundary_ports and not is_linear_mode(mode_device, active_algebra()):
+        if boundary_ports and not is_linear_mode(mode_device, array_kernel()):
             raise NotImplementedError(
                 "Network-connected elimination currently supports a linear Fock-mode target; "
                 f"{mode_label!r} is {type(mode_device).__name__}. Keep the boundary mode."
@@ -776,7 +775,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     numeric, chip_bases, lone = chip, None, False
     absorbed: tuple[EffectiveTerms, ...] = ()
     if local:
-        resolution = resolve_system(chip, active_algebra())
+        resolution = resolve_system(chip, array_kernel())
         chip_bases = resolution.bases
         patch, absorbed = _local_patch(chip, mode_label, chip_bases)
         numeric = _patch_chip(chip, reduced, patch, absorbed)
@@ -789,7 +788,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     numeric_mode = numeric[mode_label]
     numeric_touching = [c for c in numeric.couplings if mode_label in (c.device_a_label, c.device_b_label)]
     # One resolution of the local bases serves the Hamiltonian, the excitation analysis and the projections.
-    numeric_resolution = resolve_system(numeric, active_algebra())
+    numeric_resolution = resolve_system(numeric, array_kernel())
     h, labels, dims = bare_hamiltonian(numeric, approximation=approximation, include_network=False,
                                        resolution=numeric_resolution)
     # A structurally conserving model has no matrix elements between
@@ -858,14 +857,14 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
                                  and source_bases[label].native_dim == source_bases[label].resolved_dim)
 
     def transform_operator(operator: Any, support_labels: tuple[str, ...]) -> tuple[Any, Any]:
-        local = _array(active_algebra().to_array(materialize_expr(operator, active_algebra())))
+        local = _array(array_kernel().to_array(materialize_expr(operator, array_kernel())))
         transform = _kron(*(source_bases[label].energy_vectors for label in support_labels))
         local = transform.conj().T @ local @ transform
         support = tuple(labels.index(label) for label in support_labels)
         local_dims = [dims[index] for index in support]
-        native = active_algebra().from_array(local, dims=[local_dims, local_dims])
-        embedded = embed_on_support(active_algebra(), native, support, dims)
-        return local, reduction.transform_operator(ctx, _array(active_algebra().to_array(embedded)))
+        native = array_kernel().from_array(local, dims=[local_dims, local_dims])
+        embedded = embed_on_support(array_kernel(), native, support, dims)
+        return local, reduction.transform_operator(ctx, _array(array_kernel().to_array(embedded)))
 
     # Every collapse operator as the source chip resolves it, including the
     # captured coordinates of an earlier reduction. A local reduction reads
@@ -973,7 +972,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             # edge's own element per unit strength.
             unit = _unit_exchange_element(
                 edge_type(reduced[label_a], reduced[label_b], **{strength_name: 1.0}, label=edge_label),
-                source_bases, active_algebra(),
+                source_bases, array_kernel(),
             )
             before = ctx.h[bare_index(labels, dims, label_a), bare_index(labels, dims, label_b)]
             mediated_strength = _in_edge_units(pair_params[("J", label_a, label_b)] - before, unit)
@@ -1023,7 +1022,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             port_operator: Any = lift @ transformed_ports[port.label] @ lift.conj().T
             source_operator, source_labels = port_sources[port.label]
             port_changes = None if sectors is None else authored_excitation_changes(
-                source_operator, source_labels, active_algebra(), source_bases if chip_bases is None else chip_bases,
+                source_operator, source_labels, array_kernel(), source_bases if chip_bases is None else chip_bases,
             )
             if port_changes is not None:
                 # Declared so the frame check keeps one band when the payload is traced.
@@ -1117,7 +1116,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             support_dims = tuple(source_bases[label].resolved_dim for label in support_labels)
         else:
             transform = _kron(*(bases[label].energy_vectors for label in support_labels))
-            jump = _array(active_algebra().to_array(materialize_expr(operator, active_algebra())))
+            jump = _array(array_kernel().to_array(materialize_expr(operator, array_kernel())))
             jump = transform.conj().T @ jump @ transform
             support_dims = tuple(bases[label].resolved_dim for label in support_labels)
         lowering = _kron(*(mode_lowering if label == mode_label else np.eye(dim)
@@ -1133,13 +1132,13 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
         # After an earlier exact step, such a channel acts in retained
         # coordinates on several devices, so its support does not identify it.
         diagnosed = owned and set(support_labels) <= set(labels)
-        rate = materialize_expr(channel.rate, active_algebra())
+        rate = materialize_expr(channel.rate, array_kernel())
         changes = None
         if sectors is not None:
-            changes = authored_excitation_changes(channel.operator, support_labels, active_algebra(),
+            changes = authored_excitation_changes(channel.operator, support_labels, array_kernel(),
                                                   source_bases if chip_bases is None else chip_bases)
         if local:
-            carry(active_algebra().to_array(materialize_expr(channel.operator, active_algebra())), support_labels,
+            carry(array_kernel().to_array(materialize_expr(channel.operator, array_kernel())), support_labels,
                   tuple(chip[label].local_space().dimension for label in support_labels), rate, name, changes,
                   omitted)
             add_internal_loss(channel.operator, support_labels, rate, bases=chip_bases)
@@ -1185,7 +1184,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
                 declared = None if sectors is None else terms.excitation_changes
                 for channel in terms.channels:
                     add_internal_loss(terms.channel_expression(channel), terms.labels,
-                                      materialize_expr(channel.rate, active_algebra()), bases=chip_bases)
+                                      materialize_expr(channel.rate, array_kernel()), bases=chip_bases)
                     carry(channel.operator, terms.labels, terms.dims, channel.rate, f"{terms.label}.{channel.name}",
                           None if declared is None else declared.get(channel.name),
                           terms.omitted_responses.get(channel.name, ()))

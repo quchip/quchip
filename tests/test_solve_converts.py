@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -18,6 +19,7 @@ from quchip import (
     Chip,
     Coupling,
     DuffingTransmon,
+    Exact,
     ExcitationCutoff,
     FluxDrive,
     FluxTunableTransmon,
@@ -29,6 +31,7 @@ from quchip import (
     eliminate,
     solve_many,
 )
+from quchip.algebra import ArrayAlgebra
 from quchip.backend import coerce_backend
 from quchip.dynamics.steady_state import build_steadystate_problem
 from tests.physics_sentinel.test_refactor_references import assert_matches
@@ -68,7 +71,7 @@ def mixed(backend: str, dims: list[int]) -> Any:
 @pytest.mark.filterwarnings("ignore::quchip.AutoChoiceWarning")
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_callback_coupling_is_called_six_times_with_the_kernel(backend: str) -> None:
-    """build_problem calls a callback coupling 6 times, always with ArrayAlgebra, never with the solver backend."""
+    """The frame needs three kernel calls, the initial state one, and the solve assembly two."""
     names: list[str] = []
 
     def interaction(first, second, algebra):
@@ -81,6 +84,37 @@ def test_callback_coupling_is_called_six_times_with_the_kernel(backend: str) -> 
     problem = QuantumSequence(chip).build_problem(tlist=np.array([0.0, 1.0]))
     assert type(problem.backend) is type(coerce_backend(backend))
     assert names == ["ArrayAlgebra"] * 6
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("kind", ["numpy", "qutip", "dynamiqs", "kernel"])
+def test_traced_prefactor_keeps_the_entry_and_derivative_of_a_callback(kind: str) -> None:
+    """At one ns on resonance, <01|U|10> = −i sin(2πg) for either direction of exchange."""
+    import dynamiqs as dq
+
+    matrix = np.zeros((4, 4), dtype=complex)
+    matrix[1, 2] = matrix[2, 1] = 1
+    operator = {
+        "numpy": matrix,
+        "qutip": qutip.Qobj(matrix, dims=[[2, 2], [2, 2]]),
+        "dynamiqs": dq.asqarray(matrix, dims=(2, 2)),
+        "kernel": ArrayAlgebra().from_array(matrix, dims=[2, 2]),
+    }[kind]
+
+    def amplitudes(g):
+        a, b = (Resonator(freq=1.0, levels=2, label=label) for label in "ab")
+        coupling = Coupling(a, b, g=g, interaction=lambda *_: operator)
+        chip = Chip([a, b], [coupling], backend="dynamiqs", basis="native", frame="lab", approximation=Exact())
+        result = QuantumSequence(chip).propagator(tlist=[0.0, 1.0], options={"method": dq.method.Expm()})
+        return result.matrix[jnp.array([1, 2]), jnp.array([2, 1])]
+
+    evaluate = jax.jit(lambda g: jax.jvp(amplitudes, (g,), (1.0,)))
+    for g in (0.0, 0.125):
+        value, derivative = evaluate(g)
+        expected = -1j * np.sin(TWO_PI * g)
+        np.testing.assert_allclose(amplitudes(g), expected, rtol=0, atol=1e-13)
+        np.testing.assert_allclose(value, expected, rtol=0, atol=1e-13)
+        np.testing.assert_allclose(derivative, -1j * TWO_PI * np.cos(TWO_PI * g), rtol=0, atol=1e-13)
 
 
 def converted(problem: Any) -> dict[str, Any]:

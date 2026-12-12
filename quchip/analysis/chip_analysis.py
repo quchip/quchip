@@ -36,7 +36,7 @@ import jax.numpy as jnp
 import jax.tree_util as jtu
 import numpy as np
 
-from quchip.algebra import Operator, State, active_algebra, algebra_context
+from quchip.algebra import Operator, State
 from quchip.algebra.array import array_kernel
 from quchip.engine.dressing import (
     eigensystem_with_kets,
@@ -304,7 +304,7 @@ class ChipAnalysis:
         The array kernel builds the result, whatever the backend of the chip.
         A caller that built the signature of the statics in the same call passes it as ``_signature``.
         """
-        from quchip.engine.assembly import build_static_analysis_result, resolution_on
+        from quchip.engine.assembly import build_static_analysis_result
 
         self._require_full_space()
         signature = self._analysis_signature() if _signature is None else _signature
@@ -313,25 +313,23 @@ class ChipAnalysis:
             return _reported(cache[2], _advise)
 
         advisories: list[str] = []
-        kernel = array_kernel()
 
         def build() -> EngineResult:
-            with algebra_context(kernel):
-                return build_static_analysis_result(
-                    self._chip,
-                    approximation=self._chip.approximation,
-                    _local_resolution=None if _local_resolution is None else resolution_on(_local_resolution, kernel),
-                    _advisories=advisories,
-                )
+            return build_static_analysis_result(
+                self._chip,
+                approximation=self._chip.approximation,
+                _local_resolution=_local_resolution,
+                _advisories=advisories,
+            )
 
         result = numbers_of(build)
         self._engine_result_cache = cache_entry(signature, (result, advisories), traced=result._contains_tracer())
         return _reported((result, advisories), _advise)
 
     def _semantic_amplitudes(self, eigenvectors: Any, engine_result: EngineResult) -> Any:
-        context = engine_result._dressing_context
-        assert context is not None, "a resolved analysis captures its dressing reference"
-        return reference_amplitudes(context.reference, eigenvectors)
+        reference = engine_result._dressing_reference
+        assert reference is not None, "a resolved analysis captures its dressing reference"
+        return reference_amplitudes(reference, eigenvectors)
 
     def canonical_bare_labels(self) -> tuple[tuple[int, ...], ...]:
         """Product energy-level labels in chip order."""
@@ -435,7 +433,7 @@ class ChipAnalysis:
         self, *, _local_resolution: Any | None = None, _advise: bool = True, _signature: Any = None,
     ) -> SectorModel | None:
         """Return the chip's block model, or ``None`` when it needs the full static eigensystem."""
-        from quchip.engine.assembly import resolution_on, resolve_system
+        from quchip.engine.assembly import resolve_system
         from quchip.engine.excitation import excitation_structure, round_off_advisory
         from quchip.engine.routes import static_route
         from quchip.engine.sectors import SectorModel
@@ -448,14 +446,12 @@ class ChipAnalysis:
         advisories: list[str] = []
 
         def build() -> SectorModel | None:
-            with algebra_context(kernel):
-                resolution = (resolve_system(chip, kernel) if _local_resolution is None
-                              else resolution_on(_local_resolution, kernel))
-                structure = excitation_structure(chip, chip.approximation, resolution=resolution)
-                if static_route(chip, structure).name == "sector_eigensystem":
-                    return SectorModel(chip, resolution=resolution, advisories=advisories)
-                if (advisory := round_off_advisory(structure)) is not None:
-                    advisories.append(advisory)
+            resolution = resolve_system(chip, kernel) if _local_resolution is None else _local_resolution
+            structure = excitation_structure(chip, chip.approximation, resolution=resolution)
+            if static_route(chip, structure).name == "sector_eigensystem":
+                return SectorModel(chip, resolution=resolution, advisories=advisories)
+            if (advisory := round_off_advisory(structure)) is not None:
+                advisories.append(advisory)
             return None
 
         model = numbers_of(build)
@@ -586,8 +582,7 @@ class ChipAnalysis:
             nonlocal moves
             if moves is None:
                 if not scoped_hit(self._moves_cache, signature):
-                    with algebra_context(array_kernel()):
-                        found = self._excitation_moves(bases)
+                    found = self._excitation_moves(bases)
                     self._moves_cache = scoped_entry(signature, found, traced=False)
                 moves = self._moves_cache[2]
             return moves
@@ -663,7 +658,7 @@ class ChipAnalysis:
         for term in interaction_contributions(chip):
             expression = term.expression()
             if not is_energy_diagonal(expression, bases):
-                add(term.labels, authored_excitation_changes(expression, term.labels, active_algebra(), bases),
+                add(term.labels, authored_excitation_changes(expression, term.labels, array_kernel(), bases),
                     not term.retained and keeps_zero_total_only(chip.approximation))
         network = chip.port_network
         if network is not None:
@@ -673,7 +668,7 @@ class ChipAnalysis:
             for label in {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}:
                 ((channel, _paths),) = ports[label]._collapse_channels_with_paths(chip)
                 port_changes[label] = authored_excitation_changes(
-                    channel.operator, ports[label].resolve_targets(chip), active_algebra(), bases)
+                    channel.operator, ports[label].resolve_targets(chip), array_kernel(), bases)
             for downstream, upstream, _ in pairs:
                 # A generated pair L_down^dagger L_up changes the total by up - down.
                 up, down = port_changes[upstream], port_changes[downstream]
@@ -728,31 +723,29 @@ class ChipAnalysis:
             # None stands for the bare product of the all-ground label.
             return self._label_cache[2]
         chip = self._chip
-        kernel = array_kernel()
         # Reuse dressed analysis only when it describes the solve's approximation.
         # The solve's own snapshot reports the advisories of that approximation.
         same_approximation = approximation == chip.approximation
         model = None
-        with algebra_context(kernel):
-            if any(label) or active_cutoff(chip) is not None:
-                model = block_model(chip, approximation)
-            elif (self.sector_model(_advise=False) is not None if same_approximation
-                  else excitation_structure(chip, approximation).conserves):
-                self._label_cache = scoped_entry(key, None, traced=False)
-                return None
-            if model is not None:
-                ket = self._sector_column(model, label)
-                self._label_cache = cache_entry(key, ket, traced=contains_tracer(ket))
-                return ket
-            static = (
-                self.engine_result(_advise=False) if same_approximation
-                else build_static_analysis_result(chip, approximation=approximation, _advisories=[])
-            )
-            # A residual test cannot prove that a bare product is an eigenstate near a degeneracy, so the label
-            # always takes its assigned eigenvector, as chip.state() does.
-            values, vectors, labeling = (
-                self._compute_array_labeled(static) if same_approximation else labeled_eigensystem(static)
-            )
+        if any(label) or active_cutoff(chip) is not None:
+            model = block_model(chip, approximation)
+        elif (self.sector_model(_advise=False) is not None if same_approximation
+              else excitation_structure(chip, approximation).conserves):
+            self._label_cache = scoped_entry(key, None, traced=False)
+            return None
+        if model is not None:
+            ket = self._sector_column(model, label)
+            self._label_cache = cache_entry(key, ket, traced=contains_tracer(ket))
+            return ket
+        static = (
+            self.engine_result(_advise=False) if same_approximation
+            else build_static_analysis_result(chip, approximation=approximation, _advisories=[])
+        )
+        # A residual test cannot prove that a bare product is an eigenstate near a degeneracy, so the label
+        # always takes its assigned eigenvector, as chip.state() does.
+        values, vectors, labeling = (
+            self._compute_array_labeled(static) if same_approximation else labeled_eigensystem(static)
+        )
         xp = concrete_array_module(vectors, labeling.indices)
         position = self._bare_label_index(label)
         index = labeling.indices[position]
@@ -775,15 +768,14 @@ class ChipAnalysis:
         from quchip.engine.states import block_model
 
         chip = self._chip
-        with algebra_context(array_kernel()):
-            model = block_model(chip, approximation)
-            if model is not None:
-                return model.eigensystem(sum(label)).energy(tuple(label))
-            if approximation == chip.approximation:
-                values, _, labeling = self._compute_array_labeled(self.engine_result(_advise=False))
-            else:
-                static = build_static_analysis_result(chip, approximation=approximation, _advisories=[])
-                values, _, labeling = labeled_eigensystem(static)
+        model = block_model(chip, approximation)
+        if model is not None:
+            return model.eigensystem(sum(label)).energy(tuple(label))
+        if approximation == chip.approximation:
+            values, _, labeling = self._compute_array_labeled(self.engine_result(_advise=False))
+        else:
+            static = build_static_analysis_result(chip, approximation=approximation, _advisories=[])
+            values, _, labeling = labeled_eigensystem(static)
         return self._eigenvalue_of_label(label, precomputed=(values, labeling))
 
     def _bare_label_index(self, label: tuple[int, ...]) -> int:
@@ -867,8 +859,7 @@ class ChipAnalysis:
 
         eigenvalues, eigenvector_matrix, kernel_labeling = self._compute_array_labeled(signature=signature)
         eigensystem = eigensystem_with_kets(
-            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False, _signature=signature).dims,
-            array_kernel())
+            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False, _signature=signature).dims)
         result = materialize_dressed_result(
             eigensystem.eigenvalues,
             eigensystem.eigenvector_matrix,
@@ -937,7 +928,7 @@ class ChipAnalysis:
             bare_idx = self._bare_label_index(label_t)
             column = jnp.asarray(eigenvector_matrix)[:, kernel_labeling.indices[bare_idx]]
             dims = list(engine.dims)
-            return active_algebra().from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
+            return array_kernel().from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
 
         dressed = self.ensure_dressed()
         try:
@@ -958,7 +949,7 @@ class ChipAnalysis:
         """
         column = self._sector_column(model, label)
         dims = list(model.dims)
-        return active_algebra().from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
+        return array_kernel().from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
 
     def _sector_column(self, model: SectorModel, label: tuple[int, ...]) -> Any:
         """Return the amplitudes of the dressed state of ``label`` in solver coordinates, as numbers."""
@@ -1036,7 +1027,7 @@ class ChipAnalysis:
         operator already built in the local solver basis.
         """
         chip = self._chip
-        backend = active_algebra()
+        backend = array_kernel()
         dressed = self.ensure_dressed()
         from quchip.engine.observables import prepare_local_op
         from quchip.declarative.expr import materialize_expr
@@ -1178,38 +1169,37 @@ class ChipAnalysis:
             from quchip.declarative.expr import split_dynamic_hamiltonian
             from quchip.engine.assembly import project_on_support, retained_operator_on_support
 
-            with algebra_context(kernel):
-                authored = drive.hamiltonian(
-                    device,
-                    AnalyticSignal(program=Constant(1.0 + 0.0j)),
+            authored = drive.hamiltonian(
+                device,
+                AnalyticSignal(program=Constant(1.0 + 0.0j)),
+            )
+            channels = split_dynamic_hamiltonian(authored)
+            if len(channels) != 1:
+                raise ValueError(
+                    f"Drive '{drive.label}' must expose exactly one local Hamiltonian channel; "
+                    f"got {len(channels)}."
                 )
-                channels = split_dynamic_hamiltonian(authored)
-                if len(channels) != 1:
-                    raise ValueError(
-                        f"Drive '{drive.label}' must expose exactly one local Hamiltonian channel; "
-                        f"got {len(channels)}."
-                    )
 
-                bases = sectors.bases if sectors is not None else engine.bases
-                authored, support = retained_operator_on_support(
-                    self._chip, channels[0][1], (device_index,), kernel, f"drive:{drive.label}", bases=bases,
-                )
-                if sectors is not None:
-                    operator = sectors.local_operator(authored, support)
-                    block = sectors.block(operator, support, sectors.class_of(sum(final_label)),
-                                          sectors.class_of(sum(initial_label)))
-                    xp = module(block, initial, final)
-                    acted = xp.asarray(block) @ initial
-                else:
-                    local_operator = kernel.to_array(project_on_support(self._chip, authored, support, bases, kernel))
-                    xp = module(local_operator, initial, final)
-                    operator = xp.asarray(local_operator, dtype=complex)
-                    local_dims = tuple(engine.dims[index] for index in support)
-                    operator = operator.reshape(local_dims + local_dims)
-                    rank = len(support)
-                    initial_tensor = initial.reshape(engine.dims)
-                    acted = xp.tensordot(operator, initial_tensor, axes=(tuple(range(rank, 2 * rank)), support))
-                    acted = xp.moveaxis(acted, tuple(range(rank)), support).reshape(-1)
+            bases = sectors.bases if sectors is not None else engine.bases
+            authored, support = retained_operator_on_support(
+                self._chip, channels[0][1], (device_index,), kernel, f"drive:{drive.label}", bases=bases,
+            )
+            if sectors is not None:
+                operator = sectors.local_operator(authored, support)
+                block = sectors.block(operator, support, sectors.class_of(sum(final_label)),
+                                      sectors.class_of(sum(initial_label)))
+                xp = module(block, initial, final)
+                acted = xp.asarray(block) @ initial
+            else:
+                local_operator = kernel.to_array(project_on_support(self._chip, authored, support, bases, kernel))
+                xp = module(local_operator, initial, final)
+                operator = xp.asarray(local_operator, dtype=complex)
+                local_dims = tuple(engine.dims[index] for index in support)
+                operator = operator.reshape(local_dims + local_dims)
+                rank = len(support)
+                initial_tensor = initial.reshape(engine.dims)
+                acted = xp.tensordot(operator, initial_tensor, axes=(tuple(range(rank, 2 * rank)), support))
+                acted = xp.moveaxis(acted, tuple(range(rank)), support).reshape(-1)
             elements[drive.label] = xp.vdot(final, acted)
         return elements
 
@@ -1367,8 +1357,7 @@ class ChipAnalysis:
         """
         from quchip.engine.excitation import excitation_structure
 
-        with algebra_context(array_kernel()):
-            return excitation_structure(self._chip, self._chip.approximation, complete=True)
+        return excitation_structure(self._chip, self._chip.approximation, complete=True)
 
     def kerr_matrix(self) -> KerrMatrix:
         """Return the dressed self-Kerr and cross-Kerr matrix in GHz.

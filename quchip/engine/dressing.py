@@ -319,11 +319,11 @@ class DressedResult:
     eigenvalues : array-like
         Sorted dressed eigenvalues in GHz.
     eigenstates : array-like
-        Backend eigenstate objects in the same order as ``eigenvalues``, with
+        Kernel kets in the same order as ``eigenvalues``, with
         the phases of ``eigenvector_matrix``. They are built lazily on
         first access from the underlying
         :class:`~quchip.algebra.containers.EigensystemData`. The dressing and
-        sweep hot path never touches them, so the backend builds per-column
+        sweep hot path never touches them, so the kernel builds per-column
         kets only on request.
     state_map : dict[tuple[int, ...], int]
         Map from each bare product-basis label (one int per device) to the
@@ -448,7 +448,8 @@ def dress_engine_result(
     """Compute the instantaneous dressed eigensystem of an engine snapshot."""
     if labeling != "DE":
         raise ValueError(f"Unsupported labeling {labeling!r}. Only 'DE' is implemented.")
-    if result._dressing_context is None:
+    reference = result._dressing_reference
+    if reference is None:
         raise RuntimeError(
             "EngineResult has no resolved dressing context; obtain it from Chip.resolve() "
             "or a built solve problem."
@@ -458,15 +459,13 @@ def dress_engine_result(
             "A dynamic EngineResult requires dress(at_time=...); this is an "
             "instantaneous eigensystem, not a Floquet analysis."
         )
-    context = result._dressing_context
-    backend = context.backend
     _require_eigensystem_memory(result.dims)
-    hamiltonian = result.hamiltonian().matrix(t=at_time, backend=backend)
-    if contains_tracer((hamiltonian, context.reference.local_vectors)):
+    hamiltonian = result.hamiltonian().matrix(t=at_time, backend=array_kernel())
+    if contains_tracer((hamiltonian, reference.local_vectors)):
         raise RuntimeError(DRESS_TRACING_ERROR)
     eigenvalues, eigenvector_matrix, kernel_labeling = _labeled_kernel_eigensystem(
-        hamiltonian, result.dims, context.reference)
-    eigensystem = eigensystem_with_kets(eigenvalues, eigenvector_matrix, result.dims, backend)
+        hamiltonian, result.dims, reference)
+    eigensystem = eigensystem_with_kets(eigenvalues, eigenvector_matrix, result.dims)
     if result.excitation_space is not None:
         from dataclasses import replace
         kernel_labeling = replace(kernel_labeling, keys=tuple(map(tuple, result.excitation_space.levels.tolist())))
@@ -500,9 +499,9 @@ def _labeled_kernel_eigensystem(matrix: Any, dims: Sequence[int], reference: Any
     return eigensystem.eigenvalues, xp.asarray(raw) * phases, labeling
 
 
-def eigensystem_with_kets(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence[int],
-                          algebra: Any) -> EigensystemData:
-    """Return a kernel eigensystem as a record whose kets *algebra* builds on first use, one per column."""
+def eigensystem_with_kets(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence[int]) -> EigensystemData:
+    """Return a kernel eigensystem that builds kets on first use, one per column."""
+    algebra = array_kernel()
     ket_dims = [list(dims), [1] * len(dims)]
 
     def build_states(count: int | None = None) -> list[Any]:
@@ -532,7 +531,7 @@ def labeled_eigensystem(engine_result: "EngineResult") -> tuple[Any, Any, Labeli
     """
     from quchip.engine.assembly import analysis_matrix_ghz
 
-    context = engine_result._dressing_context
-    assert context is not None, "a resolved analysis captures its dressing reference"
+    reference = engine_result._dressing_reference
+    assert reference is not None, "a resolved analysis captures its dressing reference"
     _require_eigensystem_memory(engine_result.dims)
-    return _labeled_kernel_eigensystem(analysis_matrix_ghz(engine_result), engine_result.dims, context.reference)
+    return _labeled_kernel_eigensystem(analysis_matrix_ghz(engine_result), engine_result.dims, reference)

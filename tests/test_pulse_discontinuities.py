@@ -53,7 +53,7 @@ def _problem(backend, amplitude=5.0, width=0.1, start=150.17):
         import dynamiqs as dq
         options = {"method": dq.method.Tsit5(rtol=1e-9, atol=1e-11)}
     return SolveProblem(chip=None, backend=backend, engine_result=engine,
-                        initial_state=backend.basis(2, 0), tlist=np.array([0.0, 308.0]),
+                        initial_state=backend.from_array([[1.], [0.]]), tlist=np.array([0.0, 308.0]),
                         states="final", options=options)
 
 

@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 
-from quchip.algebra.context import assembly_algebra
+from quchip.algebra.array import array_kernel
 from quchip.devices.spaces import TruncationBoundary
 from quchip.engine.bands import local_mode_bands
 from quchip.dynamics.observables import BandMeta, recombine_expect
@@ -129,7 +129,7 @@ def compile_truncation(plan: TruncationPlan, backend: Any) -> TruncationPlan:
     metadata = []
     xp = backend.array_module
     # The kernel builds each projector, and the solver converts it.
-    algebra = assembly_algebra(backend)
+    algebra = array_kernel()
     for index, check in enumerate(plan.checks):
         basis = check.basis
         rows = boundary_rows(check, xp)
@@ -146,7 +146,7 @@ def compile_truncation(plan: TruncationPlan, backend: Any) -> TruncationPlan:
         for weight, operator in bands:
             operators.append(backend.native_operator(
                 algebra.embed(operator, device_index, plan.dims) if plan.space is None
-                else plan.space.embed(algebra, operator, (device_index,), backend)))
+                else plan.space.embed(algebra, operator, (device_index,))))
             metadata.append(BandMeta(key=str(index), weight=weight, device_labels=check.label))
     if plan.excitation is not None:
         # The projector is diagonal in product energy labels, so every frame leaves it unchanged.

@@ -14,6 +14,11 @@ dynamiqs. `numpy.asarray()` reads an `ArrayOperator` and a `QArray`, and
 `.full()` gives the matrix of a `Qobj`. `qutip.Qobj(x)` converts an
 `ArrayOperator` for a QuTiP function.
 
+The array kernel also builds the model for a solve. A `Coupling` callback
+receives the kernel and works with the same operators as a device hook.
+The backend converts this model into solver inputs. The kets from
+`problem.engine_result.dress()` are kernel objects on both backends.
+
 ## Choose a backend and equation
 
 ```python

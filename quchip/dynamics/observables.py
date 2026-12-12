@@ -20,7 +20,7 @@ from typing import Any, Literal, Mapping, Sequence
 import numpy as np
 
 from quchip.algebra.canonical import CanonicalOperator
-from quchip.algebra.context import assembly_algebra
+from quchip.algebra.array import array_kernel
 from quchip.backend import Backend, SolverResult
 from quchip.chip.chip import Chip
 from quchip.engine.bands import local_mode_bands
@@ -108,7 +108,7 @@ def decompose_eops(
     if bases is None:
         bases = chip.resolve().bases
     # The kernel builds each device operator, and the solver converts it.
-    algebra = assembly_algebra(backend)
+    algebra = array_kernel()
 
     flat_ops: list[Any] = []
     meta: list[BandMeta | OutputMeta] = []
@@ -171,7 +171,7 @@ def decompose_eops(
                                          semantic_to_solver=basis.energy_to_solver()) or [(0, op)]
                 for weight, band in bands:
                     embedded = (algebra.embed(band, dev_idx, dims) if space is None
-                                else space.embed(algebra, band, (dev_idx,), backend))
+                                else space.embed(algebra, band, (dev_idx,)))
                     flat_ops.append(backend.native_operator(embedded))
                     meta.append(
                         BandMeta(
@@ -217,7 +217,7 @@ def decompose_eops(
                 ) or [(0, op_b)]:
                     product = algebra.tensor(band_a, band_b)
                     embedded = (algebra.embed_two_body(product, idx_a, idx_b, dims) if space is None
-                                else space.embed(algebra, product, (idx_a, idx_b), backend))
+                                else space.embed(algebra, product, (idx_a, idx_b)))
                     flat_ops.append(backend.native_operator(embedded))
                     meta.append(
                         BandMeta(

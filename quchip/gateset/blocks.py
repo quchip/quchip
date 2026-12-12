@@ -19,7 +19,7 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.engine.basis import apply_local_maps
 from quchip.results.propagator import values_namespace, average_fidelity
 from quchip.utils.jax_utils import contains_tracer
@@ -143,7 +143,7 @@ def computational_states(
         mapping = {**background, **dict(zip(qubits, bits))}
         if not conserving:
             # Without excitation conservation, the dressed state spans the whole product space.
-            vector = active_algebra().to_array(chip.state(mapping))
+            vector = array_kernel().to_array(chip.state(mapping))
             if contains_tracer(vector):
                 xp = jnp
             columns.append(xp.asarray(vector).reshape(-1))

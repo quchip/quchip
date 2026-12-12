@@ -202,44 +202,37 @@ solver-facing `EngineResult` keeps the internal `2π`.
 `QuantumSequence.hamiltonian()` follows the same path and adds the sequence's
 scheduled drive and crosstalk terms.
 
-`Chip.resolve()`, `QuantumSequence.resolve()` and the Hamiltonian methods of
-this section build their operators on the array kernel
-(`quchip.algebra.ArrayAlgebra`), which needs no solver library. The resolved
-model stores numbers as NumPy arrays in the CSR layout, and traced values as
-JAX arrays in the DIA layout: the offsets of the diagonals are numbers that
-follow from the structure of the chip, and only the diagonals are traced. `.matrix()` of a Hamiltonian expression builds on the kernel
-too when the call names no backend and no scope is open. A solve resolves the
-same terms again on its own backend, in the CSR layout for QuTiP and in the
-DIA layout for dynamiqs. CSR and DIA are the layouts of the sparse terms, and
-some operators of a port network are dense on both backends. Every solve
-builds its model, its states and its observables in the scope of its solver
-backend. That backend is the one that the call names. Without it, it is the
-backend of the scope that is open around the call, when that scope selects a
-solver, then the backend of the chip, then the default. An open scope of the
-kernel yields to the solver, so a solve that runs inside
-`algebra_context(array_kernel())` still builds its model on its solver
-backend, and the statics inside a solve build on the kernel. This order holds
-when a solve is built from a chip. A prepared problem keeps the backend that
-built it. For a problem prepared on QuTiP, `solve_problem()` inside a
-dynamiqs scope runs on QuTiP and returns a `SimulationResult`. If the solve
-keeps the final state, `final_state` is a `Qobj`. The two models hold the
-same terms with the same frame, rates and phases. Their
-entries differ by rounding, and QuTiP removes an entry below its tidy-up
-tolerance of `1e-14`, which the kernel keeps, also in `.matrix()` with no
-backend argument (§9). `EngineResult.dress()` of either model
-diagonalizes the Hamiltonian of that model, in its frame and at the given
-time, with the eigensolver of §9. Its kets are of the algebra that built the
-model: kernel kets for `Chip.resolve()`, and the solver's kets for the model
-of a solve.
+The array kernel (`quchip.algebra.ArrayAlgebra`) builds the model for
+`Chip.resolve()`, `QuantumSequence.resolve()`, the Hamiltonian methods of
+this section and every solve. It stores numbers as NumPy arrays, with sparse
+operators in CSR, and traced values as JAX arrays, with sparse operators in
+DIA. The diagonal offsets follow from the structure of the chip. A solver
+converts the operators to its own format, CSR for sparse terms on QuTiP and
+DIA on dynamiqs. Some operators of a port network are dense. A call selects
+its backend, then falls back to the chip's backend and finally the default.
+A prepared problem keeps its backend. Its `engine_result.dress()` uses the
+model's frame at the requested time, the eigensolver of §9 and kernel kets.
+The states of a simulation result use the solver's types.
 
-A coupling or a device whose operators come from Python code, such as the
-callback of `Coupling(interaction=...)`, receives the kernel and its
-`ArrayOperator` objects in these calls, in the statics and in the reductions
-of §10, and the solver backend with its native operators during a solve. `algebra.tensor`,
-`algebra.dag`, `+`, a scalar factor and `@` give the same operator on each.
-`a * b` of two operators is the matrix product on QuTiP, and dynamiqs raises
-for it (its elementwise product is `.elmul()`), so an `ArrayOperator` raises
-`TypeError` for it.
+A coupling callback such as `Coupling(interaction=...)` receives the array
+kernel as its third argument `bk`. Device methods such as
+`lowering_operator()` return `ArrayOperator` objects even during a solve.
+Use `bk.tensor(a, b)` for a tensor product, `a @ b` for a matrix product,
+`a.dag()` for an adjoint and `bk.to_array(a)` for the entries. A scalar
+factor can multiply an operator. Multiplying two operators with `*` raises
+`TypeError`.
+
+The kernel keeps entries below QuTiP's sparse tidy-up tolerance of
+`1e-14`. This matters even for a large final interaction. Let `X` exchange
+one excitation in one direction. With reference frequencies of 5 and 6 GHz,
+`1e-15 X + 1e-15 X†` selects an automatic frame of (5, 5) GHz. Assembly
+on QuTiP used to give (5, 6) GHz. With a coupling of 0.02 GHz,
+`1e15 (1e-15 X + 1e-15 X†)` gives a 0.02 GHz matrix element where it
+gave zero. A two-level device with `H/h = 5 a†a + 1e15 (1e-15 a + 1e-15 a†)`
+in GHz has energies `(5 ± √29)/2`, or −0.1925824 and 5.1925824 GHz, where
+it gave 0 and 5 GHz. The conversion also keeps weak rotating terms when
+forming the time-dependent QuTiP generator. Resolving the resulting small
+amplitudes can require tighter integration tolerances.
 
 These methods return `PhysicsExpr`, the backend-neutral algebra for physics
 as defined and as resolved. It keeps the defined parameters, matrices, time-dependent
@@ -374,6 +367,8 @@ accepts `"flux"`, which selects phase. A relaxation time requires an explicit
 channel. A transition is kept when its concrete rate ratio
 `|<l|O|u>|² / |<0|O|1>|²` reaches `collapse_rate_threshold`, default `1e-8`.
 Traced ratios keep every transition, and a dark 0-to-1 element raises.
+Tracing only `T1` leaves the spectral ratios concrete, so the threshold
+still applies. Set it to zero to retain all transitions in this case.
 Thermal occupation `nbar` multiplies downward rates by `nbar+1` and upward
 rates by `nbar`. Without `T1`, this model adds no relaxation. The optional
 `"ladder"` model instead permits thermal channels with base rate `1/ns`.
@@ -3451,9 +3446,9 @@ The engine does not hardcode transmon-specific or resonator-specific formulas,
 backend-native operator types, or device-specific noise models beyond asking
 each device for its collapse operators. Devices, couplings and drives supply
 the domain-specific physics, and the engine handles their shared frame and RWA
-bookkeeping. It builds every operator through the active operator algebra:
-the array kernel for the statics (§9), for the reductions (§10) and for the
-chip's own `resolve()` (§2.3), and the solver backend for a solve.
+bookkeeping. The array kernel builds the operators for the statics (§9),
+reductions (§10), resolved model (§2.3) and solves. Each backend converts
+the model to the format its solver accepts.
 
 Backends keep every carrier analytic. dynamiqs evaluates each envelope
 exactly. QuTiP interpolates each windowed envelope linearly on samples, with
@@ -3539,21 +3534,23 @@ skipped under tracing, and a finite derivative alone does not establish
 accuracy. Other engine paths avoid implicit conversion to host arrays.
 
 `Chip.resolve()`, `Chip.hamiltonian()` and their sequence forms accept traced
-values for a chip on every backend, because the array kernel builds them
-(§2.3). `.matrix()` of their expressions does too when the call names no
-backend and runs outside every `algebra_context`, or inside the scope of an
-algebra that accepts traced values (the kernel or a backend on JAX). Inside a
-JAX transformation, numbers stay numbers in one case: `.matrix()` with no
-backend argument, outside every scope, of an expression that already holds
-numbers, at a `t` that is a number. In every other case (an expression that
-is built inside the transformation, an open scope, a backend argument) the
-matrix can hold numbers or traced values with the same entries, because JAX
-traces what it computes inside a transformation. A
-`ChargeBasisTransmon(basis="eigen")` chip built inside `jax.jit` is an
-example: NumPy computes the eigenvalues and eigenvectors of the device as
-numbers, JAX traces the projection `V† H V` that follows, and
-`chip.hamiltonian().matrix()` is traced, where v0.5.0 raised while QuTiP was
-the default backend. A solve with traced values needs a backend on JAX.
+values on every backend. With no `backend` argument, `.matrix()` of a fixed
+expression at a fixed time returns a NumPy array inside `jax.jit`,
+`jax.vmap` and `jax.grad`. For a driven expression, tracing the evaluation
+time `t` instead gives a JAX matrix. A chip parameter works the same way.
+For example, with a fixed frequency `f` the energy of the first excitation
+of `H/h = f n` is a number, and tracing `f` gives a slope of one. Tracing
+a solve requires dynamiqs.
+
+Check the convergence of derivatives independently of the state. Adaptive
+step selection can miss a rapidly oscillating derivative when the state
+itself is stationary. For example, evolve the ground state of a two-level
+system with `H/h = n + g X` in GHz. At `g = 0` the derivative with respect
+to `g` of the imaginary part of the excited amplitude is `−sin(2πt)` per
+GHz. At 1 and 3 ns it vanishes. In a dynamiqs calculation, Tsit5 gave
+4.28151 and −107376, and Dopri8 gave 0.00461949 and 3944. For a constant
+generator prefer `Expm`, which gave 2.23e−14 and 1.54e−9 here. Tightening
+the tolerance on the state alone can leave a large derivative error.
 
 ## 14. Audit pointers
 
