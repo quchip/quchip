@@ -461,3 +461,50 @@ def test_cascade_planner_matches_the_signed_port_carriers(explicit):
     sequence.schedule(CoherentInput("feed"), envelope=Square(duration=1., amplitude=.02), freq=.411)
     driven = sequence.resolve(frame="auto").resolved_frame.frequencies
     np.testing.assert_allclose([driven["q"], driven["r"]], [.411, -.411], rtol=0, atol=1.e-15)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_cascade_carrier_survives_a_projection_that_annihilates_the_individual_ports(sign, explicit):
+    """The exchange through an omitted intermediate state still has a frame phase."""
+    q = _Atom(label="q", levels=2, freq=sign * .47)
+    r = _Atom(label="r", levels=2, freq=-.38)
+    q.reference_freq, r.reference_freq = .47, .38
+    network = PortNetwork(label="line")
+    first = network.port("a", target=q, rate=.31, operator=A if explicit else None)
+    second = network.port("b", target=r, rate=.31, operator=A if explicit else None)
+    network.cascade(first, second)
+    network.expose("feed", input=first.input, output=second.output)
+    chip = Chip([q, r], port_network=network, basis="native", approximation=Exact(), backend="qutip")
+    sequence = QuantumSequence(chip)
+    ket = chip.backend.from_array(np.eye(4)[:, 1:2], dims=[[2, 2], [1, 1]])
+    exchange = .31 * np.kron(A, A.T)
+    h = 2 * np.pi * (sign * .47 * np.kron(N, np.eye(2)) - .38 * np.kron(np.eye(2), N))
+    final = expm(-1j * DT * (h + (exchange - exchange.T) / (2j)))[:, 1]
+    options = {"method": "dop853", "rtol": 1.e-12, "atol": 1.e-13}
+    for frame in ("auto", {"q": sign * .47, "r": -.47}):
+        problem = sequence.build_problem(TIMES, initial_state=ket, dissipation=False, frame=frame, options=options)
+        assert problem.engine_result.dims == (2,)
+        result = chip.solve(problem)
+        np.testing.assert_allclose(result.dm_at(TIMES[-1], frame="lab").full(), np.outer(final, final.conj()),
+                                   atol=1.e-11, rtol=0)
+    with pytest.raises(IncompatibleFrameError, match="different frequencies"):
+        sequence.build_problem(TIMES, initial_state=ket, dissipation=False, frame={"q": .47, "r": .38})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("explicit", [False, True])
+def test_isolated_port_uses_the_user_cutoff_before_checking_its_phases(explicit):
+    """A level-two projector contributes no band in the physical doublet."""
+    matrix = np.diag([0., 0., 1.]) + np.pad(A, (0, 1))
+
+    class Omitted(_Atom):
+        def lowering_operator(self):
+            return matrix
+
+    q = Omitted(label="q", levels=3)
+    network = PortNetwork.from_ports([Port(q, label="p", rate=.31, operator=matrix if explicit else None)])
+    seq = _sequence(q, port_network=network, space=ExcitationCutoff(1))
+    assert seq.resolve(frame=FRAME).collapse_terms[0].frame_frequency == FRAME["q"]
+    with pytest.raises(IncompatibleFrameError, match="different phases"):
+        _sequence(q, port_network=network).resolve(frame=FRAME)

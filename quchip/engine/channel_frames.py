@@ -89,10 +89,12 @@ def lowering_bands(chip: Any, port: Any, resolution: Any) -> dict[int, float]:
         raise IncompatibleFrameError(
             f"Port {port.label!r} has no proven frame phase with a traced lowering operator or basis. Use frame='lab'."
         )
-    entries, _ = _project(raw, basis, chip.device_index(label), resolution.space)
+    entries, _ = _project(raw, basis, chip.device_index(label), None)
+    levels = resolution.port_levels(chip, port, label)
     bands: dict[int, float] = {}
     for (i, j), value in entries.items():
-        bands[j - i] = max(bands.get(j - i, 0.), abs(value))
+        if i < levels and j < levels:
+            bands[j - i] = max(bands.get(j - i, 0.), abs(value))
     return bands
 
 

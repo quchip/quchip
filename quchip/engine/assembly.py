@@ -138,6 +138,24 @@ class _SystemResolution:
             return _embed_product(backend, operator, support, self.dims)
         return self.space.embed(backend, operator, support)
 
+    def port_levels(self, chip, port, label):
+        """Levels that set a local port's carrier, independent of the initial state.
+
+        An isolated coupling uses P L P at the requested excitation cutoff.
+        A generated Hamiltonian uses P L₂† L₁ P and can pass through a level
+        above it. Neither carrier depends on the solver's reached sectors.
+        """
+        from quchip.engine.network import active_pairs
+
+        levels = self.bases[label].resolved_dim
+        if chip.space is None or levels <= chip.space.max_total + 1:
+            return levels
+        if self.network is not None and any(
+            port.label in (first, second) for first, second, _ in active_pairs(self.network.generated_pairs)
+        ):
+            return levels
+        return chip.space.max_total + 1
+
 
 def support_semantic_transform(labels: Sequence[str], bases: Mapping[str, BasisRecord]) -> Any | None:
     """Return the energy-to-solver map of the devices ``labels`` in tensor order, or None for the identity."""
@@ -880,13 +898,20 @@ def _concrete_port_resolution(
         if transform is not None:
             concrete_transform = np.asarray(transform, dtype=complex)
             values = concrete_transform.conj().T @ values @ concrete_transform
+    dims = tuple(records[label].resolved_dim for label in labels)
+    if xp is np and not np.any(values):
+        raise ValueError(f"Port {port.label!r} requires a nonzero coupling operator.")
+    if len(labels) == 1:
+        levels = resolution.port_levels(chip, port, labels[0])
+        values = values[:levels, :levels]
+        dims = (levels,)
     if xp is np:
         norm = float(np.linalg.norm(values))
         if norm > 0.0:
             values = np.where(np.abs(values) > 1e-10 * norm, values, 0.0)
     return CanonicalOperator.from_dense(
         values,
-        dims=tuple(records[label].resolved_dim for label in labels),
+        dims=dims,
         subsystem_labels=labels,
         tag=f"port:{port.label}",
     )
@@ -954,9 +979,6 @@ def _port_frame_frequency(
         weights = tuple((weight,) for weight in lowering_bands(chip, port, resolution))
         return _common_band_frame_frequency(weights, frequencies, devices=labels, source=f"Port {port.label!r}")
     bands = _port_bands(chip, port, backend, resolution)
-    if not bands:
-        raise ValueError(f"Port {port.label!r} requires a nonzero coupling operator.")
-
     return _common_band_frame_frequency(tuple(bands), frequencies, devices=labels, source=f"Port {port.label!r}")
 
 

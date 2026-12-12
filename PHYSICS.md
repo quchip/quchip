@@ -439,6 +439,14 @@ lowering port's frame frequency from `f` to `−f`. When the energy eigenstates
 mix the native levels, the operator can carry several phases. In that case
 use `frame="lab"` (§4).
 
+The carrier of a port is independent of the initial state's excitation
+sector. For an isolated port on one device with an excitation cutoff,
+the retained coupling is `P L P`. For a pair that generates a Hamiltonian
+the product is `P L₂† L₁ P`. Its intermediate state can lie outside the
+cutoff, so the carrier check uses both local operators before projection.
+For example, two raising ports can couple `|01⟩` and `|10⟩` through `|11⟩`
+even when the solver keeps only the one-excitation sector.
+
 A scheduled `input` on an external plane uses the envelope, phase, carrier and
 start-time grammar of a classical drive, with
 
