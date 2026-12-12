@@ -281,3 +281,96 @@ def test_shared_bath_has_to_rotate_at_one_frequency(cascade):
     assert chip.resolve(frame=.318).collapse_terms
     with pytest.raises(IncompatibleFrameError):
         chip.resolve(frame={"q": .318, "r": .318 + 2e-13})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("first,second", [(3+4j, 5.), (np.exp(.39j), 1.)])
+def test_phase_of_a_jump_does_not_change_orthogonality(first, second):
+    class Mixed(_Atom):
+        extra: float = parameter(default=0.)
+
+        def dissipation(self, op, p):
+            return (CollapseChannel(first * (op.a + 2*op.adag), .265, "left"),
+                    CollapseChannel(second * (2*op.adag - op.a), .265 * (1 + p.extra), "right"))
+
+    problem = _sequence(Mixed(label="q", levels=2)).build_problem(TIMES, frame=FRAME)
+    assert problem.resolved_frame.frequencies == FRAME
+    with pytest.raises(IncompatibleFrameError):
+        replace(problem, solver="mcsolve")
+    with pytest.raises(IncompatibleFrameError):
+        _sequence(Mixed(label="q", levels=2, extra=3e-14)).resolve(frame=FRAME)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("term", ["H", "I", "level", "misaligned"])
+def test_aligned_jump_in_a_tilted_basis(term):
+    class Aligned(_Atom):
+        def local_hamiltonian(self, op, p):
+            return .393 * op.n + .17 * (.37 * op.sigma_x + .81 * op.sigma_y)
+
+        def dissipation(self, op, p):
+            h = self.local_hamiltonian(op, p)
+            value = {"H": h, "I": 2 * op.I, "level": op.level, "misaligned": h + 1e-14 * op.sigma_x}[term]
+            return (CollapseChannel(value, .34, "dephase"),)
+
+    seq = _sequence(Aligned(label="q", levels=2))
+    if term == "misaligned":
+        with pytest.raises(IncompatibleFrameError):
+            seq.resolve(frame=FRAME)
+    else:
+        assert seq.build_problem(TIMES, frame=FRAME, solver="mcsolve").resolved_frame.frequencies == FRAME
+
+
+@pytest.mark.optional_backend
+@pytest.mark.validation
+@pytest.mark.parametrize("term", ["signed", "offset", "shared"])
+def test_orthogonal_jumps_keep_their_cancellation_under_tracing(term):
+    import jax
+    import jax.numpy as jnp
+
+    dq = pytest.importorskip("dynamiqs")
+
+    class Balanced(_Mixture):
+        def dissipation(self, op, p):
+            if term == "shared":
+                return (CollapseChannel(op.sigma_x, .31+p.b, "x"), CollapseChannel(op.sigma_y, .31+p.b, "y"))
+            added = p.b * op.adag if term == "signed" else 1j * p.b * op.I
+            return (CollapseChannel(op.a + added, .31, "plus"), CollapseChannel(op.a - added, .31, "minus"))
+
+    def channel(b):
+        seq = _sequence(Balanced(label="q", levels=2, b=b), backend="dynamiqs", basis="native")
+        return seq.propagator(TIMES, frame=FRAME, options={"method": dq.method.Expm()}).matrix
+
+    def generator(b):
+        loss, gain = {"signed": (.62, .62*b*b), "offset": (.62, 0.), "shared": (.62+2*b, .62+2*b)}[term]
+        return DT * _lindblad(.467*N, (A, loss), (A.T, gain))
+
+    points = [0., .16, -.05]
+    values, tangents = jax.jit(jax.vmap(lambda x: jax.jvp(channel, (x,), (1.,))))(jnp.asarray(points))
+    for x, value, tangent in zip(points, values, tangents, strict=True):
+        expected, slope = expm_frechet(generator(x), (generator(x+1) - generator(x-1)) / 2)
+        np.testing.assert_allclose(value, expected, atol=3e-13, rtol=0)
+        np.testing.assert_allclose(tangent, slope, atol=3e-13, rtol=0)
+
+
+@pytest.mark.validation
+def test_traced_ladder_has_one_known_charge_without_projecting_the_matrix(monkeypatch):
+    import jax
+    from quchip.engine import channel_frames
+
+    class Scaled(_Mixture):
+        def dissipation(self, op, p):
+            return (CollapseChannel(p.b * op.a, .31, "scaled"),)
+
+    def expanded(*args, **kwargs):
+        pytest.fail("The coefficient cannot change the ladder's excitation band.")
+
+    monkeypatch.setattr(channel_frames, "_entries", expanded)
+
+    def entry(b):
+        q = Scaled(label="q", levels=14, b=b)
+        term, = _sequence(q, basis="native").resolve(frame=FRAME).collapse_terms
+        assert term.operator.layout == "dia"
+        return term.operator.values[0, 1].real
+
+    assert jax.jit(jax.grad(entry))(0.) == 1.
