@@ -3672,9 +3672,15 @@ device i is `V_i diag(exp(-2πi t f_frame,i n)) V_i^†`, where the columns of
 rule applies to the superoperator on column-stacked density matrices,
 with `R* ⊗ R` in place of `R`. For selected columns the solver receives
 the lab inputs rotated into the integration frame at `t0`, and the output
-rotates back to the lab at `t1`. The gate set projects the
-propagator on the dressed computational states `W_c` of `chip.state()` and
-removes each device's dressed precession:
+rotates back to the lab at `t1`.
+
+A compact space uses energy labels. When a gate or a layer of parallel
+gates runs on the product space, each local energy ket is expressed in the
+device's solver basis. The same map embeds compact states into the product
+space. Its adjoint projects the result back into the compact space.
+
+The gate set projects the propagator on the dressed computational states
+`W_c` of `chip.state()` and removes each device's dressed precession,
 
 ```text
 V = W_c^† e^{2πi F t1} U(t1, t0) e^{-2πi F t0} W_c,    F = Σ_i f_i ñ_i,

@@ -13,11 +13,14 @@ from __future__ import annotations
 import itertools
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from math import prod
 from typing import Any
 
 import jax.numpy as jnp
 import numpy as np
 
+from quchip.algebra import active_algebra
+from quchip.engine.basis import apply_local_maps
 from quchip.results.propagator import values_namespace, average_fidelity
 from quchip.utils.jax_utils import contains_tracer
 
@@ -76,13 +79,43 @@ def project_computational(
     return ComputationalBlock(matrix=block, leaked=leaked, leakage=leakage, qubits=tuple(qubits))
 
 
+def _product_columns(problem: Any, columns: Any) -> Any:
+    """Move product kets from local energy coordinates to the captured solver bases."""
+    result = problem.engine_result
+    space = result.excitation_space
+    bases = result.bases if space is None else space.bases
+    maps = tuple(bases[device.label].energy_to_solver() for device in problem.chip.devices)
+    if all(local is None for local in maps):
+        return columns
+    tensor = columns.reshape((*problem.chip.dims, columns.shape[1]))
+    return apply_local_maps(values_namespace(columns, *maps), tensor, maps).reshape(columns.shape)
+
+
+def solver_embedding(problem: Any, levels: np.ndarray, space: Any) -> Any:
+    """Embed compact energy labels in a larger excitation space or the product basis of this problem."""
+    if space is None:
+        dims = tuple(problem.chip.dims)
+        rows = np.ravel_multi_index(levels.T, dims)
+        size = prod(dims)
+    else:
+        labels = list(map(tuple, levels.tolist()))
+        missing = [label for label in labels if label not in space.rows]
+        if missing:
+            raise ValueError(f"The state's space has levels {missing[:3]} that the current space does not keep.")
+        rows = np.array([space.rows[label] for label in labels])
+        size = space.size
+    embedding = np.zeros((size, len(levels)))
+    embedding[rows, np.arange(len(levels))] = 1.0
+    return _product_columns(problem, embedding) if space is None else embedding
+
+
 def computational_states(
     problem: Any, qubits: Sequence[str], levels: np.ndarray, background: Mapping[str, int] | None = None
 ) -> tuple[Any, Any]:
     """Return dressed computational kets in solver coordinates and their frame frequencies.
 
-    Each ket is ``chip.compact_state(label, dressed=True)`` scattered onto the
-    solver coordinates, so the gauge matches ``chip.state()``. The frequency of
+    Each compact ket uses local energy labels. A product solve maps those
+    labels into its solver basis, in the gauge of ``chip.state()``. The frequency of
     a state is ``Σ_i f_i ñ_i`` with ``f_i = chip.freq(i)`` over its dressed label.
     ``qubits`` are ordered first most significant, ``levels`` is the
     ``(d, devices)`` level index of each solver coordinate, and ``background``
@@ -110,7 +143,10 @@ def computational_states(
         mapping = {**background, **dict(zip(qubits, bits))}
         if not conserving:
             # Without excitation conservation, the dressed state spans the whole product space.
-            columns.append(xp.asarray(np.asarray(chip.state(mapping)).reshape(-1)))
+            vector = active_algebra().to_array(chip.state(mapping))
+            if contains_tracer(vector):
+                xp = jnp
+            columns.append(xp.asarray(vector).reshape(-1))
             energies.append(sum(frequencies[label] * level for label, level in mapping.items()))
             continue
         state = chip.compact_state(mapping, dressed=True)
@@ -130,7 +166,10 @@ def computational_states(
         column = column.at[np.array(rows)].set(values) if hasattr(column, "at") else _scatter(column, rows, values)
         columns.append(column)
         energies.append(sum(frequencies[label] * level for label, level in mapping.items()))
-    return xp.stack(columns, axis=1), xp.asarray(energies)
+    matrix = xp.stack(columns, axis=1)
+    if product_space and conserving:
+        matrix = _product_columns(problem, matrix)
+    return matrix, xp.asarray(energies)
 
 
 def _frequency(chip: Any, label: str) -> Any:

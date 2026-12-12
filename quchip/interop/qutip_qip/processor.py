@@ -16,6 +16,7 @@ from qutip_qip.device import ModelProcessor
 from quchip.algebra import algebra_context
 from quchip.backend import coerce_backend
 from quchip.dynamics.problem import build_solve_problem
+from quchip.gateset.blocks import solver_embedding
 from quchip.gateset.gateset import DEFAULT_OPTIONS, _chip_fingerprint
 from quchip.results.propagator import propagator_frame, solver_levels
 
@@ -341,20 +342,11 @@ class ChipProcessor(ModelProcessor):
         # A chip state prepared before a calibration raised the excitation cutoff.
         for levels in self._spaces[:-1]:
             if levels.shape[0] == state.shape[0]:
-                return self._lift(state, self._space_embedding(levels), list(self.dims))
+                problem = self.pulse_gateset._lab_problem()
+                embedding = solver_embedding(problem, levels, problem.engine_result.excitation_space)
+                return self._lift(state, embedding, list(self.dims))
         raise ValueError(f"Expected a bit string, a state on {n} register qubits, or a chip state with "
                          f"dimensions {list(self.dims)}; got dimensions {state.dims}.")
-
-    def _space_embedding(self, levels: np.ndarray) -> np.ndarray:
-        """Return the map of an earlier space's coordinates into the current space, by their level labels."""
-        index = {tuple(int(level) for level in row): i for i, row in enumerate(self._spaces[-1])}
-        labels = [tuple(int(level) for level in row) for row in levels]
-        missing = [label for label in labels if label not in index]
-        if missing:
-            raise ValueError(f"The state's space has levels {missing[:3]} that the current space does not keep.")
-        embedding = np.zeros((len(index), len(labels)))
-        embedding[[index[label] for label in labels], np.arange(len(labels))] = 1.0
-        return embedding
 
     def _embed(self, state: Any, embedding: np.ndarray) -> Any:
         """Put a state on the solver coordinates into the larger space of the loaded circuit."""
@@ -368,7 +360,7 @@ class ChipProcessor(ModelProcessor):
         matrix = state.full()
         if state.isket:
             return qutip.Qobj(embedding @ matrix, dims=[dims, [1] * len(dims)])
-        return qutip.Qobj(embedding @ matrix @ embedding.T, dims=[dims, dims])
+        return qutip.Qobj(embedding @ matrix @ embedding.conj().T, dims=[dims, dims])
 
     def run_analytically(self, init_state: Any = None, qc: Any = None) -> Any:
         raise NotImplementedError("ChipProcessor integrates the chip with run_state; it has no "
