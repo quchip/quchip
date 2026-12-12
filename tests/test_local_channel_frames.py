@@ -140,6 +140,7 @@ def test_projected_port_output_has_the_signed_carrier_of_the_other_device(backen
 @pytest.mark.unit
 @pytest.mark.parametrize("explicit", [False, True])
 def test_projected_port_sets_the_signed_tone_on_its_retained_support(explicit):
+    """A positive carrier on a raising port sets a negative frequency on its new device."""
     chip = _projected_port(np.eye(4)[[3, 1, 2, 0]], explicit=explicit)
     sequence = QuantumSequence(chip)
     sequence.schedule(CoherentInput("p"), envelope=Square(duration=1., amplitude=.02), freq=.41)
@@ -153,6 +154,7 @@ def test_projected_port_sets_the_signed_tone_on_its_retained_support(explicit):
 
 @pytest.mark.unit
 def test_global_elimination_keeps_an_empty_conservation_record_and_the_moved_port():
+    """A separate bus elimination preserves the signed carrier on the new device."""
     pair = _projected_port(np.eye(4)[[0, 2, 1, 3]], changes={})
     c = Resonator(freq=7., levels=2, label="c")
     chip = Chip([*pair.devices, c], port_network=pair.port_network, effective_terms=pair.effective_terms,
@@ -164,6 +166,7 @@ def test_global_elimination_keeps_an_empty_conservation_record_and_the_moved_por
 
 @pytest.mark.unit
 def test_projected_port_checks_even_a_weak_second_phase_before_solver_sector_reduction():
+    """A rotation below the Hamiltonian band threshold can still give a port a second phase."""
     matrix = np.eye(4)
     matrix[0, 3], matrix[3, 0] = 2.**-43, -2.**-43
     chip = _projected_port(matrix)
