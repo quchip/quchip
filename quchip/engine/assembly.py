@@ -25,6 +25,7 @@ from __future__ import annotations
 import itertools
 import warnings
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from math import prod
 from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, cast
 
@@ -989,7 +990,7 @@ def _common_band_frame_frequency(bands: tuple[Any, ...], frequencies: tuple[Any,
     if not bands:
         return 0.0
     groups = _frequency_groups(frequencies)
-    signatures: list[tuple[float, tuple[float, ...]]] = []
+    signatures: list[tuple[Fraction, tuple[int, ...]]] = []
     traced_groups: list[tuple[tuple[int, ...], Any]] = []
     for group in groups:
         representative = frequencies[group[0]]
@@ -997,26 +998,24 @@ def _common_band_frame_frequency(bands: tuple[Any, ...], frequencies: tuple[Any,
         if concrete is None:
             traced_groups.append((group, representative))
     for band in bands:
-        constant = 0.0
-        traced_coefficients: list[float] = []
+        # Even a very small frequency difference can sweep a full turn over
+        # a long solve. Compare the integer combinations before rounding.
+        constant = Fraction(0)
+        traced_coefficients: list[int] = []
         for group in groups:
-            coefficient = float(sum(band[index] for index in group))
+            coefficient = int(sum(band[index] for index in group))
             representative = frequencies[group[0]]
             concrete = maybe_concrete_scalar(representative)
             if concrete is None:
                 traced_coefficients.append(coefficient)
             else:
-                constant += coefficient * concrete
+                constant += coefficient * Fraction(float(concrete))
         signatures.append((constant, tuple(traced_coefficients)))
 
     reference = signatures[0]
-    if any(
-        not np.isclose(constant, reference[0], atol=1e-10, rtol=1e-10)
-        or not np.allclose(coefficients, reference[1], atol=1e-10, rtol=1e-10)
-        for constant, coefficients in signatures[1:]
-    ):
+    if any(signature != reference for signature in signatures[1:]):
         raise _band_phase_error(source, bands, frequencies, devices)
-    frequency: Any = reference[0]
+    frequency: Any = float(reference[0])
     has_term = frequency != 0.0
     for coefficient, (_, representative) in zip(reference[1], traced_groups, strict=True):
         if coefficient == 0.0:

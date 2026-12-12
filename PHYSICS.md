@@ -542,7 +542,9 @@ Static composition of several quantum ports requires a common rotating-frame
 frequency. Different local carriers would make both the collective `L` and
 `Im(L2† S2 L1)` explicitly time dependent. quchip has no time-dependent
 collapse channels, so it rejects such a network and directs the model to the
-lab frame or a common frame.
+lab frame or a common frame. The carrier frequencies must agree exactly.
+Even a difference of 10⁻¹² GHz accumulates half a cycle in 5 × 10¹¹ ns.
+Under tracing, use the same traced frequency on both ports.
 
 `network.filter(...)` adds a two-sided passive reference section with complex
 transfer `H(f)`. Its `transfer(frequency, **parameters)` callable takes scalar

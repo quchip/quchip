@@ -219,6 +219,10 @@ This file records notable user-visible changes to quchip.
   check each jump separately. A port with `operator=None` now takes its
   signed frame frequency from the device's lowering operator in energy order
   ([#266](https://github.com/quchip/quchip/pull/266))
+- Distinct carrier frequencies stay distinct when checking a jump or joining
+  ports. Small differences can accumulate a large phase over a long solve.
+  Set a common frequency explicitly for a static connection
+  ([#266](https://github.com/quchip/quchip/pull/266))
 - `pip install quchip` installs the core: the chip definition, the resolved
   model, the statics, the reductions and the fits, with NumPy, SciPy, JAX,
   psutil and tqdm. The extras add the rest: `pip install "quchip[dynamics]"`

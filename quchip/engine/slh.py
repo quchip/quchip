@@ -275,11 +275,11 @@ def _require_joinable(operation: str, upstream: SLHChannel, downstream: SLHChann
 
 
 def same_carrier(first: Any, second: Any) -> bool:
-    """Allow concrete roundoff in static SLH composition, and require identity for traced carriers."""
+    """Require identical carrier frequencies for static composition, including over long intervals."""
     first_concrete = maybe_concrete_scalar(first)
     second_concrete = maybe_concrete_scalar(second)
     if first_concrete is not None and second_concrete is not None:
-        return bool(np.isclose(first_concrete, second_concrete, rtol=1e-12, atol=1e-12))
+        return first_concrete == second_concrete
     return first is second
 
 
