@@ -358,7 +358,8 @@ supplies no omitted charge or flux operator.
 
 ### 3.3 Collapse operators
 
-Sources: [`quchip/devices/base.py`](https://github.com/quchip/quchip/blob/main/quchip/devices/base.py)
+Sources: [`quchip/devices/base.py`](https://github.com/quchip/quchip/blob/main/quchip/devices/base.py),
+[`quchip/dynamics/steady_state.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/steady_state.py)
 
 The Markov master equation uses the [Lindblad dissipator][lindblad]:
 
@@ -424,9 +425,49 @@ sum of these rates and on how the populated states return to `|G>`, so a
 small sum alone does not keep the chip in `|G>`. For a fluxonium with
 `E_C = 1`, `E_J = 4` and `E_L = 1` GHz at half flux, coupled capacitively
 with `g = 0.05` GHz to a 5 GHz resonator with `κ = 0.01` 1/ns, the rate is
-`4.5e-8` 1/ns. With no relaxation channel on the fluxonium, the stationary
-state then holds about half of its population in `|G>`, and it holds the same
-share at `g = 0.025` GHz, where the rate is four times smaller.
+`4.447e-8` 1/ns on an 81-point phase grid with five fluxonium levels and
+four resonator levels. With no relaxation channel on the fluxonium, the
+stationary population in `|G>` is 0.52092. At `g = 0.025` GHz the rate
+falls by a factor of four and the population is 0.52062.
+
+Under `Exact()`, `chip.steadystate()` and the stationary Liouvillian route of
+`VNA.sweep()` warn when `p_G = Tr(P_G rho_0) < 0.99`. Here `P_G` projects onto
+the entire ground eigenspace of the static lab Hamiltonian in the retained
+space. The reference `rho_0` is the normalized stationary state with coherent
+inputs off and device and input bath occupations set to zero. It keeps the
+defined loss, dephasing and any engineered gain. For a driven or warm chip
+the check uses a separate reference. Pump amplitudes and probe frequencies
+share it at each chip and bath parameter point.
+
+The check subtracts a common energy before diagonalization. On the
+Liouvillian route, the ground space includes gaps up to `D ε (E_max − E_min)`,
+where ε is machine precision. For unequal diagonal energies the check also
+allows two floating-point spacings at the largest diagonal magnitude for
+round-off in the conversion to angular units and back. A physical splitting
+within that uncertainty can remain unresolved.
+
+Equal diagonal energies share a conversion error that cancels. If an
+isolated block with a common diagonal contains all candidate ground levels,
+quchip can diagonalize that block alone and use the full bandwidth criterion
+without the conversion allowance. For nearly degenerate levels, this
+protects the eigenvectors from round-off due to higher levels. A gap within
+the conversion allowance or below `√ε (E_max − E_min)` prompts the block
+check. The square-root scale only tests for sensitivity of the eigenvectors.
+On the conserving vacuum route the check subtracts each term's vacuum
+energy in GHz before conversion.
+
+The one-percent threshold applies to population. It gives no error bound on
+reflection or any other observable. The warning leaves the calculated state
+and fields unchanged. Compare with `RWA()` where the discarded terms are
+off resonance. In a conserving model with lowering channels, the vacuum
+is stationary but need not be the dressed ground state. The check does not
+run under `RWA()` or on a traced state.
+
+A known nonunique reference gives no population warning. If the solver
+skipped the rank check, the warning says so. Both backends check the
+Liouvillian nullity through Hilbert dimension 16 by default. For a larger
+retained dimension `D`, pass `options={"diagnostic_max_dimension": D}` to
+request the dense singular values of the `D² × D²` Liouvillian.
 
 ### 3.3.1 Accessible ports
 

@@ -492,6 +492,10 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- Under `Exact()`, `chip.steadystate()` and the general `VNA.sweep()`
+  route now warn when the undriven cold reference has less than 99% of
+  its population in the dressed ground space.
+  ([#271](https://github.com/quchip/quchip/pull/271))
 - `pickle` can save a `PulseGateSet` with the built-in `drag_sx` and
   `cross_resonance` gates before or after calibration. The gate set
   rebuilds the lab model and free evolution when needed.

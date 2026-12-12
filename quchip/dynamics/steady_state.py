@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import math
+import warnings
 from types import MappingProxyType
 from typing import Any
 
 import numpy as np
 
+from quchip.approximations import Exact
 from quchip.backend.containers import PreparedStationary
-from quchip.dynamics.problems import SteadyStateProblem
+from quchip.declarative.basis import eigenvalue_gap_limit
 from quchip.dynamics.observables import decompose_eops, require_eops_mapping
+from quchip.dynamics.problems import SteadyStateProblem
 from quchip.dynamics.routes import liouvillian_route, plan_sectors, sector_route
+from quchip.engine.assembly import analysis_matrix_ghz
+from quchip.engine.ir import EngineResult
 from quchip.engine.routes import WORKFLOWS, require_workflow
 from quchip.results.steady_state import (
     SteadyStateBatchResult,
@@ -19,7 +24,9 @@ from quchip.results.steady_state import (
     build_steady_state_result,
     stationary_expectations,
 )
-from quchip.utils.jax_utils import maybe_concrete_scalar
+from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
+from quchip.utils.stack import user_stacklevel
+from quchip.utils.warning_categories import AccuracyWarning
 
 _VACUUM = ("Without a drive the vacuum is stationary, and the lowering channels empty every sector with N >= 1, "
            "so the vacuum is the only stationary state.")
@@ -124,7 +131,10 @@ def steadystate(
         # The planner runs first, because the vacuum needs neither a solve nor the resolved product model.
         model, reason = plan_sectors(chip, workflow, labels=(), options=options)
         if model is not None:
-            if model.unique(model.max_total if model.sectors.cutoff is None else model.sectors.cutoff):
+            cutoff = model.max_total if model.sectors.cutoff is None else model.sectors.cutoff
+            if model.unique(cutoff):
+                if isinstance(chip.approximation, Exact):
+                    _check_vacuum(model._hamiltonian_ghz(model._levels(cutoff), relative=True))
                 return _vacuum_result(chip, e_ops, model, frame,
                                       sector_route(model, 1, f"{reason} {_VACUUM}", solved=False))
             reason = (f"{reason} The lowering channels do not prove one stationary state, so the backend's "
@@ -136,7 +146,129 @@ def steadystate(
         frame=frame,
         approximation=approximation,
     )
-    return solve_steadystate_problem(problem, reason=reason)
+    result = solve_steadystate_problem(problem, reason=reason)
+    if isinstance(problem.engine_result.approximation, Exact):
+        _check_cold_reference(chip, problem.engine_result, result, options)
+    return result
+
+
+def _warn_population(population: float, *, unchecked: int | None = None) -> None:
+    """Report the population and, for an unchecked rank, the dimension needed to check it."""
+    message = (
+        f"Under Exact(), the undriven, zero-temperature reference has population {population} "
+        "in the dressed ground eigenspace, below 0.99. Compare with RWA() and see PHYSICS.md §3.3."
+    )
+    if unchecked is not None:
+        message += (" The uniqueness of the reference state was not checked. "
+                    f"To check it, use options={{'diagnostic_max_dimension': {unchecked}}}.")
+    warnings.warn(message, AccuracyWarning, stacklevel=user_stacklevel())
+
+
+def _check_vacuum(hamiltonian: Any) -> None:
+    """Check the unique stationary vacuum against every sector at vacuum energy zero."""
+    # Conservation makes the vacuum an eigenstate. It has zero ground weight exactly when a sector lies lower.
+    diagonal = hamiltonian.diagonal().real
+    radius = np.asarray(abs(hamiltonian).sum(axis=1)).ravel() - abs(diagonal)
+    if np.all(diagonal >= radius):
+        return  # Gershgorin lower bound
+    size = len(diagonal)
+    if size <= 3:
+        lowest = np.linalg.eigvalsh(hamiltonian.toarray())[0]
+    else:
+        from scipy.sparse.linalg import eigsh
+
+        lowest = eigsh(hamiltonian, k=1, which="SA", return_eigenvectors=False)[0]
+    if lowest < -size * np.finfo(float).eps * (abs(diagonal) + radius).max():
+        _warn_population(0.)
+
+
+def _ground_weight(hamiltonian: Any, rho: np.ndarray) -> float:
+    """Return Tr(P_G rho) in the retained lab coordinates."""
+    # A large common offset can split an exact degeneracy in eigh. Remove it on a copy.
+    h = np.array(hamiltonian)
+    diagonal = h.diagonal().real.copy()
+    # Conversion to angular units and back can round distinct diagonals by one spacing each.
+    rounding = 2 * np.spacing(abs(diagonal).max())
+    h.flat[::len(h) + 1] -= diagonal[0]
+    energies, vectors = np.linalg.eigh(h)
+    limit = eigenvalue_gap_limit(energies)
+    gaps = energies - energies[0]
+    # With a relative gap below sqrt(eps), the eigenvectors can lose half their precision.
+    # This window only selects a second diagonalization. It does not define a degeneracy.
+    window = max(rounding, math.sqrt(np.finfo(energies.dtype).eps) * gaps[-1])
+    if np.ptp(diagonal) and gaps[1] <= window and np.any((gaps > limit) & (gaps <= window)):
+        # A common diagonal has one conversion error. Check that its block is isolated
+        # and contains the entire low cluster before dropping the conversion allowance.
+        block = diagonal == diagonal[np.argmax(abs(vectors[:, 0]))]
+        uncertainty = max(limit, rounding)
+        if (np.any(h[np.ix_(block, ~block)])
+                or np.linalg.eigvalsh(h[np.ix_(~block, ~block)])[0] - energies[0] <= uncertainty):
+            limit = uncertainty
+        else:
+            # Resolve the split without round-off from the higher levels. Keep the full bandwidth limit.
+            indices = np.ix_(block, block)
+            low = h[indices]
+            np.fill_diagonal(low, 0.)
+            energies, vectors = np.linalg.eigh(low)
+            gaps = energies - energies[0]
+            rho = rho[indices]
+    ground = vectors[:, gaps <= limit]
+    return float(np.vdot(ground, rho @ ground).real)
+
+
+def _check_cold_reference(chip: Any, engine: EngineResult, result: SteadyStateResult, options: dict | None) -> None:
+    """Read the undriven cold population in the retained coordinates of a concrete Exact() solve."""
+    backend = chip.backend
+    rho = backend.to_array(result.state)
+    occupations = [d.thermal_occupation for d in chip.devices] + [c.input_occupation for c in engine.slh.channels]
+    if contains_tracer((rho, result.nullity, occupations)):
+        return
+    nullity = result.nullity
+    warm = any(n is not None and n != 0 for n in occupations)
+    if warm or engine.applied_hamiltonian.static_terms or engine.resolved_frame.mode != "lab":
+        from scipy.sparse.linalg import MatrixRankWarning
+
+        # Zero retains spontaneous loss, even on a device with a thermal bath but no T1.
+        if warm:
+            chip = chip.with_params({
+                path: 0. for path, (kind, _, name, value) in chip.parameter_targets().items()
+                if value is not None and (
+                    (kind == "device" and name == "thermal_occupation") or
+                    (kind == "network" and name.startswith("component.") and name.endswith(".thermal_occupation"))
+                )
+            })
+        rank = {k: v for k, v in (options or {}).items() if k in ("diagnostic_max_dimension", "rank_tolerance")}
+        engine = chip._resolve(frame="lab", approximation=engine.approximation,
+                               _dense_compact=backend.dense_compact_operators)
+        if engine.dynamic_terms or not engine.collapse_terms:
+            return
+        problem = SteadyStateProblem(chip, engine, resolved_frame=engine.resolved_frame, options=rank)
+        # Cooling or removing a pump can restore a stationary manifold.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", MatrixRankWarning)
+            try:
+                reference = backend.steadystate(problem)
+            except (MatrixRankWarning, np.linalg.LinAlgError):
+                return
+            except ValueError as error:
+                # QuTiP's direct solver can wrap the sparse rank warning.
+                if isinstance(error.__context__, MatrixRankWarning):
+                    return
+                raise
+        rho = backend.to_array(reference.state)
+        nullity = reference.nullity
+    if nullity is not None and nullity != 1:
+        return
+    if not engine.static_terms:
+        return  # Every state belongs to the ground space.
+    rho = np.asarray(rho)
+    trace = np.trace(rho).real
+    if not np.isfinite(trace) or trace <= 0:
+        return  # A singular, unchecked generator need not give a normalizable state.
+    # Remove trace round-off from the population, leaving the state and its diagnostics untouched.
+    population = _ground_weight(analysis_matrix_ghz(engine), rho) / trace
+    if population < .99:
+        _warn_population(population, unchecked=len(rho) if nullity is None else None)
 
 
 def solve_steadystate_problem(
