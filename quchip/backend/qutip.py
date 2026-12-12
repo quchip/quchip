@@ -131,8 +131,14 @@ def _window_interior_samples(envelope: Any, start: float, stop: float, rtol: flo
     leaving out the stencils that straddle an envelope feature, such as a step.
     The base rate of 40 points/ns, with at least 41 points, is the minimum.
     """
-    width = stop - start
-    base = max(int(np.ceil(width * _WINDOW_SUBGRID_POINTS_PER_NS)) + 1, _MIN_WINDOW_INTERIOR_SAMPLES)
+    width = float(stop) - float(start)
+    intervals = width * _WINDOW_SUBGRID_POINTS_PER_NS
+    # The curvature probe itself must fit. A long window can overflow
+    # the floating-point count before it can be converted to an integer.
+    if (not math.isfinite(intervals) or intervals > _MAX_WINDOW_SAMPLES - 1
+            or _MIN_WINDOW_INTERIOR_SAMPLES > _MAX_WINDOW_SAMPLES):
+        return _MAX_WINDOW_SAMPLES + 1
+    base = max(math.ceil(intervals) + 1, _MIN_WINDOW_INTERIOR_SAMPLES)
     # The window edges are left out: the envelope can jump there.
     probe = np.linspace(start, stop, base)[1:-1]
     values = _sample_coeff_array(envelope, probe)
