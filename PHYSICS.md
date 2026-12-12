@@ -2581,7 +2581,17 @@ apply the signal chain. `ControlEquipment.crosstalk_matrix()` represents
 the defined control-line mixing separately. In this matrix, column `j` is the
 source line, row `l` is the victim line, and each entry has an amplitude, phase
 and delay. You can combine the returned matrix elements with those line
-phasors in a weak-drive effective-Hamiltonian model. The two pieces stay
+phasors in a weak-drive effective-Hamiltonian model. At frequency `f`, a
+path contributes `β exp(i(θ + 2π f Δt))` for the carrier `exp(−i 2π f t)`.
+Repeated paths with the same delay add as phasors. The matrix has unit
+diagonal and reads every source from one input snapshot. Extraction
+therefore rejects a path back to its own source, different delays on one
+pair and a path that reads a line changed by an earlier crosstalk stage.
+It also rejects intervening transforms between active stages. A zero
+path or an identity matrix leaves a later active stage in place when
+writing the matrix back. Traced amplitudes count as active.
+
+The two pieces stay
 separate to distinguish the dressed quantum response from microwave-path
 mixing. This projection follows the effective driven-Hamiltonian treatment of
 [Magesan and Gambetta][magesan].

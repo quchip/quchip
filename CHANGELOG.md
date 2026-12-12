@@ -500,10 +500,11 @@ This file records notable user-visible changes to quchip.
   round trip. Devices with neither setting keep their saved form.
   ([#271](https://github.com/quchip/quchip/pull/271))
 - `ControlEquipment.crosstalk_matrix()` adds repeated edges with the same
-  delay as phasors. It raises `ValueError` for different delays on a
-  pair, an edge that reads a line an earlier edge wrote or a transform
-  between two crosstalk stages. `set_crosstalk_matrix()` keeps the
-  position of the first crosstalk stage.
+  delay as phasors. It raises `ValueError` for a path back to its own
+  source, different delays on a pair, an edge that reads a line an
+  earlier stage wrote or a transform between two active stages.
+  `set_crosstalk_matrix()` keeps the first active stage in place, even
+  when a zero edge or identity matrix comes before a gain.
   ([#271](https://github.com/quchip/quchip/pull/271))
 - A list observable in a partitioned solve keeps its length when the
   same device enters a correlator. On a list of two, `result.expect(q,
