@@ -134,7 +134,7 @@ def steadystate(
             cutoff = model.max_total if model.sectors.cutoff is None else model.sectors.cutoff
             if model.unique(cutoff):
                 if isinstance(chip.approximation, Exact):
-                    _check_vacuum(model.operators(cutoff)[0])
+                    _check_vacuum(model._hamiltonian_ghz(model._levels(cutoff), relative=True))
                 return _vacuum_result(chip, e_ops, model, frame,
                                       sector_route(model, 1, f"{reason} {_VACUUM}", solved=False))
             reason = (f"{reason} The lowering channels do not prove one stationary state, so the backend's "
@@ -165,25 +165,20 @@ def _warn_population(population: float, *, unchecked: int | None = None) -> None
 
 
 def _check_vacuum(hamiltonian: Any) -> None:
-    """Check the unique stationary vacuum against every retained sector."""
+    """Check the unique stationary vacuum against every sector at vacuum energy zero."""
     # Conservation makes the vacuum an eigenstate. It has zero ground weight exactly when a sector lies lower.
     diagonal = hamiltonian.diagonal().real
-    relative = diagonal - diagonal[0]
     radius = np.asarray(abs(hamiltonian).sum(axis=1)).ravel() - abs(diagonal)
-    if np.all(relative >= radius):
+    if np.all(diagonal >= radius):
         return  # Gershgorin lower bound
-    size = len(relative)
-    if diagonal[0] != 0:
-        from scipy.sparse import eye
-
-        hamiltonian = hamiltonian - diagonal[0] * eye(size)
+    size = len(diagonal)
     if size <= 3:
         lowest = np.linalg.eigvalsh(hamiltonian.toarray())[0]
     else:
         from scipy.sparse.linalg import eigsh
 
         lowest = eigsh(hamiltonian, k=1, which="SA", return_eigenvectors=False)[0]
-    if lowest < -size * np.finfo(float).eps * (abs(relative) + radius).max():
+    if lowest < -size * np.finfo(float).eps * (abs(diagonal) + radius).max():
         _warn_population(0.)
 
 
@@ -236,8 +231,16 @@ def _check_cold_reference(chip: Any, engine: EngineResult, result: SteadyStateRe
     trace = np.trace(rho).real
     if not np.isfinite(trace) or trace <= 0:
         return  # A singular, unchecked generator need not give a normalizable state.
-    energies, vectors = np.linalg.eigh(analysis_matrix_ghz(engine))
-    ground = vectors[:, energies - energies[0] <= eigenvalue_gap_limit(energies)]
+    # Diagonalize energy differences. A large common offset can split an exact degeneracy in eigh.
+    h = np.array(analysis_matrix_ghz(engine))
+    diagonal = h.diagonal().real
+    # Conversion to angular units and back can round distinct diagonals by one spacing each.
+    # Equal diagonals have a common error, which cancels when we remove the origin.
+    rounding = 2 * np.spacing(abs(diagonal).max()) if np.ptp(diagonal) else 0.
+    h.flat[::len(h) + 1] -= diagonal[0]
+    energies, vectors = np.linalg.eigh(h)
+    limit = max(eigenvalue_gap_limit(energies), rounding)
+    ground = vectors[:, energies - energies[0] <= limit]
     # Remove trace round-off from the population, leaving the state and its diagnostics untouched.
     population = float(np.vdot(ground, rho @ ground).real / trace)
     if population < .99:

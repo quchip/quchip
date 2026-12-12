@@ -126,6 +126,76 @@ def test_whole_ground_eigenspace_and_strict_population_boundary():
     assert _population(message) == pytest.approx(.99 - 1e-10, abs=1e-13, rel=0)
 
 
+def _shifted_levels(shift, split, backend, *, reset):
+    """Place a rank-one perturbation above two ground levels, then split them along w."""
+    v = np.array([1., 2j, -1.])
+    w = np.array([1., 0., 1.])/np.sqrt(2)
+    eye = np.eye(3)
+    h = shift*eye + np.outer(v, v.conj())/128 + split*np.outer(w, w)
+    targets = [w] if reset else eye
+    jumps = tuple(CollapseChannel(np.outer(t, e), 1/len(targets), f"reset{i}{j}")
+                  for i, t in enumerate(targets) for j, e in enumerate(eye))
+    terms = EffectiveTerms(("r",), (3,), h - np.diag([0., 1., 2.])/128, channels=jumps)
+    return Chip([Resonator(freq=1/128, levels=3, label="r")], effective_terms=[terms],
+                approximation=Exact(), backend=backend)
+
+
+def test_a_shift_does_not_excite_a_state_in_the_ground_space():
+    """The jumps reset the system to w, orthogonal to v in the two-dimensional ground space."""
+    for shift in (0., -8., 8., 100.):
+        state, messages = _messages(_shifted_levels(shift, 0., "qutip", reset=True).steadystate)
+        assert messages == []
+        np.testing.assert_allclose(state.state.full(), [[.5, 0, .5], [0, 0, 0], [.5, 0, .5]], atol=1e-13, rtol=0)
+
+
+def test_a_common_diagonal_does_not_hide_a_small_exchange():
+    """A resolved off-diagonal coupling splits two levels even below one spacing of their common energy."""
+    down = np.array([[0., 1.], [0., 0.]])
+    h = np.diag([100., 99.]) + 2**-48*(down + down.T)
+    terms = EffectiveTerms(("q",), (2,), h, channels=(
+        CollapseChannel(down, 1., "loss"), CollapseChannel(down.T, 1., "gain")))
+    chip = Chip([Qubit(freq=1., label="q")], effective_terms=[terms], approximation=Exact())
+    _, (message,) = _messages(chip.steadystate)
+    assert _population(message) == pytest.approx(.5, rel=0, abs=1e-13)
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
+def test_shifted_ground_multiplicities_and_resolved_splittings(backend):
+    """The maximally mixed steady state assigns one third to each retained eigenvector."""
+    if backend == "dynamiqs":
+        pytest.importorskip("dynamiqs")
+    for shift in (0., -8., 8., 100.):
+        for split, weight in ((0., 2/3), (2**-38, 1/3)):
+            chip = _shifted_levels(shift, split, backend, reset=False)
+            _, (message,) = _messages(chip.steadystate)
+            assert _population(message) == pytest.approx(weight, rel=0, abs=1e-13)
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
+def test_sector_ground_crossing_is_independent_of_the_energy_origin(backend):
+    """Normal frequencies 1 ± g put the vacuum in the ground space exactly for g <= 1."""
+    if backend == "dynamiqs":
+        pytest.importorskip("dynamiqs")
+    for shift in (0., -32., 100.):
+        for g in (1., 1. - 1e-10, 1. + 1e-10):
+            class Exchange(CouplingModel):
+                def interaction(self, a, b, p):
+                    return shift*a.I*b.I + g*(a.adag*b.a + a.a*b.adag)
+
+            a, b = (Resonator(freq=1., levels=3, T1=1., label=k) for k in "ab")
+            chip = Chip([a, b], [Exchange(a, b)], approximation=Exact(), backend=backend,
+                        space=ExcitationCutoff(2))
+            for options in (None, {}):
+                _, messages = _messages(lambda: chip.steadystate(options=options))
+                if g <= 1.:
+                    assert messages == []
+                else:
+                    assert len(messages) == 1
+                    assert _population(messages[0]) == pytest.approx(0., abs=1e-13)
+
+
 @pytest.mark.parametrize("options", [None, {}])
 def test_vacuum_population_uses_only_the_retained_lab_levels(options):
     """The vacuum is stationary, but |11> has lower energy when the cutoff retains it."""

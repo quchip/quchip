@@ -407,9 +407,10 @@ sum of these rates and on how the populated states return to `|G>`, so a
 small sum alone does not keep the chip in `|G>`. For a fluxonium with
 `E_C = 1`, `E_J = 4` and `E_L = 1` GHz at half flux, coupled capacitively
 with `g = 0.05` GHz to a 5 GHz resonator with `κ = 0.01` 1/ns, the rate is
-`4.5e-8` 1/ns. With no relaxation channel on the fluxonium, the stationary
-state then holds about half of its population in `|G>`, and it holds the same
-share at `g = 0.025` GHz, where the rate is four times smaller.
+`4.447e-8` 1/ns on an 81-point phase grid with five fluxonium levels and
+four resonator levels. With no relaxation channel on the fluxonium, the
+stationary population in `|G>` is 0.52092. At `g = 0.025` GHz the rate
+falls by a factor of four and the population is 0.52062.
 
 Under `Exact()`, `chip.steadystate()` and the stationary Liouvillian route of
 `VNA.sweep()` warn when `p_G = Tr(P_G rho_0) < 0.99`. Here `P_G` projects onto
@@ -419,6 +420,14 @@ inputs off and device and input bath occupations set to zero. It keeps the
 defined loss, dephasing and any engineered gain. For a driven or warm chip
 the check uses a separate reference. Pump amplitudes and probe frequencies
 share it at each chip and bath parameter point.
+
+The check subtracts a common energy before diagonalization. On the
+Liouvillian route, the ground space includes gaps up to `D ε (E_max − E_min)`,
+where ε is machine precision. For unequal diagonal energies the check also
+allows two floating-point spacings at the largest diagonal magnitude for
+round-off in the conversion to angular units and back. Equal diagonals have
+the same conversion error, which cancels. On the conserving vacuum route
+the check subtracts each term's vacuum energy in GHz before conversion.
 
 The one-percent threshold applies to population. It gives no error bound on
 reflection or any other observable. The warning leaves the calculated state
