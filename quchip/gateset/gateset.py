@@ -22,7 +22,7 @@ from quchip.gateset.cache import (Delivered, GatePropagator, Idle, Piece, covari
 from quchip.gateset.calibration import GateCalibration, fit_block, report
 from quchip.gateset.ideals import IDEALS, canonical_name, embed, ideal_unitary, rule_table
 from quchip.gateset.native import NativeGate, bind_pulses
-from quchip.gateset.blocks import computational_states, project_computational
+from quchip.gateset.blocks import computational_states, project_computational, solver_embedding
 from quchip.results.propagator import average_fidelity, solver_levels
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, outside_trace, squared_magnitude, staging
 from quchip.utils.labeling import resolve_label
@@ -759,21 +759,19 @@ class PulseGateSet:
         cutoff = min(self.cutoff + count - 1, maximum)
         if cutoff not in self._overlap_spaces:
             chip = self.chip if cutoff == maximum else self.chip.with_space(ExcitationCutoff(max_total=cutoff))
-            if self._source is not None:
-                # The levels of the space are structure, so the calibrated gate set gives them.
+            if self._source is not None and (cutoff < maximum or not self._chip_paths):
+                # Compact levels are fixed. A bound chip can change the native product basis.
                 embedding = self._source._overlap_space(count, stacklevel + 1)[1]
                 assert embedding is not None
                 self._overlap_spaces[cutoff] = (chip, embedding)
                 return self._overlap_spaces[cutoff]
 
-            def embedding_of() -> np.ndarray:
-                outer = {tuple(row): i for i, row in enumerate(solver_levels(_static_problem(chip).engine_result))}
-                inner = solver_levels(self._lab_problem().engine_result)
-                embedding = np.zeros((len(outer), len(inner)))
-                embedding[[outer[tuple(row)] for row in inner], np.arange(len(inner))] = 1.0
-                return embedding
+            def embedding_of() -> Any:
+                problem = self._lab_problem()
+                space = None if cutoff == maximum else _static_problem(chip).engine_result.excitation_space
+                return solver_embedding(problem, solver_levels(problem.engine_result), space)
 
-            self._overlap_spaces[cutoff] = (chip, outside_trace(embedding_of))
+            self._overlap_spaces[cutoff] = (chip, self._eager(embedding_of))
             where = "on the full product space" if cutoff == maximum else f"with ExcitationCutoff(max_total={cutoff})"
             warnings.warn(f"{count} gates at once solve {where}: an automatic cutoff rises by one excitation for "
                           f"each gate after the first.", UserWarning, stacklevel=stacklevel)
@@ -1900,9 +1898,10 @@ class PulseGateSet:
             # Gates at once need more excitations than the cached gates. Composed on the K space, each window would
             # drop the population above K at its end, and the dropped amplitudes add up over later windows.
             columns, energies = self._states(order, chip=chip)
-            matrix = solve(self._on_solver(sequence, chip), [0.0, duration], columns=np.hstack([embedding, columns]))
+            xp = concrete_array_module(embedding, columns)
+            matrix = solve(self._on_solver(sequence, chip), [0.0, duration], columns=xp.hstack([embedding, columns]))
             matrix = concrete_array_module(matrix).asarray(matrix)
-            result = embedding.T @ matrix[:, :embedding.shape[1]]
+            result = embedding.conj().T @ matrix[:, :embedding.shape[1]]
             block = project_computational(matrix[:, embedding.shape[1]:], columns, energies, 0.0, duration, order)
             solves = 1
         else:

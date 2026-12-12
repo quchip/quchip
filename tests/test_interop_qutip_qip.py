@@ -130,6 +130,46 @@ def test_processor_rotates_a_native_state_before_register_readout():
 
 
 @pytest.mark.e2e
+def test_processor_embeds_a_compact_state_after_calibration_in_native_coordinates(monkeypatch):
+    """Kets and densities prepared before calibration survive an idle after the cutoff rises."""
+    from quchip import QuantumSequence, Square
+    from quchip.gateset import Knob, NativeGate
+
+    class Atom(DeviceModel):
+        def local_hamiltonian(self, op, p):
+            return .4 * op.n + .12 * op.sigma_y
+
+        def charge_coupling_operator(self):
+            return self.lowering_operator() + self.raising_operator()
+
+    monkeypatch.setattr("quchip.gateset.gateset.AUTO_CUTOFF_DIMENSION", 1)
+    q = Atom(label="q", levels=4)
+    chip = Chip([q], basis="native")
+    chip.wire(ChargeDrive(q, label="xy"))
+    seq = QuantumSequence(chip)
+    pulse = seq.schedule("xy", envelope=Square(duration=.7, amplitude=.3), freq=chip.freq("q"))
+    gates = PulseGateSet(chip, ["q"], frame="lab", cutoff_tolerance=1e-10)
+    gates.add(NativeGate("SX", ("q",), seq, knobs={"amplitude": Knob(pulse, "amplitude")}, ideal="SX"))
+    processor = to_qutip_qip(gates)
+    ket = qutip.Qobj(np.array([1., 2j]) / np.sqrt(5))
+    earlier = processor.generate_init_processor_state(ket)
+    assert earlier.shape == (3, 1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        gates.calibrate(max_nfev=0, progress=False)
+    assert gates.cutoff is None
+    idle = QubitCircuit(1)
+    idle.add_gate(IDLE(.25), targets=0)
+    processor.load_circuit(idle)
+    target = ket.proj().full()
+    for initial in (earlier, earlier.proj(), ket, ket.proj()):
+        result = processor.run_state(initial, options={"rtol": 1e-10, "atol": 1e-12})
+        final = processor.get_final_circuit_state(result.states[-1])
+        observed = final.proj() if final.isket else final
+        np.testing.assert_allclose(observed.full(), target, rtol=0, atol=3e-9)
+
+
+@pytest.mark.e2e
 def test_processor_takes_noise_from_the_chip():
     """noisy=True adds the chip's T1 and T2 channels; qutip-qip noise objects are refused."""
     from qutip_qip.noise import RelaxationNoise
