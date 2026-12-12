@@ -1836,7 +1836,7 @@ class PulseGateSet:
                     mapped = tuple(qubits[s] for s in slots) if isinstance(slots, tuple) else qubits[slots]
                     parts.extend(self._ideal_parts((item[0], mapped, *item[2:]), order))
                 return parts
-        raise KeyError(f"No ideal for {name} on {qubits}.")
+        raise _Unresolved(f"No ideal for {name} on {qubits}.")
 
     def unitary(self, circuit: Iterable[Any], *, qubits: Sequence[Any] | None = None,
                 policy: str = "asap") -> CircuitUnitary:
@@ -2219,6 +2219,23 @@ class _ChipWithoutEquipment:
         return getattr(self._chip, name)
 
 
+def _transform_field(value: Any) -> str:
+    """Key array fields by shape, dtype and bytes, independent of NumPy's display settings."""
+    from quchip.utils.values import value_fingerprint
+
+    try:
+        return repr(value_fingerprint(value))
+    except ValueError:
+        # An object array stores pointers. Follow the entries, including in a mixed container.
+        if isinstance(value, np.ndarray) and value.dtype.hasobject:
+            return repr((value.shape, value.dtype.str, _transform_field(value.tolist())))
+        if isinstance(value, (list, tuple)):
+            return repr((type(value), tuple(map(_transform_field, value))))
+        if isinstance(value, dict):
+            return repr({k: _transform_field(v) for k, v in value.items()})
+        return repr(value)
+
+
 def _chip_fingerprint(chip: "Chip") -> str:
     """Return a digest of the chip's definition, so that an in-place change can be noticed.
 
@@ -2230,17 +2247,16 @@ def _chip_fingerprint(chip: "Chip") -> str:
         data = chip.to_dict()
     else:
         from quchip.chip.serialization import serialize_chip
-        from quchip.declarative.parameters import saved_field_names
+        from quchip.declarative.parameters import authored_component_values
 
         data = serialize_chip(_ChipWithoutEquipment(chip))  # type: ignore[arg-type]
-        # The repr of a field value writes every entry of an array, each to the precision that reads it back.
-        with np.printoptions(threshold=sys.maxsize, floatmode="unique"):
-            chain = [
-                transform.to_dict() if transform._serializable else {
-                    "type": type(transform)._type_key(),
-                    **{name: repr(getattr(transform, name)) for name in saved_field_names(type(transform))},
-                }
-                for transform in equipment.signal_chain
-            ]
+        # Even a field excluded from serialization can affect the delivered pulse.
+        chain = [
+            transform.to_dict() if transform._serializable else {
+                "type": type(transform)._type_key(),
+                "fields": {k: _transform_field(v) for k, v in authored_component_values(transform).items()},
+            }
+            for transform in equipment.signal_chain
+        ]
         data["control_equipment"] = {"lines": [line.to_dict() for line in equipment.lines], "signal_chain": chain}
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=repr).encode()).hexdigest()

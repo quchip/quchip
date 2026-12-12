@@ -496,10 +496,12 @@ This file records notable user-visible changes to quchip.
   `cross_resonance` gates before or after calibration. The gate set
   rebuilds the lab model and free evolution when needed.
   ([#271](https://github.com/quchip/quchip/pull/271))
-- An instruction with no native or rule raises a `KeyError` that prints
-  its message without extra quotes. ([#271](https://github.com/quchip/quchip/pull/271))
+- An unknown gate raises a `KeyError` that prints its message without
+  extra quotes in both `PulseGateSet.ideal()` and `PulseGateSet.unitary()`.
+  ([#271](https://github.com/quchip/quchip/pull/271))
 - A `PulseGateSet` accepts a chip with a signal transform that has no
-  saved form and notices changes to the transform's parameters.
+  saved form and notices changes to its declared parameters and settings,
+  including fields with `serialize=False`.
   ([#271](https://github.com/quchip/quchip/pull/271))
 - `PulseGateSet.ideal()` uses the ideal matrix of a native gate even if
   the gate table gives a different matrix under the same name.
