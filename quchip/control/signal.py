@@ -327,7 +327,11 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
         """
 
     def referenced_lines(self) -> tuple[str, ...]:
-        """Return control-line labels referenced by this transform."""
+        """Return control-line labels referenced by this transform.
+
+        A custom transform lists every label that it writes, since
+        ``eliminate()`` reads this list to keep the labels that it generates free.
+        """
         return ()
 
     def without_line(self, line: str) -> "SignalTransform | None":

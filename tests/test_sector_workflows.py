@@ -136,10 +136,17 @@ def test_projected_cascade_port_is_not_declared_conserving():
     rotated = EffectiveTerms(("a",), (2,), np.zeros((2, 2)), label="rotated",
                              projection=OperatorProjection(("a",), (2,), ("a",), (2,), hadamard))
     chip = Chip([a, b], port_network=network, effective_terms=[rotated], approximation=Exact())
-    # Both authored ports lower one level, but the projected upstream port also keeps and raises levels.
+    # The Hadamard map gives the upstream port weights -1, 0, 1. Multiplying by b† subtracts
+    # one from each. The Hermitian conjugate supplies the opposite changes of the cascade.
+    lower = np.array([[0., 1.], [0., 0.]])
+    product = np.kron(hadamard.T @ lower @ hadamard, lower.T)
+    lab = np.diag([0., 5.2, 5., 10.2]) + (product - product.T) / (4j * np.pi)
+    np.testing.assert_allclose(chip.resolve(frame="lab").hamiltonian().matrix(), lab, rtol=0., atol=1.e-14)
     structure = chip.excitation_structure()
     assert not structure.conserves
-    assert [(term.label, term.changes) for term in structure.breaking] == [("a_out", frozenset({-1, 0, 1}))]
+    assert [(term.label, term.changes) for term in structure.breaking] == [
+        ("a_out -> b_out", frozenset({-2, -1, 0, 1, 2})), ("a_out", frozenset({-1, 0, 1})),
+    ]
     default = QuantumSequence(chip).build_problem([0.0, 1.0]).initial_state
     default = np.ravel(np.asarray(chip.backend.to_array(default)))
     np.testing.assert_allclose(default, np.ravel(np.asarray(chip.backend.to_array(chip.state({})))), atol=1e-12)

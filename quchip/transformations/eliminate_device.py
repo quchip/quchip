@@ -3,10 +3,9 @@
 A mode that touches one survivor (leaf) contributes a kept Hamiltonian correction, plus
 inherited channels when the removed components dissipate. Surviving devices keep their
 parameters and local bases as defined. A mode can touch two or more survivors: a bus /
-tunable-coupler (bridge), or several survivors at the same time. Such a mode also induces a
-mediated exchange ``J = g_a g_b / 2 · (1/Δ_a + 1/Δ_b)`` between every survivor pair, which its
-own edge represents. Direct couplings that the chip defines keep their parameters, channels and
-controls.
+tunable-coupler (bridge), or several survivors at the same time. Each pair receives a
+mediated exchange edge. The retained Hamiltonian keeps the part of the exchange
+that the edge cannot represent. Direct couplings keep their parameters, channels and controls.
 
 For capacitive legs, a fixed eliminated mode emits a :class:`~quchip.chip.couplings.Capacitive`.
 A frequency-controlled mode (or a direct edge that is already modulable) emits a
@@ -21,13 +20,14 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Iterator
-from dataclasses import replace
-from functools import reduce
+from dataclasses import dataclass, replace
+from functools import partial, reduce
 from itertools import combinations, product
 from math import prod
 from typing import TYPE_CHECKING, Any
 
 import jax
+import jax.numpy as jnp
 import numpy as np
 
 from quchip.algebra.array import array_kernel
@@ -48,6 +48,7 @@ from quchip.chip.ports import Port
 from quchip.engine.bands import embed_on_support
 from quchip.engine.assembly import analysis_matrix_ghz, resolve_system
 from quchip.analysis.sw import (
+    EliminationError,
     exact_eigensystem,
     bare_hamiltonian,
     bare_index,
@@ -610,16 +611,83 @@ def _unit_exchange_element(edge: CouplingModel, bases: Any, backend: Any) -> Any
     return elements[0].conj() * elements[1]
 
 
-def _in_edge_units(element: Any, unit: Any) -> Any:
+@jax.custom_jvp
+def _degenerate_path(lead: Any, trail: Any) -> Any:
+    """Return 0 for a path through a degenerate state when a leg element is zero, and NaN otherwise.
+
+    The derivative in one leg element is NaN while the other element is
+    nonzero, since that change opens a resonant path. It is 0 when both
+    elements are zero, so a state that neither survivor couples to keeps
+    finite gradients.
+    """
+    return jnp.where(lead * trail == 0.0, 0.0, jnp.nan).astype(jnp.result_type(lead, trail))
+
+
+@_degenerate_path.defjvp
+def _degenerate_path_jvp(primals: tuple[Any, Any], tangents: tuple[Any, Any]) -> tuple[Any, Any]:
+    lead, trail = primals
+    lead_slope = jnp.where(trail == 0.0, 0.0, jnp.nan)
+    trail_slope = jnp.where(lead == 0.0, 0.0, jnp.nan)
+    return _degenerate_path(lead, trail), lead_slope * tangents[0] + trail_slope * tangents[1]
+
+
+def _coupler_frequency_derivative(h: Any, labels: list[str], dims: tuple[int, ...], mode_label: str,
+                                  label_a: str, label_b: str) -> Any:
+    """Return the second-order ``dJ_ab/df_c`` of the bridge, in the coordinates of ``h``.
+
+    Each eliminated product state ``|m>`` with ``k_m >= 1`` quanta in the
+    removed mode contributes
+    ``k_m <1_a|h|m><m|h|1_b> (1/(E_a - E_m)^2 + 1/(E_b - E_m)^2) / 2``, with
+    ``E_i = h_ii``: the derivative of the second-order exchange when every
+    level ``k`` of the mode moves by ``k df_c`` at fixed matrix elements.
+    A zero product contributes zero, also through a zero denominator. A
+    nonzero product over a zero denominator gives NaN, since the derivative
+    is not defined there. At a zero denominator the derivative in a zero leg
+    element is NaN when the other leg element is nonzero, and 0 when both are
+    zero. The rule has two limits. At such a point the NaN also reaches the
+    derivatives in the other parameters of ``h``, also where they are zero.
+    Where both leg elements vanish, the rule gives 0, which is right for a
+    state that the survivors do not couple to and not for one parameter that
+    sets both legs.
+    """
+    xp = concrete_array_module(h)
+    _, q_mask = mode_blocks(dims, labels, mode_label)
+    eliminated = np.flatnonzero(q_mask)
+    quanta = np.indices(dims).reshape(len(dims), -1)[labels.index(mode_label)][eliminated]
+    row_a, row_b = bare_index(labels, dims, label_a), bare_index(labels, dims, label_b)
+    energies = xp.real(xp.diagonal(h))
+    lead, trail = h[row_a, eliminated], h[eliminated, row_b]
+    paths = lead * trail
+    total: Any = 0.0
+    for row in (row_a, row_b):
+        gap = energies[row] - energies[eliminated]
+        degenerate = gap == 0.0
+        weight = 1.0 / xp.where(degenerate, 1.0, gap) ** 2
+        if xp is np:
+            singular = np.where(paths == 0.0, 0.0, np.nan)
+        else:
+            # Only degenerate states reach the rule.
+            singular = _degenerate_path(xp.where(degenerate, lead, 0.0), xp.where(degenerate, trail, 0.0))
+        total = total + xp.where(degenerate, singular, paths * weight)
+    return xp.sum(quanta * total) / 2.0
+
+
+def _in_edge_units(element: Any, unit: Any, *, derivative: bool = False) -> Any:
     """Return the real edge strength that reproduces ``element`` from the edge's ``unit`` element.
 
     A survivor whose charge operator has no ``0-1`` element gives a zero
     ``unit``. The edge then carries no strength, and the retained correction
-    keeps the whole element. The inner guard keeps the gradient finite.
+    keeps the whole element. A pole in the coupler derivative remains
+    undefined even for this edge.
     """
     xp = concrete_array_module(element, unit)
     nonzero = unit != 0.0
-    return xp.where(nonzero, xp.real(element / xp.where(nonzero, unit, 1.0)), 0.0)[()]
+    strength = xp.real(element / xp.where(nonzero, unit, 1.0))
+    if derivative:
+        # Multiplying by zero keeps a NaN from a pole in the value or its
+        # tangent. Selecting a constant zero would hide the forward tangent.
+        return (strength * xp.where(nonzero, 1., 0.))[()]
+    return xp.where(nonzero, strength, xp.where(xp.isnan(element), xp.nan, 0.0))[()]
 
 
 def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False) -> EliminationResult:
@@ -742,7 +810,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             ),
         )
 
-    survivor_lines, retarget_plan = plan_stranded_lines(equipment, classify, result_kind)
+    survivor_lines, retarget_plan = plan_stranded_lines(chip, equipment, classify, result_kind)
 
     reduction = REDUCTION_METHODS[method]
 
@@ -754,7 +822,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     approximation = reduction.source_approximation(chip)
     dropped_items = ["ring-up transients"]
     if approximation.filters_terms and survivors:
-        dropped_items.insert(0, "counter-rotating terms")
+        dropped_items.insert(0, "counter-rotating terms excluded by the source approximation on the couplings")
     notes = [
         f"Adiabatic elimination (method='{method}'): steady-state (vacuum) reduction.",
         "Dropped: " + ", ".join(dropped_items) + reduction.dropped_suffix(),
@@ -834,13 +902,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     pair_params = reduction.pair_parameters(ctx)
     device_order = tuple(device.label for device in chip.devices)
 
-    def source_occupation(index: int, levels: dict[str, int] | None = None) -> tuple[int, ...]:
-        """Product state ``index`` of the reduction space in the source chip's device order.
-
-        Devices outside a local patch take their ``levels``, by default the ground state.
-        """
-        reduced_levels = dict(zip(labels, (int(level) for level in np.unravel_index(index, dims))))
-        return tuple(reduced_levels.get(label, (levels or {}).get(label, 0)) for label in device_order)
+    source_occupation = partial(_source_occupation, tuple(labels), tuple(dims), device_order)
 
     incoming_frequencies = {
         label: _real(h[bare_index(labels, dims, label), bare_index(labels, dims, label)] - h[0, 0])
@@ -945,9 +1007,6 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
         # The full matrix remains authoritative; an explicit mediated edge
         # supplies its exchange component and a target for converted flux drives.
         # Authored direct edges retain their parameters, channels and controls.
-        mode_freq = incoming_frequencies[mode_label]
-        leg_delta = {lbl: incoming_frequencies[lbl] - mode_freq for lbl in touching_labels}
-
         capacitive_legs = all(isinstance(edge, (Capacitive, TunableCapacitive)) for _, edge in survivors)
         edge_type: type[CouplingModel]
         if not capacitive_legs:
@@ -959,6 +1018,8 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
         pairs = list(combinations(touching_labels, 2))
         single_pair = len(pairs) == 1
         used_labels = set(survivor_labels) | {edge.label for edge in kept_couplings}
+        # schedule() resolves a coupling label before a line label, so an emitted edge must not take a line's label.
+        line_labels = {line.label for line in equipment.lines} if equipment is not None else set()
         for label_a, label_b in pairs:
             fresh_label = f"elim_{mode_label}" if single_pair else f"elim_{mode_label}_{label_a}_{label_b}"
             edge_label = fresh_label
@@ -966,6 +1027,12 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             while edge_label in used_labels:
                 edge_label = f"{fresh_label}_{suffix}"
                 suffix += 1
+            if edge_label in line_labels:
+                raise EliminationError(
+                    f"The emitted edge '{edge_label}' of '{label_a}' and '{label_b}' would take the label of the "
+                    f"control line '{edge_label}', and schedule('{edge_label}') on the reduced chip would reach the "
+                    f"edge instead of the line. Rename the line first."
+                )
 
             # Strengths use the units of an edge authored between the
             # survivors: each resolved element is divided by the emitted
@@ -976,10 +1043,15 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             )
             before = ctx.h[bare_index(labels, dims, label_a), bare_index(labels, dims, label_b)]
             mediated_strength = _in_edge_units(pair_params[("J", label_a, label_b)] - before, unit)
-            dj_domega_c = (
-                _in_edge_units(leg_element[label_a] * leg_element[label_b].conj(), unit) / 2.0
-                * (1.0 / leg_delta[label_a] ** 2 + 1.0 / leg_delta[label_b] ** 2)
+            dj_domega_c = _in_edge_units(
+                _coupler_frequency_derivative(ctx.h, labels, dims, mode_label, label_a, label_b), unit,
+                derivative=True,
             )
+            if not contains_tracer(dj_domega_c) and np.isnan(float(dj_domega_c)):
+                notes.append(
+                    f"dJ_domega_c of edge '{edge_label}' is undefined (NaN): an eliminated state that couples "
+                    f"'{label_a}' to '{label_b}' is degenerate with one of them."
+                )
             zz = reduction.residual_zz(ctx, pair_params, label_a, label_b)
             pathways = reduction.pathways(ctx, pair_params, label_a, label_b)
             if pathways is not None:
@@ -1000,10 +1072,9 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             }
 
         notes.append(
-            "Mediated exchange J = g_a*conj(g_b)/2*(1/Δ_a + 1/Δ_b) per survivor pair, with resolved leg "
-            "elements g_s = <1_s|H|1_mode>. Each emitted edge carries J in its own units. Mediated terms "
-            "beyond exchange, e.g. coupler-induced ZZ, are a higher-order correction under method='sw'. "
-            "method='exact' reports them exactly as 'zz'."
+            "Each edge carries the representable part of the mediated exchange. The retained Hamiltonian "
+            "keeps the remainder. dJ_domega_c is the quasistatic second-order derivative at fixed matrix "
+            "elements, including with method='exact'."
         )
         effective_params["exchange"] = (
             next(iter(exchange_by_pair.values())) if single_pair else exchange_by_pair
@@ -1209,10 +1280,15 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             conserving=sectors is not None,
         )
     else:
+        # The step's channels cross every earlier map, so their level changes
+        # hold only when each of those maps declares that it conserves them.
+        lineage_conserves = sectors is not None and all(
+            t.excitation_changes is not None for t in chip.effective_terms if t.projection is not None
+        )
         terms = EffectiveTerms(tuple(numeric_survivors), tuple(numeric_final.authored_dims), correction,
                                tuple(inherited_channels), label=_unique_label(f"retained_{mode_label}", taken),
                                projection=projection, notes=(*inherited_notes(numeric), *notes),
-                               excitation_changes=None if sectors is None else channel_changes,
+                               excitation_changes=channel_changes if lineage_conserves else None,
                                omitted_responses=channel_responses)
         effective_terms = (terms,)
     final = rebuild_chip(chip, devices=reduced_devices, couplings=kept_couplings,
@@ -1348,22 +1424,47 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     if local:
         notes.append(_transport_note(final, mode_label))
     attribution = reduction.pathway_source(ctx)
-    element_pathways = None
+    element_pathways: _ElementPathways | None = None
     if attribution is not None:
-        level_counts = dict(zip(device_order, chip.dims))
-
-        def element_pathways(final_levels: Any, initial_levels: Any) -> list[tuple[tuple[int, ...], Any]]:
-            states = [_retained_levels(state, level_counts, mode_label) for state in (final_levels, initial_levels)]
-            # The generator acts on the reduction space alone, so devices outside it keep their levels.
-            outside = [label for label in device_order if label not in labels]
-            if any(states[0].get(label, 0) != states[1].get(label, 0) for label in outside):
-                return []
-            rows = [int(np.ravel_multi_index(tuple(state.get(label, 0) for label in labels), dims))
-                    for state in states]
-            return [(source_occupation(index, states[0]), amount) for index, amount in attribution(*rows)]
+        element_pathways = _ElementPathways(attribution, tuple(labels), tuple(dims), device_order,
+                                            dict(zip(device_order, chip.dims)), mode_label)
 
     return EliminationResult(chip=final, effective_params=effective_params, validity=validity,
                              notes=notes, mapping=mapping, _element_pathways=element_pathways)
+
+
+def _source_occupation(labels: tuple[str, ...], dims: tuple[int, ...], device_order: tuple[str, ...],
+                       index: int, levels: dict[str, int] | None = None) -> tuple[int, ...]:
+    """Product state ``index`` of the reduction space in the source chip's device order.
+
+    Devices outside a local patch take their ``levels``, by default the ground state.
+    """
+    reduced_levels = dict(zip(labels, (int(level) for level in np.unravel_index(index, dims))))
+    return tuple(reduced_levels.get(label, (levels or {}).get(label, 0)) for label in device_order)
+
+
+@dataclass(frozen=True, eq=False)
+class _ElementPathways:
+    """Attribute an element of the retained Hamiltonian to virtual states, as an object that pickle can save."""
+
+    attribution: Any
+    labels: tuple[str, ...]
+    dims: tuple[int, ...]
+    device_order: tuple[str, ...]
+    level_counts: dict[str, int]
+    mode_label: str
+
+    def __call__(self, final_levels: Any, initial_levels: Any) -> list[tuple[tuple[int, ...], Any]]:
+        states = [_retained_levels(state, self.level_counts, self.mode_label)
+                  for state in (final_levels, initial_levels)]
+        # The generator acts on the reduction space alone, so devices outside it keep their levels.
+        outside = [label for label in self.device_order if label not in self.labels]
+        if any(states[0].get(label, 0) != states[1].get(label, 0) for label in outside):
+            return []
+        rows = [int(np.ravel_multi_index(tuple(state.get(label, 0) for label in self.labels), self.dims))
+                for state in states]
+        return [(_source_occupation(self.labels, self.dims, self.device_order, index, states[0]), amount)
+                for index, amount in self.attribution(*rows)]
 
 
 def _retained_levels(state: Any, dims: dict[str, int], mode_label: str) -> dict[str, int]:

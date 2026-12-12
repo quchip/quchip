@@ -12,6 +12,9 @@ import numpy as np
 
 from quchip.utils.jax_utils import contains_tracer
 
+# Gauge convention relative to the largest magnitude in each column.
+_PIVOT_TIE_WINDOW = 1e-8
+
 
 def eigenvalue_gap_limit(values: Any) -> Any:
     """Return the largest gap treated as unresolved in the ordered local spectrum."""
@@ -100,9 +103,25 @@ def _eigenvector_jvp(primals: tuple[Any, ...], tangents: tuple[Any, ...]) -> tup
 
 
 def lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
-    """Return the lowest ``levels`` eigenpairs without staging a constant matrix."""
+    """Return the lowest ``levels`` eigenpairs without staging a constant matrix.
+
+    The first component within a relative ``1e-8`` of the largest magnitude
+    fixes each vector's phase. Component derivatives follow this choice.
+    """
     values, vectors, _ = _lowest_eigensystem(matrix, levels)
     return values, vectors
+
+
+def _column_phases(vectors: Any, xp: Any) -> Any:
+    """Make each pivot real and positive, even when an earlier near-tie is slightly smaller.
+
+    The window includes genuine small differences. Along a sweep the phase
+    can jump where the first eligible index changes.
+    """
+    magnitudes = xp.abs(vectors)
+    tied = magnitudes >= (1.0 - _PIVOT_TIE_WINDOW) * xp.max(magnitudes, axis=0)
+    pivots = vectors[xp.argmax(tied, axis=0), xp.arange(vectors.shape[1])]
+    return xp.conj(pivots) / xp.abs(pivots)
 
 
 def _lowest_eigensystem(matrix: Any, levels: int) -> tuple[Any, Any, Any]:
@@ -115,10 +134,7 @@ def _lowest_eigensystem(matrix: Any, levels: int) -> tuple[Any, Any, Any]:
         values, vectors = values[:levels], vectors[:, :levels]
         upper = None
         xp = np
-    # Fix each phase by its largest authored-basis component (first on ties).
-    # The pivot is locally constant; derivatives include the phase adjustment.
-    pivots = vectors[xp.argmax(xp.abs(vectors), axis=0), xp.arange(levels)]
-    phases = xp.conj(pivots) / xp.abs(pivots)
+    phases = _column_phases(vectors, xp)
     if upper is not None:
         rows, cols = np.triu_indices(levels, 1)
         upper = (phases[rows].conj() * upper[0] * phases[cols], upper[1])

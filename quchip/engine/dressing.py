@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import itertools
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Sequence
 
 import jax
@@ -84,6 +84,22 @@ def reference_amplitudes(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:
     xp = concrete_array_module(evecs, reference.local_vectors)
     amplitudes = xp.asarray(evecs).reshape(*reference.dims, evecs.shape[-1])
     return apply_local_maps(xp, amplitudes, reference.local_vectors, adjoint=True).reshape(evecs.shape)
+
+
+def label_weights(reference: Any, evecs: Any, row: int, columns: Sequence[int] | None = None) -> np.ndarray:
+    """Return ``|<ref_row|psi_j>|**2`` of one bare product with the columns of concrete ``evecs``.
+
+    ``row`` is the position of the bare product in ``reference.keys``, and
+    ``columns`` selects columns, all by default. The values equal those of
+    :func:`compute_overlaps`, without the full matrix.
+    """
+    levels = np.unravel_index(row, reference.dims)
+    local = reference.local_vectors or (None,) * len(reference.dims)
+    bare = np.ones(1, dtype=complex)
+    for level, dimension, vectors in zip(levels, reference.dims, local):
+        bare = np.kron(bare, np.eye(dimension)[level] if vectors is None else np.asarray(vectors)[:, level])
+    matrix = np.asarray(evecs)
+    return np.abs(bare.conj() @ (matrix if columns is None else matrix[:, list(columns)])) ** 2
 
 
 def compute_overlaps(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:
@@ -196,6 +212,10 @@ def _labeling_arrays(
 WEAK_OVERLAP = 0.9
 AMBIGUOUS_OVERLAP = 0.5
 AMBIGUOUS_MARGIN = 1e-8
+# A value that adds labelled energies with coefficients warns when a label it reads keeps more than this bare
+# weight in dressed states whose labels enter with another coefficient, since the value can then depend on
+# which of those states carries the label.
+LABEL_WEIGHT_LIMIT = 0.1
 
 
 def ambiguous_assignment(overlap: Any, margin: Any) -> str | None:
@@ -370,7 +390,7 @@ class DressedResult:
 
     @property
     def eigenstates(self) -> Any:
-        """Backend eigenstate kets, built lazily from the eigensystem."""
+        """Kernel eigenstate kets, built on first use."""
         assert self._eigensystem is not None, "DressedResult holds its eigensystem"
         return self._eigensystem.eigenstates
 
@@ -378,6 +398,13 @@ class DressedResult:
         """Return the kets of the first ``count`` dressed states, and build no other ket."""
         assert self._eigensystem is not None, "DressedResult holds its eigensystem"
         return self._eigensystem.leading_eigenstates(count)
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Return the values without the built kets, which the loaded result builds on first use."""
+        state = self.__dict__.copy()
+        if self._eigensystem is not None:
+            state["_eigensystem"] = replace(self._eigensystem, _states_cache=None)
+        return state
 
 
 def materialize_dressed_result(
@@ -388,7 +415,6 @@ def materialize_dressed_result(
     *,
     overlap_threshold: float,
     labeling: str,
-    warning_stacklevel: int,
 ) -> DressedResult:
     """Build the eager label-keyed result shared by chip and resolved dressing."""
     if contains_tracer((kernel_labeling.indices, kernel_labeling.overlaps)):
@@ -420,7 +446,7 @@ def materialize_dressed_result(
             "Some dressed labels keep less than overlap_threshold of their bare product state; "
             "DressedResult.hybridized_labels lists them.",
             AccuracyWarning,
-            stacklevel=warning_stacklevel,
+            stacklevel=user_stacklevel(),
         )
 
     return DressedResult(
@@ -467,7 +493,6 @@ def dress_engine_result(
         hamiltonian, result.dims, reference)
     eigensystem = eigensystem_with_kets(eigenvalues, eigenvector_matrix, result.dims)
     if result.excitation_space is not None:
-        from dataclasses import replace
         kernel_labeling = replace(kernel_labeling, keys=tuple(map(tuple, result.excitation_space.levels.tolist())))
     return materialize_dressed_result(
         eigensystem.eigenvalues,
@@ -476,7 +501,6 @@ def dress_engine_result(
         kernel_labeling,
         overlap_threshold=float(overlap_threshold),
         labeling=labeling,
-        warning_stacklevel=4,
     )
 
 
@@ -499,15 +523,22 @@ def _labeled_kernel_eigensystem(matrix: Any, dims: Sequence[int], reference: Any
     return eigensystem.eigenvalues, xp.asarray(raw) * phases, labeling
 
 
+@dataclass(frozen=True, eq=False)
+class _ColumnKets:
+    """Build kets on demand from the saved eigenvector matrix and tensor dimensions."""
+
+    eigenvector_matrix: Any
+    dims: list[list[int]]
+
+    def __call__(self, count: int | None = None) -> list[Any]:
+        algebra = array_kernel()
+        return [algebra.from_array(self.eigenvector_matrix[:, index:index + 1], dims=self.dims)
+                for index in range(self.eigenvector_matrix.shape[1] if count is None else count)]
+
+
 def eigensystem_with_kets(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence[int]) -> EigensystemData:
     """Return a kernel eigensystem that builds kets on first use, one per column."""
-    algebra = array_kernel()
-    ket_dims = [list(dims), [1] * len(dims)]
-
-    def build_states(count: int | None = None) -> list[Any]:
-        return [algebra.from_array(eigenvector_matrix[:, index:index + 1], dims=ket_dims)
-                for index in range(eigenvector_matrix.shape[1] if count is None else count)]
-
+    build_states = _ColumnKets(eigenvector_matrix, [list(dims), [1] * len(dims)])
     return EigensystemData(eigenvalues=eigenvalues, eigenvector_matrix=eigenvector_matrix,
                            _states_builder=build_states, _leading_states_builder=build_states)
 

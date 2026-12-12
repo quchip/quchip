@@ -10,6 +10,11 @@ This file records notable user-visible changes to quchip.
 
 #### Breaking changes
 
+- quchip now fixes each local energy vector's phase with the first
+  component within a relative `1e-8` of the largest magnitude. At a near
+  tie, check relative signs when comparing with 0.5.0. They can affect
+  `device.transition()`, default X and Y, the `ladder` collapse model
+  and named operators of a reduced chip. ([#270](https://github.com/quchip/quchip/pull/270))
 - A `Coupling` callback receives the array kernel `bk` in every solve. Replace `a * b` with `a @ b` and `qutip.tensor(a, b)` or `a & b` with `bk.tensor(a, b)`
 - On callback operators replace `.full()` and `.to_jax()` with `bk.to_array(a)`, and `.trans()` with `bk.to_array(a).T`. For concrete entries `numpy.asarray(a)` also works
 - Use array indexing, conjugation and elementwise products on the entries of a callback operator. Compare entries explicitly in place of operator `==`. For powers use repeated `@`, for a scalar shift add a multiple of `bk.identity(n)`, and for a trace, norm, inner product or matrix exponential use the corresponding array function
@@ -207,7 +212,9 @@ This file records notable user-visible changes to quchip.
 - `quchip.results.input_output._LazyDiagnostics` to `quchip.results.input_output.LazyDiagnostics`, so a result that quchip 0.5 pickled does not load
 - `quchip.SimulationResult.expect_values()` and `quchip.PartitionedSimulationResult.expect_values()` removed: use `expect()`, which they named a second time
 - `quchip.StaticZZResult` and `quchip.analysis.StaticZZResult` removed, with `analyze_static_zz()`
-- `quchip.transformations.retarget.lookup_retarget_rule()` to `quchip.transformations.retarget.retarget_rule()`, which takes the line and the eliminated target
+- `quchip.transformations.retarget.lookup_retarget_rule()` to `quchip.transformations.retarget.retarget_rule()`, which takes the line, the eliminated target, the result kind and the source chip ([#268](https://github.com/quchip/quchip/pull/268))
+- `quchip.transformations.plumbing.plan_stranded_lines()` takes the source chip as its first argument ([#268](https://github.com/quchip/quchip/pull/268))
+- `quchip.engine.channel_frames.local_port_bands()` takes the collapse contribution in place of the port and the carrier cutoff as its last argument ([#268](https://github.com/quchip/quchip/pull/268))
 - `quchip.viz.device` removed
 - `quchip.viz.plot_sparameters()` removed: plot `result.s(output, input)` with Matplotlib
 
@@ -485,8 +492,27 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
-- Under `Exact()`, `chip.steadystate()` and the general `VNA.sweep()` route now warn if the undriven cold reference has less than 99% of its population in the dressed ground space.
-  ([#270](https://github.com/quchip/quchip/pull/270))
+- Under `Exact()`, `chip.steadystate()` and the general `VNA.sweep()`
+  route now warn when the undriven cold reference has less than 99% of
+  its population in the dressed ground space.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- `chip.energy()`, `chip.freq()`, `chip.transition_frequency()`,
+  `chip.static_zz()`, `chip.dispersive_shift()`, `chip.dressed_anharmonicity()`
+  and `chip.kerr_matrix()` give an `AccuracyWarning` when a dressed label
+  keeps more than 0.1 of its bare weight in states whose labels enter the
+  value with a different coefficient. Near a `|11>` and `|20>` resonance,
+  `chip.freq(a, when={b: 1})` and `chip.static_zz(a, b)` can depend on the
+  assignment. Their values do not change. The hybridized-label warning
+  from `chip.dress()` now points at the caller. ([#270](https://github.com/quchip/quchip/pull/270))
+- At a tie, rounding could reverse a drive matrix element between machines
+  or under `jax.jit`. The sign now agrees when the first component in the
+  phase window stays the same. For a charge-basis transmon at `n_g = 0.5`,
+  `E_C = 0.2` and `E_J = 20` GHz, the charge element is −1.3048 at both
+  25 and 31 charge states. ([#270](https://github.com/quchip/quchip/pull/270))
+- `fit_a_dress()` can now seed a negative cross-Kerr even when the
+  strong-coupling endpoint gives a positive value. If the endpoints do
+  not bracket the target, the seed searches a logarithmic grid from
+  the weak end for the first interval that does. ([#270](https://github.com/quchip/quchip/pull/270))
 - A chip with numbers that is first resolved inside `jax.jit` kept traced
   values in its caches after the call: the frame of `chip.resolve()` and the
   labeling of `chip.freq()`. Inside `jax.jit`, such a chip now computes its
@@ -503,6 +529,42 @@ This file records notable user-visible changes to quchip.
   where it took 0.92 s, with 74 single compilations where the trace had 2.
   A second compilation of the same function takes 97 ms where it took 75 ms,
   and a warm call does not change. ([#264](https://github.com/quchip/quchip/pull/264))
+- After a projection with no excitation-change record, a global
+  `eliminate()` now checks the bands of a retained channel when it resolves
+  a frame. The lab solve keeps the sectors reached by the projected jump.
+  A channel with two different phases raises the same frame error as on
+  the source chip. ([#268](https://github.com/quchip/quchip/pull/268))
+- Coherent inputs and output fields now use the signed carrier of the
+  projected port, even when it acts on another device. ([#268](https://github.com/quchip/quchip/pull/268))
+- After a port projection, dressed frequencies and states under an excitation
+  cutoff keep the sectors that the cascade couples. The truncation warning
+  also uses the projected ports. ([#268](https://github.com/quchip/quchip/pull/268))
+- `dJ_domega_c` and the gain of a converted flux line include every
+  second-order path through the coupler. On two transmons under `Exact()`,
+  the counter-rotating path changes the gain from 0.00145354 to 0.00149767.
+  A number-conserving Hamiltonian keeps its previous gain. The gain assumes
+  slow modulation of the coupler frequency at fixed matrix elements, even
+  for `method="exact"`. ([#268](https://github.com/quchip/quchip/pull/268))
+- At zero detuning a path with zero product contributes zero. A nonzero
+  product makes `dJ_domega_c` undefined, even on an edge with zero unit
+  exchange element. `method="exact"` reports NaN and adds a note. Converting
+  a flux line then raises `EliminationError` or gives a traced gain of NaN.
+  Opening a resonant path by varying a zero leg gives NaN in forward and
+  reverse mode. See `PHYSICS.md` §10.2 for the limits of that gradient. ([#268](https://github.com/quchip/quchip/pull/268))
+- `eliminate()` converts a `FluxDrive` only when its signal moves the
+  coupler's level spacings together. Unsupported lines, including a
+  fluxonium phase drive and a line on a charge-basis transmon, raise
+  `ValueError`. A label conflict with existing equipment or a pump missing
+  the required exchange element raises `EliminationError`. A traced
+  mismatch gives a nonzero pump a gain of NaN. See `PHYSICS.md` §11.2
+  for the conversion limits. ([#268](https://github.com/quchip/quchip/pull/268))
+- The notes of `eliminate()` now describe the second-order gain and the
+  survivor Lamb-shift modulation that a converted pump omits. ([#268](https://github.com/quchip/quchip/pull/268))
+- A frequency control still converts after an independent reduction when
+  its operator acts as the identity on the other devices. ([#268](https://github.com/quchip/quchip/pull/268))
+- `pickle` can save the results of `chip.dress()` and `eliminate()`.
+  A loaded result builds kets and computes pathway contributions on
+  request, just as the original does. ([#268](https://github.com/quchip/quchip/pull/268))
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any
@@ -552,6 +614,10 @@ This file records notable user-visible changes to quchip.
 
 #### Performance
 
+- After `eliminate(..., local=True)`, `QuantumSequence.resolve()` splits a
+  dense drive operator into bands by grouping its nonzero entries. This
+  avoids one scan of the matrix for each possible level change.
+  ([#270](https://github.com/quchip/quchip/pull/270))
 - A chip with traced parameters builds its model on the array kernel, where
   0.5.0 built it with the solver backend of the chip. The kernel stores the
   traced terms of `chip.resolve()`, `sequence.resolve()` and the statics
