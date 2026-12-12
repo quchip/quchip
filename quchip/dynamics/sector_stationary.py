@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 from scipy import sparse
 
-from quchip.algebra.context import assembly_algebra
+from quchip.algebra.array import array_kernel
 from quchip.dynamics._sector_stationary import (
     _MINIMUM_RESTART,
     _RESTART,
@@ -113,7 +113,7 @@ class SectorProbeModel:
             sum((complex(coefficient) * self._sparse(levels, matrix, support)
                  for coefficient, matrix, support in parts), start=sparse.csr_matrix((size, size), dtype=complex))
             for parts in self.response.channels)
-        algebra, labels = assembly_algebra(self.chip.backend), tuple(device.label for device in self.chip.devices)
+        algebra, labels = array_kernel(), tuple(device.label for device in self.chip.devices)
         modes = []
         for label in self.modes:
             index, device = labels.index(label), self.chip.device_map[label]

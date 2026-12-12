@@ -14,8 +14,7 @@ from typing import Any
 
 import numpy as np
 
-from quchip.algebra import active_algebra
-from quchip.algebra.context import scoped_solver, solver_or_kernel
+from quchip.algebra.array import array_kernel
 from quchip.utils.memory import dense_bytes, level_table_bytes, require_memory
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
 from quchip.engine.basis import apply_local_maps, product_map
@@ -41,20 +40,6 @@ def _require_inside(cutoff, outside, total, source):
         )
 
 
-def _compact_operator(algebra, rows, columns, values, size, solver=None):
-    """Build a compact operator in the storage in which the solver of the solve holds it.
-
-    QuTiP holds it as CSR. dynamiqs holds it as a dense matrix, so the memory
-    check of that matrix runs before the kernel allocates it.
-    """
-    from quchip.algebra.protocol import OperatorAlgebra
-
-    solver = scoped_solver() if solver is None else solver
-    if solver is None or solver is algebra or not solver.dense_compact_operators:
-        return algebra.compact_operator(rows, columns, values, size)
-    return OperatorAlgebra.compact_operator(algebra, rows, columns, values, size)
-
-
 @dataclass(frozen=True, eq=False)
 class PulseSpace:
     dims: tuple[int, ...]
@@ -62,9 +47,11 @@ class PulseSpace:
     totals: tuple[int, ...]
     levels: np.ndarray
     bases: Any
+    # A solver requests dense compact matrices or CSR. An independent resolution uses the kernel layout.
+    dense: bool | None = None
 
     @classmethod
-    def create(cls, dims, labels, totals, bases):
+    def create(cls, dims, labels, totals, bases, *, dense=None):
         from quchip.engine.excitation import sector_levels, sector_size
 
         totals = tuple(sorted(set(totals)))
@@ -73,7 +60,7 @@ class PulseSpace:
                        remedy=_OPERATOR_REMEDY)
         levels = np.concatenate([sector_levels(tuple(dims), n) for n in totals])
         levels.flags.writeable = False
-        return cls(tuple(dims), tuple(labels), totals, levels, dict(bases))
+        return cls(tuple(dims), tuple(labels), totals, levels, dict(bases), dense)
 
     @property
     def size(self):
@@ -97,15 +84,12 @@ class PulseSpace:
         rows, columns, local_rows, local_columns = level_pairs(self.dims, support, self.levels, self.levels)
         return rows, columns, matrix[local_rows, local_columns]
 
-    def embed(self, backend, operator, support, solver=None):
-        """Gather a resolved local operator without a product-space allocation.
+    def embed(self, backend, operator, support):
+        """Gather a local operator in this space, using the layout requested for the solve."""
+        return backend.compact_operator(*self.entries(backend, operator, support), self.size, dense=self.dense is True)
 
-        The solver of the solve chooses the storage of the result. It is *solver*, or else the solver of the open solve.
-        """
-        return _compact_operator(backend, *self.entries(backend, operator, support), self.size, solver)
-
-    def authored(self, backend, operator, support, solver=None):
-        """Build the backend operator of a factored sum, as the devices define it, directly in energy coordinates."""
+    def authored(self, backend, operator, support):
+        """Build a factored sum directly in energy coordinates."""
         from quchip.declarative.expr import PhysicsExpr
         from quchip.engine.assembly import _local_products
 
@@ -115,7 +99,7 @@ class PulseSpace:
         terms = _local_products(operator, labels, self.bases)
         if terms is None:
             return None
-        return _compact_operator(backend, *self._authored_entries(terms, labels), self.size, solver)
+        return backend.compact_operator(*self._authored_entries(terms, labels), self.size, dense=self.dense is True)
 
     def _authored_entries(self, terms, labels):
         """Return the rows, columns and values of a sum of local products, with repeated entries."""
@@ -232,7 +216,7 @@ def initial_totals(chip, state, resolution, cutoff=None):
     if contains_tracer((native, maps)):
         return None
     dims = resolution.dims
-    matrix = np.asarray(active_algebra().to_array(native))
+    matrix = np.asarray(array_kernel().to_array(native))
     ket = matrix.shape[-1] == 1
     tensor = matrix.reshape((*dims, *((1,) if ket else dims)))
     tensor = apply_local_maps(np, tensor, maps, adjoint=True)
@@ -279,11 +263,12 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
     cutoff = None if policy is None else policy.max_total
 
     structure = excitation_structure(chip, approximation, resolution=resolution)
+    dense = chip.backend.dense_compact_operators
 
     def fallback(reason):
         if cutoff is None:
             return None, reason, None
-        space = PulseSpace.create(dims, labels, range(cutoff + 1), bases)
+        space = PulseSpace.create(dims, labels, range(cutoff + 1), bases, dense=dense)
         return space, f"{reason} The solve keeps every label with N <= {cutoff}.", None
 
     occupied = set()
@@ -319,12 +304,12 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
         changes.update(support)
         changes.update(-n for n in support)
     for operator, _coefficient, support, _owner, _origin, _tag in _component_authored_terms(
-        chip, resolution, active_algebra()
+        chip, resolution, array_kernel()
     ):
         if len(support) == 2 and keeps_zero_total_only(approximation):
             continue
         support_changes = authored_excitation_changes(operator, tuple(labels[i] for i in support),
-                                                      active_algebra(), bases)
+                                                      array_kernel(), bases)
         if support_changes is None:
             return fallback("Intrinsic time-dependent support is unknown.")
         changes.update(support_changes)
@@ -345,7 +330,7 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
         if not (dissipation or port and (coherent or resolution.network is not None)):
             continue
         weights = authored_excitation_changes(
-            operator, tuple(labels[i] for i in support) or labels, active_algebra(), bases
+            operator, tuple(labels[i] for i in support) or labels, array_kernel(), bases
         )
         if weights is None:
             return fallback("Collapse operator support is unknown.")
@@ -383,10 +368,10 @@ def plan_pulse_space(chip, operations, states, resolution, approximation, dissip
         boundary = tuple(sorted(n for n in occupied if any(n - change > cutoff for change in changes)))
         reason = (f"Every label with N <= {cutoff} is kept." if whole else
                   "The initial support and the truncated generator close inside the excitation cutoff.")
-        return PulseSpace.create(dims, labels, occupied, bases), reason, boundary
+        return PulseSpace.create(dims, labels, occupied, bases, dense=dense), reason, boundary
     if size == prod(dims):
         return None, "The proven generator closure reaches the full product space.", None
-    if not solver_or_kernel().compact_operators_fit(size, 8):
+    if dense and not array_kernel().compact_operators_fit(size, 8):
         return None, f"The backend's compact operators on {size} states do not fit in available memory.", None
     reason = "The initial support and complete generator close exactly."
-    return PulseSpace.create(dims, labels, occupied, bases), reason, None
+    return PulseSpace.create(dims, labels, occupied, bases, dense=dense), reason, None

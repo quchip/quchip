@@ -879,9 +879,12 @@ class SimulationResult:
             return xp.real(diags @ xp.asarray(selected, dtype=float))
         basis = self._bases.get(label)
         if basis is not None and basis.energy_to_solver() is not None:
+            from quchip.algebra.array import array_kernel
+
             vector = xp.asarray(basis.energy_state(level))
-            projector = backend.from_array(xp.outer(vector, vector.conj()), dims=[[dev_dim], [dev_dim]])
-            embedded = backend.embed(projector, dev_idx, self.dims)
+            kernel = array_kernel()
+            projector = kernel.from_array(xp.outer(vector, vector.conj()), dims=[[dev_dim], [dev_dim]])
+            embedded = backend.native_operator(kernel.embed(projector, dev_idx, self.dims))
             return xp.real(backend.expect_over_time(embedded, stacked))
 
         # Marginalize the other devices without enumerating product-basis labels.

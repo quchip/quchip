@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 import numpy as np
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.utils.jax_utils import contains_tracer
 
 if TYPE_CHECKING:
@@ -68,7 +68,7 @@ class EliminationOrder:
         self._index = {label: index for index, label in enumerate(labels)}
         self._dims = dict(zip(labels, chip.authored_dims))
         self.kept = frozenset(kept)
-        bases = resolve_system(chip, active_algebra()).bases
+        bases = resolve_system(chip, array_kernel()).bases
         # Devices that share a coupling, an effective Hamiltonian or a port, and the
         # devices that a patch adds when its core holds a device.
         self._neighbours: dict[str, set[str]] = {label: set() for label in labels}

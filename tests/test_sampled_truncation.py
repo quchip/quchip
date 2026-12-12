@@ -5,6 +5,8 @@ import warnings
 import numpy as np
 import pytest
 
+from quchip.algebra.array import array_kernel
+
 from quchip import Chip, QuantumSequence, check_truncation, with_truncation
 from quchip.dynamics.solve import solve_problem, solve_many
 from quchip.declarative import DeviceModel, parameter
@@ -32,7 +34,7 @@ def test_boundary_excursion_is_checked_before_return_to_ground(storage):
     times = np.linspace(0.0, 2.0, 5)
     with warnings.catch_warnings(record=True) as caught:
         result = solve_problem(with_truncation(QuantumSequence(chip).build_problem(
-            times, initial_state=chip.backend.basis(2, 0), states=storage,
+            times, initial_state=array_kernel().basis(2, 0), states=storage,
             e_ops={"q": q.number_operator()},
         )))
     assert not any("boundary" in str(w.message) for w in caught)
@@ -50,7 +52,7 @@ def test_intrinsically_finite_qubit_has_no_cutoff_warning():
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         result = solve_problem(with_truncation(QuantumSequence(chip).build_problem(
-            [0.0, 1.0], initial_state=chip.backend.basis(2, 0), states="none",
+            [0.0, 1.0], initial_state=array_kernel().basis(2, 0), states="none",
         )))
     assert not [warning for warning in caught if "truncation" in str(warning.message).lower()]
     assert check_truncation(result) == {}
@@ -77,7 +79,7 @@ def test_batched_diagnostics_do_not_need_state_histories(backend):
     q.reference_freq = 0.0
     chip = Chip([q], backend=backend, frame="lab")
     sequence = QuantumSequence(chip)
-    axis = sequence.vary("initial_state", [chip.backend.basis(2, 0), chip.backend.basis(2, 1)])
+    axis = sequence.vary("initial_state", [array_kernel().basis(2, 0), array_kernel().basis(2, 1)])
     with pytest.warns(UserWarning, match="maximum sampled"):
         batch = solve_many(with_truncation(sequence.build_batch(
             axis, tlist=[0.0, 1.0, 2.0], states="none", e_ops={"q": q.number_operator()})), progress=False)
@@ -104,7 +106,7 @@ def test_cutoff_population_is_independent_of_frame_and_readout_reference(frame, 
     times = np.linspace(0.0, 2.0, 9)
     result = solve_problem(
         with_truncation(
-            QuantumSequence(chip).build_problem(times, initial_state=chip.backend.basis(2, 0), states="none")
+            QuantumSequence(chip).build_problem(times, initial_state=array_kernel().basis(2, 0), states="none")
         )
     )
     np.testing.assert_allclose(result._boundary_traces[0], np.sin(0.5 * np.pi * times) ** 2, atol=2e-6)
@@ -145,7 +147,7 @@ def test_native_coordinate_cutoffs_cover_both_edges(space, edge):
         result = solve_problem(
             with_truncation(
                 QuantumSequence(chip).build_problem(
-                    [0.0, 0.1], initial_state=chip.backend.basis(5, edge), states="none"
+                    [0.0, 0.1], initial_state=array_kernel().basis(5, edge), states="none"
                 )
             )
         )
@@ -171,7 +173,7 @@ def test_request_captures_boundary_before_source_changes():
     q = DrivenLadder(label="q")
     chip = Chip([q], frame="lab")
     sequence = QuantumSequence(chip)
-    problem = sequence.build_problem([0.0, 1.0, 2.0], initial_state=chip.backend.basis(2, 0), states="none")
+    problem = sequence.build_problem([0.0, 1.0, 2.0], initial_state=array_kernel().basis(2, 0), states="none")
     q.truncation_boundary = lambda: None
     with pytest.warns(UserWarning, match="maximum sampled"):
         result = solve_problem(with_truncation(problem))
@@ -186,7 +188,7 @@ def test_lazy_boundary_query_does_not_cache_a_tracer():
     from quchip.utils.jax_utils import contains_tracer
 
     chip = Chip([DrivenLadder(label="q")], backend="dynamiqs", frame="lab")
-    result = QuantumSequence(chip).simulate([0.0, 1.0, 2.0], initial_state=chip.backend.basis(2, 0))
+    result = QuantumSequence(chip).simulate([0.0, 1.0, 2.0], initial_state=array_kernel().basis(2, 0))
     with pytest.warns(UserWarning, match="traced"):
         maximum = jax.jit(lambda: check_truncation(result, threshold=2.0)["q"])()
     assert float(maximum) == pytest.approx(1.0, abs=2e-6)

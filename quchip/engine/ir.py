@@ -506,21 +506,6 @@ class BoundCoherentInput:
 
 
 @dataclass(frozen=True)
-class _ResolvedDressingContext:
-    """Frozen basis/backend data needed to analyze one resolved snapshot.
-
-    This is deliberately private engine metadata: backends still consume the
-    canonical operators in :class:`EngineResult`, while ``dress()`` uses the
-    backend that created the snapshot to preserve native eigenstate objects.
-    Local reference factors come from captured basis resolution, so later
-    mutation of the source chip cannot change their meaning.
-    """
-
-    backend: Any = field(repr=False, compare=False)
-    reference: BareProductReference = field(repr=False, compare=False)
-
-
-@dataclass(frozen=True)
 class EngineResult:
     """Backend-neutral resolved physics passed to backends.
 
@@ -583,7 +568,7 @@ class EngineResult:
     _rotating_variations: tuple[tuple[CanonicalOperator, Any, Any], ...] = field(
         default=(), repr=False, compare=False, kw_only=True,
     )
-    _dressing_context: _ResolvedDressingContext | None = field(
+    _dressing_reference: BareProductReference | None = field(
         default=None,
         repr=False,
         compare=False,

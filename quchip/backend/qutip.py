@@ -38,10 +38,7 @@ from scipy import sparse
 from quchip.utils.memory import dense_bytes, fits_memory, require_memory, sparse_lu_bytes
 from quchip.backend._response import stationary_condition_number
 from quchip.utils.values import DeferredValue
-from quchip.algebra.dims import (
-    default_solver_steps,
-    validate_two_body_indices,
-)
+from quchip.algebra.dims import default_solver_steps
 from quchip.backend.containers import (
     BatchSolveError,
     _DEFAULT_SOLVE_OPTIONS,
@@ -51,9 +48,8 @@ from quchip.backend.containers import (
     SolverResult,
     SteadyStateSolverResult,
 )
-from quchip.algebra.containers import EigensystemData
 from quchip.backend.protocol import Backend
-from quchip.algebra.protocol import Operator, State
+from quchip.algebra import Operator, State
 from quchip.declarative.signals import decompose_carrier_bands, evaluate_signal_program, signal_window_bounds
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.stack import user_stacklevel
@@ -994,7 +990,8 @@ class QuTiPBackend(Backend):
     -------
     >>> from quchip.backend.qutip import QuTiPBackend
     >>> backend = QuTiPBackend()
-    >>> a = backend.destroy(3)
+    >>> from quchip.algebra import ArrayAlgebra
+    >>> a = backend.native_operator(ArrayAlgebra().destroy(3))
     >>> float((a.dag() * a).diag()[2].real)  # doctest: +SKIP
     2.0
     """
@@ -1004,16 +1001,6 @@ class QuTiPBackend(Backend):
     _PARALLEL_MIN_BATCH = 8
     # Worker count of the reusable loky pool that this process started, or zero.
     _pool_workers = 0
-
-    def __init__(self) -> None:
-        # Per-(kind, dim) memo of the Fock-space operator factories. These are
-        # rebuilt many times during Hamiltonian assembly yet depend only on the
-        # truncation ``n`` (always a concrete int). Kept strictly QuTiP-local:
-        # a *shared* operator cache would leak ``DynamicJaxprTracer`` operators
-        # when poisoned inside a ``jax.jit`` trace and break a later
-        # ``grad``/``vmap`` — QuTiP factories always return pure ``Qobj``, so
-        # this cache is provably tracer-free.
-        self._op_cache: dict[tuple[str, int], Operator] = {}
 
     # ------------------------------------------------------------------
     # Array / scalar surface — QuTiP natively returns Qobj-flavoured answers
@@ -1036,38 +1023,6 @@ class QuTiPBackend(Backend):
             return np.asarray(op.to_jax(), dtype=complex)
         return np.asarray(op, dtype=complex)
 
-    def norm(self, state_or_op: State | Operator) -> float:
-        r"""Return the native QuTiP norm.
-
-        ``Qobj.norm()`` keeps its default selection: the Euclidean norm for a ket
-        or bra, and the trace norm for a matrix.
-        """
-        return float(state_or_op.norm())
-
-    # ------------------------------------------------------------------
-    # Operator / state factories — defer to QuTiP's own constructors
-    # ------------------------------------------------------------------
-
-    def _cached_op(self, kind: str, n: int, factory: Callable[[int], Operator]) -> Operator:
-        key = (kind, n)
-        cached = self._op_cache.get(key)
-        if cached is None:
-            cached = factory(n)
-            self._op_cache[key] = cached
-        return cached
-
-    def destroy(self, n: int) -> Operator:
-        return self._cached_op("destroy", n, qutip.destroy)
-
-    def create(self, n: int) -> Operator:
-        return self._cached_op("create", n, qutip.create)
-
-    def number(self, n: int) -> Operator:
-        return self._cached_op("number", n, qutip.num)
-
-    def identity(self, n: int) -> Operator:
-        return self._cached_op("identity", n, qutip.qeye)
-
     def from_array(self, data: Any, dims: list[list[int]] | None = None) -> Operator:
         self._validate_input(data)
         if isinstance(data, Qobj):
@@ -1076,25 +1031,7 @@ class QuTiPBackend(Backend):
             data = np.asarray(data.to_jax(), dtype=complex)
         return Qobj(data, dims=dims)
 
-    def compact_operator(self, rows: Any, columns: Any, values: Any, size: int) -> Operator:
-        from quchip.algebra.canonical import CanonicalOperator
-
-        matrix = sparse.csr_matrix((np.asarray(values, dtype=complex), (rows, columns)), shape=(size, size))
-        matrix.eliminate_zeros()
-        return self.from_canonical_operator(CanonicalOperator.from_csr(
-            matrix.data, matrix.indices, matrix.indptr, shape=matrix.shape, dims=(size,),
-            subsystem_labels=("0",),
-        ))
-
     dense_compact_operators = False
-
-    def compact_operators_fit(self, size: int, count: int) -> bool:
-        # CSR operators keep only their entries, which the generator's entries bound.
-        return True
-
-    def linear_combination(self, terms: Sequence[tuple[Any, Operator]]) -> Operator:
-        self._validate_input(terms)
-        return super().linear_combination(terms)
 
     def check_model(self, engine_result: Any) -> None:
         terms = (*engine_result.static_terms, *engine_result.dynamic_terms, *engine_result.collapse_terms)
@@ -1105,61 +1042,8 @@ class QuTiPBackend(Backend):
         self._validate_input([term.rate for term in engine_result.collapse_terms])
         return super()._collapse_operators(engine_result)
 
-    def to_canonical_operator(self, op: Operator) -> Any:
-        from quchip.algebra.canonical import CanonicalOperator
-
-        if isinstance(op, Qobj):
-            dims = tuple(op.dims[0])
-            labels = tuple(str(i) for i in range(len(dims)))
-            if type(op.data).__name__ != "Dense":
-                csr = op.to("CSR").data_as("csr_matrix")
-                return CanonicalOperator.from_csr(
-                    csr.data, csr.indices, csr.indptr,
-                    shape=op.shape, dims=dims, subsystem_labels=labels,
-                )
-            return CanonicalOperator.from_dense(
-                np.asarray(op.full(), dtype=complex),
-                dims=dims, subsystem_labels=labels,
-            )
-
-        arr = np.asarray(op, dtype=complex)
-        return CanonicalOperator.from_dense(
-            arr, dims=(arr.shape[0],), subsystem_labels=("0",),
-        )
-
     def from_canonical_operator(self, canonical: Any) -> Operator:
         return self._canonical_to_qobj(canonical)
-
-    def coerce_operator(self, op: Operator) -> Operator:
-        if isinstance(op, Qobj):
-            return op
-        return self.from_array(np.asarray(op, dtype=complex))
-
-    def dag(self, op: Operator) -> Operator:
-        return self.coerce_operator(op).dag()
-
-    def eigenenergies(self, op: Operator) -> Any:
-        return op.eigenenergies()
-
-    def eigensystem_data(self, op: Operator) -> EigensystemData:
-        if isinstance(op, Qobj):
-            # ``Qobj.eigenstates()`` returns the kets, so they prime the cache. The statics
-            # do not call this method: the array kernel diagonalizes for every backend.
-            evals, states = op.eigenstates()
-            states = list(states)
-            evecs = np.column_stack(
-                [np.asarray(state.full(), dtype=complex).reshape(-1) for state in states]
-            )
-            return EigensystemData(
-                eigenvalues=evals,
-                eigenvector_matrix=evecs,
-                _states_cache=states,
-            )
-
-        # Dense (non-Qobj) inputs use the protocol default verbatim: it densifies
-        # via this backend's ``to_array``/``from_array``, so the kets are the same
-        # ``Qobj`` columns (dims inferred to ``[[n], [1]]``) as a hand-rolled branch.
-        return super().eigensystem_data(op)
 
     def expect(self, op: Operator, state: State) -> complex:
         return qutip.expect(op, state)
@@ -1194,47 +1078,8 @@ class QuTiPBackend(Backend):
             state = Qobj(state.data, dims=new_dims)
         return state.permute(list(order))
 
-    def tensor(self, *operators: Operator) -> Operator:
-        return qutip.tensor([self.coerce_operator(op) for op in operators])
-
-    # ------------------------------------------------------------------
-    # Embedding helpers
-    # ------------------------------------------------------------------
-
-    def embed_two_body(
-        self,
-        op_ab: Operator,
-        index_a: int,
-        index_b: int,
-        dims: Sequence[int],
-    ) -> Operator:
-        validate_two_body_indices(index_a, index_b, dims)
-        local_dims = [dims[index_a], dims[index_b]]
-        expected_dim = local_dims[0] * local_dims[1]
-        if op_ab.shape[0] != expected_dim:
-            raise ValueError(
-                f"Two-body operator dimension {op_ab.shape[0]} does not match "
-                f"dims[{index_a}]*dims[{index_b}] = {expected_dim}"
-            )
-        local = op_ab if op_ab.dims == [local_dims, local_dims] else Qobj(op_ab.data, dims=[local_dims, local_dims])
-        if index_b == index_a + 1:
-            # Keep native tensor layout selection for adjacent, ordered targets.
-            return qutip.tensor([local if index == index_a else qutip.qeye(dim)
-                                 for index, dim in enumerate(dims) if index != index_b])
-        return qutip.expand_operator(local.to("CSR"), list(dims), targets=[int(index_a), int(index_b)])
-
-    # ------------------------------------------------------------------
-    # State factories
-    # ------------------------------------------------------------------
-
-    def basis(self, n: int, k: int) -> State:
-        return qutip.basis(n, k)
-
     def tensor_states(self, *states: State) -> State:
         return qutip.tensor(list(states))
-
-    def coherent(self, n: int, alpha: complex) -> State:
-        return qutip.coherent(n, alpha)
 
     def state_to_dm(self, state: State) -> State:
         state = self.coerce_state(state)
@@ -1242,9 +1087,6 @@ class QuTiPBackend(Backend):
 
     def is_ket(self, state: State) -> bool:
         return state.isket if isinstance(state, Qobj) else super().is_ket(state)
-
-    def is_native_state(self, state: Any) -> bool:
-        return isinstance(state, Qobj)
 
     # ------------------------------------------------------------------
     # Solver options / heuristics

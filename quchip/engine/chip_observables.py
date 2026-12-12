@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.devices.base import BaseDevice
 
 if TYPE_CHECKING:
@@ -40,14 +40,14 @@ def from_array(chip: "Chip", data: Any, device: str | BaseDevice | None = None) 
             raise ValueError(
                 f"full-space operator shape must be {(total_dim, total_dim)}, got {array.shape}"
             )
-        return active_algebra().from_array(array, dims=[list(chip.dims), list(chip.dims)])
+        return array_kernel().from_array(array, dims=[list(chip.dims), list(chip.dims)])
 
     from quchip.engine.observables import prepare_local_op
 
     idx, dev = chip.resolve_device_index(device)
     basis = chip.resolve().bases[dev.label]
-    local = prepare_local_op(dev, array, basis, active_algebra())
-    return active_algebra().embed(local, idx, chip.dims)
+    local = prepare_local_op(dev, array, basis, array_kernel())
+    return array_kernel().embed(local, idx, chip.dims)
 
 
 def observable(chip: "Chip", device: str | BaseDevice, op: str | Any) -> Any:
@@ -69,8 +69,8 @@ def observable(chip: "Chip", device: str | BaseDevice, op: str | Any) -> Any:
 
     idx, dev = chip.resolve_device_index(device)
     basis = chip.resolve().bases[dev.label]
-    local_op = prepare_local_op(dev, op, basis, active_algebra())
-    return active_algebra().embed(local_op, idx, chip.dims)
+    local_op = prepare_local_op(dev, op, basis, array_kernel())
+    return array_kernel().embed(local_op, idx, chip.dims)
 
 
 def e_ops(

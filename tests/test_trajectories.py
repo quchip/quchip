@@ -181,9 +181,9 @@ def test_monitored_generator_preserves_distinct_noncommuting_channels():
         split = loss + [np.sqrt(e) * op for e, op in zip(etas, monitored)]
         split += [np.sqrt(1 - e) * op for e, op in zip(etas, monitored)]
         expected = qutip.liouvillian(
-            0 * chip.backend.identity(2), problem.backend._collapse_operators(problem.engine_result)
+            0 * qutip.qeye(2), problem.backend._collapse_operators(problem.engine_result)
         )
-        actual = qutip.liouvillian(0 * chip.backend.identity(2), split)
+        actual = qutip.liouvillian(0 * qutip.qeye(2), split)
         np.testing.assert_allclose(actual.full(), expected.full(), atol=1e-14)
         assert len(monitored) == 3
     selected = replace(selected, run_args={"ntraj": 4, "seeds": 3},

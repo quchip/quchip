@@ -14,10 +14,6 @@ from quchip.algebra import (
     ArrayAlgebra,
     ArrayOperator,
     CanonicalOperator,
-    OperatorAlgebra,
-    active_algebra,
-    algebra_context,
-    scoped_algebra,
 )
 
 pytestmark = pytest.mark.unit
@@ -184,21 +180,19 @@ def test_gradient_passes_through_the_eigensystem() -> None:
 
 
 @pytest.mark.parametrize("levels", [2, 5, 30])
-def test_default_coherent_state_is_the_displaced_vacuum_of_the_kernel(kernel: ArrayAlgebra, levels: int) -> None:
-    """The coherent state that a custom algebra inherits equals the kernel's at 2, 5 and 30 levels, with norm 1."""
+def test_coherent_state_is_the_displaced_vacuum(kernel: ArrayAlgebra, levels: int) -> None:
+    """The displaced vacuum has unit norm at 2, 5 and 30 levels."""
     for alpha in (1.0, 0.5 + 0.2j):
-        state = OperatorAlgebra.coherent(kernel, levels, alpha)
+        state = kernel.coherent(levels, alpha)
         assert state.shape == (levels, 1)
         assert kernel.norm(state) == pytest.approx(1.0, abs=1e-12)
-        np.testing.assert_allclose(np.asarray(state), np.asarray(kernel.coherent(levels, alpha)), rtol=0, atol=1e-14)
     # The analytic series, cut at two levels, is exp(-1/2) (1, 1) for alpha = 1.
-    two = np.asarray(OperatorAlgebra.coherent(kernel, 2, 1.0)).reshape(-1)
+    two = np.asarray(kernel.coherent(2, 1.0)).reshape(-1)
     np.testing.assert_allclose(two, [np.cos(1.0), np.sin(1.0)], rtol=0, atol=1e-14)
 
 
 def test_operator_is_a_pytree_whose_leaf_is_its_matrix(kernel: ArrayAlgebra) -> None:
-    """contains_tracer sees a traced operator, a tree map keeps the dims, and no scope means the shared kernel."""
-    from quchip.algebra.array import array_kernel
+    """contains_tracer sees a traced operator and a tree map keeps the dims."""
     from quchip.utils.jax_utils import contains_tracer
 
     ket = kernel.tensor_states(kernel.basis(2, 1), kernel.basis(3, 0))
@@ -209,24 +203,6 @@ def test_operator_is_a_pytree_whose_leaf_is_its_matrix(kernel: ArrayAlgebra) -> 
     seen = []
     jax.make_jaxpr(lambda x: seen.append(contains_tracer(x * ket)) or x)(0.5)
     assert seen == [True]
-    assert active_algebra() is array_kernel()
-
-
-def test_algebra_context_scopes_the_active_algebra(kernel: ArrayAlgebra) -> None:
-    """Inside a scope the kernel is the active algebra, a nested scope wins, and the scope ends with its block."""
-    from quchip import DuffingTransmon
-
-    assert scoped_algebra() is None
-    inner = ArrayAlgebra()
-    with algebra_context(kernel):
-        assert scoped_algebra() is kernel and active_algebra() is kernel
-        with algebra_context(inner):
-            assert active_algebra() is inner
-        assert active_algebra() is kernel
-        lowering = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q").lowering_operator()
-    assert scoped_algebra() is None
-    assert isinstance(lowering, ArrayOperator)
-    np.testing.assert_allclose(np.asarray(lowering), np.diag(np.sqrt([1.0, 2.0]), 1))
 
 
 def test_product_operators_are_canonical_csr_below_and_above_the_dense_product_size() -> None:

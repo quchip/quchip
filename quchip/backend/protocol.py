@@ -20,12 +20,12 @@ References
 
 from __future__ import annotations
 
-from abc import abstractmethod
+import math
+from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
 
 import numpy as np
 
-from quchip.algebra.protocol import OperatorAlgebra
 from quchip.backend._response import coherence_response, linear_response
 from quchip.backend.containers import (
     _DEFAULT_SOLVE_OPTIONS,
@@ -40,38 +40,153 @@ from quchip.backend.containers import (
 
 if TYPE_CHECKING:
     from quchip.algebra.canonical import CanonicalOperator
-    from quchip.algebra.protocol import Operator, State
+    from quchip.algebra import Operator, State
     from quchip.engine.ir import EngineResult
     from quchip.utils.values import DeferredValue
     from quchip.dynamics.problems import SolveBatch, SolveProblem
 
 
-class Backend(OperatorAlgebra):
+class Backend(ABC):
     r"""Abstract base class that every quchip solver backend implements.
 
-    A backend wraps a quantum-dynamics library (QuTiP, dynamiqs, ...) and
-    exposes three orthogonal surfaces:
-
-    * **Operator algebra** and **state algebra**: the methods of
-      :class:`~quchip.algebra.protocol.OperatorAlgebra`, which this class
-      extends. Concrete operators support native Python arithmetic
-      (``+ - * @``), so quchip never adds ``scale``/``add`` wrappers.
-    * **Saved states of a solve**: ``stack_states`` and the ``*_over_time``
-      extractors.
-    * **IR conversion & solve dispatch**: ``prepare_hamiltonian`` /
-      ``prepare_batch`` convert engine IR into native RHS form, and ``sesolve``
-      / ``mesolve`` run the solver. ``solve_problem`` /
-      ``parallel_solve_problems`` / ``solve_batch`` drive the full pipeline
-      from engine to result.
-
-    The NumPy-based defaults are correct for all backends. Subclasses override
-    them only where they can do better (e.g. QuTiP reuses ``Qobj.eigenstates``
-    and dynamiqs reuses ``dq.expect``).
+    The array kernel resolves the model. Each backend converts the supplied
+    matrices, prepares and runs solves, and reads the resulting states.
 
     Solver Hamiltonians use angular frequencies, while public device parameters use
     ordinary GHz. For operator and circuit-QED conventions, see Blais et al.,
     `Rev. Mod. Phys. 93, 025005 (2021) <https://doi.org/10.1103/RevModPhys.93.025005>`_.
     """
+
+    @property
+    @abstractmethod
+    def array_module(self) -> Any:
+        """Return the array module used by backend-aware numeric code.
+
+        Returns ``numpy`` for CPU-only backends and ``jax.numpy`` for
+        JAX-traceable backends. Engine code that must stay differentiable
+        (signal evaluation, frame assembly) routes array operations through
+        this module, so the dynamiqs backend stays JAX-traceable end to end.
+        """
+        ...
+
+    @abstractmethod
+    def to_array(self, op: Operator) -> Any:
+        r"""Return a dense array (native to :attr:`array_module`) for *op*.
+
+        Parameters
+        ----------
+        op : Operator
+            Backend-native operator.
+        """
+        ...
+
+    @abstractmethod
+    def from_array(self, data: Any, dims: list[list[int]] | None = None) -> Operator:
+        """Build a solver matrix from its entries and optional tensor dimensions."""
+
+    @abstractmethod
+    def from_canonical_operator(self, canonical: "CanonicalOperator") -> Operator:
+        r"""Reconstruct a native operator from the canonical IR operator.
+
+        Parameters
+        ----------
+        canonical : CanonicalOperator
+            Backend-neutral matrix with its tensor dimensions and basis metadata.
+        """
+        ...
+
+    @abstractmethod
+    def expect(self, op: Operator, state: State) -> Any:
+        """Return the expectation of an observable in a ket or density matrix."""
+
+    @abstractmethod
+    def ptrace(self, state: State, keep: int | list[int], dims: list[int]) -> State:
+        """Trace out all subsystems except those in ``keep``."""
+
+    @abstractmethod
+    def tensor_states(self, *states: State) -> State:
+        """Combine states of independent subsystems in tensor order."""
+
+    @abstractmethod
+    def state_to_dm(self, state: State) -> State:
+        """Return a density matrix, promoting a ket if necessary."""
+
+    def is_ket(self, state: State) -> bool:
+        r"""Return whether *state* is a ket (flat or column vector) rather than a density matrix.
+
+        Parameters
+        ----------
+        state : State
+            Ket or density matrix to inspect or convert.
+        """
+        arr = np.asarray(self.to_array(state), dtype=complex)
+        return arr.ndim == 1 or (arr.ndim == 2 and arr.shape[1] == 1)
+
+    def as_density_matrix(self, state: State) -> State:
+        r"""Promote a ket to its density matrix, and pass a density matrix through unchanged.
+
+        Parameters
+        ----------
+        state : State
+            Ket or density matrix to inspect or convert.
+        """
+        return self.state_to_dm(state) if self.is_ket(state) else state
+
+
+    def permute_state(self, state: State, dims: Sequence[int], order: Sequence[int]) -> State:
+        r"""Reorder the subsystems of a composite state.
+
+        ``dims`` are the subsystem levels in *state*'s current tensor order.
+        ``order`` follows the ``numpy.transpose`` convention, where
+        ``order[i]`` is the subsystem index in the *current* order that becomes
+        position ``i`` after the permutation, so
+        ``order == list(range(len(dims)))`` is a no-op.
+
+        Default, correct for all backends: densify, reshape to one axis per
+        subsystem, ``transpose``, and reshape back. A ket reshapes/transposes
+        once. A density matrix applies the same subsystem permutation to the
+        row index group and to the column index group. Concrete backends can
+        override this method with a native reorder (e.g. QuTiP's
+        ``Qobj.permute``), which stays sparse-friendly and keeps the dims
+        metadata.
+
+        Every array operation goes through :attr:`array_module` (never bare
+        ``numpy``), so a traced state stays traced end to end under the
+        dynamiqs backend.
+
+        Parameters
+        ----------
+        state : State
+            Ket or density matrix in the current tensor order.
+        dims : sequence of int
+            Current subsystem dimensions.
+        order : sequence of int
+            Permutation of subsystem indices, listing their positions in the new order.
+        """
+        # `dims`/`order` are always concrete Python ints (subsystem structure,
+        # never a physics parameter), so their product is computed with
+        # `math.prod`, not with `array_module.prod`. If a shape value goes
+        # through the array module, it becomes a tracer under `jit`, and the
+        # next `reshape` fails.
+        xp = self.array_module
+        arr = xp.asarray(self.to_array(state), dtype=complex)
+        dims = list(dims)
+        is_ket = arr.ndim == 2 and arr.shape[1] == 1
+        if is_ket:
+            ket_axes = arr.reshape(dims)
+            permuted_ket_axes = xp.transpose(ket_axes, order)
+            return self.from_array(permuted_ket_axes.reshape(-1, 1))
+
+        n_subsystems = len(dims)
+        row_then_col_axes = arr.reshape(dims + dims)
+        # The row axes take `order` directly; the column axes need the same
+        # permutation, shifted by `n_subsystems` since they occupy the second
+        # half of the reshaped axes.
+        row_and_col_order = list(order) + [n_subsystems + i for i in order]
+        permuted = xp.transpose(row_then_col_axes, row_and_col_order)
+        total_dim = math.prod(dims)
+        return self.from_array(permuted.reshape(total_dim, total_dim))
+
 
     # ------------------------------------------------------------------
     # Batched-over-time extraction

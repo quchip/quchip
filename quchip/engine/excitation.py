@@ -18,7 +18,7 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.declarative.excitation import (
     ENERGY_MATRIX_COPIES, authored_excitation_changes, energy_matrix, excitation_sectors,
 )
@@ -292,7 +292,7 @@ class ExcitationStructure:
             if index == len(self._interaction_changes):
                 filtered = not term.retained and keeps_zero_total_only(self.approximation)
                 self._interaction_changes.append(frozenset({0}) if filtered else authored_excitation_changes(
-                    term.expression(), term.labels, active_algebra(), self._bases))
+                    term.expression(), term.labels, array_kernel(), self._bases))
             yield self._interaction_changes[index]
 
     @cached_property
@@ -345,7 +345,7 @@ class ExcitationStructure:
         found = []
         for contribution in chip.collapse_records(self._bases):
             support_labels = tuple(labels[index] for index in contribution.support) or labels
-            changes = authored_excitation_changes(contribution.operator, support_labels, active_algebra(), self._bases)
+            changes = authored_excitation_changes(contribution.operator, support_labels, array_kernel(), self._bases)
             found.append(ExcitationTerm(f"{contribution.source_label}.{contribution.channel_name}", "channel", changes))
         return tuple(found)
 
@@ -401,7 +401,7 @@ class ExcitationStructure:
             port = self._chip.port(label)
             ((channel, _paths),) = port._collapse_channels_with_paths(self._chip)
             self._authored_ports[label] = authored_excitation_changes(
-                channel.operator, port.resolve_targets(self._chip), active_algebra(), self._bases)
+                channel.operator, port.resolve_targets(self._chip), array_kernel(), self._bases)
         return self._authored_ports[label]
 
     def _retained_port(self, label: str) -> frozenset[int] | None:
@@ -412,17 +412,17 @@ class ExcitationStructure:
             chip, port = self._chip, self._chip.port(label)
             ((channel, _paths),) = port._collapse_channels_with_paths(chip)
             operator, labels = channel.operator, tuple(port.resolve_targets(chip))
-            retained = retained_operator(chip, operator, labels, active_algebra(), f"port:{port.label}",
+            retained = retained_operator(chip, operator, labels, array_kernel(), f"port:{port.label}",
                                          bases=self._bases, local_bases=self._bases)
             if retained is not None:
                 operator, labels = retained, retained.labels
-            self._retained_ports[label] = authored_excitation_changes(operator, labels, active_algebra(), self._bases)
+            self._retained_ports[label] = authored_excitation_changes(operator, labels, array_kernel(), self._bases)
         return self._retained_ports[label]
 
     def _largest_entry(self, index: int) -> float | None:
         if index not in self._entries:
             term = self._interactions[index]
-            self._entries[index] = largest_changing_entry(term.expression(), term.labels, active_algebra(),
+            self._entries[index] = largest_changing_entry(term.expression(), term.labels, array_kernel(),
                                                           self._bases)
         return self._entries[index]
 
@@ -483,7 +483,7 @@ def excitation_structure(chip: Any, approximation: Any, *, resolution: Any = Non
     """
     from quchip.engine.assembly import resolve_system
 
-    resolution = resolve_system(chip, active_algebra()) if resolution is None else resolution
+    resolution = resolve_system(chip, array_kernel()) if resolution is None else resolution
     if complete:
         return ExcitationStructure(chip, approximation, resolution)._evaluated()
     cache = resolution.excitation
@@ -505,18 +505,18 @@ def drive_excitation_changes(chip: Any, drive: Any, target: Any, bases: Mapping[
     from quchip.engine.assembly import _drive_authored_terms, _keeps_drive_band, retained_operator_on_support
 
     changes: set[int] = set()
-    for _, authored in _drive_authored_terms(chip, drive, target, active_algebra()):
+    for _, authored in _drive_authored_terms(chip, drive, target):
         support = tuple(chip.device_index(label) for label in authored.labels)
         retained = any(term.projection is not None for term in chip.effective_terms)
         if retained:
-            authored, support = retained_operator_on_support(chip, authored, support, active_algebra(),
+            authored, support = retained_operator_on_support(chip, authored, support, array_kernel(),
                                                    f"drive:{drive.label}", bases=bases)
         weights: set[int] | frozenset[int] | None
         if not retained and isinstance(drive, CouplingDrive) and approximation.conserves_excitation_number():
             weights = {0}
         else:
             weights = authored_excitation_changes(authored, tuple(chip.devices[i].label for i in support),
-                                                  active_algebra(), bases)
+                                                  array_kernel(), bases)
             if weights is None:
                 return None
             if len(support) == 1:

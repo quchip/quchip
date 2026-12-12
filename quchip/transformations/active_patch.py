@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.transformations.partition import line_device_labels
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.labeling import resolve_label
@@ -289,7 +289,7 @@ def _one_excitation_reader(chip: "Chip", method: str) -> Any:
         # An unknown method leaves the chip's approximation here; eliminate() then rejects the method.
         reduction = REDUCTION_METHODS.get(method)
         approximation = chip.approximation if reduction is None else reduction.source_approximation(chip)
-        return _one_excitation_elements(chip, resolve_system(chip, active_algebra()), labels, approximation, pairs=True)
+        return _one_excitation_elements(chip, resolve_system(chip, array_kernel()), labels, approximation, pairs=True)
 
     return read
 
