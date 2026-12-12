@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from scipy import sparse
 
-from quchip import Chip, Resonator, RWA
+from quchip import Capacitive, Chip, Resonator, RWA
 from quchip.algebra import ArrayOperator, CanonicalOperator
 from quchip.declarative.expr import PhysicsExpr
 from quchip.declarative.signals import Carrier
@@ -28,9 +28,9 @@ def _matrix(native):
 
 
 def test_entangled_state_keeps_its_subsystems_and_relative_phase(library):
-    """A 2 × 3 state has reduced purity 0.58 and a purely imaginary |00⟩⟨12| coherence."""
+    """A 2 × 3 state has reduced purity 0.58 and a purely imaginary |02⟩⟨10| coherence."""
     chip = _pair()
-    ket = np.sqrt(.7) * chip.bare_state() + 1j * np.sqrt(.3) * chip.bare_state(a=1, b=2)
+    ket = np.sqrt(.7) * chip.bare_state(b=2) + 1j * np.sqrt(.3) * chip.bare_state(a=1)
     key = library.__name__
     state, bra, rho = [x.to_backend(key) for x in (ket, ket.dag(), ket @ ket.dag())]
     if key == "qutip":
@@ -41,7 +41,7 @@ def test_entangled_state_keeps_its_subsystems_and_relative_phase(library):
         assert state.dims == bra.dims == rho.dims == (2, 3)
     # Only roundoff from the two square roots, products and partial trace.
     np.testing.assert_array_equal(_matrix(bra), _matrix(state).conj().T)
-    assert abs(_matrix(rho)[0, 5] + 1j * np.sqrt(.21)) < 1e-15
+    assert abs(_matrix(rho)[2, 3] + 1j * np.sqrt(.21)) < 1e-15
     for x in (state, rho):
         reduced = _matrix(x.ptrace(0))
         np.testing.assert_allclose(reduced, np.diag([.7, .3]), rtol=0, atol=1e-15)
@@ -83,6 +83,48 @@ def test_tiny_quadratures_survive_export(library):
     np.testing.assert_array_equal(_matrix(native), entries)
 
 
+def _repeated_csr(values):
+    return CanonicalOperator.from_csr(values, np.array([1, 1, 0, 0]), np.array([0, 2, 4]),
+                                      shape=(2, 2), dims=(2,), subsystem_labels=("q",))
+
+
+def _padded_dia(values):
+    return CanonicalOperator.from_dia(values, np.array([1]), shape=(2, 2), dims=(2,), subsystem_labels=("q",))
+
+
+@pytest.mark.unit
+def test_canonical_export_adds_repeated_coordinates_and_skips_padding(library):
+    """CSR contributions combine at (0,1) and cancel at (1,0). DIA column 0 has no row on offset +1."""
+    for operator, entry in [(_repeated_csr(np.array([1., 2j, -3., 3.])), 1. + 2j),
+                            (_padded_dia(np.array([[99., 2.]])), 2.)]:
+        expected = [[0., entry], [0., 0.]]
+        np.testing.assert_array_equal(operator.to_dense(), expected)
+        native = operator.to_backend(library.__name__)
+        if library.__name__ == "qutip":
+            assert isinstance(native.data, library.data.CSR)
+        else:
+            assert native.layout is library.dia
+        np.testing.assert_array_equal(_matrix(native), expected)
+
+
+@pytest.mark.optional_backend
+@pytest.mark.validation
+def test_sparse_export_derivative_distinguishes_cancellation_from_padding():
+    """Each summand of a vanishing entry has derivative one. Padding has derivative zero."""
+    dq = pytest.importorskip("dynamiqs")
+
+    def sums(values, build):
+        op = build(values)
+        native = op.to_backend("dynamiqs")
+        assert native.layout is dq.dia
+        return jnp.real(jnp.stack([op.to_dense().sum(), native.to_jax().sum()]))
+
+    for build, values, expected in [(_repeated_csr, [1., 2., -3., 3.], [1., 1., 1., 1.]),
+                                    (_padded_dia, [[99., 2.]], [[0., 1.]])]:
+        slopes = jax.jit(jax.jacrev(sums), static_argnums=1)(jnp.asarray(values), build)
+        np.testing.assert_array_equal(slopes, [expected, expected])
+
+
 def test_expression_uses_given_time_and_parameter(library):
     """A quarter cycle rotates a coefficient by −i."""
     weight = PhysicsExpr.parameter(scope="q", name="a")
@@ -110,6 +152,23 @@ def test_jit_and_gradient_through_both_hamiltonian_exports():
         values, slopes = jax.jit(jax.vmap(jax.value_and_grad(energy)))(jnp.array([4.1, 5.2]))
         np.testing.assert_allclose(values, [4.1, 5.2], rtol=1e-14)
         np.testing.assert_allclose(slopes, 1., rtol=1e-14)
+
+
+@pytest.mark.optional_backend
+@pytest.mark.validation
+def test_rotating_exchange_export_keeps_the_zero_coupling_derivative():
+    """The exchange element is g exp(−4πit) in GHz at a detuning of −2 GHz."""
+    pytest.importorskip("dynamiqs")
+    a, b = _pair().devices
+
+    def exchange(g, t):
+        chip = Chip([a, b], [Capacitive(a, b, g=g)], approximation=RWA(), frame={"a": 5., "b": 7.})
+        return chip.hamiltonian().to_backend("dynamiqs", t=t).to_jax()[3, 1].real
+
+    slopes = jax.jit(jax.grad(exchange, argnums=(0, 1)))
+    # The phase at 1/8 ns is −π/2. Allow roundoff in the angular frequencies.
+    np.testing.assert_allclose(slopes(0., 0.)[0], 1., rtol=1e-14)
+    np.testing.assert_allclose(slopes(.02, .125)[1], -.08 * np.pi, rtol=1e-14)
 
 
 @pytest.mark.unit

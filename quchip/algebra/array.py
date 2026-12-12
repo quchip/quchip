@@ -263,7 +263,8 @@ class ArrayOperator:
         -------
         qutip.Qobj or dynamiqs.QArray
             Same matrix, basis and units. A sparse operator uses CSR in
-            QuTiP and diagonal storage in dynamiqs.
+            QuTiP and diagonal storage in dynamiqs. Dynamiqs can use dense
+            storage when every coordinate is present.
         """
         from quchip.algebra.context import _export
 

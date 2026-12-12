@@ -496,6 +496,8 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- `CanonicalOperator.to_dense()` and `.to_backend()` sum repeated CSR entries
+  and ignore DIA padding outside the matrix. ([#272](https://github.com/quchip/quchip/pull/272))
 - A warning about a discarded coupling band now shows the selected
   `RWA(keep_bands=...)` when supplied. The warning refers to the explicit
   coupling term. A retained term can still couple the same devices.

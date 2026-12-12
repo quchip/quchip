@@ -255,8 +255,8 @@ class CanonicalOperator:
     def to_dense(self) -> Any:
         """Return ``values`` as a dense ``shape``-sized matrix.
 
-        Vectorized and array-namespace-preserving (JAX-safe). Traced JAX
-        values yield a JAX array through ``.at[].set`` / ``.add``. Concrete
+        Repeated CSR coordinates add. DIA padding outside the matrix
+        contributes nothing. Traced JAX values yield a JAX array. Concrete
         NumPy values yield a NumPy array. Callers that need a guaranteed
         concrete NumPy matrix must wrap the result in
         ``np.asarray(..., dtype=complex)`` themselves.
@@ -282,8 +282,8 @@ class CanonicalOperator:
             rows = self._csr_rows(xp)
             dense = xp.zeros(self.shape, dtype=values.dtype)
             if is_jax_namespace(xp):
-                return dense.at[rows, indices].set(values)
-            dense[rows, indices] = values
+                return dense.at[rows, indices].add(values)
+            xp.add.at(dense, (rows, indices), values)
             return dense
 
         offsets = xp.asarray(self.offsets, dtype=int)

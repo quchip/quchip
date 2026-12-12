@@ -236,8 +236,11 @@ The states of a simulation result use the solver's types.
 and column spaces of a kernel operator, ket or bra. For example, the
 first device of the ket √0.7 |00⟩ + i √0.3 |12⟩ has reduced purity
 0.7² + 0.3² = 0.58. Flattening the two devices into one before the
-partial trace gives the full pure state instead. Export preserves sparse
-operator storage and leaves the basis, frame and units unchanged.
+partial trace gives the full pure state instead. Export leaves the basis,
+frame and units unchanged. Sparse matrices use CSR on QuTiP and diagonals
+on dynamiqs. Dynamiqs can store a full set of coordinates as a dense matrix.
+Repeated CSR coordinates contribute their sum. DIA padding outside the
+matrix contributes neither a value nor a derivative.
 
 `chip.hamiltonian().to_backend("qutip")` gives `H/h` in GHz.
 Multiply by `2π` once to evolve in ns outside quchip. A time-dependent
