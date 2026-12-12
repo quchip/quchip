@@ -60,6 +60,7 @@ upgrade.
   on two x86 CPU cores and now takes 8 s. Its first call compiles longer
   than before and takes 2.8 min; on three such transmons, the first call
   takes 37 s instead of 27 s.
+  ([#269](https://github.com/quchip/quchip/pull/269))
 
 #### Documentation and examples
 
@@ -70,6 +71,7 @@ upgrade.
   GitHub picked the light or dark image by the system's color scheme and not
   by its own theme. The spectrum colors each branch by the state that it
   resembles.
+  ([#269](https://github.com/quchip/quchip/pull/269))
 
 ## [0.5.0] - 2026-12-09 <a id="quchip-0-5-0"></a>
 
