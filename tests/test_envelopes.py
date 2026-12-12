@@ -1,4 +1,4 @@
-"""Unit tests for pulse envelope waveform generation.
+"""Tests for pulse envelope waveform generation.
 
 Analytical envelope definitions determine the reference waveforms; no backend
 or chip is required.
@@ -20,6 +20,8 @@ from quchip.control.envelopes import (
     SquareWithGaussianEdges,
 )
 
+# Keep the Gaussian quadratures together because they share the first compilation.
+GAUSSIAN_SHAPES = (Gaussian, GaussianDRAG, GaussianEdge, SquareWithGaussianEdges)
 BUILT_INS = [
     Square(duration=20.0, amplitude=0.3),
     Gaussian(duration=20.0, sigmas=3.0, amplitude=0.7),
@@ -148,7 +150,7 @@ class TestArea:
 
     @pytest.mark.parametrize(
         "envelope",
-        [pytest.param(shape, marks=pytest.mark.e2e if type(shape) in (Gaussian, GaussianEdge) else pytest.mark.unit)
+        [pytest.param(shape, marks=pytest.mark.e2e if isinstance(shape, GAUSSIAN_SHAPES) else pytest.mark.unit)
          for shape in BUILT_INS],
         ids=lambda shape: type(shape).__name__,
     )
