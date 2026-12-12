@@ -57,7 +57,7 @@ def test_reduction_map_gradient_matches_finite_difference(method):
     def population(g):
         model = _model("dynamiqs", g)
         mapping = eliminate(model, "r", method=method).mapping
-        lifted = model.backend.to_array(mapping.lift_state(jnp.array([0., 1., 0.])))
+        lifted = mapping.lift_state(jnp.array([0., 1., 0.])).to_array()
         return jnp.real(jnp.abs(lifted[1, 0]) ** 2)
 
     g, step = .05, 1e-5

@@ -1,35 +1,8 @@
-"""Declarative pulse programming for a :class:`~quchip.chip.chip.Chip`.
+"""Pulse scheduling on a :class:`~quchip.chip.chip.Chip` through :class:`QuantumSequence`.
 
-:class:`QuantumSequence` is the user-facing scheduling API. It tracks
-per-endpoint timing cursors, per-device virtual-Z phase frames, and
-cross-device barriers, then builds classical :class:`~quchip.engine.ir.DriveOp`
-and field :class:`~quchip.engine.ir.CoherentOp` records from the schedule for
-the engine.
-
-Conventions
------------
-- Times are in ns. Frequencies are in GHz (ordinary, not angular).
-- Each carrier pulse follows the virtual-Z frame of one device, by default
-  the device that its line drives. Virtual-Z shifts accumulate into
-  later carrier pulses in that frame on any line, but not into baseband flux
-  pulses. This matches the lab-frame semantics of software-Z (McKay et al.,
-  PRA 96, 022330 (2017)).
-- All sweep axes stay JAX-traceable. Pulse parameters, delays, and envelope
-  fields go into ``SolveProblem`` without Python-side concretization.
-
-Examples
---------
->>> from quchip import (
-...     DuffingTransmon, ChargeDrive, Chip, QuantumSequence, Gaussian
-... )
->>> q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3)
->>> drive = ChargeDrive(target=q)
->>> chip = Chip([q])
->>> _ = chip.wire(drive)
->>> seq = QuantumSequence(chip)
->>> _ = seq.schedule(q, envelope=Gaussian(duration=20.0, amplitude=0.05), freq=chip.freq(q))
->>> seq.total_duration
-20.0
+Times are in ns and frequencies in ordinary GHz. Section 5.3 of ``PHYSICS.md``
+gives the virtual-Z frames: a shift applies to the later carrier pulses of the
+frame on any line, and not to baseband flux pulses.
 """
 
 from __future__ import annotations
@@ -44,7 +17,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
-from quchip.algebra.context import on_solver
 from quchip.approximations import Approximation, require_approximation
 from quchip.chip.chip import Chip
 from quchip.chip.coupling_base import BaseCoupling
@@ -54,8 +26,6 @@ from quchip.control.batch import (
     PulseHandle,
     ZippedBatchAxis,
     PULSE_FIELDS,
-    _axis_metadata,
-    _expand_axis_overrides,
 )
 from quchip.control.drive import (
     BaseDrive,
@@ -67,21 +37,8 @@ from quchip.control.drive import (
 from quchip.control.envelopes import Envelope
 from quchip.control.field import CoherentInput, ControlEndpoint
 from quchip.devices.base import BaseDevice
-from quchip.engine.ir import StateStorage, CoherentOp, ControlOp, DriveOp, EngineResult
-from quchip.engine.assembly import (
-    build_engine_result,
-    compile_hamiltonian_template,
-    instantiate_engine_result,
-)
-from quchip.engine.frames import resolve_for_operations
-from quchip.engine.sampling import AutomaticTimeGrid, interval_bounds, sample_problems
-from quchip.engine.problem import (
-    build_default_frame_problems,
-    build_solve_batch_from_results,
-    build_solve_problem,
-    prepare_solve_problem_context,
-    warn_default_frame,
-)
+from quchip.control.ops import CoherentOp, ControlOp, DriveOp
+from quchip.utils.batching import axis_members
 from quchip.utils.jax_utils import (
     array_namespace,
     is_jax_array as _is_traced,
@@ -92,12 +49,13 @@ from quchip.utils.jax_utils import (
 from quchip.utils.labeling import resolve_label
 from quchip.utils.values import copy_value
 from quchip.utils.stack import user_stacklevel
-from quchip.utils.warning_categories import AutoChoiceWarning, QuchipWarning
+from quchip.utils.warning_categories import AutoChoiceWarning
 
 if TYPE_CHECKING:
-    from quchip.chip.transformations.active_patch import ActivePatchResult
+    from quchip.transformations.active_patch import ActivePatchResult
     from quchip.declarative.expr import PhysicsExpr
-    from quchip.engine.ir import FrameSpec, SolveBatch, SolveProblem
+    from quchip.engine.ir import EngineResult, FrameSpec
+    from quchip.dynamics.problems import SolveBatch, SolveProblem, StateStorage
     from quchip.results.channel import SubspaceChannel
     from quchip.results.propagator import Propagator, SubspacePropagator
     from quchip.results.results import SimulationBatchResult, SimulationResult
@@ -107,28 +65,7 @@ if TYPE_CHECKING:
 class PulseEntry:
     """One scheduled pulse of a sequence.
 
-    Parameters
-    ----------
-    target_label : str
-        Label of the driven device or coupling.
-    drive_label : str
-        Label of the control line.
-    envelope : Envelope
-        Pulse envelope.
-    freq : float or None
-        Carrier frequency in GHz, or ``None`` for the line's default.
-    requested_start_time : float or None
-        Start time in ns, or ``None`` to schedule the pulse after the earlier entries.
-    phase : float
-        Carrier phase in rad.
-    coherent_input : CoherentInput or None, default=None
-        Coherent field that the pulse sends into a port.
-    frame : str or None, default=None
-        Label of the frame that the carrier follows.
-    detuning : float or None, default=None
-        Offset of the carrier from the frame frequency in GHz.
-    frame_harmonic : int, default=1
-        Multiple of the frame's virtual-Z phase that the carrier takes.
+    Times are in ns, frequencies in GHz and phases in rad.
     """
     target_label: str
     drive_label: str
@@ -159,12 +96,7 @@ class _BarrierEntry:
 class FrameShiftEntry:
     """One virtual-Z frame shift of a sequence.
 
-    Parameters
-    ----------
-    device_label : str
-        Label of the device whose frame shifts.
-    angle : float
-        Shift angle in rad.
+    The angle is in rad.
     """
     device_label: str
     angle: Any
@@ -194,13 +126,7 @@ def _require_carrier_spec(freq: Any) -> None:
 
 
 def _cursor_max(values: Collection[Any]) -> Any:
-    """Return the maximum of cursor *values*, tracing-safe under ``jax.jit``.
-
-    Python's ``max()`` branches on the result of ``>``/``<``, which raises
-    under a JAX trace once any operand is a tracer. Folds with
-    ``jnp.maximum`` instead whenever any value is a JAX array. *values*
-    must be non-empty.
-    """
+    """Return the maximum of cursor *values*, tracing-safe under ``jax.jit``."""
     xp = _select_array_module(any(_is_traced(v) for v in values))
     return functools.reduce(xp.maximum, values)
 
@@ -225,10 +151,10 @@ class QuantumSequence:
        call (the example-facing path).
     2. :meth:`~quchip.chip.chip.Chip.solve` /
        :meth:`~quchip.chip.chip.Chip.solve_many`: solve a
-       :class:`~quchip.engine.ir.SolveProblem` / batch you already hold.
-    3. The module-level :func:`~quchip.engine.simulate` /
-       :func:`~quchip.engine.solve_problem` /
-       :func:`~quchip.engine.solve_many`: the low-level "I already have
+       :class:`~quchip.dynamics.problems.SolveProblem` / batch you already hold.
+    3. The module-level :func:`~quchip.dynamics.solve.simulate` /
+       :func:`~quchip.dynamics.solve.solve_problem` /
+       :func:`~quchip.dynamics.solve.solve_many`: the low-level "I already have
        ``drive_ops`` / a ``SolveProblem``" tier.
 
     Parameters
@@ -339,7 +265,7 @@ class QuantumSequence:
         its device or coupling target. The label is the only name that
         survives when a line's original target has been eliminated (a retarget
         rule preserves the line's label, see
-        :func:`~quchip.chip.transformations.eliminate`).
+        :func:`~quchip.transformations.eliminate`).
         """
         equipment = self._chip.control_equipment
         lines = [] if equipment is None else [line for line in equipment.lines if line.label == label]
@@ -469,7 +395,7 @@ class QuantumSequence:
         frame: str | BaseDevice | None = None,
         detuning: float | None = None,
     ) -> PulseHandle:
-        exposures = [channel.key for channel in self._chip._resolve().slh.external_channels]
+        exposures = [channel.key for channel in self._chip.resolve().slh.external_channels]
         if coherent_input.exposure not in exposures:
             raise ValueError(
                 f"Unknown coherent-input exposure {coherent_input.exposure!r}. "
@@ -524,7 +450,7 @@ class QuantumSequence:
               label, scheduled directly on that line. This third fallback lets
               a caller schedule by a drive's label after its device or coupling
               target is eliminated. See the retarget registry of
-              :func:`~quchip.chip.transformations.eliminate`, which keeps a
+              :func:`~quchip.transformations.eliminate`, which keeps a
               converted line's label. A control-line label that collides with a
               device/coupling label is shadowed by the device/coupling
               resolution.
@@ -729,49 +655,6 @@ class QuantumSequence:
         drive = self._find_coupling_drive(label)
         return self._schedule_on_drive(drive, envelope=envelope, freq=freq, start_time=start_time, phase=phase)
 
-    def flux_to(
-        self,
-        target: str | BaseDevice,
-        *,
-        target_freq: Any,
-        envelope: Envelope,
-    ) -> PulseHandle:
-        """Schedule a flux-drive frequency-shift pulse to ``target_freq``.
-
-        This is not an inverse-SQUID flux calibration: it calculates
-        ``δω = target_freq − chip.freq(device)`` and schedules a
-        :class:`FluxDrive` pulse whose envelope amplitude is that frequency
-        shift in GHz. The resulting Hamiltonian contribution is the linear
-        detuning term ``δω(t) n̂``. Pass ``envelope`` with ``amplitude=None``
-        (or any placeholder). This method replaces the amplitude with the
-        calculated δω.
-
-        ``target_freq`` can be a JAX tracer (for example ``chip.freq(other_device)``).
-
-        Parameters
-        ----------
-        target : str | BaseDevice
-            Device to flux-pulse.
-        target_freq : float
-            Target ``0 → 1`` frequency in GHz.
-        envelope : Envelope
-            Envelope template with all timing parameters set. Its ``amplitude``
-            is replaced by the calculated δω, so any passed value is ignored.
-
-        Returns
-        -------
-        PulseHandle
-            Handle to the scheduled entry, usable with ``.vary()``.
-        """
-        label = resolve_label(target)
-        self._validate_target(label)
-        device = self._chip.device_map[label]
-        current_freq = self._chip.freq(device)
-        delta_omega = target_freq - current_freq
-        pulse = envelope.with_params({"amplitude": delta_omega})
-        drive = self._find_drive_by_type(label, FluxDrive)
-        return self._schedule_on_drive(drive, envelope=pulse, freq=None)
-
     def vz(self, target: str | BaseDevice, angle: float) -> None:
         """Apply a virtual-Z frame shift of *angle* rad on *target*.
 
@@ -863,6 +746,8 @@ class QuantumSequence:
         A duration may extend the schedule. Explicit grids may select any
         partial interval, and their first time is the initial-state time.
         """
+        from quchip.dynamics.sampling import AutomaticTimeGrid
+
         if tlist is not None:
             if duration is not None:
                 raise ValueError("duration and tlist are mutually exclusive.")
@@ -1045,7 +930,8 @@ class QuantumSequence:
         *,
         duration: Any | None = None,
     ) -> "SolveProblem":
-        """Build a single :class:`~quchip.engine.ir.SolveProblem` from this sequence.
+        """Build a single :class:`~quchip.dynamics.problems.SolveProblem` from this sequence.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Parameters
         ----------
@@ -1098,23 +984,14 @@ class QuantumSequence:
             Frozen problem (chip, compiled engine result, initial state,
             ``tlist``, collapse operators, and expectation operators), ready
             for :meth:`~quchip.chip.chip.Chip.solve` or
-            :func:`~quchip.engine.solve_problem`.
+            :func:`~quchip.dynamics.solve.solve_problem`.
         """
-        actual_tlist = self._resolve_tlist(tlist, duration=duration)
-        drive_ops = self._materialize_drive_ops()
-        return build_solve_problem(
-            self._chip,
-            drive_ops,
-            actual_tlist,
-            solver=solver,
-            options=options, run_args=run_args,
-            e_ops=e_ops,
-            initial_state=initial_state,
-            approximation=approximation,
-            states=states,
-            dissipation=dissipation,
-            frame=frame,
-        )
+        from quchip.dynamics.sequence import build_problem
+
+        return build_problem(self, tlist, duration, dict(
+            solver=solver, options=options, e_ops=e_ops, initial_state=initial_state, approximation=approximation,
+            frame=frame, states=states, dissipation=dissipation, run_args=run_args,
+        ))
     def resolve(
         self,
         *,
@@ -1138,18 +1015,18 @@ class QuantumSequence:
         on the array kernel, as :meth:`Chip.resolve <quchip.Chip.resolve>`
         does, so it needs no solver library.
         """
-        from quchip.algebra.context import kernel_scope
+        from quchip.engine.assembly import build_engine_result
+        from quchip.engine.frames import resolve_for_operations
 
         drive_ops = self._materialize_drive_ops()
-        with kernel_scope():
-            base_result = resolve_for_operations(self._chip, drive_ops, frame=frame, approximation=approximation)
-            return build_engine_result(
-                self._chip,
-                drive_ops,
-                resolved_frame=base_result.resolved_frame,
-                approximation=base_result.approximation,
-                _base_result=base_result,
-            )
+        base_result = resolve_for_operations(self._chip, drive_ops, frame=frame, approximation=approximation)
+        return build_engine_result(
+            self._chip,
+            drive_ops,
+            resolved_frame=base_result.resolved_frame,
+            approximation=base_result.approximation,
+            _base_result=base_result,
+        )
 
     def hamiltonian(self) -> PhysicsExpr:
         """Return this sequence's canonical time-dependent Hamiltonian."""
@@ -1231,8 +1108,7 @@ class QuantumSequence:
         seen_names: set[str] = set()
         seen_targets: set[tuple[int | None, str]] = set()
         for axis in axes:
-            members = axis.axes if isinstance(axis, ZippedBatchAxis) else (axis,)
-            for member in members:
+            for member in axis_members(axis):
                 if member.owner is not self:
                     raise ValueError("All batch axes must belong to this QuantumSequence")
                 if member.name in seen_names:
@@ -1257,7 +1133,6 @@ class QuantumSequence:
                         "create the axis from a fresh handle."
                     )
 
-    @on_solver("self", lambda sequence: sequence._chip)
     def build_batch(
         self,
         *axes: BatchAxis | ZippedBatchAxis,
@@ -1273,6 +1148,7 @@ class QuantumSequence:
         duration: Any | None = None,
     ) -> "SolveBatch":
         """Build a batched solve request from explicit sweep axes.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Parameters
         ----------
@@ -1304,147 +1180,12 @@ class QuantumSequence:
         duration : float or None, default=None
             Automatically sampled interval from zero, in ns.
         """
-        self._validate_axes(axes)
-        shape, expanded = _expand_axis_overrides(axes)
-        params_store = np.empty(shape if shape else (), dtype=object)
+        from quchip.dynamics.sequence import build_batch
 
-        parameter_axes = any(
-            member.target_kind == "parameter"
-            for axis in axes
-            for member in (axis.axes if isinstance(axis, ZippedBatchAxis) else (axis,))
-        )
-        point_tlists = [
-            self._resolve_tlist(tlist, duration=duration, overrides=self._entry_overrides(overrides))
-            for _, overrides in expanded
-        ]
-        actual_tlist = point_tlists[0] if point_tlists else self._resolve_tlist(tlist, duration=duration)
-        different_intervals = tlist is None and any(
-            grid != actual_tlist for grid in point_tlists
-        )
-        per_point = parameter_axes or different_intervals or self._auto_frames_differ(
-            expanded, actual_tlist, approximation
-        )
-        if not per_point:
-            reference_drive_ops = self._materialize_drive_ops()
-            default_frame: list[Any] | None = [] if self._chip.frame is None else None
-            context = prepare_solve_problem_context(
-                self._chip,
-                actual_tlist,
-                solver=solver,
-                options=options, run_args=run_args,
-                e_ops=e_ops,
-                drive_ops=reference_drive_ops,
-                approximation=approximation,
-                states=states,
-                dissipation=dissipation,
-                initial_states=[overrides.get((None, "initial_state"), initial_state) for _, overrides in expanded],
-                _default_frame_notes=default_frame,
-            )
-            if default_frame:
-                (mode, _), = default_frame
-                # Whether the rotating frame fits does not depend on pulses, but the plan of "auto" and its fit do.
-                per_point = mode != "rotating" and self._auto_frames_differ(
-                    expanded, actual_tlist, approximation, planned=True
-                )
-                if not per_point:
-                    warn_default_frame(mode)
-        if per_point:
-            # Every point proves its exact space from the union of all initial states.
-            all_states = [overrides.get((None, "initial_state"), initial_state) for _, overrides in expanded]
-            builders: list[Any] = []
-            for (coord, overrides), point_tlist in zip(expanded, point_tlists):
-                parameter_bindings = {
-                    field: value
-                    for (index, field), value in overrides.items()
-                    if index is None and field != "initial_state"
-                }
-                entry_overrides = self._entry_overrides(overrides)
-                axis_initial_state = overrides.get((None, "initial_state"))
-                if axis_initial_state is not None and initial_state is not None:
-                    raise ValueError(
-                        "initial_state may be provided either as a shared scalar or as a batch axis, not both"
-                    )
-
-                variant = self.with_params(parameter_bindings)
-                drive_ops = variant._materialize_drive_ops(entry_overrides)
-                builders.append(
-                    functools.partial(
-                        build_solve_problem,
-                        variant._chip,
-                        drive_ops,
-                        point_tlist.bounds if isinstance(point_tlist, AutomaticTimeGrid) else point_tlist,
-                        solver=solver,
-                        options=options, run_args=run_args,
-                        e_ops=e_ops,
-                        initial_state=(axis_initial_state if axis_initial_state is not None else initial_state),
-                        approximation=approximation,
-                        states=states,
-                        dissipation=dissipation,
-                        _initial_states=all_states,
-                    )
-                )
-                params_store[coord] = self._point_params(axes, coord)
-
-            if self._chip.frame is None:
-                problems, builders = build_default_frame_problems(builders)
-            else:
-                problems = [build() for build in builders]
-            if len({tuple(problem.engine_result.dims) for problem in problems}) > 1:
-                # The points proved different exact spaces. One product space keeps the batch homogeneous.
-                problems = [build(_product_space=True) for build in builders]
-
-            from quchip.engine.ir import SolveBatch
-
-            if tlist is None:
-                problems = sample_problems(problems)
-            from quchip.engine.problem import assign_point_noise
-
-            return SolveBatch(
-                chip=self._chip,
-                problems=tuple(assign_point_noise(problems, split_keys=True)),
-                params=params_store,
-                shape=shape,
-                axes=tuple(_axis_metadata(axis) for axis in axes),
-            )
-
-        template = compile_hamiltonian_template(
-            self._chip,
-            reference_drive_ops,
-            resolved_frame=context.resolved_frame,
-            approximation=context.approximation,
-            _base_result=context._base_result,
-        )
-        reference_result = instantiate_engine_result(template, reference_drive_ops, self._chip)
-
-        engine_results: list[Any] = []
-        initial_states: list[Any] = []
-        for coord, overrides in expanded:
-            axis_initial_state = overrides.get((None, "initial_state"))
-            entry_overrides = self._entry_overrides(overrides)
-            if axis_initial_state is not None and initial_state is not None:
-                raise ValueError("initial_state may be provided either as a shared scalar or as a batch axis, not both")
-            engine_result = reference_result
-            if entry_overrides:
-                # Scalar-only entry overrides keep the skeleton; engine errors must propagate.
-                drive_ops = self._materialize_drive_ops(entry_overrides)
-                engine_result = instantiate_engine_result(template, drive_ops, self._chip)
-            engine_results.append(engine_result)
-            initial_states.append(axis_initial_state if axis_initial_state is not None else initial_state)
-
-            params_store[coord] = self._point_params(axes, coord)
-
-        batch = build_solve_batch_from_results(
-            context, engine_results, initial_states=initial_states
-        )
-        from quchip.engine.problem import assign_point_noise
-
-        return replace(
-            batch,
-            problems=tuple(assign_point_noise(list(batch.problems), split_keys=True)),
-            params=params_store,
-            shape=shape,
-            axes=tuple(_axis_metadata(axis) for axis in axes),
-        )
+        return build_batch(self, axes, tlist, duration, dict(
+            solver=solver, options=options, e_ops=e_ops, initial_state=initial_state, approximation=approximation,
+            states=states, dissipation=dissipation, run_args=run_args,
+        ))
     def _auto_frames_differ(
         self, expanded: Any, tlist: Any, approximation: Approximation | None, *, planned: bool = False
     ) -> bool:
@@ -1454,6 +1195,7 @@ class QuantumSequence:
         ``planned`` compares the plans on a chip without a frame whose solves
         do not fit the rotating frame.
         """
+        from quchip.dynamics.sampling import interval_bounds
         from quchip.engine.frames import plan_for_operations
 
         if not (planned or (isinstance(self._chip.frame, str) and self._chip.frame == "auto")):
@@ -1482,19 +1224,20 @@ class QuantumSequence:
         """Return only the per-entry (non-shared) overrides of one batch point."""
         return {(index, field): value for (index, field), value in overrides.items() if index is not None}
 
-    @staticmethod
-    def _point_params(
-        axes: Sequence[BatchAxis | ZippedBatchAxis], coord: tuple[int, ...]
-    ) -> dict[str, Any]:
-        """Return public axis values at one Cartesian coordinate."""
-        point: dict[str, Any] = {}
-        for dim, axis in enumerate(axes):
-            members = axis.axes if isinstance(axis, ZippedBatchAxis) else (axis,)
-            for member in members:
-                point[member.name] = member.values[coord[dim]]
-        return point
+    def _for_backend(self, backend: Any | None) -> "QuantumSequence":
+        """Use a per-call solver without changing this schedule or the caller's chip."""
+        if backend is None:
+            return self
+        from quchip.backend import coerce_backend
 
-    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
+        selected = coerce_backend(backend)
+        if self._chip._backend is selected:
+            return self
+        sequence = copy.copy(self)
+        sequence._chip = copy.copy(self._chip)
+        sequence._chip._backend = selected
+        return sequence
+
     def simulate(
         self,
         tlist: Any | None = None,
@@ -1513,6 +1256,7 @@ class QuantumSequence:
         frame: FrameSpec | None = None,
     ) -> "SimulationResult":
         """Build and solve one scheduled simulation.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Parameters
         ----------
@@ -1541,8 +1285,9 @@ class QuantumSequence:
             ``chip.state()`` before the frame transform. At a nonzero rotating-frame start time,
             the frame transform is applied at ``tlist[0]``, so the state need not match the
             lab-frame vector returned by ``chip.state()``. ``chip.bare_state(...)`` gives a bare
-            product, and a mapping with a local ket raises. QuTiP ``Qobj`` and dynamiqs
-            ``QArray`` kets or density matrices use resolved solver coordinates. Arrays,
+            product, and a mapping with a local ket raises. Kernel objects, which the chip hands
+            out, QuTiP ``Qobj`` and dynamiqs ``QArray`` kets or density matrices use resolved solver
+            coordinates. Arrays,
             symbolic expressions, and callables are kets in the devices' own spaces, projected
             onto kept levels. A ``CompactState`` reuses captured excitation coordinates and requires the
             same local energy bases.
@@ -1591,31 +1336,19 @@ class QuantumSequence:
         ``frame="auto"``.
 
         A per-call ``backend`` outranks the chip and process defaults, and
-        foreign-native initial states are coerced at the solve boundary. Python
-        evaluates an inline ``initial_state=chip.state(...)`` before this scope
-        opens, so a traced state still requires a JAX-capable surrounding
-        backend.
+        the solver converts the supplied initial state at the solve boundary.
 
         Partitioning returns a
         :class:`~quchip.results.partitioned.PartitionedSimulationResult` and
         requires ``initial_state`` to be ``None`` or a mapping. String
         shorthand and concrete states take the joint path.
         """
-        from quchip.engine import simulate as _engine_simulate
+        from quchip.dynamics.sequence import simulate
 
-        actual_tlist = self._resolve_tlist(tlist, duration=duration)
-        drive_ops = self._materialize_drive_ops()
-        return _engine_simulate(
-            self._chip, drive_ops, actual_tlist,
-            solver=solver, options=options, run_args=run_args, e_ops=e_ops,
-            initial_state=initial_state,
-            partition=partition,
-            approximation=approximation,
-            states=states,
-            dissipation=dissipation,
-            frame=frame,
-        )
-    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
+        return simulate(self._for_backend(backend), tlist, duration, dict(
+            solver=solver, options=options, e_ops=e_ops, initial_state=initial_state, partition=partition,
+            approximation=approximation, states=states, dissipation=dissipation, run_args=run_args, frame=frame,
+        ))
     def simulate_batch(
         self,
         *axes: BatchAxis | ZippedBatchAxis,
@@ -1634,6 +1367,7 @@ class QuantumSequence:
         max_workers: int | None = None,
     ) -> "SimulationBatchResult":
         """Build and solve a batched sweep over pulse or sequence parameters.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Parameters
         ----------
@@ -1672,24 +1406,13 @@ class QuantumSequence:
             structural quantity that cannot vary in one batch.
 
         """
-        problem_batch = self.build_batch(
-            *axes,
-            tlist=tlist,
-            duration=duration,
-            solver=solver,
-            options=options, run_args=run_args,
-            e_ops=e_ops,
-            initial_state=initial_state,
-            approximation=approximation,
-            states=states,
-            dissipation=dissipation,
-        )
-        result = self._chip.solve_many(
-            problem_batch, progress=progress, max_workers=max_workers,
-        )
-        return result
+        from quchip.dynamics.sequence import simulate_batch
 
-    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
+        return simulate_batch(self, axes, dict(
+            tlist=tlist, duration=duration, solver=solver, options=options, e_ops=e_ops, initial_state=initial_state,
+            approximation=approximation, states=states, dissipation=dissipation, run_args=run_args, backend=backend,
+        ), dict(progress=progress, max_workers=max_workers))
+
     def propagator(
         self,
         tlist: Any | None = None,
@@ -1703,6 +1426,7 @@ class QuantumSequence:
         duration: Any | None = None,
     ) -> "Propagator":
         """Compute the propagator of this schedule, expressed in the lab frame.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         The calculation integrates the identity, or the given input states,
         once from the first to the last time. It uses every retained
@@ -1744,31 +1468,11 @@ class QuantumSequence:
             Lab-frame unitary, superoperator, or block of output states or
             density matrices.
         """
-        from quchip.engine.problem import build_solve_problem
-        from quchip.results.propagator import Propagator
+        from quchip.dynamics.sequence import propagator
 
-        if tlist is None:
-            grid = self._resolve_tlist(None, duration=duration)
-            times = np.array([0.0, float(grid.bounds[-1])])
-        else:
-            if duration is not None:
-                raise ValueError("duration and tlist are mutually exclusive.")
-            times = np.asarray(tlist, dtype=float)
-            if times.ndim != 1 or times.size < 2:
-                raise ValueError("tlist needs at least a start and an end time.")
-            times = times[[0, -1]]
-        problem = build_solve_problem(
-            self._chip, self._materialize_drive_ops(), times, options=options,
-            approximation=approximation, states="final", dissipation=dissipation, frame=frame,
-            _product_space=True,
-        )
-        if columns is not None and not hasattr(columns, "shape"):
-            columns = np.stack(
-                [np.asarray(state.full() if hasattr(state, "full") else state).reshape(-1, order="F")
-                 for state in columns],
-                axis=1,
-            )
-        return Propagator.from_problem(problem, columns=columns)
+        return propagator(self._for_backend(backend), tlist, duration, columns, dict(
+            frame=frame, options=options, approximation=approximation, dissipation=dissipation,
+        ))
 
     def extend(self, other: "QuantumSequence") -> None:
         """Append the entries of another sequence on the same chip.
@@ -1811,7 +1515,6 @@ class QuantumSequence:
             self._entries.append(_BarrierEntry(device_labels=tuple(targets)))
         self._entries.extend(other._entries)
 
-    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def subspace_propagator(
         self,
         devices: str | BaseDevice | Sequence[str | BaseDevice],
@@ -1829,6 +1532,7 @@ class QuantumSequence:
         max_workers: int | None = None,
     ) -> "SubspacePropagator":
         """Return the propagator of this sequence on the dressed states of a product of levels.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         The inputs are the labels that give each selected device one of
         ``levels`` and every other device level 0, in the order of
@@ -1874,29 +1578,12 @@ class QuantumSequence:
             If ``dissipation`` is ``True``, ``frame`` is unknown, or a device
             or level is missing or repeated.
         """
-        from quchip.results.propagator import FRAMES, subspace_propagator
+        from quchip.dynamics.sequence import subspace_propagator
 
-        if dissipation:
-            raise ValueError("subspace_propagator() gives the propagator of the Hamiltonian alone, so it cannot "
-                             "include collapse channels. Use subspace_channel() for the gate with them.")
-        if frame not in FRAMES:
-            raise ValueError(f"frame must be one of {FRAMES}; got {frame!r}.")
-        names, labels = self._subspace_labels(devices, levels)
-        problem_batch = self.build_batch(
-            self.vary("initial_state", [dict(zip(names, label)) for label in labels]),
-            tlist=tlist,
-            duration=duration,
-            solver=solver,
-            options=options,
-            approximation=approximation,
-            states="final",
-            dissipation=False,
-        )
-        omitted = tuple(channel.key for channel in problem_batch.problems[0].engine_result.slh.channels)
-        batch = self._chip.solve_many(problem_batch, progress=progress, max_workers=max_workers)
-        return subspace_propagator(batch, names, labels, frame, omitted)
+        return subspace_propagator(self._for_backend(backend), devices, levels, frame, dissipation, dict(
+            tlist=tlist, duration=duration, solver=solver, options=options, approximation=approximation,
+        ), dict(progress=progress, max_workers=max_workers))
 
-    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def subspace_channel(
         self,
         devices: str | BaseDevice | Sequence[str | BaseDevice],
@@ -1913,6 +1600,7 @@ class QuantumSequence:
         max_workers: int | None = None,
     ) -> "SubspaceChannel":
         """Return the channel of this sequence, with collapse channels, on the dressed states of a product of levels.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         The labels are those of :meth:`subspace_propagator`: each selected
         device takes one of ``levels`` and every other device level 0. For d
@@ -1960,42 +1648,11 @@ class QuantumSequence:
             If the chip has no collapse channels. :meth:`subspace_propagator`
             then gives the same gate with d solves instead of d².
         """
-        import itertools
+        from quchip.dynamics.sequence import subspace_channel
 
-        from quchip.engine.ir import SolveBatch
-        from quchip.results.channel import subspace_channel
-        from quchip.results.propagator import FRAMES
-
-        if frame not in FRAMES:
-            raise ValueError(f"frame must be one of {FRAMES}; got {frame!r}.")
-        names, labels = self._subspace_labels(devices, levels)
-        label_batch = self.build_batch(
-            self.vary("initial_state", [dict(zip(names, label)) for label in labels]),
-            tlist=tlist,
-            duration=duration,
-            solver=solver,
-            options=options,
-            approximation=approximation,
-            states="final",
-            dissipation=True,
-        )
-        problems = list(label_batch.problems)
-        if problems[0].stochastic:
-            raise ValueError("A channel needs the master equation; trajectory solvers give conditioned states.")
-        channels = tuple(channel.key for channel in problems[0].engine_result.slh.channels)
-        if not channels:
-            warnings.warn("The chip has no collapse channels; subspace_propagator() gives this gate with "
-                          "fewer solves.", QuchipWarning, stacklevel=user_stacklevel())
-        native = problems[0].backend
-        half = 2**-0.5
-        for i, j in itertools.combinations(range(len(labels)), 2):
-            first, second = problems[i].initial_state, problems[j].initial_state
-            for phase in (1.0, 1j):
-                state = native.linear_combination([(half, first), (half * phase, second)])
-                problems.append(replace(problems[i], initial_state=state))
-        pure_inputs = SolveBatch(chip=label_batch.chip, problems=tuple(problems), shape=(len(problems),))
-        batch = self._chip.solve_many(pure_inputs, progress=progress, max_workers=max_workers)
-        return subspace_channel(batch, names, labels, frame, channels)
+        return subspace_channel(self._for_backend(backend), devices, levels, frame, dict(
+            tlist=tlist, duration=duration, solver=solver, options=options, approximation=approximation,
+        ), dict(progress=progress, max_workers=max_workers))
 
     @staticmethod
     def _subspace_labels(devices: Any, levels: Sequence[int]) -> tuple[tuple[str, ...], tuple[tuple[int, ...], ...]]:
@@ -2015,7 +1672,7 @@ class QuantumSequence:
                      order: Any | None = None) -> "ActivePatchResult":
         """Reduce the chip to this schedule's active patch (spectators eliminated).
 
-        Convenience for :func:`quchip.chip.transformations.active_patch`.
+        Convenience for :func:`quchip.transformations.active_patch`.
         See it for the activity rule, elimination order, and validity
         reporting.
 
@@ -2030,10 +1687,10 @@ class QuantumSequence:
             generator on the patch around the eliminated device.
         order : sequence of devices or labels, optional
             Spectators to eliminate, in this order. By default, quchip chooses
-            the order as :func:`~quchip.chip.transformations.eliminate_spectators`
+            the order as :func:`~quchip.transformations.eliminate_spectators`
             does.
         """
-        from quchip.chip.transformations import active_patch as _active_patch
+        from quchip.transformations import active_patch as _active_patch
 
         return _active_patch(self, hops=hops, method=method, local=local, order=order)
 

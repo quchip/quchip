@@ -1,18 +1,14 @@
-"""Chip topology (pyvis) and dressed-spectrum (matplotlib) plots."""
+"""Chip topology plot (pyvis)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
-import matplotlib.pyplot as plt
-from matplotlib.figure import Figure
-
 from quchip.chip.chip import Chip
 from quchip.utils.jax_utils import maybe_concrete_scalar
 from quchip.utils.optional import import_optional
-from quchip.viz._common import _basis_label, _draw_energy_ladder
-from quchip.viz._style import _GRAPH_PALETTE, _cyclic_colors, _quchip_style, _resolve_single_axes
+from quchip.viz._style import _GRAPH_PALETTE, _cyclic_colors
 
 _NODE_SHAPES = {"device": "dot", "drive": "diamond", "coupling": "square"}
 _NODE_SIZES = {"device": 25, "drive": 15, "coupling": 12}
@@ -369,60 +365,3 @@ def plot_graph(
         "<head>", "<head>\n<style>.vis-tooltip { text-align: center; }</style>", 1,
     ))
     return path
-
-
-def plot_energy_levels(
-    chip: Chip,
-    *,
-    ax: Any = None,
-    max_states: int | None = None,
-) -> Figure:
-    """Plot dressed chip eigenenergies relative to the ground state.
-
-    Each level shows as a horizontal bar with its dressed represented-basis
-    tuple label ``|n_1 n_2 ...>``. This label is the per-device bare-basis
-    assignment that the chip's dressing analysis selects (see
-    ``chip.analysis``). The y-axis is energy in GHz, with the ground state
-    shifted to zero.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose dressed spectrum is plotted.
-    ax : matplotlib.axes.Axes, optional
-        Existing axes to draw on. When ``None``, the function makes a new figure.
-    max_states : int, optional
-        Number of lowest levels to show. The default is
-        ``min(12, total_levels)``.
-
-    Returns
-    -------
-    Figure
-        The figure that holds the energy-ladder axes (``ax.figure`` when *ax*
-        was given).
-
-    Examples
-    --------
-    >>> import quchip as qc
-    >>> from quchip.viz.chip import plot_energy_levels
-    >>> qb0 = qc.DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3)
-    >>> qb1 = qc.DuffingTransmon(freq=5.2, anharmonicity=-0.3, levels=3)
-    >>> chip = qc.Chip([qb0, qb1], [qc.Capacitive(qb0, qb1, g=0.005)])
-    >>> fig = plot_energy_levels(chip, max_states=6)
-    """
-    dressed = chip.analysis.ensure_dressed()
-    levels = sorted(dressed.dressed_eigenvalues.items(), key=lambda item: item[1])
-    if max_states is None:
-        max_states = min(12, len(levels))
-    displayed = levels[:max_states]
-    ground_energy = 0.0 if not displayed else float(displayed[0][1])
-    line_color = plt.get_cmap("tab10")(0)
-    entries = [(float(energy) - ground_energy, _basis_label(state)) for state, energy in displayed]
-
-    with _quchip_style():
-        fig, axis = _resolve_single_axes(ax)
-        _draw_energy_ladder(axis, entries, color=line_color, linewidth=2.0)
-        axis.set_ylabel("Energy relative to ground (GHz)")
-        axis.set_title("Dressed energy levels", fontfamily="sans-serif")
-        fig.tight_layout()
-        return fig

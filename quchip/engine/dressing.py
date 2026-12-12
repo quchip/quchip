@@ -1,21 +1,18 @@
-"""Assign dressed eigenvectors to bare or eigenstate references, and build dressed results.
+"""Assign dressed eigenvectors to bare product states, and build dressed results.
 
-:func:`label_eigensystem` supports greedy, global-greedy, and continuation
-assignments. :class:`BareProductReference` and :class:`EigenstateReference`
-supply vectors and labels, and :func:`compute_overlaps` computes their
-overlaps. The assignment kernels are inspired by SuperGrad's
-``compute_energy_map``. :class:`DressedResult` is the eager, label-keyed result
-of one dressed eigensystem that ``Chip.dress()`` and ``EngineResult.dress()``
-return.
+:func:`label_eigensystem` assigns each label of a :class:`BareProductReference`
+a dressed eigenvector, and :func:`compute_overlaps` computes their overlaps.
+The assignment kernel is inspired by SuperGrad's ``compute_energy_map``.
+:class:`DressedResult` is the eager, label-keyed result of one dressed
+eigensystem that ``Chip.dress()`` and ``EngineResult.dress()`` return.
 """
 
 from __future__ import annotations
 
 import itertools
 import warnings
-from dataclasses import dataclass
-from functools import partial
-from typing import TYPE_CHECKING, Any, Callable, Sequence
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, Sequence
 
 import jax
 import jax.numpy as jnp
@@ -23,7 +20,8 @@ import numpy as np
 from jax import lax
 
 from quchip.algebra import EigensystemData
-from quchip.algebra.array import ArrayAlgebra, array_kernel, numbers_for
+from quchip.algebra.array import array_kernel
+from quchip.engine.basis import apply_local_maps
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, squared_magnitude
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AccuracyWarning
@@ -55,36 +53,6 @@ class Labeling:
 
 
 @dataclass(frozen=True)
-class LabelingPath:
-    """Stacked labelings along a parameter path.
-
-    Compared with :class:`Labeling`, each array field has a leading ``n_steps``
-    axis. A ``swap_events`` array shows where labels changed dressed-index
-    between adjacent steps. A swap alone is only a reassignment. To distinguish
-    avoided crossings from routine mode mixing, combine a swap with a margin
-    collapse (``margins`` near zero) at the same step.
-    """
-
-    keys: tuple[Any, ...]
-    indices: jnp.ndarray         # (n_steps, n_labels) int
-    overlaps: jnp.ndarray        # (n_steps, n_labels) float
-    margins: jnp.ndarray         # (n_steps, n_labels) float
-    duplicates: jnp.ndarray      # (n_steps, n_labels) bool
-    swap_events: jnp.ndarray     # (n_steps - 1, n_labels) bool
-
-    @property
-    def final(self) -> Labeling:
-        """The labeling at the end of the path."""
-        return Labeling(
-            keys=self.keys,
-            indices=self.indices[-1],
-            overlaps=self.overlaps[-1],
-            margins=self.margins[-1],
-            duplicates=self.duplicates[-1],
-        )
-
-
-@dataclass(frozen=True)
 class BareProductReference:
     """Bare product basis states in Kronecker order.
 
@@ -108,34 +76,14 @@ class BareProductReference:
         return tuple(itertools.product(*(range(d) for d in self.dims)))
 
 
-@dataclass(frozen=True)
-class EigenstateReference:
-    """Reference vectors are explicit eigenvectors with attached label keys.
-
-    Used for path continuation: the previous step's selected eigvecs become
-    the next step's reference. ``vectors`` is row-major: each row is one
-    reference state in the Kronecker basis.
-    """
-
-    vectors: jnp.ndarray   # complex (n_labels, dim)
-    keys: tuple[Any, ...]
-
-
 def reference_amplitudes(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:
     """Express solver eigenvectors in the captured reference coordinates.
 
     Concrete inputs combine on the host, where they compile no device programs.
     """
-    if isinstance(reference, BareProductReference):
-        xp = concrete_array_module(evecs, reference.local_vectors)
-        amplitudes = xp.asarray(evecs).reshape(*reference.dims, evecs.shape[-1])
-        for axis, vectors in enumerate(reference.local_vectors):
-            if vectors is not None:
-                amplitudes = xp.tensordot(xp.asarray(vectors).conj().T, amplitudes, axes=(1, axis))
-                amplitudes = xp.moveaxis(amplitudes, 0, axis)
-        return amplitudes.reshape(evecs.shape)
-    xp = concrete_array_module(evecs, reference.vectors)
-    return xp.asarray(reference.vectors).conj() @ xp.asarray(evecs)
+    xp = concrete_array_module(evecs, reference.local_vectors)
+    amplitudes = xp.asarray(evecs).reshape(*reference.dims, evecs.shape[-1])
+    return apply_local_maps(xp, amplitudes, reference.local_vectors, adjoint=True).reshape(evecs.shape)
 
 
 def compute_overlaps(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:
@@ -148,7 +96,7 @@ def _top2_margins(overlaps: jnp.ndarray) -> jnp.ndarray:
     """``top1 - top2`` overlap per row, the shared assignment-confidence margin.
 
     Extracts the two largest per-row overlaps via :func:`jax.lax.top_k` and
-    returns their difference. All three assignment policies report this exact
+    returns their difference. The assignment reports this
     margin from the *unmasked* overlap matrix, so it is independent of the
     assignment order. For ``n_dressed == 1`` there is no runner-up, so the
     margin is the sole (max) overlap.
@@ -157,72 +105,6 @@ def _top2_margins(overlaps: jnp.ndarray) -> jnp.ndarray:
         top2 = lax.top_k(overlaps, 2)[0]  # (n_labels, 2), descending
         return top2[:, 0] - top2[:, 1]
     return overlaps[:, 0]
-
-
-def assign_argmax(
-    overlaps: jnp.ndarray,
-) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
-    """One-shot ``argmax`` per row. Allows duplicate dressed-index assignments.
-
-    Returns ``(indices, chosen, margins)``. This policy is cheap and
-    ``jit``-clean, and matches SuperGrad's default greedy mode. Use it in a
-    weak-coupling regime where each bare label has a clearly dominant dressed
-    eigenstate.
-    """
-    indices = jnp.argmax(overlaps, axis=1)
-    chosen = jnp.take_along_axis(overlaps, indices[:, None], axis=1).squeeze(-1)
-    margins = _top2_margins(overlaps)
-    return indices, chosen, margins
-
-
-def assign_global_greedy(
-    overlaps: jnp.ndarray,
-) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
-    """Global descending-overlap greedy with ``lax.scan`` and masking.
-
-    At each step, the function assigns the ``(label, dressed_idx)`` pair with
-    the highest remaining overlap. It then masks out that label's row and that
-    column, so this pure-JAX implementation assigns each label and dressed
-    index at most once.
-
-    Margins are computed from the *unmasked* overlap matrix, so they describe
-    per-label confidence independent of assignment order.
-
-    Requires ``n_labels <= n_dressed``.
-    """
-    n_labels, n_dressed = overlaps.shape
-    if n_labels > n_dressed:
-        raise ValueError(
-            f"global-greedy requires n_labels ({n_labels}) <= n_dressed ({n_dressed})"
-        )
-
-    # Per-label confidence margin from the unmasked overlap matrix.
-    margins = _top2_margins(overlaps)
-
-    neg_inf = jnp.asarray(-jnp.inf, dtype=overlaps.dtype)
-
-    def step(carry, _):
-        masked, indices, chosens = carry
-        flat_idx = jnp.argmax(masked.reshape(-1))
-        label_idx = flat_idx // n_dressed
-        dressed_idx = flat_idx % n_dressed
-        chosen = masked[label_idx, dressed_idx]
-        indices = indices.at[label_idx].set(dressed_idx)
-        chosens = chosens.at[label_idx].set(chosen)
-        masked = masked.at[label_idx, :].set(neg_inf)
-        masked = masked.at[:, dressed_idx].set(neg_inf)
-        return (masked, indices, chosens), None
-
-    # ``argmax`` returns int64 under ``jax_enable_x64`` and int32 otherwise.
-    # Match the carry to that dtype so the ``.at[].set`` scatter does not
-    # tear (JAX has begun rejecting silent int64→int32 downcasts).
-    index_dtype = jnp.argmax(jnp.zeros((1,), dtype=overlaps.dtype)).dtype
-    init_indices = jnp.zeros((n_labels,), dtype=index_dtype)
-    init_chosens = jnp.zeros((n_labels,), dtype=overlaps.dtype)
-    (_, indices, chosens), _ = lax.scan(
-        step, (overlaps, init_indices, init_chosens), xs=None, length=n_labels
-    )
-    return indices, chosens, margins
 
 
 def assign_rowwise_greedy(
@@ -235,23 +117,18 @@ def assign_rowwise_greedy(
     function masks that column, so the result is a permutation. Each scan step is
     a single masked-row ``argmax`` over ``n_dressed`` columns, so the whole
     assignment is ``O(n_labels * n_dressed)``. For a square ``D = L**k`` overlap
-    matrix, this is ``O(L**(2k))``. :func:`assign_global_greedy` is ``O(L**(3k))``
-    (a full ``L**(2k)``-entry ``argmax`` at each of ``L**k`` steps). This is the
-    SuperGrad / scqubits confidence-ordered greedy variant.
+    matrix, this is ``O(L**(2k))``. This is the SuperGrad / scqubits
+    confidence-ordered greedy variant.
 
-    **Semantics vs. global-greedy.** This function is identical to
-    :func:`assign_global_greedy` in the near-permutation regime (dispersive / weak
+    A global greedy, which always commits the largest remaining entry, gives the
+    same assignment in the near-permutation regime (dispersive or weak
     hybridization), where each bare label has a clearly dominant dressed
-    eigenstate. The two can diverge on strongly-hybridized overlap matrices.
-    Global-greedy always commits the single largest *remaining* entry, whereas
-    this function visits rows in (original) row-max order. In exactly that regime
-    the assignment is intrinsically ambiguous, and ``Chip.dress`` already warns
-    that bare labels are approximate. For global-greedy ordering, pass
-    ``policy=assign_global_greedy`` to :func:`label_eigensystem`. Row-max ties are
-    broken by ascending index (``argsort``).
+    eigenstate. The two can differ on strongly hybridized overlap matrices, where
+    the assignment is ambiguous and ``Chip.dress`` already warns that bare labels
+    are approximate. Row-max ties are broken by ascending index (``argsort``).
 
     Margins (``top1 - top2`` per label) come from the *unmasked* matrix via
-    ``top_k``, so they match the margins of :func:`assign_global_greedy`.
+    ``top_k``, so they do not depend on the order of assignment.
     Requires ``n_labels <= n_dressed``.
     """
     # Computing margins via top_k avoids a full per-row sort.
@@ -288,26 +165,24 @@ def assign_rowwise_greedy(
     return indices, chosens, margins
 
 
-@partial(jax.jit, static_argnums=1)
+@jax.jit
 def _labeling_arrays(
-    overlaps: jnp.ndarray, policy: Callable[..., Any]
+    overlaps: jnp.ndarray,
 ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """JIT-compiled numeric core: ``overlaps -> (indices, chosen, margins, duplicates)``.
 
-    The assignment policy runs a ``lax.scan`` (global-greedy) or sort
-    (argmax). Without JIT, every primitive of that scan dispatches separately
+    The assignment runs a ``lax.scan``. Without JIT, every primitive
+    of that scan dispatches separately
     through JAX, costing ~30 ms for a modest Hilbert space. Wrapping the core
     in :func:`jax.jit` fuses the whole scan into a single compiled XLA call
-    (compiled once per ``(shape, policy)`` and cached for the session),
+    (compiled once per shape and cached for the session),
     which is the dominant cost of the eager dressing path
     (``Chip.state``/``Chip.freq``/``Chip.dress``).
 
     ``jax.jit`` is transparent to ``grad``/``vmap``: under an outer trace
     this inlines, so differentiability and batching are unchanged.
-    ``policy`` is a static argument (a function,
-    hashable by identity), so distinct policies get distinct caches.
     """
-    indices, chosen_overlaps, margins = policy(overlaps)
+    indices, chosen_overlaps, margins = assign_rowwise_greedy(overlaps)
     n_dressed = overlaps.shape[1]
     counts = jnp.bincount(indices, length=n_dressed)
     duplicates = counts[indices] > 1
@@ -342,15 +217,8 @@ def warn_weak_assignment(analysis: Any, label: tuple[int, ...], overlap: Any) ->
 
     Every calculation that selects the dressed state of a label calls this. A traced
     overlap does not warn. The warning names the first caller outside quchip.
-
-    Parameters
-    ----------
-    analysis : ChipAnalysis
-        Analysis of the chip, which records that it warned.
-    label : tuple of int
-        Product label of local energy levels.
-    overlap : scalar
-        Squared overlap of the assigned dressed state with the bare product.
+    ``label`` is the product label of local energy levels, and ``overlap`` the
+    squared overlap of the assigned dressed state with the bare product.
     """
     from quchip.utils.jax_utils import maybe_concrete_scalar
 
@@ -370,12 +238,9 @@ def warn_weak_assignment(analysis: Any, label: tuple[int, ...], overlap: Any) ->
 def gauge_phases(amplitudes: Any, indices: Any) -> Any:
     """Return the phase factor that makes each column's assigned reference amplitude real and nonnegative.
 
-    Parameters
-    ----------
-    amplitudes : array_like
-        ``(n_labels, n_dressed)`` amplitudes ``<ref_k|psi_j>`` of the dressed columns.
-    indices : array_like
-        Column assigned to each reference label.
+    ``amplitudes`` holds ``<ref_k|psi_j>`` of the dressed columns, with shape
+    ``(n_labels, n_dressed)``, and ``indices`` the column assigned to each
+    reference label.
 
     Notes
     -----
@@ -413,36 +278,16 @@ def gauge_phases(amplitudes: Any, indices: Any) -> Any:
     return xp.conj(anchor) / xp.abs(anchor)
 
 
-def label_eigensystem(
-    evecs: jnp.ndarray,
-    reference: Any,
-    policy: Callable[
-        [jnp.ndarray], tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]
-    ] = assign_rowwise_greedy,
-) -> Labeling:
+def label_eigensystem(evecs: jnp.ndarray, reference: Any) -> Labeling:
     """Pure-JAX labeling kernel.
 
-    Parameters
-    ----------
-    evecs : jnp.ndarray
-        ``(dim, n_dressed)`` eigenvectors as columns.
-    reference : object
-        Data-only object (:class:`BareProductReference` or
-        :class:`EigenstateReference`) defining what label keys mean.
-    policy : callable
-        Assignment function ``overlaps -> (indices, chosen, margins)``. Default
-        :func:`assign_rowwise_greedy`, the confidence-ordered row-greedy policy
-        that ``Chip.dress`` runs (its sole live caller passes it explicitly).
-
-    Notes
-    -----
-    The caller gets energies as ``evals[labeling.indices[k]]``. ``policy`` is a
-    static Python callable resolved once at trace time, not a traced argument.
-    Under ``jax.jit``, close over ``policy`` or pass it as a
-    ``static_argnames`` entry. Never pass it as a dynamic (traced) argument.
+    ``evecs`` holds the eigenvectors as columns, with shape ``(dim, n_dressed)``,
+    and ``reference`` is the :class:`BareProductReference` that defines what label
+    keys mean. The assignment is :func:`assign_rowwise_greedy`. The caller gets
+    energies as ``evals[labeling.indices[k]]``.
     """
     overlaps = compute_overlaps(reference, evecs)
-    arrays = _labeling_arrays(overlaps, policy)
+    arrays = _labeling_arrays(overlaps)
     if not contains_tracer(arrays):
         # Host copies of a concrete labeling: looking labels up compiles nothing.
         arrays = tuple(np.asarray(array) for array in arrays)
@@ -453,83 +298,6 @@ def label_eigensystem(
         overlaps=chosen_overlaps,
         margins=margins,
         duplicates=duplicates,
-    )
-
-
-def track_path(
-    evals_path: jnp.ndarray,
-    evecs_path: jnp.ndarray,
-    initial_reference: Any,
-    policy: Callable[
-        [jnp.ndarray], tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]
-    ] = assign_global_greedy,
-) -> LabelingPath:
-    """Propagate a labeling along a parameter path of stacked eigensystems.
-
-    Step 0 is labeled against ``initial_reference``. At each later step, the
-    reference becomes the *previous step's selected eigvecs* (an
-    :class:`EigenstateReference`). This continuation method accepts a stacked
-    eigvec tensor (usually the output of ``vmap(eigh)`` over a parameter grid),
-    so it composes with any JAX-side parameter sweep.
-
-    Parameters
-    ----------
-    evals_path : jnp.ndarray
-        ``(n_steps, n_dressed)``.
-    evecs_path : jnp.ndarray
-        ``(n_steps, dim, n_dressed)``.
-    initial_reference : object
-        Bootstrap reference at step 0.
-    policy : callable
-        Per-step assignment function. Defaults to
-        :func:`assign_global_greedy`.
-
-    Returns
-    -------
-    LabelingPath
-        Stacked diagnostics including ``swap_events`` per step boundary.
-    """
-    del evals_path  # energies are not needed for labeling; caller indexes them later.
-    labeling_0 = label_eigensystem(evecs_path[0], initial_reference, policy)
-    keys = labeling_0.keys
-
-    def select_refs(evecs: jnp.ndarray, indices: jnp.ndarray) -> jnp.ndarray:
-        # evecs: (dim, n_dressed) -> reference_vectors: (n_labels, dim).
-        return evecs[:, indices].T
-
-    def step(carry_refs, evecs_k):
-        ref = EigenstateReference(vectors=carry_refs, keys=keys)
-        labeling_k = label_eigensystem(evecs_k, ref, policy)
-        next_refs = select_refs(evecs_k, labeling_k.indices)
-        return next_refs, (
-            labeling_k.indices,
-            labeling_k.overlaps,
-            labeling_k.margins,
-            labeling_k.duplicates,
-        )
-
-    refs_0 = select_refs(evecs_path[0], labeling_0.indices)
-    _, (indices_rest, overlaps_rest, margins_rest, duplicates_rest) = lax.scan(
-        step, refs_0, evecs_path[1:],
-    )
-
-    def stack(first: jnp.ndarray, rest: jnp.ndarray) -> jnp.ndarray:
-        return jnp.concatenate([first[None, :], rest], axis=0)
-
-    indices_path = stack(labeling_0.indices, indices_rest)
-    overlaps_path = stack(labeling_0.overlaps, overlaps_rest)
-    margins_path = stack(labeling_0.margins, margins_rest)
-    duplicates_path = stack(labeling_0.duplicates, duplicates_rest)
-
-    swap_events = indices_path[1:] != indices_path[:-1]
-
-    return LabelingPath(
-        keys=keys,
-        indices=indices_path,
-        overlaps=overlaps_path,
-        margins=margins_path,
-        duplicates=duplicates_path,
-        swap_events=swap_events,
     )
 
 
@@ -551,11 +319,11 @@ class DressedResult:
     eigenvalues : array-like
         Sorted dressed eigenvalues in GHz.
     eigenstates : array-like
-        Backend eigenstate objects in the same order as ``eigenvalues``, with
+        Kernel kets in the same order as ``eigenvalues``, with
         the phases of ``eigenvector_matrix``. They are built lazily on
         first access from the underlying
         :class:`~quchip.algebra.containers.EigensystemData`. The dressing and
-        sweep hot path never touches them, so the backend builds per-column
+        sweep hot path never touches them, so the kernel builds per-column
         kets only on request.
     state_map : dict[tuple[int, ...], int]
         Map from each bare product-basis label (one int per device) to the
@@ -602,9 +370,21 @@ class DressedResult:
 
     @property
     def eigenstates(self) -> Any:
-        """Backend eigenstate kets, built lazily from the eigensystem."""
+        """Kernel eigenstate kets, built on first use."""
         assert self._eigensystem is not None, "DressedResult holds its eigensystem"
         return self._eigensystem.eigenstates
+
+    def _leading_eigenstates(self, count: int) -> list[Any]:
+        """Return the kets of the first ``count`` dressed states, and build no other ket."""
+        assert self._eigensystem is not None, "DressedResult holds its eigensystem"
+        return self._eigensystem.leading_eigenstates(count)
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Return the values without the built kets, which the loaded result builds on first use."""
+        state = self.__dict__.copy()
+        if self._eigensystem is not None:
+            state["_eigensystem"] = replace(self._eigensystem, _states_cache=None)
+        return state
 
 
 def materialize_dressed_result(
@@ -675,7 +455,8 @@ def dress_engine_result(
     """Compute the instantaneous dressed eigensystem of an engine snapshot."""
     if labeling != "DE":
         raise ValueError(f"Unsupported labeling {labeling!r}. Only 'DE' is implemented.")
-    if result._dressing_context is None:
+    reference = result._dressing_reference
+    if reference is None:
         raise RuntimeError(
             "EngineResult has no resolved dressing context; obtain it from Chip.resolve() "
             "or a built solve problem."
@@ -685,24 +466,14 @@ def dress_engine_result(
             "A dynamic EngineResult requires dress(at_time=...); this is an "
             "instantaneous eigensystem, not a Floquet analysis."
         )
-    context = result._dressing_context
-    backend = context.backend
     _require_eigensystem_memory(result.dims)
-    hamiltonian = result.hamiltonian().matrix(t=at_time, backend=backend)
-    if contains_tracer((hamiltonian, context.reference.local_vectors)):
+    hamiltonian = result.hamiltonian().matrix(t=at_time, backend=array_kernel())
+    if contains_tracer((hamiltonian, reference.local_vectors)):
         raise RuntimeError(DRESS_TRACING_ERROR)
     eigenvalues, eigenvector_matrix, kernel_labeling = _labeled_kernel_eigensystem(
-        hamiltonian, result.dims, context.reference)
-    selected = backend
-    if isinstance(backend, ArrayAlgebra):
-        # A model of the kernel serves every backend of its chip, so the call selects the kets.
-        from quchip.chip.chip import selected_algebra_for
-
-        # The result keeps the selection of this call, also when its kets are first read later.
-        selected = selected_algebra_for(context.chip_backend)
-    eigensystem = native_eigensystem(eigenvalues, eigenvector_matrix, result.dims, selected)
+        hamiltonian, result.dims, reference)
+    eigensystem = eigensystem_with_kets(eigenvalues, eigenvector_matrix, result.dims)
     if result.excitation_space is not None:
-        from dataclasses import replace
         kernel_labeling = replace(kernel_labeling, keys=tuple(map(tuple, result.excitation_space.levels.tolist())))
     return materialize_dressed_result(
         eigensystem.eigenvalues,
@@ -728,49 +499,30 @@ def _labeled_kernel_eigensystem(matrix: Any, dims: Sequence[int], reference: Any
     dims = list(dims)
     eigensystem = kernel.eigensystem_data(kernel.from_array(matrix, dims=[dims, dims]))
     raw = eigensystem.eigenvector_matrix
-    labeling = label_eigensystem(raw, reference, policy=assign_rowwise_greedy)
+    labeling = label_eigensystem(raw, reference)
     phases = gauge_phases(reference_amplitudes(reference, raw), labeling.indices)
     xp = concrete_array_module(raw, phases)
     return eigensystem.eigenvalues, xp.asarray(raw) * phases, labeling
 
 
-def native_eigensystem(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence[int],
-                       algebra: Any) -> EigensystemData:
-    """Return a kernel eigensystem as the record of one algebra, with that algebra's kets.
+@dataclass(frozen=True, eq=False)
+class _ColumnKets:
+    """Build kets on demand from the saved eigenvector matrix and tensor dimensions."""
 
-    The numbers take the array type of the algebra
-    (:func:`~quchip.algebra.array.numbers_for`). The kets are built on first
-    use, one per column, so a calculation that reads only numbers loads no
-    solver library.
+    eigenvector_matrix: Any
+    dims: list[list[int]]
 
-    Parameters
-    ----------
-    eigenvalues : array_like
-        Ascending eigenvalues from the kernel.
-    eigenvector_matrix : array_like
-        Eigenvectors as columns, with their phases fixed.
-    dims : sequence of int
-        Subsystem dimensions of the kets.
-    algebra : OperatorAlgebra or None
-        Algebra of the call, or None for a call that selected no backend. The
-        kets are then those of :func:`~quchip.chip.chip.unselected_solver`.
-    """
-    dims = list(dims)
-    eigenvalues = numbers_for(algebra, eigenvalues)
-    eigenvector_matrix = numbers_for(algebra, eigenvector_matrix)
+    def __call__(self, count: int | None = None) -> list[Any]:
+        algebra = array_kernel()
+        return [algebra.from_array(self.eigenvector_matrix[:, index:index + 1], dims=self.dims)
+                for index in range(self.eigenvector_matrix.shape[1] if count is None else count)]
 
-    def build_states() -> list[Any]:
-        backend = algebra
-        if backend is None:
-            from quchip.chip.chip import unselected_solver
 
-            backend = unselected_solver()
-        ket_dims = [dims, [1] * len(dims)]
-        return [backend.from_array(eigenvector_matrix[:, index:index + 1], dims=ket_dims)
-                for index in range(eigenvector_matrix.shape[1])]
-
+def eigensystem_with_kets(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence[int]) -> EigensystemData:
+    """Return a kernel eigensystem that builds kets on first use, one per column."""
+    build_states = _ColumnKets(eigenvector_matrix, [list(dims), [1] * len(dims)])
     return EigensystemData(eigenvalues=eigenvalues, eigenvector_matrix=eigenvector_matrix,
-                           _states_builder=build_states)
+                           _states_builder=build_states, _leading_states_builder=build_states)
 
 
 def _require_eigensystem_memory(dims: Sequence[int]) -> None:
@@ -787,16 +539,12 @@ def labeled_eigensystem(engine_result: "EngineResult") -> tuple[Any, Any, Labeli
 
     Returns ``(eigenvalues, eigenvector_matrix, labeling)`` as numbers, and
     traced Hamiltonians stay traced. Each eigenvector follows the phase
-    convention of :func:`~quchip.engine.dressing.gauge_phases`.
-
-    Parameters
-    ----------
-    engine_result : EngineResult
-        Static lab-frame model of a chip.
+    convention of :func:`~quchip.engine.dressing.gauge_phases`. ``engine_result``
+    is the static lab-frame model of a chip.
     """
     from quchip.engine.assembly import analysis_matrix_ghz
 
-    context = engine_result._dressing_context
-    assert context is not None, "a resolved analysis captures its dressing reference"
+    reference = engine_result._dressing_reference
+    assert reference is not None, "a resolved analysis captures its dressing reference"
     _require_eigensystem_memory(engine_result.dims)
-    return _labeled_kernel_eigensystem(analysis_matrix_ghz(engine_result), engine_result.dims, context.reference)
+    return _labeled_kernel_eigensystem(analysis_matrix_ghz(engine_result), engine_result.dims, reference)

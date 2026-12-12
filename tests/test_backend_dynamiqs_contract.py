@@ -14,6 +14,7 @@ import pytest
 # Establishes the quchip module import graph before quchip.results/quchip.chip.partition
 # are imported directly — importing those first hits a circular-import ordering issue.
 from quchip.chip.chip import Chip  # noqa: F401
+from quchip.algebra.array import array_kernel
 
 
 pytestmark = pytest.mark.optional_backend
@@ -28,63 +29,8 @@ def dynamiqs_backend():
     return DynamiqsBackend()
 
 
-class TestDynamiqsOverlapContract:
-    """DynamiqsBackend.overlap must return the complex ⟨a|b⟩, not dq.overlap's |.|**2."""
-
-    def test_overlap_matches_qutip_for_nonorthogonal_phased_states(self, dynamiqs_backend) -> None:
-        """A relative-phase overlap agrees with QuTiPBackend.overlap and is complex-valued."""
-        from quchip.backend.qutip import QuTiPBackend
-
-        # Two non-orthogonal, non-identical states with a nontrivial relative phase.
-        a_coeffs = np.array([0.6, 0.8j], dtype=complex)
-        b_raw = np.array([0.5, 0.5 * np.exp(1j * np.pi / 3)], dtype=complex)
-        b_coeffs = b_raw / np.linalg.norm(b_raw)
-
-        qutip_backend = QuTiPBackend()
-        a_qutip = qutip_backend.from_array(a_coeffs.reshape(-1, 1))
-        b_qutip = qutip_backend.from_array(b_coeffs.reshape(-1, 1))
-        a_dq = dynamiqs_backend.from_array(a_coeffs.reshape(-1, 1))
-        b_dq = dynamiqs_backend.from_array(b_coeffs.reshape(-1, 1))
-
-        overlap_qutip = qutip_backend.overlap(a_qutip, b_qutip)
-        overlap_dq = complex(dynamiqs_backend.overlap(a_dq, b_dq))
-
-        # The pre-fix dq.overlap() returned the real-valued |<a|b>|**2, collapsing the phase.
-        assert abs(overlap_qutip.imag) > 1e-6, "test fixture must carry a nontrivial phase"
-        npt.assert_allclose(overlap_dq, overlap_qutip, atol=1e-10)
-
-
-class TestDynamiqsDeprecatedNames:
-    """DynamiqsBackend overrides of deprecated Backend methods warn as the base methods do."""
-
-    def test_ptrace_over_time_warns_and_matches_ptrace(self, dynamiqs_backend) -> None:
-        """DynamiqsBackend.ptrace_over_time warns with the removal release and returns each state's partial trace."""
-        backend = dynamiqs_backend
-        dims = [2, 3]
-        product = backend.tensor_states(backend.basis(2, 0), backend.basis(3, 1))
-        bell = (backend.tensor_states(backend.basis(2, 0), backend.basis(3, 0))
-                + backend.tensor_states(backend.basis(2, 1), backend.basis(3, 2))) / np.sqrt(2.0)
-        with pytest.warns(DeprecationWarning, match=r"ptrace_over_time\(\).*Backend\.ptrace\(\).*quchip 0\.7\.0"):
-            reduced = backend.ptrace_over_time(backend.stack_states([product, bell]), 1, dims)
-        for row, state in zip(reduced, (product, bell), strict=True):
-            npt.assert_allclose(row, backend.to_array(backend.ptrace(state, 1, dims)), atol=1e-12)
-
-
 class TestDynamiqsNormTraceability:
-    """DynamiqsBackend.norm returns a native scalar; states.superposition stays tracer-safe."""
-
-    def test_norm_returns_native_array_not_python_float(self, dynamiqs_backend) -> None:
-        """norm() returns a native scalar inside a ``jax.jit`` trace."""
-        import jax
-        import jax.numpy as jnp
-
-        @jax.jit
-        def traced_norm(amp):
-            psi = amp * dynamiqs_backend.basis(2, 0) + dynamiqs_backend.basis(2, 1)
-            return dynamiqs_backend.norm(psi)
-
-        value = traced_norm(jnp.asarray(0.6))
-        npt.assert_allclose(value, np.sqrt(0.6**2 + 1.0), atol=1e-6)
+    """The kernel norm of an input state is differentiable on a dynamiqs chip."""
 
     def test_superposition_traced_amplitude_jit_and_grad_through_norm(self, dynamiqs_backend) -> None:
         """A traced superposition amplitude raises no TracerBoolConversionError under jit/grad."""
@@ -99,7 +45,7 @@ class TestDynamiqsNormTraceability:
         @jax.jit
         def normalized_norm(amp):
             psi = chip.superposition((amp, {"q": 0}), (1.0, {"q": 1}))
-            return jnp.real(chip.backend.norm(psi))
+            return jnp.real(array_kernel().norm(psi))
 
         value = normalized_norm(jnp.asarray(0.6))
         npt.assert_allclose(value, 1.0, atol=1e-6)
@@ -122,7 +68,7 @@ class TestDynamiqsNormTraceability:
         @jax.jit
         def zero_amplitude_state(amp):
             psi = chip.superposition((amp, {"q": 0}))
-            return chip.backend.to_array(psi)
+            return psi.to_array()
 
         value = zero_amplitude_state(jnp.asarray(0.0))
         assert not bool(jnp.any(jnp.isnan(value))), f"expected the zero state, got {value!r}"
@@ -144,15 +90,17 @@ class TestPermuteStateTraceability:
         import jax.numpy as jnp
 
         from quchip.backend.containers import SolverResult
-        from quchip.chip.partition import PartitionComponent, PartitionResult
+        from quchip.transformations.partition import PartitionComponent, PartitionResult
         from quchip.results.partitioned import PartitionedSimulationResult
         from quchip.results.results import SimulationResult
 
+        import dynamiqs as dq
+
         backend = dynamiqs_backend
-        q0_ket = jnp.cos(amp) * backend.basis(2, 0) + jnp.sin(amp) * backend.basis(2, 1)
-        q2_ket = backend.basis(2, 1)
+        q0_ket = jnp.cos(amp) * dq.basis(2, 0) + jnp.sin(amp) * dq.basis(2, 1)
+        q2_ket = dq.basis(2, 1)
         joint_a = backend.tensor_states(q0_ket, q2_ket)
-        q1_state = backend.basis(2, 0)
+        q1_state = dq.basis(2, 0)
         if as_density_matrix:
             q1_state = backend.state_to_dm(q1_state)
 
@@ -235,90 +183,15 @@ def test_prepared_hamiltonian_is_the_engine_hamiltonian(dynamiqs_backend) -> Non
                             2 * np.pi * np.asarray(result.hamiltonian().matrix(backend=chip.backend, t=t)), atol=1e-10)
 
 
-def test_dense_prepared_hamiltonian_and_its_carrier_derivative(dynamiqs_backend) -> None:
-    """On a chip reduced to dense operators, H(t) is the engine's, and its carrier derivative matches differences."""
-    import dynamiqs as dq
-    import jax
-    import jax.numpy as jnp
-
-    from quchip import (RWA, Capacitive, ChargeDrive, ControlEquipment, DuffingTransmon, Gaussian, QuantumSequence,
-                        Resonator, eliminate)
-
-    qubits = [DuffingTransmon(freq=f, anharmonicity=-0.25, levels=3, label=f"q{i}") for i, f in enumerate((5.0, 5.2))]
-    coupler = Resonator(freq=6.4, levels=3, label="k")
-    equipment = ControlEquipment([ChargeDrive(q, label=f"d{i}") for i, q in enumerate(qubits)])
-    equipment.set_crosstalk_matrix([[1.0, 0.1], [0.05, 1.0]], [[0.0, 0.3], [-0.2, 0.0]])
-    chip = Chip([*qubits, coupler], [Capacitive(qubits[0], coupler, g=0.08), Capacitive(coupler, qubits[1], g=0.08)],
-                control_equipment=equipment, frame=5.1, approximation=RWA(), backend="dynamiqs")
-    chip = eliminate(chip, "k", local=True).chip
-
-    def prepared(carriers):
-        sequence = QuantumSequence(chip)
-        sequence.schedule("d0", envelope=Gaussian(duration=20.0, amplitude=0.02), freq=carriers[0], start_time=0.0)
-        sequence.schedule("d1", envelope=Gaussian(duration=20.0, amplitude=0.01), freq=carriers[1], phase=0.4,
-                          start_time=0.0)
-        result = sequence.resolve()
-        return result, chip.backend.prepare_hamiltonian(result).rhs
-
-    carriers = jnp.asarray([5.0, 5.2])
-    result, rhs = prepared(carriers)
-    assert rhs(3.0).layout is dq.dense
-    for t in (3.0, 7.0, 12.5):
-        npt.assert_allclose(np.asarray(rhs(t).to_jax()),
-                            2 * np.pi * np.asarray(result.hamiltonian().matrix(backend=chip.backend, t=t)), atol=1e-10)
-
-    def hamiltonian(carriers):
-        return prepared(carriers)[1](7.0).to_jax()
-
-    direction, step = jnp.asarray([1.0, -0.5]), 1e-6
-    _, tangent = jax.jvp(hamiltonian, (carriers,), (direction,))
-    difference = (hamiltonian(carriers + step * direction) - hamiltonian(carriers - step * direction)) / (2 * step)
-    assert float(jnp.max(jnp.abs(difference))) > 1.0
-    npt.assert_allclose(np.asarray(tangent), np.asarray(difference), rtol=0.0, atol=1e-6)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("layout", ["dia", "dense"])
-def test_backend_operator_factories_match_dynamiqs(dynamiqs_backend, layout) -> None:
-    """Ladder, number, identity and tensor products agree with dynamiqs in value, layout, dims and structure."""
-    import dynamiqs as dq
-    import jax
-    import jax.tree_util as jtu
-    from dynamiqs.qarrays.layout import get_layout, set_global_layout
-
-    previous = get_layout()
-    dq.set_layout(layout)
-    try:
-        pairs = [(factory(n), reference(n)) for n in (1, 2, 4) for factory, reference in (
-            (dynamiqs_backend.destroy, dq.destroy), (dynamiqs_backend.create, dq.create),
-            (dynamiqs_backend.number, dq.number), (dynamiqs_backend.identity, dq.eye))]
-        factors = (dynamiqs_backend.destroy(3), dynamiqs_backend.identity(2),
-                   dynamiqs_backend.create(4) + 0.5 * dynamiqs_backend.number(4))
-        pairs.append((dynamiqs_backend.tensor(*factors), dq.tensor(*factors)))
-        mixed = (dynamiqs_backend.create(3), dq.asqarray(np.arange(4.0).reshape(2, 2) + 1j))
-        pairs.append((dynamiqs_backend.tensor(*mixed), dq.tensor(*mixed)))
-        for ours, reference in pairs:
-            assert ours.layout is reference.layout
-            assert ours.dims == reference.dims
-            assert jtu.tree_structure(ours) == jtu.tree_structure(reference)
-            npt.assert_allclose(np.asarray(ours.to_jax()), np.asarray(reference.to_jax()), rtol=0.0, atol=1e-15)
-
-        def traced(scale):
-            factors = (scale * dynamiqs_backend.create(3), mixed[1], dynamiqs_backend.identity(2))
-            ours, reference = dynamiqs_backend.tensor(*factors), dq.tensor(*factors)
-            assert ours.layout is reference.layout
-            assert ours.dims == reference.dims
-            return ours.to_jax(), reference.to_jax()
-
-        ours, reference = jax.jit(traced)(0.7)
-        npt.assert_allclose(np.asarray(ours), np.asarray(reference), rtol=0.0, atol=1e-15)
-    finally:
-        set_global_layout(previous)
-
-
-@pytest.mark.unit
 @pytest.mark.parametrize(
-    ("offsets", "batched"), [((), True), ((0,), False), ((-1, 0, 2), False), ((5,), True), ((-5,), False)],
+    ("offsets", "batched"),
+    [
+        pytest.param((), True, marks=pytest.mark.unit),
+        pytest.param((0,), False, marks=pytest.mark.unit),
+        pytest.param((-1, 0, 2), False, marks=pytest.mark.e2e),
+        pytest.param((5,), True, marks=pytest.mark.unit),
+        pytest.param((-5,), False, marks=pytest.mark.unit),
+    ],
 )
 def test_sparse_operator_payloads_preserve_values_and_gradients(dynamiqs_backend, offsets, batched) -> None:
     """Empty, diagonal, banded and padded sparse operators keep dynamiqs' structure, dimensions and payloads."""
@@ -395,60 +268,38 @@ def test_dressed_frequency_gradient_matches_one_excitation_spectrum(dynamiqs_bac
     npt.assert_allclose(gradient, -2 * 0.05 / splitting, atol=1e-12)
 
 
-@pytest.mark.unit
-def test_linear_combination_matches_operator_arithmetic(dynamiqs_backend) -> None:
+@pytest.mark.e2e
+def test_static_hamiltonian_matches_operator_arithmetic(dynamiqs_backend) -> None:
     """Sparse-DIA, dense and traced-coefficient combinations equal the same sum formed with qarray arithmetic."""
     import jax
     import dynamiqs as dq
 
-    a = dynamiqs_backend.tensor(dynamiqs_backend.destroy(3), dynamiqs_backend.identity(2))
-    n = dynamiqs_backend.tensor(dynamiqs_backend.number(3), dynamiqs_backend.identity(2))
-    x = dynamiqs_backend.tensor(dynamiqs_backend.identity(3), dynamiqs_backend.create(2))
+    a = dq.tensor(dq.destroy(3), dq.eye(2))
+    n = dq.tensor(dq.number(3), dq.eye(2))
+    x = dq.tensor(dq.eye(3), dq.create(2))
+
+    def combine(terms):
+        coefficients, operators = zip(*terms)
+        return dynamiqs_backend._assemble_modulated_rhs(operators, coefficients, [], [])
+
     dense = dq.asqarray(np.arange(36.0).reshape(6, 6) + 0.5j, dims=(3, 2))
     cases = [[(1, a), (2.5, n), (-1j, x)], [(1, n), (0.3, dense)], [(np.float64(2.0), a.dag()), (1, a)]]
     for terms in cases:
         expected = sum((c * op for c, op in terms[1:]), start=terms[0][0] * terms[0][1])
-        combined = dynamiqs_backend.linear_combination(terms)
+        combined = combine(terms)
         npt.assert_allclose(np.asarray(combined.to_jax()), np.asarray(expected.to_jax()), rtol=0, atol=1e-14)
 
-    assert dynamiqs_backend.linear_combination(cases[0]).layout is dq.dia
-    assert dynamiqs_backend.linear_combination(cases[1]).layout is dq.dense
+    assert combine(cases[0]).layout is dq.dia
+    assert combine(cases[1]).layout is dq.dense
 
     for other in (n, dense):
         def traced(scale, other=other):
-            combined = dynamiqs_backend.linear_combination([(scale, a), (1, other)])
+            combined = combine([(scale, a), (1, other)])
             assert combined.layout is other.layout
             return combined.to_jax()
 
         expected = (0.7 * a + other).to_jax()
         npt.assert_allclose(np.asarray(jax.jit(traced)(0.7)), np.asarray(expected), atol=1e-14)
-
-
-def test_matmul_matches_operator_arithmetic(dynamiqs_backend) -> None:
-    """Sparse-DIA and dense products equal qarray products, and two sparse-DIA factors stay sparse."""
-    import jax
-    import jax.tree_util as jtu
-    import dynamiqs as dq
-
-    a = dynamiqs_backend.tensor(dynamiqs_backend.destroy(3), dynamiqs_backend.identity(2))
-    x = dynamiqs_backend.tensor(dynamiqs_backend.identity(3), dynamiqs_backend.create(2))
-    dense = dq.asqarray(np.arange(36.0).reshape(6, 6) + 0.5j, dims=(3, 2))
-    for left, right in [(a.dag(), a), (a, x), (a, dense), (dense, dense)]:
-        product = dynamiqs_backend.matmul(left, right)
-        expected = (left @ right).to_jax()
-        npt.assert_allclose(np.asarray(product.to_jax()), np.asarray(expected), rtol=0, atol=1e-12)
-    assert dynamiqs_backend.matmul(a.dag(), a).layout is dq.dia
-
-    lowered = dynamiqs_backend.destroy(2)
-    for left, right in [(a.dag(), a), (a, x.dag() @ a), (lowered, lowered)]:
-        def traced(scale, left=left, right=right):
-            ours, reference = dynamiqs_backend.matmul(scale * left, right), (scale * left) @ right
-            assert ours.layout is dq.dia
-            assert jtu.tree_structure(ours) == jtu.tree_structure(reference)
-            return ours.to_jax(), reference.to_jax()
-
-        ours, reference = jax.jit(traced)(0.7)
-        npt.assert_allclose(np.asarray(ours), np.asarray(reference), rtol=0, atol=1e-14)
 
 
 @pytest.mark.validation
@@ -506,7 +357,7 @@ def test_rebind_between_numpy_and_python_floats_matches_a_fresh_build(dynamiqs_b
 class TestDynamiqsPopulationHessians:
     """Populations of saved kets keep exact second derivatives where a level is empty."""
 
-    @pytest.mark.unit
+    @pytest.mark.e2e
     def test_ket_history_populations_have_the_analytic_hessian(self, dynamiqs_backend) -> None:
         """A ket history that starts with empty levels gives the analytic Hessian of a later population."""
         import jax
@@ -518,6 +369,102 @@ class TestDynamiqsPopulationHessians:
 
         # The last ket gives sin²t, whose second derivative is 2 cos 2t.
         npt.assert_allclose(jax.hessian(excited)(0.3), 2.0 * np.cos(0.6), rtol=1e-12)
+
+
+@pytest.mark.parametrize(("case", "conversions", "shared"), [
+    ("copies", 0, True), ("equal values", 2, True), ("unequal values", 2, False), ("traced", 0, False)])
+def test_batch_shares_copied_observables_without_a_dense_comparison(monkeypatch, case, conversions, shared) -> None:
+    """Observables that share their buffers across the problems of a batch are shared with no dense conversion."""
+    pytest.importorskip("dynamiqs")
+    from dataclasses import replace
+
+    import jax
+
+    from quchip import QuantumSequence, Resonator
+    from quchip.backend.dynamiqs import DynamiqsBackend
+    from quchip.dynamics.problems import SolveBatch
+
+    r = Resonator(freq=5.0, levels=40, label="r")
+    chip = Chip([r], backend="dynamiqs", frame="rotating")
+    problem = QuantumSequence(chip).build_problem(np.linspace(0.0, 1.0, 3), e_ops={"r": r.number_operator()},
+                                                  states="none")
+    converted = []
+    to_array = DynamiqsBackend.to_array
+    monkeypatch.setattr(DynamiqsBackend, "to_array", lambda self, op: converted.append(1) or to_array(self, op))
+
+    def batch_e_ops(scale):
+        factor = {"copies": None, "equal values": 1.0, "unequal values": 2.0, "traced": scale}[case]
+        second = replace(problem) if factor is None else replace(problem, e_ops=[factor * op for op in problem.e_ops])
+        first = replace(problem, e_ops=[scale * op for op in problem.e_ops]) if case == "traced" else problem
+        common, by_point = chip.backend._batch_e_ops(SolveBatch(chip=chip, problems=(first, second)))
+        assert (common is first.e_ops and by_point is None) if shared else (common is None and len(by_point) == 1)
+        return scale
+
+    if case == "traced":
+        jax.make_jaxpr(batch_e_ops)(1.0)
+    else:
+        batch_e_ops(1.0)
+    assert len(converted) == conversions
+
+
+@pytest.mark.parametrize("layout", ["dense", "dia"])
+def test_prepared_hamiltonian_and_its_carrier_derivative(dynamiqs_backend, layout) -> None:
+    """Both layouts reproduce H(t) in rad/ns and its directional derivative in the two carrier frequencies."""
+    import dynamiqs as dq
+    import jax
+    import jax.numpy as jnp
+
+    from quchip import (RWA, Capacitive, ChargeDrive, ControlEquipment, DuffingTransmon, Exact, Gaussian,
+                        QuantumSequence, Resonator, eliminate)
+    from quchip.declarative import DeviceModel
+
+    if layout == "dense":
+        class Doublet(DeviceModel):
+            def local_hamiltonian(self, op, p):
+                return 0.37 * op.sigma_z + 0.2 * op.sigma_x
+
+            def charge_coupling_operator(self):
+                return self.lowering_operator() + self.raising_operator()
+
+        q = Doublet(levels=2, label="q")
+        equipment = ControlEquipment([ChargeDrive(q, label=f"d{i}") for i in range(2)])
+        chip = Chip([q], control_equipment=equipment, frame="lab", basis="native",
+                    approximation=Exact(), backend=dynamiqs_backend)
+        carriers = jnp.asarray([5.03, 5.2])
+    else:
+        carriers = jnp.asarray([5.0, 5.2])
+        qubits = [DuffingTransmon(freq=f, anharmonicity=-0.25, levels=3, label=f"q{i}")
+                  for i, f in enumerate((5.0, 5.2))]
+        coupler = Resonator(freq=6.4, levels=3, label="k")
+        equipment = ControlEquipment([ChargeDrive(q, label=f"d{i}") for i, q in enumerate(qubits)])
+        equipment.set_crosstalk_matrix([[1.0, 0.1], [0.05, 1.0]], [[0.0, 0.3], [-0.2, 0.0]])
+        couplings = [Capacitive(qubits[0], coupler, g=0.08), Capacitive(coupler, qubits[1], g=0.08)]
+        chip = Chip([*qubits, coupler], couplings, control_equipment=equipment, frame=5.1,
+                    approximation=RWA(), backend=dynamiqs_backend)
+        chip = eliminate(chip, "k", local=True).chip
+
+    def prepared(frequencies):
+        sequence = QuantumSequence(chip)
+        for i, (amplitude, phase) in enumerate(((0.02, 0.0), (0.01, 0.4))):
+            sequence.schedule(f"d{i}", envelope=Gaussian(duration=20.0, amplitude=amplitude),
+                              freq=frequencies[i], phase=phase, start_time=0.0)
+        result = sequence.resolve()
+        return result, chip.backend.prepare_hamiltonian(result).rhs
+
+    result, rhs = prepared(carriers)
+    assert rhs(3.0).layout is (dq.dense if layout == "dense" else dq.dia)
+    for t in (3.0, 7.0, 12.5):
+        reference = result.hamiltonian().matrix(backend=chip.backend, t=t)
+        npt.assert_allclose(rhs(t).to_jax(), 2 * np.pi * np.asarray(reference), rtol=0.0, atol=1e-10)
+
+    def hamiltonian(frequencies):
+        return prepared(frequencies)[1](7.0).to_jax()
+
+    direction, step = jnp.asarray([1.0, -0.5]), 1e-6
+    _, tangent = jax.jvp(hamiltonian, (carriers,), (direction,))
+    difference = (hamiltonian(carriers + step * direction) - hamiltonian(carriers - step * direction)) / (2 * step)
+    assert float(jnp.max(jnp.abs(difference))) > 1.0
+    npt.assert_allclose(tangent, difference, rtol=0.0, atol=1e-6)
 
 
 def test_dense_signal_precision_is_independent_of_other_coefficients(dynamiqs_backend):

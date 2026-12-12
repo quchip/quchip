@@ -16,8 +16,9 @@ from typing import TYPE_CHECKING, Any, Sequence
 import numpy as np
 from scipy.linalg import block_diag
 
-from quchip.engine.ir import CanonicalOperator, CollapseTerm, HamiltonianProgram, ResolvedSLH, SLHChannel, StaticTerm
-from quchip.engine.reference import ReferencePlane
+from quchip.engine.ir import CollapseTerm, HamiltonianProgram, ResolvedSLH, SLHChannel, StaticTerm
+from quchip.algebra.canonical import CanonicalOperator
+from quchip.chip.port_network import ReferencePlane
 from quchip.utils.jax_utils import contains_tracer, is_jax_array, maybe_concrete_scalar, select_array_module
 
 if TYPE_CHECKING:
@@ -26,17 +27,6 @@ if TYPE_CHECKING:
 __all__ = ["series_product", "concatenate", "feedback_reduce"]
 
 _SINGULAR_TOLERANCE = 1e-12
-
-
-@dataclass(frozen=True)
-class ModeResponse:
-    """A removed harmonic pole attached to its original quantum-port locations."""
-
-    label: str
-    ports: tuple[str, ...]
-    freq: Any
-    weight: Any
-    internal_rate: Any
 
 
 @dataclass(frozen=True)
@@ -92,22 +82,6 @@ def series_product(first: ResolvedSLH, second: ResolvedSLH) -> ResolvedSLH:
     Paired channels must agree in accessibility and carrier. Reference runs are
     joined leg by leg, so the outbound run of ``first`` and the inbound run of
     ``second`` must be empty.
-
-    Parameters
-    ----------
-    first, second : ResolvedSLH
-        Systems with equal channel counts on one Hilbert space.
-
-    Returns
-    -------
-    ResolvedSLH
-        The cascaded system.
-
-    Raises
-    ------
-    ValueError
-        Channel counts differ, Hilbert spaces differ, or a joined leg carries a
-        reference run.
     """
     _require_common_space(first, second)
     if len(first.channels) != len(second.channels):
@@ -147,23 +121,6 @@ def concatenate(*systems: ResolvedSLH, prefixes: Sequence[str] | None = None) ->
     Implements ``G1 ⊞ G2 = (diag(S1, S2), (L1, L2), H1 + H2)``. Channel keys must
     stay unique. To rename each system's keys as ``prefix/key``, pass
     ``prefixes``. Exposed channels are ordered before hidden channels.
-
-    Parameters
-    ----------
-    *systems : ResolvedSLH
-        One or more systems on one Hilbert space.
-    prefixes : sequence of str, optional
-        One prefix per system.
-
-    Returns
-    -------
-    ResolvedSLH
-        The concatenated system.
-
-    Raises
-    ------
-    ValueError
-        No systems, mismatched prefixes, duplicate keys, or differing Hilbert spaces.
     """
     if not systems:
         raise ValueError("concatenate needs at least one system.")
@@ -210,26 +167,6 @@ def feedback_reduce(slh: ResolvedSLH, *, output: str | SLHChannel, input: str | 
     ``H̃ = H + ((Σ_j L_j† S_jy) g L_x − h.c.) / 2i``. When ``x`` and ``y`` differ,
     the remaining input of ``x`` and output of ``y`` form one channel, keyed
     ``"<x>-><y>"`` and is placed at the earlier of the two positions.
-
-    Parameters
-    ----------
-    slh : ResolvedSLH
-        The system to close.
-    output, input : str or SLHChannel
-        The output channel that is fed back and the input channel that receives it.
-
-    Returns
-    -------
-    ResolvedSLH
-        The reduced system with one channel fewer.
-
-    Raises
-    ------
-    ValueError
-        The loop is concretely singular, the two channels differ in accessibility,
-        or a closed leg carries a reference run.
-    KeyError
-        An unknown channel key.
     """
     x = channel_index(slh, output)
     y = channel_index(slh, input)
@@ -281,15 +218,7 @@ def feedback_reduce(slh: ResolvedSLH, *, output: str | SLHChannel, input: str | 
 
 
 def channel_index(slh: ResolvedSLH, channel: str | SLHChannel) -> int:
-    """Return the position of a channel in ``slh.channels``.
-
-    Parameters
-    ----------
-    slh : ResolvedSLH
-        SLH model that holds the channel.
-    channel : str or SLHChannel
-        Channel or its key.
-    """
+    """Return the position of a channel in ``slh.channels``."""
     key = channel.key if isinstance(channel, SLHChannel) else channel
     for index, candidate in enumerate(slh.channels):
         if candidate.key == key:
@@ -305,7 +234,7 @@ def _template(slh: ResolvedSLH) -> CanonicalOperator:
 
 def _require_common_space(*systems: ResolvedSLH) -> None:
     layouts = {
-        (template.shape, template.dims, template.basis, template.subsystem_labels)
+        (template.shape, template.dims, template.subsystem_labels)
         for template in (_template(system) for system in systems)
     }
     if len(layouts) != 1:
@@ -346,17 +275,11 @@ def _require_joinable(operation: str, upstream: SLHChannel, downstream: SLHChann
 
 
 def same_carrier(first: Any, second: Any) -> bool:
-    """Allow concrete roundoff in static SLH composition, and require identity for traced carriers.
-
-    Parameters
-    ----------
-    first, second : scalar
-        Carrier frequencies in GHz.
-    """
+    """Require identical carrier frequencies for static composition, including over long intervals."""
     first_concrete = maybe_concrete_scalar(first)
     second_concrete = maybe_concrete_scalar(second)
     if first_concrete is not None and second_concrete is not None:
-        return bool(np.isclose(first_concrete, second_concrete, rtol=1e-12, atol=1e-12))
+        return first_concrete == second_concrete
     return first is second
 
 
@@ -366,10 +289,10 @@ def _dag(matrices: Any, xp: Any) -> Any:
 
 def _correction_term(cross: Any, template: CanonicalOperator, xp: Any, *, tag: str) -> StaticTerm | None:
     values = (cross - _dag(cross, xp)) / 2j
-    if not contains_tracer(values) and np.allclose(np.asarray(values), 0.0):
+    if not contains_tracer(values) and not np.any(np.asarray(values)):
         return None
     operator = CanonicalOperator.from_dense(
-        values, dims=template.dims, basis=template.basis, subsystem_labels=template.subsystem_labels, tag=tag
+        values, dims=template.dims, subsystem_labels=template.subsystem_labels, tag=tag
     )
     return StaticTerm(operator=operator, origin="network", metadata={"operation": tag})
 
@@ -386,7 +309,6 @@ def _channel(source: SLHChannel, values: Any, template: CanonicalOperator, *, re
     coupling = CanonicalOperator.from_dense(
         values,
         dims=template.dims,
-        basis=template.basis,
         subsystem_labels=template.subsystem_labels,
         tag=f"slh:{source.key}",
     )

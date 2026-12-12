@@ -202,41 +202,49 @@ solver-facing `EngineResult` keeps the internal `2π`.
 `QuantumSequence.hamiltonian()` follows the same path and adds the sequence's
 scheduled drive and crosstalk terms.
 
-`Chip.resolve()`, `QuantumSequence.resolve()` and the Hamiltonian methods of
-this section build their operators on the array kernel
-(`quchip.algebra.ArrayAlgebra`), which needs no solver library. The resolved
-model stores numbers as NumPy arrays in the CSR layout and traced values as
-dense JAX arrays. `.matrix()` of a Hamiltonian expression builds on the kernel
-too when the call names no backend and no scope is open. A solve resolves the
-same terms again on its own backend, in the CSR layout for QuTiP and in the
-DIA layout for dynamiqs. CSR and DIA are the layouts of the sparse terms, and
-some operators of a port network are dense on both backends. Every solve
-builds its model, its states and its observables in the scope of its solver
-backend. That backend is the one that the call names. Without it, it is the
-backend of the scope that is open around the call, when that scope selects a
-solver, then the backend of the chip, then the default. An open scope of the
-kernel yields to the solver, so a solve that runs inside
-`algebra_context(array_kernel())` still builds its model on its solver
-backend, and the statics inside a solve build on the kernel. This order holds
-when a solve is built from a chip. A prepared problem keeps the backend that
-built it. For a problem prepared on QuTiP, `solve_problem()` inside a
-dynamiqs scope runs on QuTiP and returns a `SimulationResult`. If the solve
-keeps the final state, `final_state` is a `Qobj`. The two models hold the
-same terms with the same frame, rates and phases. Their
-entries differ by rounding, and QuTiP removes an entry below its tidy-up
-tolerance of `1e-14`, which the kernel keeps, also in `.matrix()` with no
-backend argument (§9). `EngineResult.dress()` of either model
-diagonalizes the Hamiltonian of that model, in its frame and at the given
-time, with the eigensolver of §9, and returns kets of the chip's backend.
+The array kernel (`quchip.algebra.ArrayAlgebra`) builds the model for
+`Chip.resolve()`, `QuantumSequence.resolve()`, the Hamiltonian methods of
+this section and every solve. It stores numbers as NumPy arrays, with sparse
+operators in CSR, and traced values as JAX arrays, with sparse operators in
+DIA. The diagonal offsets follow from the structure of the chip. A solver
+converts the operators to its own format, CSR for sparse terms on QuTiP and
+DIA on dynamiqs. Some operators of a port network are dense. A call selects
+its backend, then falls back to the chip's backend and finally the default.
+A prepared problem keeps its backend. Its `engine_result.dress()` uses the
+model's frame at the requested time, the eigensolver of §9 and kernel kets.
+The states of a simulation result use the solver's types.
 
-A coupling or a device whose operators come from Python code, such as the
-callback of `Coupling(interaction=...)`, receives the kernel and its
-`ArrayOperator` objects in these calls, in the statics and in the reductions
-of §10, and the solver backend with its native operators during a solve. `algebra.tensor`,
-`algebra.dag`, `+`, a scalar factor and `@` give the same operator on each.
-`a * b` of two operators is the matrix product on QuTiP, and dynamiqs raises
-for it (its elementwise product is `.elmul()`), so an `ArrayOperator` raises
-`TypeError` for it.
+A coupling callback such as `Coupling(interaction=...)` receives the array
+kernel as its third argument `bk`. Device methods such as
+`lowering_operator()` return `ArrayOperator` objects even during a solve.
+Use `bk.tensor(a, b)` for a tensor product, `a @ b` for a matrix product,
+`a.dag()` for an adjoint and `bk.to_array(a)` for the entries. A scalar
+factor can multiply an operator. Multiplying two operators with `*` raises
+`TypeError`.
+
+The kernel keeps entries below QuTiP's sparse tidy-up tolerance of
+`1e-14`. This matters even for a large final interaction. Let `X` exchange
+one excitation in one direction. With reference frequencies of 5 and 6 GHz,
+`1e-15 X + 1e-15 X†` selects an automatic frame of (5, 5) GHz. Assembly
+on QuTiP used to give (5, 6) GHz. With a coupling of 0.02 GHz,
+`1e15 (1e-15 X + 1e-15 X†)` gives a 0.02 GHz matrix element where it
+gave zero. A two-level device with `H/h = 5 a†a + 1e15 (1e-15 a + 1e-15 a†)`
+in GHz has energies `(5 ± √29)/2`, or −0.1925824 and 5.1925824 GHz, where
+it gave 0 and 5 GHz. The conversion also keeps weak rotating terms when
+forming the time-dependent QuTiP generator. For a static Hamiltonian and
+jumps including their rate factors, the generator on column-stacked
+density matrices is
+
+```text
+K = −i H − Σ_j L_j† L_j / 2,
+G = I ⊗ K + K* ⊗ I + Σ_j L_j* ⊗ L_j.
+```
+
+Here `H` is in rad/ns and a star denotes entrywise conjugation. The
+sparse sums and products preserve both quadratures without an absolute
+cutoff. Multiplying every frequency and rate by `s > 0` and dividing the
+time interval by `s` leaves the evolution unchanged. Resolving small
+amplitudes can require tighter integration tolerances.
 
 These methods return `PhysicsExpr`, the backend-neutral algebra for physics
 as defined and as resolved. It keeps the defined parameters, matrices, time-dependent
@@ -275,7 +283,9 @@ H/h = f * n
 If you set `internal_quality_factor`, the resonator contributes unobserved
 photon loss with the device's own operator `a` and the rate
 `2π * f / Q_internal` in `1/ns`. Conversion to backend operators forms the Lindblad
-operator `sqrt(2π * f / Q_internal) * a`.
+operator `sqrt(2π * f / Q_internal) * a`. The 2π belongs to the definition of Q,
+`κ = ω/Q = 2π f/Q`, and is not the conversion from ordinary to angular units:
+`Q/(2π)` is the number of cycles at `f` per e-folding of the energy.
 
 ### 3.2.1 Other built-in models
 
@@ -369,6 +379,8 @@ accepts `"flux"`, which selects phase. A relaxation time requires an explicit
 channel. A transition is kept when its concrete rate ratio
 `|<l|O|u>|² / |<0|O|1>|²` reaches `collapse_rate_threshold`, default `1e-8`.
 Traced ratios keep every transition, and a dark 0-to-1 element raises.
+Tracing only `T1` leaves the spectral ratios concrete, so the threshold
+still applies. Set it to zero to retain all transitions in this case.
 Thermal occupation `nbar` multiplies downward rates by `nbar+1` and upward
 rates by `nbar`. Without `T1`, this model adds no relaxation. The optional
 `"ladder"` model instead permits thermal channels with base rate `1/ns`.
@@ -403,8 +415,8 @@ share at `g = 0.025` GHz, where the rate is four times smaller.
 Sources: [`quchip/chip/ports.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/ports.py),
 [`quchip/control/field.py`](https://github.com/quchip/quchip/blob/main/quchip/control/field.py),
 [`quchip/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/observables.py),
-[`quchip/engine/input_output.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/input_output.py),
-[`quchip/analysis/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/vna.py)
+[`quchip/dynamics/input_output.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/input_output.py),
+[`quchip/dynamics/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/vna.py)
 
 A `Port` is an accessible Markovian channel. It owns a dimensionless operator
 `A_p`, an external rate `kappa_p`, and a reference-plane phase `phi_p`:
@@ -419,6 +431,46 @@ coupling phase chosen so that `b_out=b_in+L`, and the dissipator uses `L_p`.
 For a single resonator, `external_quality_factor` gives
 `kappa_p = 2π * freq / Q_external`. Internal resonator loss and each port are
 separate collapse channels, so `kappa_total` is their sum.
+
+With `operator=None`, a port uses the lowering operator that the device
+defines in its native coordinates. The frame phase follows the signed band
+`column − row` in energy order. Reversing two energy levels changes a
+lowering port's frame frequency from `f` to `−f`. When the energy eigenstates
+mix the native levels, the operator can carry several phases. In that case
+use `frame="lab"` (§4).
+
+An earlier operator projection can move a port to another device. Both
+the input tone and the output field use the signed bands of the retained
+operator. For example, swapping `|00⟩` and `|11⟩` on two two-level devices
+changes the lowering operator on a into the raising operator on b.
+Its weight vector is `(0, −1)`, so the port carrier is `−f_frame,b`.
+Starting in `|0⟩ₐ (|0⟩ᵦ + |1⟩ᵦ)/√2` with no drive or other loss, the
+lab field is `√κ exp[(2π i f_b − κ/2)t]/2` at zero port phase. For
+`f_b = 2 GHz` and `κ = 0.25/ns` it is `+0.2461241093 i` at 0.125 ns.
+The phase cancels from the dissipator but remains in this amplitude.
+
+The carrier of a port is independent of the initial state's excitation
+sector. An isolated port under an excitation cutoff uses `P L P`, with
+both endpoints inside the cutoff on the full support of the operator.
+For a pair that generates a Hamiltonian
+the product is `P L₂† L₁ P`. Its intermediate state can lie outside the
+cutoff, so the carrier check uses both local operators before projection.
+For example, two raising ports can couple `|01⟩` and `|10⟩` through `|11⟩`
+even when the solver keeps only the one-excitation sector.
+
+The phase check includes every nonzero component of an explicit port.
+For example, `a + 1e-11 a†` used to pass as a pure lowering port. The two
+terms rotate in opposite directions, so a nonzero rotating frame cannot
+hold their sum fixed. Use `frame="lab"`. A small entry can have a finite
+effect. For a real ε, the jump `I + i ε a` at rate γ contributes an angular
+Hamiltonian `−γ ε (a + a†)/2` as well as damping at rate `γ ε²`.
+The Hamiltonian band threshold in §4.4 does not apply to this check.
+
+A scalar identity carries zero frequency in any basis. A matrix proportional
+to the local Hamiltonian also has zero frequency. For these matrices and
+transitions between two isolated eigenstates, quchip can verify a single
+phase by reconstructing every native entry exactly. For matrices with
+extra roundoff bands, use `frame="lab"`.
 
 A scheduled `input` on an external plane uses the envelope, phase, carrier and
 start-time grammar of a classical drive, with
@@ -466,6 +518,7 @@ moments at the Markov boundary, before the outbound shift.
 ### 3.3.2 Field networks
 
 Sources: [`quchip/chip/port_network.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/port_network.py),
+[`quchip/engine/network.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/network.py),
 [`quchip/engine/ir.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/ir.py)
 
 A `PortNetwork` composes accessible ports and instantaneous scalar scattering
@@ -473,6 +526,12 @@ before the engine converts the resolved SLH model to backend operators. Series, 
 feedback follow the rules of §3.3.3. An included block is a plain copy of
 template components and connections under a label prefix and adds no physics
 of its own.
+
+A boundary phase shift `u = exp(i θ)` after a single port multiplies
+both `S` and `L` by `u`, even when θ is small and the exposure keeps
+the port label. The drive through `S†L` is unchanged and the outgoing
+field rotates by θ. The routing tolerance in §4.4 applies to gains near
+zero. Only a gain exactly equal to one leaves the original coupling intact.
 
 For two equal-rate ports on one device,
 `network.cascade(near, network.phase_shift("phi", phase=phi), far)` gives an
@@ -534,7 +593,9 @@ Static composition of several quantum ports requires a common rotating-frame
 frequency. Different local carriers would make both the collective `L` and
 `Im(L2† S2 L1)` explicitly time dependent. quchip has no time-dependent
 collapse channels, so it rejects such a network and directs the model to the
-lab frame or a common frame.
+lab frame or a common frame. The carrier frequencies must agree exactly.
+Even a difference of 10⁻¹² GHz accumulates half a cycle in 5 × 10¹¹ ns.
+Under tracing, use the same traced frequency on both ports.
 
 `network.filter(...)` adds a two-sided passive reference section with complex
 transfer `H(f)`. Its `transfer(frequency, **parameters)` callable takes scalar
@@ -566,7 +627,7 @@ passive, so a concrete evaluation with `|H| > 1` raises. For gain, use
 
 `network.mode_reflection(...)` adds a two-sided passive reference section whose
 squared per-pass transfer `H(f)` is the reflection `S_r(f)` of a damped linear
-mode (§10.5). A reflection plane therefore gets `S_r(f)`, and a field that
+mode (§10.4). A reflection plane therefore gets `S_r(f)`, and a field that
 crosses one leg, such as emission from the devices behind it, gets `H(f)`. `H`
 is the continuous square root with a nonnegative real part at
 `reference_freq`. At that frequency, `H` reproduces to first order the emission
@@ -636,12 +697,15 @@ H_tilde = H + ((sum_j L_j† S_jy) g L_x - h.c.) / 2i.
 Hilbert space, and joined or closed legs need empty reference runs. A concrete
 loop with `1 - S_xy = 0` is singular and raises. If channel keys collide,
 concatenation requires `prefixes=`. Feedback from `x` to a different `y` gives
-the merged channel the key `x->y`. Hamiltonian corrections from composition
-are static terms of network origin.
+the merged channel the key `x->y`. Hamiltonian corrections from these
+operations are static terms of network origin. A nonzero correction stays
+at any rate. For `L₁ = L₂ = √γ a` and `S₂ = i`, the series product adds
+`γ n` in rad/ns. Closing a single port with `S = i` adds `γ n/2`. At
+`t = 1/γ` the phase advances by 1 and 1/2 rad per excitation, respectively.
 
 ### 3.4 Device local spaces and solver bases
 
-Sources: [`quchip/devices/spaces.py`](https://github.com/quchip/quchip/blob/main/quchip/devices/spaces.py), [`quchip/engine/basis.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/basis.py)
+Sources: [`quchip/devices/spaces.py`](https://github.com/quchip/quchip/blob/main/quchip/devices/spaces.py), [`quchip/declarative/basis.py`](https://github.com/quchip/quchip/blob/main/quchip/declarative/basis.py)
 
 Each device defines its Hamiltonian and named operators in a `LocalSpace`,
 whose built-in realizations are `FockSpace`, `ChargeSpace`, `PhaseGridSpace`
@@ -650,9 +714,10 @@ solver-basis policy.
 
 `Chip(..., basis="native")` keeps each device's own coordinate basis and
 dimension. `basis="eigen"` diagonalizes each device's exact local Hamiltonian,
-as the device defines it, and then projects all Hamiltonians, coupling and drive operators,
-states, observables and collapse operators into the retained local energy
-subspace. A device can override the chip-wide policy with its own `basis` and
+as the device defines it. In that basis the Hamiltonian of the device is the
+diagonal matrix of its retained eigenvalues. Its other Hamiltonian terms,
+coupling and drive operators, states, observables and collapse operators are
+projected into the retained local energy subspace. A device can override the chip-wide policy with its own `basis` and
 select the retained energy dimension with `projection_levels`.
 
 A multi-device operator that is a sum of scalar-weighted single-device products
@@ -734,11 +799,11 @@ A chip without a frame keeps its static calculations in the lab frame:
 Its time-domain solves use `"rotating"` and warn with that choice. The
 rotating frame does not fit every chip. Some operators have bands with
 different phases in it, for example the jump that an eliminated bus carries
-onto two transmons (§10.5), a collective decay of two detuned devices, and a
+onto two transmons (§10.4), a collective decay of two detuned devices, and a
 port network that composes ports at different frequencies. A solve on such a
 chip uses the frame that `"auto"` plans (§4.4), and the warning gives its
-frequencies and the reason. That frame gives one frequency to devices on one
-network cascade, and usually to devices that share an exchange coupling, so it
+frequencies and the reason. That frame gives one carrier to the ports on a
+network cascade and usually one frequency to devices that share an exchange coupling, so it
 fits an operator whose devices are tied in this way. When it does not fit
 either, the solve uses the lab frame. Both keep every band of the operator.
 The planned frame is usually the faster and more accurate one. Take two
@@ -753,6 +818,49 @@ so they do not need to fit its frame. On a chip with a collective decay
 channel, such a solve and `subspace_propagator()` use the rotating frame. Ports still need
 to fit, because drives through a port and the Hamiltonian that a cascade
 generates (§3.3.2) stay in a solve without dissipation.
+
+Even a jump on one device can have several phases. For a two-level system
+in energy order, the two entries of `X = a + a†` rotate in opposite
+directions. Replacing its rotating jump with a constant `X` changes the
+master equation. At `H/h = 0.467 n` GHz with rate `0.53` per ns in a
+`0.318` GHz frame, this changes an entry of the lab channel by 0.316 over
+the interval from 0.137 to 0.913 ns. An explicit incompatible frame raises
+`IncompatibleFrameError`. Use `frame="lab"` to keep both phases.
+
+For local channels outside the port network, quchip checks the retained
+bands on each device. A single band contributes a constant dissipator.
+Several jumps together can also give a constant dissipator, for example
+`D[X] + D[Y] = 2 D[a] + 2 D[a†]`. To check this, write `L_j = c_j I + B_j`
+where `tr B_j = 0`. The coefficients of the entries of `B_j` in different
+bands must be orthogonal under the weights `γ_j` of the jumps. The identity
+parts also contribute the commutator of the density matrix with a shift,
+
+```text
+[Σ_j γ_j (conj(c_j) B_j − c_j B_j†) / 2, ρ].
+```
+
+The shift must be diagonal. The check forms each pair of matrix entries
+before weighting their product by the rate. It uses exact zeros, so
+roundoff in a change of basis can rule out a frame. Channels defined
+directly between isolated energy levels already have known bands, as do
+the identity and a dephaser equal to the fixed local Hamiltonian.
+For a rank-one jump `L = |i><j|` supplied in native coordinates, quchip
+can also verify the two endpoints before rotating. On a fully retained,
+resolved spectrum it checks that `H L` and `L H` are each proportional
+to `L` using exact products of the supplied entries. A single transition
+frequency alone need not fix the index change `j − i`.
+
+For `L = H/h` with traced eigenvectors, an explicit rotating frame requires
+resolved gaps between the retained levels. At a tie the derivative of
+`L` can couple two coherences with different phases. Use `frame="lab"`
+for a sweep through a tie. The signed terms in a sum allow another proof.
+If each of `A` and `B` has one
+phase, then `D[A+B] + D[A−B] = 2 D[A] + 2 D[B]` is stationary, even for a
+traced coefficient in `B`. With traced parameters
+the proof has to hold as the operator, basis or rate varies. For example,
+varying just the rate of the `X` jump breaks the cancellation with `Y`,
+even when evaluating the derivative at equal rates. Use the lab frame
+whenever the phases cannot be established under tracing.
 
 The rotating frame also needs a dressed `0 -> 1` frequency for each device.
 Identical coupled devices, such as a resonant pair, have no reliable label
@@ -859,7 +967,9 @@ term, so no floating-point residue of about 1e-14 GHz separates them.
 
 For example, a two-photon cavity pump at 10.2 GHz sets
 `2 f_frame,cavity = 10.2 GHz` and pins the cavity frame to 5.1 GHz. Network
-cascades add coupling constraints. Dispersive and cross-Kerr terms have a zero
+cascades equate the signed carriers of the connected ports. Two ports with
+weights +1 and −1 on devices A and B require `f_frame,A = −f_frame,B`.
+Dispersive and cross-Kerr terms have a zero
 charge vector, so they do not constrain the frame.
 
 Drive constraints come from the signals that the control equipment delivers
@@ -898,6 +1008,140 @@ priority. Frame planning removes no Hamiltonian terms.
 `chip.describe()` and `sequence.describe()` show the selected frequencies,
 accepted tones, pins and residuals. Traced JAX tone frequencies pass through
 the plan without conversion to Python scalars.
+
+The planner reads the bands of each operator. For an operator with traced
+values, it uses the candidate bands that the stored entries of the operator
+and its defined excitation changes allow, and never a traced value (§13). A
+dense traced matrix with neither restriction supplies every candidate band.
+An operator with numbers is still pruned by its values inside a traced call.
+A call with numbers also applies tests on values, which a traced call
+cannot apply to a traced value. Where such a test decides, the two calls can
+differ in the frame, in the terms of the model or in the lab-frame
+Hamiltonian. The known cases are:
+
+- With numbers, the entries of a matrix are its values that are not zero. A
+  dense traced matrix from a callback or from `EffectiveTerms` supplies
+  every candidate band when neither its stored entries nor defined
+  excitation changes restrict it, as `bk.from_array(z * M)` does in the
+  example below with a coupling coefficient of 0.03 GHz.
+  `z * bk.from_array(M)` keeps the entries of `M`, and
+  `bk.compact_operator()` keeps the entries that it receives. For two
+  two-level resonators at 5 and 6 GHz with these reference frequencies,
+  `Exact()`, `M = 1 ⊗ X` and `z` = 0.03 GHz, the call with numbers and the
+  traced `z * bk.from_array(M)` plan the frames (5, 6) GHz with 2
+  time-dependent terms. The traced `bk.from_array(z * M)` plans (5, 5) GHz
+  with 6 terms, of which four are zero.
+- With numbers, a Hamiltonian band whose Frobenius norm is at or below 1e-12 of the norm
+  of its operator is no band. A traced operator keeps every band of its
+  structure, also one whose value is zero while its derivative is not. For a
+  static coupling under `RWA()`, the call with numbers drops the band, so
+  the two lab-frame generators differ by the band if `RWA()` keeps it, and
+  are equal if `RWA()` rejects it. Under `Exact()` the call with numbers
+  leaves the entries of the band in the static term and gives them no frame
+  phase. For the pruned band `B` in GHz, in the product basis of the local
+  energy levels, the rebuilt lab-frame generator of the traced call minus
+  the one of the call with numbers is then
+  `ΔK_rc = 2π B_rc (1 - exp(iφ))`, with
+  `φ = 2π t Σ_d f_d (n_{c,d} - n_{r,d})`. Here `f_d` is the frame frequency
+  of device `d` in the call with numbers, and `n_{r,d}` and `n_{c,d}` are
+  its levels in the row `r` and in the column `c`. The bound 1e-12 is on
+  the norm of the band, relative to the norm of its operator. The difference
+  can reach twice the angular matrix element `2π B_rc`, and it is zero for
+  a model that is assembled with `frame="lab"`. A coupling band that the
+  call with numbers prunes can constrain the plan of the traced call with
+  `frame="auto"`, if the traced call keeps the band and its charge vector
+  is not zero. Take one coupling
+  operator with a unit `|11⟩⟨11|` term and an exchange of `g` = 5e-13 GHz
+  between two two-level resonators at 5 and 6 GHz. Under `RWA()` the
+  generator element between `|01⟩` and `|10⟩` is 0 with numbers and
+  `2π g` = 3.14e-12 rad/ns in the traced call. With `g (|00⟩⟨11| + h.c.)`
+  in place of the exchange, the element between `|00⟩` and `|11⟩` is 0 in
+  both calls. Under `Exact()` with `frame="auto"`, the element of the
+  lab-frame generator that is rebuilt at 0.5 ns is `-2π g` with numbers and
+  `2π g` in the traced call, for both operators. For the exchange under
+  `Exact()`, the call with numbers plans the frames (5, 6) GHz and the
+  traced call plans (5, 5) GHz. A band of a drive operator
+  below the bound is dropped by the call with numbers under both
+  approximations. A two-level device with a square drive of amplitude 1,
+  of the operator `n + g X` with `g` = 5e-13 and a carrier of 0 GHz, has
+  the lab-frame element between `|0⟩` and `|1⟩` equal to 0 with numbers
+  and to `2π g` in the call with a traced `g`, during the pulse.
+- With numbers, the planner compares the weights of its constraints. A
+  weight of the plan is unknown in the traced call: the weight of a
+  scheduled tone when its amplitude, its envelope, its time, the amplitude of
+  its operator band or the gain of a port network to the port that it feeds
+  is traced, and the weight of a static coupling band whose value or window
+  is traced. A weight that is a number is used as in the call with numbers.
+  Constraints of unknown weight keep the order of definition. One
+  two-level resonator with two 40 ns square tones in order, at 5.2 and
+  5.0 GHz with amplitudes 0.01 and 0.05, has the frame 5.0 GHz with numbers,
+  from the stronger tone, and 5.2 GHz when both amplitudes are traced.
+- With numbers, the planner compares frequencies by their values. It
+  compares traced frequencies as symbols and never by their values. With
+  numbers a tone at 0 GHz is no constraint, and two constraints on the same
+  devices and charges with equal frequencies merge and add their weights.
+  Constraints on other devices or charges stay apart: two independent
+  devices that are driven at 5 GHz keep two constraints. When the chosen
+  frame satisfies the constraint of a tone exactly, only the matched
+  sideband of the tone loses its carrier phase: a real square `ChargeDrive`
+  at the 5 GHz of its resonator under `Exact()` keeps a component at 10 GHz
+  in the integration frame. A traced carrier of 0 GHz stays a
+  constraint, and two traced frequencies are equal only when they are one
+  value of the program. One
+  5.1 GHz resonator with one 40 ns square tone of amplitude 0.02 at 0 GHz
+  has the frame 5.1 GHz with numbers and 0 GHz when the carrier is traced,
+  where the tone has the known weight 0.032. With three tones at 5.2, 5.0
+  and 5.0 GHz of amplitudes 0.03, 0.025 and 0.025, the two equal tones add
+  to the weight 0.1 and set the frame 5.0 GHz with numbers, and traced
+  carriers give 5.2 GHz from the weight 0.072.
+- With numbers, the compiler of a port network uses
+  `numpy.allclose(gain, 0)`, with the absolute tolerance 1e-8, to select
+  the pairs of the cascade and the active sources of a channel, to assign
+  the carrier of a channel, to mark the connections of an explicit boundary
+  scattering matrix, and to keep the source coefficients of a feedback
+  loop. A traced gain always passes as not zero. The test does not cut the
+  numerical scattering matrix `S`, which still carries a smaller gain. Take
+  two two-level resonators with the reference frequencies 5 and 6 GHz and
+  lowering ports of rate 1, cascaded through one arm of a beam splitter with the power
+  transmission `η` = 1e-18. With numbers the gain `√η` = 1e-9 counts as
+  zero, the pair is not in the cascade, there is no cascade constraint, and
+  the frames are (5, 6) GHz. When only `η` is traced, the cascade
+  constraint stays and the frames are (5, 5) GHz. The lab-frame generator
+  element with the row `|01⟩` and the column `|10⟩` is 0 with numbers and
+  `-5e-10 i` rad/ns in the traced call. With one lowering port of rate 1
+  after the same arm and a coherent input of amplitude 1 at a carrier of
+  0 GHz, the scattering element is 1e-9 and the lab-frame element with the
+  row `|0⟩` and the column `|1⟩` is `+1e-9 i` rad/ns in both calls. Now
+  put the splitter after one lowering port of rate 1 on a 5 GHz resonator,
+  and drive the free input of the splitter with the amplitude 1 at a carrier
+  of 0 GHz. Both calls plan the frame 5 GHz, have the same `S` and have no
+  cascade Hamiltonian. The call with numbers gives the weak output channel
+  no carrier, and the traced call gives it 5 GHz. The lab-frame element
+  with the row `|0⟩` and the column `|1⟩` that is rebuilt at 0.1 ns is
+  `-2e-9 i` rad/ns with numbers and 0 in the traced call.
+- The Hamiltonian that a port network generates is one static term, which
+  the planner does not split into bands. With numbers the term is left out
+  when each of its elements is at or below the round-off threshold of the
+  products of the cascade that form it. A traced call keeps the term when a
+  traced value enters these products, also when the value of the term is
+  zero. Two identical cascaded lowering ports on one resonator give no
+  network term with numbers, and one term of zeros when one rate is traced.
+  A traced value that enters none of these products leaves the test as it
+  is: with a phase shifter after the second port whose phase of 1 rad is
+  traced, both calls have no network term. The threshold can also remove a
+  real shift. Two lowering ports of rate 1 on one two-level resonator with
+  a phase of 1e-14 rad between them give a network part of the element at
+  `|1⟩⟨1|` of 0 with numbers, and of `+1e-14` rad/ns when the phase or a
+  rate is traced.
+
+In the cases of the dense traced matrix, the weights and the frequencies, the
+lab-frame Hamiltonian is the same, and the frame, the stored states of the
+integration frame and the terms of `chip.resolve()` can differ (§4.1). The
+pruning of a band by its values, the omission of a cascade contribution,
+and a change in the coupling or in the carrier of a driven channel can
+change the rebuilt lab-frame Hamiltonian. A pruned band has a norm at or
+below 1e-12 of the norm of its operator. A network term of zeros adds a
+term and changes no Hamiltonian.
 
 Stationary analyses such as VNA sweeps and steady states use a strict order:
 mandatory cascade constraints first, then exchange coupling bands with nonzero
@@ -1204,7 +1448,7 @@ infer a first-order carrier partner.
 
 ### 6.2.1 Rotation angle of a resonant pulse
 
-Sources: [`quchip/control/envelopes.py`](https://github.com/quchip/quchip/blob/main/quchip/control/envelopes.py), [`quchip/chip/analysis.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/analysis.py)
+Sources: [`quchip/control/envelopes.py`](https://github.com/quchip/quchip/blob/main/quchip/control/envelopes.py), [`quchip/analysis/chip_analysis.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/chip_analysis.py)
 
 Take a dressed transition `i -> f` with the drive matrix element
 `m = <f~|D|i~>` of §9.1, and a carrier at the transition frequency. In the
@@ -1356,6 +1600,17 @@ class is one block of `P H_0 P`. `Exact()` capacitive pairs change `N` by `0`
 and `±2`, so they give the parity classes `{0, 2}` and `{1, 3}` at `K = 3`.
 Unknown changes give one class.
 
+For a cascade the changes come from both ports after all earlier operator
+projections. If the upstream port has weight `u` and the downstream port
+weight `d`, the generated Hamiltonian carries `±(u − d)`. For example, the
+swap in §3.3.1 gives a raising port on b. Cascading it into a lowering port
+on c couples `|000>` to `|011>`, so `K = 2` keeps both totals in one block.
+For two-level devices at 5, 5.5 and 7 GHz and rates 0.25 and 0.14/ns,
+the matrix element has magnitude `J = sqrt(0.25 × 0.14)/(4π)` GHz.
+The vacuum energy drops by `(sqrt(12.5² + 4 J²) − 12.5)/2` GHz and the
+b transition rises from 5.5 to 5.5000177312 GHz. At `K = 1` the pair
+cannot be created. Two raising ports instead give exchange at either cutoff.
+
 Labeled static calculations diagonalize the classes that hold their labels (§9),
 and a label with `N > K` raises. `Chip.dress()` and the methods built on it
 raise, because their results index the full product space. `chip.resolve()`
@@ -1419,10 +1674,10 @@ conditions of §9.
 
 ### 6.5 Stationary states on excitation sectors
 
-Sources: [`quchip/engine/sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/sector_stationary.py),
-[`quchip/backend/_sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/backend/_sector_stationary.py),
-[`quchip/analysis/measurement.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/measurement.py),
-[`quchip/analysis/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/vna.py)
+Sources: [`quchip/dynamics/sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/sector_stationary.py),
+[`quchip/dynamics/_sector_stationary.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/_sector_stationary.py),
+[`quchip/dynamics/measurement.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/measurement.py),
+[`quchip/dynamics/vna.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/vna.py)
 
 `steadystate()`, `VNA.finite_power()`, `VNA.measure()`,
 `VNA.output_spectrum()`, `VNA.g1()` and `VNA.g2()` solve one stationary state
@@ -1563,7 +1818,8 @@ route (§6.6).
 
 ### 6.6 Solve routes
 
-Source: [`quchip/engine/routes.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/routes.py)
+Sources: [`quchip/dynamics/routes.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/routes.py),
+[`quchip/engine/routes.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/routes.py)
 
 One planner chooses how each stationary calculation solves. Each result records
 the choice as a `SolveRoute` under `diagnostics["route"]`, and
@@ -1603,7 +1859,7 @@ out. Choose `RWA()` to remove structural first-order counter-rotating bands, or
 
 ## 8. Observables and demodulation
 
-Source: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py)
+Sources: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py), [`quchip/dynamics/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/observables.py)
 
 The engine decomposes dict-form `e_ops` into the same excitation bands as the
 frame logic. After the solve, it recombines them with the per-device
@@ -2017,13 +2273,13 @@ bandwidth, and the unfiltered correlation API rejects them.
 
 ## 9. Dressing
 
-Sources: [`quchip/chip/chip.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/chip.py), [`quchip/chip/analysis.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/analysis.py)
+Sources: [`quchip/chip/chip.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/chip.py), [`quchip/analysis/chip_analysis.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/chip_analysis.py)
 
 `Chip.dress()` diagonalizes the static lab-frame Hamiltonian that
 `chip.approximation` keeps, assigns bare product states to dressed eigenstates
 by overlap, and stores a `DressedResult` with:
 
-- eigenvalues, with the backend objects of the eigenstates built only when they are read
+- eigenvalues and the corresponding kernel kets, built on first use
 - bare-to-dressed state assignments and the assigned eigenvalue for each bare label
 - assignment overlaps and labels below the requested overlap threshold
 - the dressed eigenvector matrix used by dressed-basis analysis
@@ -2056,19 +2312,16 @@ tracer. The sector route below builds only the excitation blocks that a
 calculation needs and diagonalizes each one, with `numpy.linalg.eigh` for
 numbers and `jax.numpy.linalg.eigh` for traced values.
 
-The backend of a call sets only the types of what the call returns.
-`Chip.freq()`, `Chip.energy()`, `Chip.dispersive_shift()` and the arrays of
-a `DressedResult` are NumPy numbers for QuTiP and JAX arrays for dynamiqs, and
-the kets are `Qobj` or dynamiqs kets. `Chip.kerr_matrix().values` is a JAX
-array on every chip. A chip with no backend returns what a chip on QuTiP
-returns, and loads QuTiP only when a call returns a ket or an operator. On an
-install without a solver library, a chip with no selected backend returns
-kets and operators of the kernel. Each `DressedResult` keeps the backend
-selection of the call that built it: the backend of that call, of the chip,
-or the default that `set_default_backend()` had selected then, and QuTiP when
-none was selected. Its kets are of that backend also when they are first read
-after the default changed. A reduction map (§10) keeps its selection in the
-same way.
+The statics return the same types for a chip on every backend and on every
+install. `Chip.freq()`, `Chip.energy()`, `Chip.dispersive_shift()` and the
+arrays of a `DressedResult` are NumPy numbers, and JAX arrays for traced
+values. `Chip.kerr_matrix().values` is a JAX array on every chip. The kets
+of `Chip.dress()`, `Chip.state()` and `Chip.bare_state()`, and the operators
+of a device and of `Chip.observable()`, are kernel objects
+(`quchip.algebra.ArrayOperator`), and no call of this section loads a solver
+library. A solve converts a kernel object to the type of its solver where it
+takes a state or an observable, and its results hold the types of the solver.
+A reduction map (§10) returns kernel objects too.
 
 The kernel applies no absolute tidy-up as QuTiP does. The band selection of
 the approximation and the cancellation thresholds of a port network still
@@ -2159,7 +2412,7 @@ include counter-rotating bands and their Bloch–Siegert shifts.
 
 When the static model conserves the total energy-level index `N`, labeled
 calculations diagonalize only the excitation sectors of their labels, under the
-conditions of the exact route in §10.4. The sector of `N` holds the product
+conditions of the exact route in §10.3. The sector of `N` holds the product
 states whose levels sum to `N`. Each term's local operator on its own support
 fills the sector block, and two states couple only when they agree outside
 that support. The engine assigns labels within each block with the overlap
@@ -2237,7 +2490,7 @@ cutoff, and the full static model otherwise.
 
 ### 9.1 Dressed drive matrix elements
 
-Sources: [`quchip/chip/analysis.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/analysis.py), [`quchip/control/equipment.py`](https://github.com/quchip/quchip/blob/main/quchip/control/equipment.py)
+Sources: [`quchip/analysis/chip_analysis.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/chip_analysis.py), [`quchip/control/equipment.py`](https://github.com/quchip/quchip/blob/main/quchip/control/equipment.py)
 
 For a drive line `j` with local Hamiltonian operator `D_j`, quchip defines the
 dressed matrix element
@@ -2328,7 +2581,7 @@ defined parameters of a matching edge. For example, an isolated `KerrCavity` wit
 
 ### 9.4 Subspace propagators
 
-Sources: [`quchip/results/propagator.py`](https://github.com/quchip/quchip/blob/main/quchip/results/propagator.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py)
+Sources: [`quchip/results/propagator.py`](https://github.com/quchip/quchip/blob/main/quchip/results/propagator.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py), [`quchip/dynamics/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/sequence.py)
 
 `QuantumSequence.subspace_propagator(devices, levels=(0, 1))` takes the labels
 that give each selected device one of `levels` and every other device level 0.
@@ -2376,7 +2629,7 @@ differentiable in chip and pulse parameters (§13).
 
 ### 9.5 Subspace channels
 
-Sources: [`quchip/results/channel.py`](https://github.com/quchip/quchip/blob/main/quchip/results/channel.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py)
+Sources: [`quchip/results/channel.py`](https://github.com/quchip/quchip/blob/main/quchip/results/channel.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py), [`quchip/dynamics/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/sequence.py)
 
 `QuantumSequence.subspace_channel(devices, levels=(0, 1))` gives the gate
 with the chip's collapse channels, ports included. The labels are those of
@@ -2474,15 +2727,14 @@ On dynamiqs, the superoperator, the infidelity and the Pauli quantities are
 differentiable in chip and pulse parameters (§13). The eigenvalue
 infidelity uses NumPy.
 
-## 10. Adiabatic elimination and dispersive readout
+## 10. Adiabatic elimination and the dispersive shift
 
-Sources: [`quchip/chip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/chip/transformations), [`quchip/chip/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/sw.py), [`quchip/analysis/dispersive_readout.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/dispersive_readout.py)
-
+Sources: [`quchip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/transformations), [`quchip/analysis/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/sw.py)
 `eliminate(chip, target, method="sw"|"exact")` reduces a model, and the target
 type selects the reduction.
 
 A device target removes a far-detuned mode. With `local=True`, its generator
-reads a patch around the mode (§10.7). Both methods keep their complete
+reads a patch around the mode (§10.6). Both methods keep their complete
 calculated Hamiltonian and each transformed channel from the removed mode and
 couplings. `chip.effective_terms` carries the matrix correction beyond the
 reported Lamb shifts and mediated exchange, including higher-level
@@ -2508,7 +2760,7 @@ devices they act on. Only `method="exact"` is implemented, because a
 second-order expansion fails for a strong nonlinearity such as a junction
 cosine. Dressed states take the bare label of largest overlap. The rotation
 acts on the entire chip, so dressed calculations on the reduced chip return the
-source spectrum at the chip's approximation (§10.6). `effective_params` reports
+source spectrum at the chip's approximation (§10.5). `effective_params` reports
 each device's `freq_after`, `lamb_shift`, `anharmonicity` and full-pull
 `cross_kerr`.
 
@@ -2557,133 +2809,13 @@ rates, in 1/ns. It includes `2π f_r/Q_internal` and thermal emission when
 configured. A ladder channel contributes `(nbar+1)/T1`, or `nbar+1` without a
 supplied `T1`. An external port is transformed separately and is absent from
 this diagnostic. Do not use it as a total linewidth or detected loss without
-checking the channels. `analyze_dispersive_readout` takes the energy linewidth
-of the weak-probe pole instead (§10.2). For an untruncated harmonic thermal
-bath, the linewidth equals the downward minus the upward rate: `T1=1000 ns`
-and `nbar=0.5` give a downward rate of `0.0015/ns` but a linewidth of
-`0.001/ns`. An external-only port gives a nonzero linewidth even when the
-intrinsic diagnostic is zero. Truncated thermal spectra also require cutoff
-convergence.
+checking the channels. For an untruncated harmonic thermal bath, the linewidth
+equals the downward minus the upward rate: `T1=1000 ns` and `nbar=0.5` give a
+downward rate of `0.0015/ns` but a linewidth of `0.001/ns`. An external-only
+port gives a nonzero linewidth even when the intrinsic diagnostic is zero.
+Truncated thermal spectra also require cutoff convergence.
 
-### 10.2 Pointer states and readout figures of merit
-
-`analyze_dispersive_readout(chip, qubit, resonator, ...)` derives its inputs
-from the chip and evaluates closed-form steady-state figures of merit. It is a
-quick estimate from statics, and `IQReadout.from_wiring` models the full wiring
-and receiver.
-
-The pulls come from the dressed spectrum of the chip's Hamiltonian
-approximation and finite basis:
-
-```text
-f_r|j = transition_frequency(resonator, 0, 1, when={qubit: j})
-chi = f_r|1 - f_r|0
-```
-
-Each pointer state uses the pull of its own level, so `levels>2` follows the
-derived multilevel pulls of the model instead of an assumed `j*chi`.
-
-`kappa` is the energy linewidth of the resonator pole of the weak-probe drift
-`A = -iH - C†C/2` of §8.1, with the qubit in level 0. The drift omits the
-broadening of the channels that conserve the excitation number, such as
-dephasing, which the vacuum route adds to `H`. `H` is then `H_0 - iK/2`, where
-`H_0` is Hermitian and the diagonal `K` holds the internal loss rates of the
-poles that `eliminate()` retained. A pole `λ` with right eigenvector `v` has
-
-```text
-kappa = -2 Re λ = (|C v|² + v†K v)/|v|²
-```
-
-so the loss channels, the rows `c_k` of `C`, and the retained internal losses
-partition `kappa`. The pole is the one nearest `f_r|0`, and the resonator must
-dominate its eigenvector. The linewidth of `VNA.resonances()` is the response
-linewidth, twice the decay rate of the amplitude coherence. It includes the
-broadening of the conserving channels, so it differs from the energy linewidth
-when they are present and equals it without them. At `Delta = 1 GHz`,
-`g = 50 MHz`, a resonator loss of `0.01/ns` and qubit dephasing
-`gamma_phi = 0.02/ns`, the response linewidth is `0.01007444/ns` and `kappa`
-is `0.00997519/ns`, the initial decay rate of the excitation number.
-
-`kappa_detected` is the part of `kappa` that reaches the exposed port
-`output`:
-
-```text
-kappa_detected = |t_out(f_d)|² |c_out v|²/|v|²
-f_d = f_r|0 - delta_r
-```
-
-Here `c_out` is the row of the port's output field, which includes the
-Markovian network up to the plane, and `t_out` is the outbound transfer of the
-plane's reference sections. The steady output oscillates at the drive
-frequency `f_d`, so a reference filter with a notch at `f_d` gives zero
-detected loss, also when it transmits at the pole frequency. Without
-attenuation between the port and the plane, a reflection port gives the
-dressed external rate, and each direction of a symmetric hanger gives half of
-it. Without `output`, `kappa_detected = kappa`, which means complete
-collection. `eta=efficiency` is the detector efficiency.
-
-The output path must be passive, with vacuum noise. An amplifier or a thermal
-load in its reference sections raises, because gain would multiply the signal
-while the SNR keeps the vacuum noise. `IQReadout.from_wiring` models the
-receiver chain.
-
-```text
-delta_r = f_r|0 - f_drive                         [GHz]
-delta_j = 2pi*(delta_r + f_r|j - f_r|0)            [rad/ns]
-alpha_j = -i*eps/(kappa/2 + i*delta_j)
-nbar_j = |alpha_j|²
-sigma = 1/sqrt(2 eta kappa_detected tau)
-SNR = |alpha_1-alpha_0|/sigma
-p_err = erfc(SNR/(2sqrt(2)))/2
-Gamma_m = kappa*|alpha_1-alpha_0|²/2                [1/ns]
-```
-
-Intrinsic loss dephases the qubit without supplying detected information. Zero
-detected loss or efficiency gives zero SNR and an assignment error of one half,
-while the pointer states and dephasing still use the total linewidth. Thermal
-input needs a different noise model.
-
-Give either `eps` in rad/ns, the drive of the resonator mode's amplitude, or a
-nonnegative target `n_photons`:
-
-```text
-eps = sqrt(nbar_0*((kappa/2)²+delta_0²))
-Gamma_m ≈ [8 chi_Z,angular² nbar_0/kappa]/[1+(2delta_0/kappa)²]
-```
-
-The second expression is the small-pull limit, and its resonant form follows
-[Gambetta et al.][gambetta]. The helper uses the full pointer detuning instead
-of this limit. [Krantz et al.][krantz], section V, reviews readout.
-
-The pulls are zero-photon pulls, and `nonlinearity` reports how they change with
-the photon number. For each pointer state, it takes the integer photon numbers
-`n` that hold all but `1e-3` of its Poisson distribution and computes
-`f_r|j(n) = transition_frequency(resonator, n, n+1, when={qubit: j})`. It
-reports the largest drift from `f_r|j(0)` in GHz and in units of the half
-width `kappa/4pi`, and the largest change of the pull `f_r|1(n)-f_r|0(n)`
-relative to `|chi|`. It has no pass threshold and does not certify validity.
-The upper state `|j, n+1>` mixes down to `|0, n+j+1>`, so each evaluated
-`(j, n)` needs at least `n+j+2` resonator levels. The diagnostic stays
-unchecked when the truncation is smaller, when the dressed labels cannot cover
-those `n`, and inside `jax.jit`. The cutoffs of the other devices still need
-their own convergence check.
-
-The closed form assumes one isolated resonator mode, damped weakly compared
-with the mode spacings, and vacuum inputs. It also assumes negligible
-dephasing, one `kappa` and an output coupling that do not depend on the qubit
-state, and negligible ordinary, Purcell and measurement-induced qubit decay
-during the acquisition. The SNR and the assignment error compare levels 0 and
-1, also when `levels>2`. Ring-up transients are not modeled. The notes of the
-result list these assumptions.
-
-`tau` must be positive, with at least two levels and `0<=efficiency<=1`.
-Concrete invalid inputs raise, and traced callers must enforce the same
-domains. The pulls, `kappa` and the figures of merit stay differentiable under
-JAX on a fixed structure. `kappa_detected` with an `output` needs the pole's
-eigenvector, so a JAX derivative through it raises. The helper's GHz-to-angular
-conversions occur at its boundary, separately from Hamiltonian assembly.
-
-### 10.3 The Schrieffer-Wolff route (`method="sw"`)
+### 10.2 The Schrieffer-Wolff route (`method="sw"`)
 
 The eliminated mode's occupation partitions the chip's bare Hamiltonian,
 `H = H0 + V`, in GHz before `2π` and under the selected approximation. `P` is
@@ -2723,18 +2855,52 @@ The complete retained correction carries all remaining matrix elements,
 including any part of `M_ab` that the edge's real strength cannot carry.
 Sequential shifts and detunings use the incoming Hamiltonian's diagonal,
 including earlier retained corrections. With `J`, the bridge reduction records
-its linearization in the same edge units, from the resolved leg elements
-`L_s = <1_s|H|1_c>`:
+the coupler-frequency derivative of the exchange in the same edge units. It is
+the second-order derivative from the incoming Hamiltonian `H` in bare product
+coordinates, with `E_i = H_ii` (earlier retained corrections included), summed
+over the eliminated states `|m>` that hold `k_m >= 1` coupler quanta:
 
 ```text
-dJ/domega_c = Re(L_a conj(L_b) / u_ab) (1/Delta_a^2 + 1/Delta_b^2) / 2
+dJ/domega_c = Re(S_ab / u_ab)
+S_ab = (1/2) sum_m k_m <1_a|H|m><m|H|1_b> (1/(E_a - E_m)^2 + 1/(E_b - E_m)^2)
 ```
 
 The diagnostic name `omega_c` denotes the ordinary coupler frequency in GHz.
-The flux-drive retarget rule uses this weight (§11). It varies the coupler's
-first transition while holding the charge matrix elements fixed. Capacitive
-legs give `L_a conj(L_b) / u_ab = g_a g_b |<0|Q_c|1>|^2`, so a resonator or
-Duffing coupler gives `(g_a*g_b/2)(1/Delta_a^2 + 1/Delta_b^2)`.
+The derivative moves each coupler level `k` by `k domega_c`, a common shift of
+adjacent transition frequencies at fixed anharmonicities, and holds the matrix
+elements and the endpoint energies `E_a` and `E_b` fixed. It is the
+quasistatic derivative of the exchange, so it holds for a modulation frequency
+small compared with the detunings (§11.2). When the incoming Hamiltonian
+conserves the excitation number, as under `RWA()` with no earlier terms that
+change it, only `|m> = |1_c>` contributes, which gives
+`Re(L_a conj(L_b) / u_ab) (1/Delta_a^2 + 1/Delta_b^2) / 2` with the resolved leg
+elements `L_s = <1_s|H|1_c>`. Capacitive legs give
+`L_a conj(L_b) / u_ab = g_a g_b |<0|Q_c|1>|^2`, so a resonator or Duffing coupler
+gives `(g_a*g_b/2)(1/Delta_a^2 + 1/Delta_b^2)`. Under `Exact()`,
+counter-rotating paths such as `|1_a 1_b 1_c>` also contribute. Retained
+pair-creation terms on the legs restore these paths under `RWA()` too: on three
+two-level devices at 5, 5.3 and 6.5 GHz with legs of 0.06 GHz, they move the
+value from 0.00205000 to 0.00207654. The value is
+the second-order derivative also with `method="exact"`, where `j_eff` is exact,
+so it is not the exact derivative of that `j_eff`. A path with a zero amplitude
+product contributes zero, also at a zero denominator, and the other paths still
+count: a three-level harmonic coupler at 2.5 GHz has `|2_c>` degenerate with a
+5 GHz survivor at a zero path product under `RWA()`, and the `|1_c>` path
+gives 0.00051759184 for a second survivor at 5.3 GHz and legs of 0.06 GHz. A
+path with a nonzero product and a zero denominator
+makes the derivative undefined: the value is NaN, and a note of the result says
+so. This holds even when the edge has `u_ab = 0`. An earlier retained
+interaction can supply a resonant path even if the charge operator cannot
+drive the transition. With no such pole, `u_ab = 0` gives zero edge strength
+and zero gain. At a degeneracy, varying a zero leg element while the other leg
+is nonzero opens a resonant path. Both forward and reverse JAX differentiation
+give NaN for this derivative, even when `u_ab = 0`. When both leg elements
+vanish, the derivative is zero. This rule has two limits.
+At a pole the NaN also reaches the derivatives in
+the other parameters of the Hamiltonian, also where they are zero. Where both
+leg elements vanish, the rule gives 0, which is right for a state that the
+survivors do not couple to and not for one parameter that sets both legs. The
+flux-drive retarget rule uses this weight (§11) and inherits its limits.
 
 The virtual-state attribution of a retained element `(i, j)` lists the
 contribution `(1/2) V_ik V_kj (1/(E_i−E_k) + 1/(E_j−E_k))` of each intermediate
@@ -2746,10 +2912,10 @@ the source chip, written as its occupation tuple in device order. For example,
 pathway that exists only with counter-rotating terms. The exchange of a
 survivor pair lists its pathways under `pathways`, and
 `EliminationResult.pathways(final, initial)` attributes any retained element,
-including the diagonal shifts. A local reduction (§10.7) gives the same
+including the diagonal shifts. A local reduction (§10.6) gives the same
 attribution, and a device outside its patch keeps its level in every pathway.
 
-### 10.4 The exact route (`method="exact"`)
+### 10.3 The exact route (`method="exact"`)
 
 The exact route computes the eigensystem of the Hamiltonian that
 `chip.approximation` retains. `method="exact"` selects the reduction algorithm
@@ -2814,7 +2980,7 @@ margin. A failed check, like the SW degeneracy check, raises
 labels or levels involved. Inside `jax.jit`, the checks run in a host callback,
 and the error reaches the caller as a JAX runtime error with the same text.
 
-### 10.5 Collapse transforms and validity metrics
+### 10.4 Collapse transforms and validity metrics
 
 #### Jump operators
 
@@ -2827,10 +2993,10 @@ B_sw = exp(-S) P
 c_eff,sw = P exp(S) c exp(-S) P = P (c + [S, c] + (1/2)[S, [S, c]] + ...) P
 ```
 
-Here `S` is the anti-Hermitian SW generator of §10.3, so `B_sw† = P exp(S)`.
+Here `S` is the anti-Hermitian SW generator of §10.2, so `B_sw† = P exp(S)`.
 quchip applies the full exponential, not its first-order expansion. For the
 exact route, `B = V_selected (S^(-1/2) W)†`, with the overlap matrix `S = W W†`
-of §10.4. It uses the same selected eigenvectors and overlap matrix as the
+of §10.3. It uses the same selected eigenvectors and overlap matrix as the
 retained Hamiltonian, and it is isometric and independent of arbitrary
 eigenvector phases.
 
@@ -3102,7 +3268,7 @@ between the same two devices each report their combined element.
 crossed. A small gap with a nonzero matrix element is the failure mode of the
 perturbative expansion, even when every `g/Delta` is small.
 
-### 10.6 State and observable maps
+### 10.5 State and observable maps
 
 Device elimination leaves the defined frequencies and local bases of
 surviving devices unchanged, and the retained Hamiltonian correction owns their
@@ -3120,13 +3286,13 @@ spectrum is the second-order one, so compare its diagnostics through
 dressed analysis, so attaching them to an already resolved chip invalidates
 its cached dressing.
 
-`result.mapping` captures source and target labels, dimensions, backend and
+`result.mapping` captures source and target labels, dimensions and
 lab-frame solver coordinates, and its `embedding` maps retained coordinates
 into the source space. `project_operator(operator)` returns `B† O B`,
 `project_state(state)` returns `B† psi` or `B† rho B`, and
 `lift_state(state)` performs the reverse embedding. These methods accept full
-numerical matrices and backend-native objects and return native objects on the
-captured backend. Projection keeps the lost norm or trace, so discarded
+numerical matrices, kernel objects and solver objects, and return kernel
+objects. Projection keeps the lost norm or trace, so discarded
 population stays visible and no state is silently renormalized. Express
 rotating-frame trajectory states in lab coordinates before you use this map.
 
@@ -3139,7 +3305,7 @@ which keeps their interpretation common with states and observables but does
 not make the reduced dynamics or dissipation exact. Maps capture numerical
 coordinates independently of later source edits.
 
-### 10.7 Local reduction (`local=True`)
+### 10.6 Local reduction (`local=True`)
 
 `eliminate(chip, device, local=True)` reduces a device from a patch without
 assembling the full product space. The core is the device and every device
@@ -3153,7 +3319,7 @@ whose diagonal part depends on a core level. The patch therefore holds:
 - the full support of each effective Hamiltonian that touches the core and whose diagonal part depends on a core level,
 - every device that the operators of the device's ports act on in retained coordinates.
 
-The reduction excludes network-generated Hamiltonians (§10.5), so devices
+The reduction excludes network-generated Hamiltonians (§10.4), so devices
 linked to the core only through a feedline do not enter the patch. The
 numerical sub-chip holds independent copies of its local ports, with their
 operators and rates. The full chip keeps the field wiring and reference
@@ -3193,7 +3359,7 @@ carries. Devices and couplings outside the patch stay unchanged. `chi` comes
 from the patch spectrum, so it omits dressing by devices outside the patch.
 
 The removed mode's scattering section needs its own set of intermediate states
-(§10.5). Its pole and weight include interactions that preserve the mode's
+(§10.4). Its pole and weight include interactions that preserve the mode's
 occupation, even outside the generator patch. The local route assembles the
 states that one kept interaction can connect to the vacuum or to the mode's
 first excitation. All local Hamiltonian terms contribute their diagonal
@@ -3234,7 +3400,7 @@ transformed port, starts after that map. A chain of local reductions therefore
 never forms a full-space matrix: transported operators grow along the maps,
 and the patches do not. In a ring, the loss of an early step can spread over
 every device that later patches link, so the order of the steps sets the cost
-(§10.8). A full-chip reduction after local ones keeps their maps as parents in
+(§10.7). A full-chip reduction after local ones keeps their maps as parents in
 the same way. `result.mapping` extends the patch map by the identity on the
 other devices and forms that matrix only when you read it.
 
@@ -3244,11 +3410,11 @@ its dressed states are not local. Coupling and effective-terms
 targets do not accept `local=True`. `active_patch()` and
 `QuantumSequence.active_patch()` forward `local`.
 
-### 10.8 Order of a chain of eliminations
+### 10.7 Order of a chain of eliminations
 
 `eliminate()` removes one device per call. Each step keeps second order in its
 own couplings, so the order of a chain sets two results: how far the operators
-of kept devices spread along the captured maps (§10.7), and which fourth-order
+of kept devices spread along the captured maps (§10.6), and which fourth-order
 terms the chain keeps.
 
 Operator size. A local step moves each operator support that meets its patch
@@ -3298,7 +3464,7 @@ number-conserving terms, so without the RWA the rules omit the
 counter-rotating virtual paths. Neighbours share a coupling, an effective
 Hamiltonian or a port.
 
-A model of the patch rules of §10.7 gives the neighbours, patches and supports.
+A model of the patch rules of §10.6 gives the neighbours, patches and supports.
 It starts on the source chip, and each step links its patch survivors. When a
 patch holds an interaction whose diagonal depends on the level of a device, the
 SW denominators of the step read that level. The correction can then couple it
@@ -3363,7 +3529,7 @@ when `jax.jit` or `jax.grad` traces device parameters. Pass `order=` with the
 
 ## 11. Parametric edge control
 
-Sources: [`quchip/control/drive.py`](https://github.com/quchip/quchip/blob/main/quchip/control/drive.py) (`ParametricDrive`), [`quchip/declarative/models.py`](https://github.com/quchip/quchip/blob/main/quchip/declarative/models.py) (`parametric_interaction`), [`quchip/chip/retarget.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/retarget.py)
+Sources: [`quchip/control/drive.py`](https://github.com/quchip/quchip/blob/main/quchip/control/drive.py) (`ParametricDrive`), [`quchip/declarative/models.py`](https://github.com/quchip/quchip/blob/main/quchip/declarative/models.py) (`parametric_interaction`), [`quchip/transformations/retarget.py`](https://github.com/quchip/quchip/blob/main/quchip/transformations/retarget.py)
 
 ### 11.1 The pump conventions
 
@@ -3390,29 +3556,125 @@ matrix elements, so unit Fock charge elements give `A/2` directly. The default
 [Didier et al.][didier] treat frequency-modulated transmons. Their model gives
 parametric-gate context, not the conventions of quchip's coupling hooks.
 
-### 11.2 Retargeting stranded control (`chip/retarget.py`)
+### 11.2 Retargeting stranded control (`transformations/retarget.py`)
 
-`eliminate()` converts control lines whose target it removes through a registry
-keyed by `(drive type, target type, result kind)`. The registry follows each
-type's MRO, so a rule registered for a base type also covers its subclasses.
-The built-in rule converts a `FluxDrive` on an eliminated exchange-mediating
-mode into one baseband `ParametricDrive` per emitted edge. The first pair's
+`eliminate()` converts control lines whose target it removes when a rule exists
+for the line. The built-in rule converts a line of the class `FluxDrive` on an
+eliminated exchange-mediating mode into one baseband `ParametricDrive` per
+emitted edge. A subclass of `FluxDrive` has no rule, since it can change the
+signal or the operator of the line. It applies only when
+the line meets three conditions. Its authored operator has one band, of charge
+zero, so that the whole signal multiplies the whole operator under every
+approximation. The approximation of the source chip keeps that band. After the
+chip's earlier coordinate maps, the operator must equal `N + beta I` for
+some real `beta`. Here `N` is the mode's level operator (`diag(0, 1, ..., d-1)`
+in its energy basis) in the same solver coordinates. A map can include
+other devices in the support. On each of them `N` has an identity factor.
+A shift that depends on the state of a spectator fails this test.
+The tolerance is 1e-12 of the Frobenius norm of the traceless part of
+`N` on this support. The check first subtracts the real first diagonal
+element, so a large identity offset cannot widen the tolerance.
+The line shifts `E_k - E_0`
+by `k` times its signal, the perturbation of the gain (§10.2). Duffing
+transmons, resonators and `FluxTunableTransmon` have it. A `Fluxonium` line is
+its phase operator, a `ChargeBasisTransmon` has no flux operator, an earlier
+map can turn `N` transverse, and a native operator `diag(0, 1)` mixes the
+energy levels of a device whose Hamiltonian is not diagonal. Such a line has no
+rule, so `eliminate()` raises before the reduction and says to unwire the line
+or keep the target. A line with charge bands has no rule either, also when an
+earlier map turns it into `N`: at a nonzero carrier, the default `RWA()`
+filters the carrier partners of the nonzero-charge bands of a single-device
+drive before the map (at a carrier of zero both partners stay), and the rule
+refuses such a line under `Exact()` too, which is stricter than the physics
+needs. A traced operator or level operator
+whose entries cannot be read has no rule. The first pair's
 pump keeps the flux line's label, and further edges receive unit-amplitude
 `Crosstalk` copies of the scheduled signal. Every pump carries its own
-`Gain(dJ_ab/domega_c)` (§10.3).
+`Gain(dJ_ab/domega_c)` (§10.2).
 
 The conversion is linear in coupler-frequency modulation and second order in
 the dispersive coupling, also when elimination uses `method="exact"`. It
 assumes modulation small compared with the detunings and holds the charge
 matrix elements fixed, so it is not the exact derivative of an exactly reduced
-edge. The survivors' second-order Lamb-shift modulation is omitted and
-recorded. [Yan et al.][yan] give tunable-coupler context.
+edge. Where the weight is undefined, at a nonzero path product over a zero
+detuning (NaN, §10.2), the conversion raises an `EliminationError`. A path
+with a zero product at zero detuning contributes 0, and the other paths still
+count, so the line converts with the gain of those paths. The conversion
+checks a weight that is a number, and passes on NaN for an undefined traced
+weight, as under `jax.jit`. The gain moves the
+exchange of each emitted edge, so the conversion also raises an
+`EliminationError` unless the operator that the reduced chip applies for a unit
+pump signal, under its approximation and in its retained coordinates, has the
+element `<1_a 0_b|B|0_a 1_b> = u_ab` that the gain was normalized by, to a
+relative 1e-9. A gain that is a number and zero needs no check of the
+element: with `g_a = 0`, a chip whose pump lacks the element converts with a
+zero gain. Where the comparison is traced, as under `jax.jit`, a mismatch
+gives the pump a gain of NaN, as an undefined traced gain does, and a traced
+gain of zero stays zero. The conversion also raises when the label of a further pump already names a line of the source equipment or a line
+that a transform of its signal chain names, since a signal on that label would
+add to the pump. The survivors' second-order Lamb-shift modulation is omitted
+and recorded.
+[Yan et al.][yan] give tunable-coupler context.
+
+The gain is the quasistatic derivative of the exchange, so the conversion holds
+for a modulation frequency small compared with the detunings. For a pump at the
+difference frequency of two survivors under `RWA()`, the leading matrix
+element of the source model is the single-path element
+`g_a g_b / (Delta_a Delta_b)` of the rotating exchange, against the gain
+`(g_a g_b / 2)(1/Delta_a^2 + 1/Delta_b^2)`. Three two-level devices at 5, 5.3
+and 6.5 GHz with legs of 0.006 GHz give the gain 2.05000e-5 and the dressed
+drive matrix element 1.99984e-5, so the reduced chip drives that exchange 2.5%
+too strongly. Under `Exact()`, the path through `|1_a 1_b 1_c>` also
+contributes at second order, and the same chip gives the gain 2.07654e-5 and
+the dressed element 2.02635e-5, again 2.5% apart. Both coefficients take the
+same factor `A/2` for the resonant component of a real cosine of amplitude `A`
+(§11.1).
+
+The conversion reproduces one quantity: the real gain `Re(S_ab/u_ab)` of each
+emitted edge (§10.2), the derivative of the single-excitation exchange between
+two survivors along the operator of that edge, at the operating point and at
+second order in the legs. Limits of the conversion:
+
+- Other matrix elements are not converted: higher levels, conditional shifts
+  and excited spectators. A three-level Duffing survivor (anharmonicity
+  -0.25 GHz, legs 0.06 GHz, `Exact()`) has the `|11>`-`|20>` derivative
+  0.00263737 in the source and 0.00293667 from the pump. The pair-creation
+  element of an emitted capacitive edge under `Exact()` takes the exchange gain.
+- An exchange derivative that is not along the operator of the emitted edge is
+  lost: with exchange-leg elements 0.06i and 0.06 GHz, the source derivative
+  is +0.00205i and the pump gain is 0.
+- Lines are converted one by one, so a signal that reaches the coupler and a
+  survivor is not converted as one input.
+- A response outside the emitted edges, such as through a leg of the coupler
+  that only `EffectiveTerms` supply, gets no pump.
+- The gain is a number of the reduction. A later `with_params()`, another
+  approximation at the solve, or a background modulation of the coupler does
+  not update it: a pump built under `Exact()` keeps 0.00207654 when the
+  reduced chip is solved under `RWA()`, where a reduction under `RWA()` gives
+  0.00205.
+- Mixing inside the retained or the eliminated block, such as a direct
+  coupling of the two survivors or a coupling through a spectator, is held
+  fixed, so mixing that is not small against the detunings is outside the
+  second-order gain.
+- Loss is not modulated: the collapse channels, the port response and the
+  coherent Hamiltonian of a cascade of the reduced chip stay at the operating
+  point.
+- Replay flux pulses by an unambiguous source line label. A removed device
+  name can raise on the reduced chip, as `vz` on it does, or resolve to a
+  generated pump: with survivors a, b and d, a bus named `flux_a_d` and its
+  line named `flux`, `schedule("flux_a_d")` drives all three exchanges on
+  the source and only the generated a-d pump on the reduced chip.
+- The quasistatic limit and the omitted Lamb-shift modulation are stated above.
 
 ### 11.3 Schedule portability
 
 The retargeted line keeps its label, and `schedule()` resolves drive-line
-labels in device → coupling → line order, so the same schedule call runs on
-the full and reduced chips.
+labels in device → coupling → line order, so a schedule call that names a
+source line by an unambiguous label runs on the full and reduced chips. A
+call that names the removed device can raise on the reduced chip or resolve
+to a generated pump (§11.2). An emitted edge whose label names a line of the
+source equipment would shadow that line, so `eliminate()` raises an
+`EliminationError` that says to rename the line.
 [`tests/physics_sentinel/test_eliminate_portability.py`](https://github.com/quchip/quchip/blob/main/tests/physics_sentinel/test_eliminate_portability.py)
 applies identical schedules to both models and compares them with tolerances
 derived from the validity metrics (`g/Delta`, `delta_omega/Delta`).
@@ -3433,9 +3695,9 @@ The engine does not hardcode transmon-specific or resonator-specific formulas,
 backend-native operator types, or device-specific noise models beyond asking
 each device for its collapse operators. Devices, couplings and drives supply
 the domain-specific physics, and the engine handles their shared frame and RWA
-bookkeeping. It builds every operator through the active operator algebra:
-the array kernel for the statics (§9), for the reductions (§10) and for the
-chip's own `resolve()` (§2.3), and the solver backend for a solve.
+bookkeeping. The array kernel builds the operators for the statics (§9),
+reductions (§10), resolved model (§2.3) and solves. Each backend converts
+the model to the format its solver accepts.
 
 Backends keep every carrier analytic. dynamiqs evaluates each envelope
 exactly. QuTiP interpolates each windowed envelope linearly on samples, with
@@ -3446,7 +3708,8 @@ solver's (default `1e-6`) and `max|f''|` estimated from second differences of
 the samples. The rate is never below 40 points/ns. For a Gaussian,
 `max|f''| / max|f| = 1/σ²`, so `h = σ sqrt(8 rtol)`. A window that would need
 more than 2,000,000 samples uses the exact envelope as a Python callable
-instead, and quchip warns. At `rtol = 1e-12`, the step `σ sqrt(8 rtol)` gives
+instead, and quchip warns. The same limit applies to the grid used to
+estimate the curvature. At `rtol = 1e-12`, the step `σ sqrt(8 rtol)` gives
 about 2.1 million samples for a Gaussian that spans ±3σ, and a flat 60 μs
 window needs 2.4 million at the base rate. Under JAX tracing of the times, QuTiP
 also uses the callable.
@@ -3462,8 +3725,7 @@ of excitation-conserving models do.
 
 These operations require concrete Python values:
 
-- `Chip.dress()` returns a concrete dict-based result and is not traceable. The bare→dressed assignment itself is discrete and piecewise. Traced callers use `Chip.energy()`, `Chip.freq(target, when=...)`, `Chip.dispersive_shift()` or `Chip.kerr_matrix()`, which route through `label_eigensystem` in the pure-JAX kernel of `quchip/engine/dressing.py`. The labeled energy lookup stays differentiable away from label discontinuities. These calculations accept traced values for a chip on every backend and for a chip with no backend, because the array kernel of §9 builds and diagonalizes the static matrix, with `jax.numpy.linalg.eigh` for traced values. A static quantity has a zero derivative with respect to a traced loss rate on which it does not depend. `track_path` is a separate continuation utility that follows labels through a stacked eigensystem along a parameter sweep.
-- Human-facing serialization and diagnostics coerce to Python scalars.
+- `Chip.dress()` returns a concrete dict-based result and is not traceable. The bare→dressed assignment itself is discrete and piecewise. Traced callers use `Chip.energy()`, `Chip.freq(target, when=...)`, `Chip.dispersive_shift()` or `Chip.kerr_matrix()`, which route through `label_eigensystem` in the pure-JAX kernel of `quchip/engine/dressing.py`. The labeled energy lookup stays differentiable away from label discontinuities. These calculations accept traced values for a chip on every backend and for a chip with no backend, because the array kernel of §9 builds and diagonalizes the static matrix, with `jax.numpy.linalg.eigh` for traced values. A static quantity has a zero derivative with respect to a traced loss rate on which it does not depend.- Human-facing serialization and diagnostics coerce to Python scalars.
 
 Local eigenvector derivatives use first-order Hermitian perturbation theory.
 The numerical connection suppresses gaps at or below `N eps (E_max-E_min)`,
@@ -3472,6 +3734,37 @@ This energy-origin-independent threshold treats unresolved gaps as tied. It
 cannot define a unique eigenvector derivative at a degeneracy, and resolved
 small gaps keep their inverse-gap response, which can be large. Higher
 derivatives require nondegenerate eigensystems and stable phase pivots.
+
+For a retained block of unresolved levels the local Hamiltonian is diagonal,
+but its first-order change includes the off-diagonal entries of `V† dH V`.
+Here `V` contains the retained local energy vectors. For a resolved pair the
+change of basis cancels those entries. A derivative of the retained subspace
+requires a gap between retained and discarded levels.
+
+In a rotating frame the entry in row `i`, column `j` of that first-order
+change acquires the phase `exp(2πi (i−j) f t)` for reference frequency `f`
+in GHz and time `t` in ns. For deterministic dynamiqs evolution quchip
+transports this variation in either solver basis. The unperturbed local
+Hamiltonian stays constant. For a constant generator `A` and perturbation
+`B exp(i ω t)`, the propagator response from `t₀` to `t` is
+
+```text
+∫[t₀,t] exp(A(t−s)) B exp(A(s−t₀)) exp(i ω s) ds .
+```
+
+For `Expm` quchip computes this integral by differentiating a block
+exponential. Its dimension is twice that of the generator, hence `2d`
+for kets or `2d²` for density matrices of a `d`-dimensional system. The
+derivative can exceed the available memory even when the solve fits.
+For adaptive integration a stationary initial ket can hide rapid oscillations
+of the variation from the error estimator. At a retained tie the derivative
+uses the same method with an auxiliary, uncoupled oscillation. Its frequency
+accounts for the frame, explicit carriers, Hamiltonian and collapse rates at
+the solver stages. This can increase the step count. An arbitrary envelope
+can still vary between stages. Check convergence for the derivative itself.
+Fixed steps and low-rank solves carry the phase at their own integration
+stages. These rules cover deterministic solves and propagators. A static
+snapshot alone does not encode the time-dependent variation.
 
 When the algebra that the device defines proves that a local Hamiltonian is diagonal, the
 coordinate axes are its energy vectors. Plain evaluation sorts the diagonal
@@ -3491,21 +3784,23 @@ skipped under tracing, and a finite derivative alone does not establish
 accuracy. Other engine paths avoid implicit conversion to host arrays.
 
 `Chip.resolve()`, `Chip.hamiltonian()` and their sequence forms accept traced
-values for a chip on every backend, because the array kernel builds them
-(§2.3). `.matrix()` of their expressions does too when the call names no
-backend and runs outside every `algebra_context`, or inside the scope of an
-algebra that accepts traced values (the kernel or a backend on JAX). Inside a
-JAX transformation, numbers stay numbers in one case: `.matrix()` with no
-backend argument, outside every scope, of an expression that already holds
-numbers, at a `t` that is a number. In every other case (an expression that
-is built inside the transformation, an open scope, a backend argument) the
-matrix can hold numbers or traced values with the same entries, because JAX
-traces what it computes inside a transformation. A
-`ChargeBasisTransmon(basis="eigen")` chip built inside `jax.jit` is an
-example: NumPy computes the eigenvalues and eigenvectors of the device as
-numbers, JAX traces the projection `V† H V` that follows, and
-`chip.hamiltonian().matrix()` is traced, where v0.5.0 raised while QuTiP was
-the default backend. A solve with traced values needs a backend on JAX.
+values on every backend. With no `backend` argument, `.matrix()` of a fixed
+expression at a fixed time returns a NumPy array inside `jax.jit`,
+`jax.vmap` and `jax.grad`. For a driven expression, tracing the evaluation
+time `t` instead gives a JAX matrix. A chip parameter works the same way.
+For example, with a fixed frequency `f` the energy of the first excitation
+of `H/h = f n` is a number, and tracing `f` gives a slope of one. Tracing
+a solve requires dynamiqs.
+
+Check the convergence of derivatives independently of the state. Adaptive
+step selection can miss a rapidly oscillating derivative when the state
+itself is stationary. For example, evolve the ground state of a two-level
+system with `H/h = n + g X` in GHz. At `g = 0` the derivative with respect
+to `g` of the imaginary part of the excited amplitude is `−sin(2πt)` per
+GHz. At 1 and 3 ns it vanishes. In a dynamiqs calculation, Tsit5 gave
+4.28151 and −107376, and Dopri8 gave 0.00461949 and 3944. For a constant
+generator prefer `Expm`, which gave 2.23e−14 and 1.54e−9 here. Tightening
+the tolerance on the state alone can leave a large derivative error.
 
 ## 14. Audit pointers
 
@@ -3513,20 +3808,19 @@ To audit a physics path, start here:
 
 - units and assembly boundary: [`quchip/engine/assembly.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/assembly.py)
 - frame resolution: [`quchip/engine/frames.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/frames.py)
-- observable preparation and demodulation: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py)
+- observable preparation and demodulation: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py) and [`quchip/dynamics/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/observables.py)
 - dressing and public Hamiltonian APIs: [`quchip/chip/chip.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/chip.py)
-- adiabatic elimination and χ/κ reporting: [`quchip/chip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/chip/transformations)
-- Schrieffer-Wolff kernels and the exact reduction route: [`quchip/chip/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/sw.py)
-- control-line retargeting across reductions: [`quchip/chip/retarget.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/retarget.py)
-- readout pointer states and figures of merit: [`quchip/analysis/dispersive_readout.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/dispersive_readout.py)
+- adiabatic elimination and χ/κ reporting: [`quchip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/transformations)
+- Schrieffer-Wolff kernels and the exact reduction route: [`quchip/analysis/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/sw.py)
+- control-line retargeting across reductions: [`quchip/transformations/retarget.py`](https://github.com/quchip/quchip/blob/main/quchip/transformations/retarget.py)
 
 Some constructions are specific to quchip, and these tests check their stated
 models and analytic comparisons, without certifying an error bound for
 arbitrary devices or operating points:
 
 - finite-temperature interference and receiver normalization (§8.2): [field-noise tests](https://github.com/quchip/quchip/blob/main/tests/test_field_noise.py) and [receiver tests](https://github.com/quchip/quchip/blob/main/tests/test_linear_measurement.py)
-- passive-section expansions and retained-order estimates (§10.5): [port-elimination tests](https://github.com/quchip/quchip/blob/main/tests/test_eliminate_port_network.py)
-- local-reduction equivalence (§10.7), which follows by extending the patch generator with the outside identity: [local-reduction tests](https://github.com/quchip/quchip/blob/main/tests/test_local_elimination.py)
+- passive-section expansions and retained-order estimates (§10.4): [port-elimination tests](https://github.com/quchip/quchip/blob/main/tests/test_eliminate_port_network.py)
+- local-reduction equivalence (§10.6), which follows by extending the patch generator with the outside identity: [local-reduction tests](https://github.com/quchip/quchip/blob/main/tests/test_local_elimination.py)
 
 ## 15. Measurement of saved states
 
@@ -3572,7 +3866,9 @@ sqrt(1-eta) L, whose dissipators sum to D[L]. dynamiqs receives L and eta throug
 its native SME interface. Pure SSE cannot omit unobserved loss.
 
 Native measurement records describe the selected `L` in the integration frame,
-without the coherent incident `beta` or downstream receiver noise. Native
+without the coherent incident `beta` or downstream receiver noise. Each
+labelled jump must carry one phase. Even at equal rates, a trajectory
+that records `X` and `Y` separately needs the lab frame (§4). Native
 weighted jump averages include deterministic no-click paths. Truncation checks
 are explicit and cover the available samples, and final-only coverage is
 identified separately.
@@ -3619,10 +3915,21 @@ Sources: [`quchip/results/propagator.py`](https://github.com/quchip/quchip/blob/
 `U(t1, t0)` on solver coordinates from one solve, also when the solve runs in
 the rotating frame: `U_lab = R(t1) U_solver R(t0)^†` with
 `R(t) = exp(-2πi t Σ_i f_frame,i n_i)`, with the integration-frame
-frequencies `f_frame,i` of §4.1. With collapse channels it returns the
-superoperator on column-stacked density matrices. The gate set projects the
-propagator on the dressed computational states `W_c` of `chip.state()` and
-removes each device's dressed precession:
+frequencies `f_frame,i` of §4.1. In native coordinates the rotation of
+device i is `V_i diag(exp(-2πi t f_frame,i n)) V_i^†`, where the columns of
+`V_i` are its energy eigenstates. With collapse channels the same endpoint
+rule applies to the superoperator on column-stacked density matrices,
+with `R* ⊗ R` in place of `R`. For selected columns the solver receives
+the lab inputs rotated into the integration frame at `t0`, and the output
+rotates back to the lab at `t1`.
+
+A compact space uses energy labels. When a gate or a layer of parallel
+gates runs on the product space, each local energy ket is expressed in the
+device's solver basis. The same map embeds compact states into the product
+space. Its adjoint projects the result back into the compact space.
+
+The gate set projects the propagator on the dressed computational states
+`W_c` of `chip.state()` and removes each device's dressed precession,
 
 ```text
 V = W_c^† e^{2πi F t1} U(t1, t0) e^{-2πi F t0} W_c,    F = Σ_i f_i ñ_i,
@@ -3924,7 +4231,6 @@ binding of a pulse carrier, a gate is solved at each placement.
 [bravyi]: https://arxiv.org/abs/1105.0675
 [lowdin]: https://doi.org/10.1063/1.1747632
 [des-cloizeaux]: https://doi.org/10.1016/0029-5582(60)90177-2
-[gambetta]: https://arxiv.org/abs/cond-mat/0602322
 [krantz]: https://arxiv.org/abs/1904.06560
 [blais]: https://arxiv.org/abs/2005.12667
 [didier]: https://arxiv.org/abs/1706.06566

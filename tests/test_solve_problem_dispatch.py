@@ -21,8 +21,9 @@ from quchip.control.envelopes import Square
 from quchip.control.equipment import ControlEquipment
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
-from quchip.engine import build_problem, simulate, solve_problem
-from quchip.engine.ir import DriveOp, SolveProblem
+from quchip.dynamics.solve import build_problem, simulate, solve_problem
+from quchip.dynamics.problems import SolveProblem
+from quchip.control.ops import DriveOp
 
 
 class TestBuildSolveProblem:
@@ -92,8 +93,7 @@ class TestBuildSolveProblem:
         from dataclasses import replace
 
         from quchip.backend.qutip import QuTiPBackend
-        from quchip.engine import solve_many
-
+        from quchip.dynamics.solve import solve_many
         class LaterBackend(QuTiPBackend):
             def solve_problem(self, problem):
                 raise AssertionError("old request dispatched through the new default")
@@ -121,8 +121,8 @@ class TestBuildSolveProblem:
         from dataclasses import replace
 
         from quchip.backend.qutip import QuTiPBackend
-        from quchip.engine import solve_many
-        from quchip.engine.ir import SolveBatch
+        from quchip.dynamics.solve import solve_many
+        from quchip.dynamics.problems import SolveBatch
 
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=3, label="q")
         chip = Chip([q])
@@ -289,88 +289,60 @@ class TestQuantumSequenceBuildProblem:
         )
         virtual_result = virtual.simulate(tlist=tlist, states="all")
 
-        overlap = chip.backend.overlap(explicit_result.final_state, virtual_result.final_state)
-        npt.assert_allclose(np.abs(complex(overlap)), 1.0, atol=1e-6)
+        overlap = np.vdot(np.asarray(chip.backend.to_array(explicit_result.final_state)),
+                          np.asarray(chip.backend.to_array(virtual_result.final_state)))
+        npt.assert_allclose(np.abs(overlap), 1.0, atol=1e-6)
 
-    def test_solve_many_matches_separate_runs(self, monkeypatch: pytest.MonkeyPatch):
-        """chip.solve_many() over a batch of problems matches solving each one separately."""
+    @pytest.fixture(scope="class", params=[
+        pytest.param((50.0, 201, True), id="list"),
+        pytest.param((20.0, 81, False), id="batch"),
+    ])
+    def state_batch(self, request: pytest.FixtureRequest) -> dict[str, Any]:
+        """Compare each input form of solve_many and simulate_batch with one run per initial state."""
+        duration, n_points, as_list = request.param
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
         drive = ChargeDrive(target=q)
         chip = Chip([q], frame="rotating")
         chip.connect(ControlEquipment(lines=[drive]))
 
-        original_batched_sesolve = chip.backend.batched_sesolve
-        monkeypatch.setattr(
-            chip.backend,
-            "batched_sesolve",
-            lambda problems, *, progress=True: original_batched_sesolve(
-                problems,
-                n_jobs=1,
-                progress=progress,
-            ),
-        )
+        sequence = QuantumSequence(chip)
+        sequence.schedule(drive, envelope=Square(duration=duration, amplitude=0.02), freq=5.0)
+        tlist = np.linspace(0.0, duration, n_points)
+        state_specs = [{"q": 0}, {"q": 1}]
+        state_axis = sequence.vary("initial_state", state_specs, name="state")
+        states = [chip.state(**spec) for spec in state_specs]
+        runs = [sequence.simulate(tlist=tlist, initial_state=state) for state in states]
+        if as_list:
+            problems = [sequence.build_problem(tlist=tlist, initial_state=state) for state in states]
+        else:
+            problems = sequence.build_batch(state_axis, tlist=tlist)
+        manual = chip.solve_many(problems, progress=False)
+        return {"sequence": sequence, "tlist": tlist, "specs": state_specs, "axis": state_axis, "runs": runs,
+                "manual": manual}
 
-        tlist = np.linspace(0.0, 50.0, 201)
-        states = [chip.state(q=0), chip.state(q=1)]
-
-        problems = []
-        run_results = []
-        for initial_state in states:
-            sequence = QuantumSequence(chip)
-            sequence.schedule(drive, envelope=Square(duration=50.0, amplitude=0.02), freq=5.0)
-            problems.append(sequence.build_problem(tlist=tlist, initial_state=initial_state))
-            run_results.append(sequence.simulate(tlist=tlist, initial_state=initial_state))
-
-        batch_results = chip.solve_many(problems, progress=False)
-
-        for batch_result, run_result in zip(batch_results, run_results):
+    def test_solve_many_matches_separate_runs(self, state_batch):
+        """chip.solve_many() over a batch of problems matches solving each one separately."""
+        for batch_result, run_result in zip(state_batch["manual"], state_batch["runs"], strict=True):
             npt.assert_allclose(
                 batch_result.population("q", 1),
                 run_result.population("q", 1),
                 atol=1e-6,
             )
 
-
-    def test_simulate_batch_matches_manual_batch(self, monkeypatch: pytest.MonkeyPatch):
+    def test_simulate_batch_matches_manual_batch(self, state_batch):
         """sequence.simulate_batch() matches a manually built batch solved via chip.solve_many()."""
-        q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-        drive = ChargeDrive(target=q)
-        chip = Chip([q], frame="rotating")
-        chip.connect(ControlEquipment(lines=[drive]))
-
-        original_batched_sesolve = chip.backend.batched_sesolve
-        monkeypatch.setattr(
-            chip.backend,
-            "batched_sesolve",
-            lambda problems, *, progress=True: original_batched_sesolve(
-                problems,
-                n_jobs=1,
-                progress=progress,
-            ),
-        )
-
-        sequence = QuantumSequence(chip)
-        sequence.schedule(drive, envelope=Square(duration=20.0, amplitude=0.02), freq=5.0)
-        tlist = np.linspace(0.0, 20.0, 81)
-        state_specs = [{"q": 0}, {"q": 1}]
-        state_axis = sequence.vary("initial_state", state_specs, name="state")
-
-        manual_results = chip.solve_many(
-            sequence.build_batch(state_axis, tlist=tlist),
-            progress=False,
-        )
-        batched_results = sequence.simulate_batch(state_axis, tlist=tlist, progress=False)
+        sequence, tlist = state_batch["sequence"], state_batch["tlist"]
+        batched_results = sequence.simulate_batch(state_batch["axis"], tlist=tlist, progress=False)
 
         assert batched_results.shape == (2,)
-        assert batched_results.axes == (("state", state_specs),)
+        assert batched_results.axes == (("state", state_batch["specs"]),)
 
-        for manual_result, batched_result in zip(manual_results, batched_results):
+        for manual_result, batched_result in zip(state_batch["manual"], batched_results, strict=True):
             npt.assert_allclose(
                 manual_result.population("q", 1),
                 batched_result.population("q", 1),
                 atol=1e-6,
             )
-
 
     def test_build_batch_uses_the_semantic_ground_state_by_default(self):
         """A construction sweep rebuilds each Hamiltonian and its semantic ground state."""

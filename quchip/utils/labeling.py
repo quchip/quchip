@@ -16,13 +16,7 @@ _label_counters: dict[str, int] = {}
 
 
 def auto_label(prefix: str) -> str:
-    r"""Return the next ``"{prefix}_{n}"`` label, where each prefix starts at zero.
-
-    Parameters
-    ----------
-    prefix : str
-        Prefix of the component type. Each prefix has its own process-wide counter.
-    """
+    r"""Return the next ``"{prefix}_{n}"`` label, where each prefix starts at zero."""
     idx = _label_counters.get(prefix, 0)
     _label_counters[prefix] = idx + 1
     return f"{prefix}_{idx}"
@@ -33,15 +27,26 @@ def reset_label_counters() -> None:
     _label_counters.clear()
 
 
+def observable_key(key: Any) -> Any:
+    """Return the label key of an observable: a label, or a tuple of labels for a joint observable."""
+    return tuple(resolve_label(item) for item in key) if isinstance(key, tuple) else resolve_label(key)
+
+
+def observable_entry(value: Any, key: Any, index: int | None, noun: str) -> Any:
+    """Return one entry of a list-valued observable by ``index``, or a single observable without one."""
+    if isinstance(value, (list, tuple)):
+        if index is None:
+            raise ValueError(f"expect[{key!r}] contains {len(value)} {noun}s; specify index=0..{len(value) - 1}")
+        return value[index]
+    if index is not None:
+        raise ValueError(f"expect[{key!r}] is a single {noun}; drop the index argument")
+    return value
+
+
 def resolve_label(obj: str | Any) -> str:
     r"""Return a string label from a string or a labeled component.
 
     Raise ``TypeError`` if the object has no usable label.
-
-    Parameters
-    ----------
-    obj : str or object
-        A label string, returned unchanged, or an object with a non-None label attribute.
     """
     if isinstance(obj, str):
         return obj
@@ -146,8 +151,7 @@ def top_components(
 ) -> dict[tuple[int, ...], float]:
     """Return the top ``n`` bare-basis probabilities of a dressed eigenvector.
 
-    It pairs the squared amplitudes from column ``dressed_idx`` with bare
-    labels in descending order. It requires a concrete eigenvector matrix.
+    It requires a concrete eigenvector matrix.
     """
     probs = np.asarray(np.abs(eigenvector_matrix[:, dressed_idx]) ** 2, dtype=float)
     order = np.argsort(probs)[::-1][:n]

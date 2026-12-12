@@ -33,6 +33,7 @@ from quchip import (
     analyze_cr_susceptibility,
 )
 from quchip.control.signal import SignalTransform
+from quchip.declarative import DeviceModel
 from quchip.declarative.parameters import parameter, setting
 from quchip.gateset import CircuitRun, Knob, NativeGate, PulseGateSet, Seed, cross_resonance, drag_sx
 from quchip.gateset.cache import covariance, split_pieces
@@ -289,8 +290,8 @@ def test_gate_set_validates_natives_and_instructions():
 def test_covariance_check_is_structural():
     """Placement reuse needs one carrier per piece, terms that turn as their charge requires, and RWA statics."""
     from quchip.control.signal import AnalyticSignal, Delay, Gain, SignalTransform
-    from quchip.engine.problem import build_solve_problem
-    from quchip.engine import ir
+    from quchip.dynamics.problem import build_solve_problem
+    from quchip.declarative import signals as sg
     from quchip.gateset.cache import (Delivered, DeliveredTerm, _harmonics, _Phase, _reached, lower_pulse,
                                       model_check, signal_check)
 
@@ -331,8 +332,8 @@ def test_covariance_check_is_structural():
     # where cos φ is equal before and after a turn by 2π/4099.
     class FoldedFlux(FluxDrive):
         def signal(self, pulse, target):
-            local = ir.Window(ir.EnvelopeRef(pulse.envelope), 0.0, pulse.envelope.duration)
-            return AnalyticSignal(program=ir.Scale(ir.Shift(local, pulse.start_time), np.cos(pulse.phase_offset)))
+            local = sg.Window(sg.EnvelopeRef(pulse.envelope), 0.0, pulse.envelope.duration)
+            return AnalyticSignal(program=sg.Scale(sg.Shift(local, pulse.start_time), np.cos(pulse.phase_offset)))
 
     folded = Chip([qubit])
     folded.wire(FoldedFlux(qubit, label="z"))
@@ -349,8 +350,8 @@ def test_covariance_check_is_structural():
     # set can no longer follow the phase, so a charge pulse that passes without it fails with it.
     def fold(node):
         node = node.rebuild_children(fold)
-        if isinstance(node, ir.PolarScale):
-            return ir.Scale(node.child, node.amplitude * np.exp(1j * node.theta))
+        if isinstance(node, sg.PolarScale):
+            return sg.Scale(node.child, node.amplitude * np.exp(1j * node.theta))
         return node
 
     class FoldPhase(SignalTransform):
@@ -376,7 +377,7 @@ def test_covariance_check_is_structural():
         linear_time_invariant = True
 
         def apply(self, signals):
-            return {key: type(s)(program=ir.Scale(s.program, 2.0 if s.program.children[0].theta == 0 else 1.0),
+            return {key: type(s)(program=sg.Scale(s.program, 2.0 if s.program.children[0].theta == 0 else 1.0),
                                  carrier=s.carrier, phase_reference=s.phase_reference)
                     for key, s in signals.items()}
 
@@ -400,19 +401,19 @@ def test_covariance_check_is_structural():
     # Harmonics come from structure, not from values: |s|^2 + (|s|^2 - 1) Re s has harmonics -1, 0, 1 at every
     # amplitude, although at unit amplitude it does not change with the phase; |s|^2 alone has only 0.
     def nonlinear(theta, amplitude):
-        s = ir.PolarScale(ir.EnvelopeRef(Square(duration=2.0, amplitude=amplitude)), 1.0, theta)
-        power = ir.Multiply((s, ir.Conjugate(s)))
-        return power, ir.Add((power, ir.Multiply((ir.Add((power, ir.Constant(-1.0 + 0j))), ir.RealPart(s)))))
+        s = sg.PolarScale(sg.EnvelopeRef(Square(duration=2.0, amplitude=amplitude)), 1.0, theta)
+        power = sg.Multiply((s, sg.Conjugate(s)))
+        return power, sg.Add((power, sg.Multiply((sg.Add((power, sg.Constant(-1.0 + 0j))), sg.RealPart(s)))))
 
     stand_in = _Phase()
     for amplitude in (1.0, 0.125):
         (power, mixed), (power_probed, mixed_probed) = nonlinear(0.3, amplitude), nonlinear(stand_in, amplitude)
         assert _harmonics(power, power_probed, 0.3) == {0}
         assert _harmonics(mixed, mixed_probed, 0.3) == {-1, 0, 1}
-    square = ir.SignalPower(ir.PolarScale(ir.Constant(1.0 + 0j), 1.0, 0.3), 2)
-    assert _harmonics(square, ir.SignalPower(ir.PolarScale(ir.Constant(1.0 + 0j), 1.0, stand_in), 2), 0.3) == {2}
+    square = sg.SignalPower(sg.PolarScale(sg.Constant(1.0 + 0j), 1.0, 0.3), 2)
+    assert _harmonics(square, sg.SignalPower(sg.PolarScale(sg.Constant(1.0 + 0j), 1.0, stand_in), 2), 0.3) == {2}
     # The stand-in must sit where the phase sits.
-    assert _harmonics(square, ir.SignalPower(ir.PolarScale(ir.Constant(1.0 + 0j), 1.0, stand_in), 2), 0.4) is None
+    assert _harmonics(square, sg.SignalPower(sg.PolarScale(sg.Constant(1.0 + 0j), 1.0, stand_in), 2), 0.4) is None
 
     pulses = QuantumSequence(chip)
     pulses.schedule("xy0", envelope=Gaussian(duration=20.0, amplitude=0.0), freq=5.0)
@@ -465,6 +466,74 @@ def test_covariance_check_is_structural():
     covariant, reason, _, _ = covariance(ops, delivered, [0], model_check(problem))
     assert not covariant and "excitation number" in reason
 
+@pytest.mark.unit
+def test_model_check_reads_the_stored_entries_of_each_term(monkeypatch):
+    """The charge check of a gate placement builds no dense matrix, and its charges equal those of the dense matrix."""
+    import scipy.sparse as sp
+
+    from quchip.algebra.canonical import CanonicalOperator
+    from quchip.cutoff import ExcitationCutoff
+    from quchip.gateset.cache import _charges, _entries, model_check
+    from quchip.gateset.gateset import _static_problem
+
+    # Two two-level devices: a spectator-dependent diagonal, a mixed charge, the identity, a lowering operator.
+    total = np.array([0, 1, 1, 2])
+    lower = np.array([[0.0, 1.0], [0.0, 0.0]])
+    matrices = [np.diag([0.0, 1.0, 2.0, 5.0]), np.kron(lower, np.eye(2)) + np.kron(np.eye(2), np.diag([0.0, 1.0])),
+                np.eye(4), np.kron(np.eye(2), lower) * 1e-13 + np.kron(lower, np.eye(2))]
+    for matrix in matrices:
+        tolerance = 1e-12 * max(1.0, np.abs(matrix).max())
+        rows, cols = np.nonzero(np.abs(matrix) > tolerance)
+        expected = frozenset((total[rows] - total[cols]).tolist())
+        csr, dia = sp.csr_array(matrix.astype(complex)), sp.dia_array(matrix.astype(complex))
+        meta = {"dims": (2, 2), "subsystem_labels": ("a", "b")}
+        for operator in (CanonicalOperator.from_dense(matrix.astype(complex), **meta),
+                         CanonicalOperator.from_csr(csr.data, csr.indices, csr.indptr, shape=(4, 4), **meta),
+                         CanonicalOperator.from_dia(dia.data, dia.offsets, shape=(4, 4), **meta)):
+            assert _charges(*_entries(operator), total) == expected
+    # A repeated coordinate keeps the value that the dense matrix keeps, the last one.
+    repeated = CanonicalOperator.from_csr(np.array([1.0, 1e-20], dtype=complex), np.array([1, 1]),
+                                          np.array([0, 2, 2, 2, 2]), shape=(4, 4), dims=(2, 2),
+                                          subsystem_labels=("a", "b"))
+    dense = np.asarray(repeated.to_dense())
+    assert _charges(*_entries(repeated), total) == frozenset() and np.abs(dense).max() == 1e-20
+
+    densified = []
+    to_dense = CanonicalOperator.to_dense
+    monkeypatch.setattr(CanonicalOperator, "to_dense",
+                        lambda self: densified.append(int(np.prod(self.shape))) or to_dense(self))
+    resonator = Resonator(freq=7.0, levels=4, label="r")
+    for approximation, verdict in ((None, ""), (Exact(), "excitation number")):
+        chip = two_transmons(approximation=approximation, T1=20e3)
+        chip = Chip([*chip.devices, resonator], couplings=[*chip.couplings, Capacitive(chip.devices[0], resonator,
+                                                                                         g=0.05, label="gr")],
+                    **({} if approximation is None else {"approximation": approximation}))
+        problem = _static_problem(chip.with_space(ExcitationCutoff(max_total=2)), dissipation=True)
+        assert (verdict in model_check(problem)) and (bool(model_check(problem)) == bool(verdict))
+    assert densified == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("count", [1, 2, 3])
+def test_computational_states_look_up_each_clock_frequency_once(monkeypatch, count):
+    """The clock frequencies of the computational states call chip.freq once for each qubit and background label."""
+    from quchip.gateset.blocks import computational_states
+    from quchip.gateset.gateset import _static_problem
+    from quchip.results.propagator import solver_levels
+
+    devices = [DuffingTransmon(freq=5.0 + 0.1 * i, anharmonicity=-0.33, levels=2, label=f"q{i}")
+               for i in range(count + 1)]
+    chip = Chip(devices, couplings=[Capacitive(a, b, g=0.003, label=f"J{i}")
+                                    for i, (a, b) in enumerate(zip(devices, devices[1:]))])
+    problem = _static_problem(chip)
+    levels = solver_levels(problem.engine_result)
+    qubits = [f"q{i}" for i in range(count)]
+    calls = []
+    freq = Chip.freq
+    monkeypatch.setattr(Chip, "freq", lambda self, label, *args, **kwargs: calls.append(label) or freq(
+        self, label, *args, **kwargs))
+    computational_states(problem, qubits, levels, {f"q{count}": 1})
+    assert sorted(calls) == [*qubits, f"q{count}"]
 
 @pytest.mark.unit
 def test_rotary_seeds_turn_the_target_where_its_zz_with_a_spectator_averages_out():
@@ -599,9 +668,21 @@ def calibrated_sx(df=0.2, duration=30.0, spectators="coupled", **noise):
     return chip, gateset
 
 
-def test_drag_sx_calibrates_to_the_leakage_floor():
+@pytest.fixture(scope="module")
+def coupled_sx():
+    """The SX calibration with the coupled spectator, built once for the tests that only read it."""
+    return calibrated_sx()
+
+
+@pytest.fixture(scope="module")
+def ground_sx():
+    """The SX calibration with the spectator held in |0>, built once for the tests that only read it."""
+    return calibrated_sx(spectators="none")
+
+
+def test_drag_sx_calibrates_to_the_leakage_floor(ground_sx):
     """With q1 in |0>, a 30 ns ±4σ DRAG SX reaches 1 - F_avg < 1e-8, with β near 1/(4π|α|)."""
-    _, gateset = calibrated_sx(spectators="none")
+    _, gateset = ground_sx
     calibration = gateset.calibration("SX", "q0")
     assert calibration.block_qubits == ("q0",)
     assert calibration.infidelity < 1e-8
@@ -616,9 +697,9 @@ def test_drag_sx_calibrates_to_the_leakage_floor():
     assert "SX" in text and "q0" in text
 
 
-def test_spectator_block_carries_the_static_zz_of_the_gate():
+def test_spectator_block_carries_the_static_zz_of_the_gate(coupled_sx, ground_sx):
     """The joint-block SX error is the static ZZ phase, between the ZZ angle with and without the half-turn echo."""
-    chip, gateset = calibrated_sx()
+    chip, gateset = coupled_sx
     calibration = gateset.calibration("SX", "q0")
     assert calibration.block_qubits == ("q0", "q1") and set(calibration.free_z) == {"q0", "q1"}
     assert calibration.ideal.shape == (4, 4)
@@ -630,14 +711,14 @@ def test_spectator_block_carries_the_static_zz_of_the_gate():
     assert calibration.status == "ok"
     assert calibration.knobs["beta"].value == pytest.approx(1 / (4 * np.pi * 0.33), rel=0.6)
     # The ground-spectator fit, scored on the same joint block, is worse.
-    _, restricted = calibrated_sx(spectators="none")
+    _, restricted = ground_sx
     block, _ = gateset._block(restricted.calibration("SX", "q0").sequence, ("q0", "q1"), 30.0)
     assert 1 - average_fidelity(np.asarray(block.matrix), calibration.ideal) > calibration.infidelity
 
 
-def test_cached_circuit_matches_the_direct_schedule_solve():
+def test_cached_circuit_matches_the_direct_schedule_solve(coupled_sx):
     """unitary() composes placed, frame-shifted gates and idles to the direct propagator of schedule()."""
-    _, gateset = calibrated_sx()
+    _, gateset = coupled_sx
     circuit = [("SX", "q0"), ("RZ", "q1", 0.3), ("IDLE", "q0", 7.3), ("H", "q1"), ("RX", "q0", 0.5),
                ("SX", "q1"), ("RZ", "q0", -1.1), ("SX", "q0")]
     composed = gateset.unitary(circuit, policy="serial")
@@ -1042,6 +1123,32 @@ def test_automatic_cutoff_recalibrates_until_the_gate_converges():
     assert calibration.cutoff_difference is None or calibration.cutoff_difference <= gateset.cutoff_tolerance
 
 
+@pytest.mark.unit
+def test_cutoff_trials_reuse_the_block_at_the_larger_cutoff(monkeypatch):
+    """m cutoff comparisons propagate a block m + 1 times for each background, and keep the accepted cutoff."""
+    from quchip import Square
+
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.01, levels=4, label="q")
+    spectator = DuffingTransmon(freq=5.2, anharmonicity=-0.3, levels=2, label="s")
+    chip = Chip([qubit, spectator, Resonator(freq=7.0, levels=9, label="r")])
+    chip.wire(ChargeDrive(qubit, label="xy"))
+    element = complex(chip.drive_matrix_elements("q")["xy"])
+    seq = QuantumSequence(chip)
+    pulse = seq.schedule("xy", envelope=Square(duration=2.0, amplitude=1.0), freq=chip.freq("q"),
+                         phase=-float(np.angle(element)))
+    gateset = PulseGateSet(chip, ["q", "s"], spectators="none")
+    gateset.add(NativeGate("SX", ("q",), seq, knobs={"amplitude": Knob(pulse, "amplitude", scale=0.1)}, ideal="SX",
+                           free_z=("q",)))
+    cutoffs = []
+    block = PulseGateSet._block
+    monkeypatch.setattr(PulseGateSet, "_block", lambda self, *args, chip=None, **kwargs: cutoffs.append(
+        chip.space.max_total) or block(self, *args, chip=chip, **kwargs))
+    start = gateset.cutoff
+    with pytest.warns(UserWarning, match=r"ExcitationCutoff\(max_total=4\)"):
+        gateset._check_cutoff([("SX", ("q",))])
+    comparisons = gateset.cutoff - start + 1
+    assert comparisons == 2 and sorted(cutoffs) == [3, 3, 4, 4, 5, 5]
+
 @pytest.mark.parametrize("spectators", ["all", "none"])
 def test_cutoff_checks_include_excited_spectators(spectators):
     """The cutoff rises until the gate with the other qubit excited matches the full space, in or out of the block."""
@@ -1065,6 +1172,97 @@ def test_cutoff_checks_include_excited_spectators(spectators):
     cut, _ = gateset._block(calibration.sequence, ("q", "s"), 2.0)
     full, _ = PulseGateSet(chip, ["q", "s"], space=None)._block(calibration.sequence, ("q", "s"), 2.0)
     assert np.abs(np.asarray(cut.matrix) - np.asarray(full.matrix)).max() < 1e-6
+
+
+class _TiltedAtom(DeviceModel):
+    g: float = parameter(default=.125)
+
+    def local_hamiltonian(self, op, p):
+        return p.g * op.sigma_x + .18 * op.sigma_y + .23 * op.n
+
+    def charge_coupling_operator(self):
+        return self.lowering_operator() + self.raising_operator()
+
+
+@pytest.mark.parametrize("frame", ["lab", {"q": 1.}])
+def test_native_register_idle_keeps_dressed_coherences(frame):
+    """Removing the dressed precession of an isolated atom leaves every register state unchanged."""
+    q = _TiltedAtom(label="q", levels=2)
+    chip = Chip([q], basis="native", approximation=Exact())
+    chip.wire(ChargeDrive(q))
+    gates = PulseGateSet(chip, ["q"], frame=frame, options={"rtol": 1e-10, "atol": 1e-12})
+    circuit = [("IDLE", "q", .25)]
+    ket = np.array([1., 2j]) / np.sqrt(5)
+    rho = np.outer(ket, ket.conj())
+    unitary = gates.unitary(circuit).computational
+    np.testing.assert_allclose(unitary @ rho @ unitary.conj().T, rho, rtol=0, atol=2e-14)
+    np.testing.assert_allclose(gates.run(circuit, "0").probabilities["1"], 0., rtol=0, atol=1e-12)
+    state = gates.run(circuit, ket).state
+    # Two amplitudes enter each density element, with an integration tolerance of 1e−10.
+    np.testing.assert_allclose(np.outer(state, state.conj()), rho, rtol=0, atol=3e-9)
+    np.testing.assert_allclose(gates.run(circuit, rho).state, rho, rtol=0, atol=3e-9)
+
+
+@pytest.mark.validation
+@pytest.mark.optional_backend
+def test_a_nonconserving_native_register_traces_its_dressed_ground_state():
+    """A ground-state idle has phase −2π E₀ t, with dE₀/dg given by the ground-state mean of X₀."""
+    dq = pytest.importorskip("dynamiqs")
+    jax = pytest.importorskip("jax")
+    q0 = _TiltedAtom(label="q0", levels=2)
+    q1 = _TiltedAtom(label="q1", levels=2, g=.15)
+    chip = Chip([q0, q1], [Capacitive(q0, q1, g=.003)], basis="native", frame="lab",
+                approximation=Exact(), backend="dynamiqs")
+    chip.wire(ChargeDrive(q0))
+    gates = PulseGateSet(chip, ["q0", "q1"], frame="lab", options={"method": dq.method.Expm()})
+
+    def amplitude(g):
+        bound = gates.with_params({"q0.g": g})
+        return bound.run([("IDLE", "q0", .25)], "00", dissipation=False).state[0].imag
+
+    energies, vectors = np.linalg.eigh(chip.hamiltonian().matrix())
+    x = np.kron([[0., 1.], [1., 0.]], np.eye(2))
+    phase = -2 * np.pi * .25 * energies[0]
+    slope = -2 * np.pi * .25 * np.vdot(vectors[:, 0], x @ vectors[:, 0]).real
+    actual = jax.jit(jax.value_and_grad(amplitude))(.125)
+    np.testing.assert_allclose(actual, (np.sin(phase), slope * np.cos(phase)), rtol=0, atol=2e-12)
+
+
+def test_parallel_gates_enter_the_full_native_basis(monkeypatch):
+    """The product-space solve embeds compact energy kets and projects back with the adjoint."""
+    # At the smaller automatic crossover two qutrits reach the product space with two simultaneous gates.
+    monkeypatch.setattr("quchip.gateset.gateset.AUTO_CUTOFF_DIMENSION", 1)
+    q0 = _TiltedAtom(label="q0", levels=3)
+    q1 = _TiltedAtom(label="q1", levels=3, g=.15)
+    chip = Chip([q0, q1], basis="native")
+    chip.wire(ChargeDrive(q0, label="xy0"), ChargeDrive(q1, label="xy1"))
+    gates = PulseGateSet(chip, ["q0", "q1"], cutoff_tolerance=1., spectators="none",
+                         options={"method": "dop853", "rtol": 1e-10, "atol": 1e-12})
+    for q, line in (("q0", "xy0"), ("q1", "xy1")):
+        seq = QuantumSequence(chip)
+        pulse = seq.schedule(line, envelope=Square(duration=.126, amplitude=.035), freq=chip.freq(q))
+        gates.add(NativeGate("SX", (q,), seq, knobs={"amplitude": Knob(pulse, "amplitude")}, ideal="SX"))
+    circuit = [("SX", "q0"), ("SX", "q1")]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        gates.calibrate(max_nfev=0, progress=False)
+        assert gates.cutoff == 3
+        for model in (gates, gates.with_params({"q0.g": .17})):
+            full = model.schedule(circuit).propagator(frame=model.frame, options=model.options, dissipation=False)
+            composed = model.unitary(circuit)
+            rows = model._lab_problem().engine_result.excitation_space.levels
+            kets = [model.chip.bare_state(q0=int(i), q1=int(j)) for i, j in rows]
+            embedding = np.column_stack([np.asarray(ket).reshape(-1) for ket in kets])
+            # The whole 9 × 9 operator and the eight retained columns have independent step controls.
+            expected = embedding.conj().T @ full.matrix @ embedding
+            np.testing.assert_allclose(composed.full, expected, rtol=0, atol=2e-9)
+            # A changed chip has new dressed states but keeps the original gate set's clocks.
+            bits = list(itertools.product((0, 1), repeat=2))
+            states = np.column_stack([np.asarray(model.initial_state(pair)).reshape(-1) for pair in bits])
+            clocks = np.array(bits) @ np.array([chip.freq("q0"), chip.freq("q1")])
+            phase = np.exp(2j * np.pi * clocks * composed.duration)
+            block = phase[:, None] * (states.conj().T @ full.matrix @ states)
+            np.testing.assert_allclose(composed.computational, block, rtol=0, atol=2e-9)
 
 
 def test_gates_at_once_solve_with_one_more_excitation_each():
@@ -1411,7 +1609,7 @@ class FixedCapacitive(Capacitive):
         return super().interaction(a, b, SimpleNamespace(g=0.06))
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_standard_needs_a_cr_within_5000_ns_on_the_chip_and_without_the_other_qubits():
     """Without pairs, standard() leaves out a pair without a CR within 5000 ns, on the chip or without other qubits."""
 

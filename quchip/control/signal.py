@@ -1,26 +1,8 @@
-"""Signal-chain transforms for control equipment.
+"""Signal-chain transforms: :class:`Delay`, :class:`Gain` and :class:`Crosstalk`.
 
-Transforms operate on complete analytic signals keyed by
-``(line_label, source_index)`` and are owned by
-:class:`~quchip.control.equipment.ControlEquipment` (not by individual
-drives). The equipment applies them after scheduling and before each
-destination drive maps physical I/Q quadratures into the Hamiltonian.
-
-Available transforms
---------------------
-- :class:`Delay`: per-line time shift.
-- :class:`Gain`: per-line complex scaling (IQ imbalance, attenuation).
-- :class:`Crosstalk`: linear leakage from a source line onto a victim line,
-  parameterized by amplitude ``beta``, angle ``theta``, and relative ``delay``.
-  It is the standard single-parameter model, used by Sheldon et al., PRA 93,
-  060302 (2016) for two-qubit gate calibration. Sarovar et al., Quantum 4, 321
-  (2020) used it for crosstalk characterization.
-
-Examples
---------
->>> from quchip import ChargeDrive, Crosstalk, Delay, Gain
->>> # Crosstalk between two already-constructed drives:
->>> # xt = Crosstalk(source=drive_a, victim=drive_b, beta=0.02, theta=0.1)
+:class:`~quchip.control.equipment.ControlEquipment` owns the transforms, not the
+drives. It applies them to the complete analytic signals after scheduling, and
+before each destination drive maps its I/Q quadratures into the Hamiltonian.
 """
 
 from __future__ import annotations
@@ -33,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from quchip.declarative.expr import PhysicsExpr
-from quchip.engine.ir import (
+from quchip.declarative.signals import (
     Add,
     Carrier,
     EnvelopeRef,
@@ -50,8 +32,8 @@ from quchip.engine.ir import (
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import concrete_array_module
 from quchip.declarative.parameters import (
-    KeywordOnlyDeclarativeMeta, parameter, setting, parameter_fields, setting_fields,
-    resolve_declared_params, resolve_declared_settings, validate_sign, UNBOUND,
+    KeywordOnlyDeclarativeMeta, parameter, setting, parameter_fields, saved_field_names,
+    resolve_declared_fields, validate_sign, UNBOUND,
 )
 from quchip.utils.values import copy_value
 from quchip.utils.labeling import resolve_label
@@ -260,7 +242,7 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
     Set the class attribute ``linear_time_invariant = True`` only when
     ``apply`` is linear and time-invariant, so that a tone leaves it as the
     same tone times a complex transfer. Calibration seeds such as
-    :meth:`~quchip.chip.analysis.ChipAnalysis.rotation_amplitude` need that
+    :meth:`~quchip.analysis.chip_analysis.ChipAnalysis.rotation_amplitude` need that
     transfer and refuse other transforms. Gate sets reuse a gate propagator at
     a new start time only when every transform of the chain sets it.
 
@@ -281,9 +263,7 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
                 cls._registry.pop(key, None)
 
     def __init__(self, **values: Any) -> None:
-        settings = resolve_declared_settings(type(self), values)
-        parameters = resolve_declared_params(type(self), values)
-        for name, value in {**settings, **parameters}.items():
+        for name, value in resolve_declared_fields(type(self), values).items():
             if value is UNBOUND:
                 raise TypeError(f"Missing required transform field: {name}")
             setattr(self, name, copy_value(value))
@@ -329,9 +309,8 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
         """Serialize the defined fields for a class that opted into persistence."""
         if not self._serializable:
             raise TypeError(f"{type(self).__name__} requires serializable=True to save its instances.")
-        fields: dict[str, Any] = {**parameter_fields(type(self)), **setting_fields(type(self))}
         return {**super().to_dict(), **{name: _encode_field(getattr(self, name))
-                                       for name, spec in fields.items() if spec.serialize}}
+                                       for name in saved_field_names(type(self))}}
 
     @classmethod
     def _from_dict_payload(cls, data: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
@@ -348,7 +327,11 @@ class SignalTransform(Registrable, ABC, registry_root=True, metaclass=KeywordOnl
         """
 
     def referenced_lines(self) -> tuple[str, ...]:
-        """Return control-line labels referenced by this transform."""
+        """Return control-line labels referenced by this transform.
+
+        A custom transform lists every label that it writes, since
+        ``eliminate()`` reads this list to keep the labels that it generates free.
+        """
         return ()
 
     def without_line(self, line: str) -> "SignalTransform | None":

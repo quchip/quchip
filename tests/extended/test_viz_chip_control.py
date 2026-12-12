@@ -1,4 +1,4 @@
-"""Visualization coverage for pulse-sequence, energy-level, and chip-graph plots."""
+"""Visualization coverage for pulse-sequence and chip-graph plots."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ import pytest
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
-from matplotlib.figure import Figure
 
 from quchip import (
     Capacitive,
@@ -24,7 +23,6 @@ from quchip import (
     QuantumSequence,
     Resonator,
     Square,
-    plot_energy_levels,
     plot_sequence,
 )
 
@@ -83,17 +81,3 @@ def test_plot_graph_full_includes_control_nodes(tmp_path: Path) -> None:
 
     content = Path(path).read_text()
     assert "flux" in content and "readout" in content
-
-
-def test_chip_plot_energy_levels_returns_figure_with_state_labels() -> None:
-    """plot_energy_levels labels states as kets and anchors the ground-level segment at zero energy."""
-    chip = _build_chip_with_control()
-
-    fig = plot_energy_levels(chip)
-
-    assert isinstance(fig, Figure)
-    labels = {text.get_text() for text in fig.axes[0].texts}
-    assert any(label.startswith("|") for label in labels)
-    assert min(segment[0][1] for collection in fig.axes[0].collections for segment in collection.get_segments()) == 0.0
-
-    plt.close(fig)

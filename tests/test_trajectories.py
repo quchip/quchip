@@ -7,9 +7,7 @@ import numpy as np
 import pytest
 
 from quchip import Chip, QuantumSequence, Resonator, check_truncation, with_truncation
-from quchip.engine import solve_many, solve_problem
-
-
+from quchip.dynamics.solve import solve_many, solve_problem
 def jump_problem(backend, *, storage=None, count=16):
     """Prepare a decaying single excitation with reproducible native noise."""
     r = Resonator(freq=1.0, levels=2, label="r", T1=1.0)
@@ -26,6 +24,22 @@ def jump_problem(backend, *, storage=None, count=16):
     seq = QuantumSequence(chip)
     return seq, seq.build_problem([0., 0.5, 1.], solver=solver, run_args=args, options=options,
                                   states=storage, initial_state={"r": 1}, e_ops=chip.e_ops(r="n"))
+
+
+def test_sequence_verbs_bind_trajectory_options_and_time_grids():
+    """build_problem and build_batch bind the solver, run_args, options, states, an absolute tlist and duration."""
+    r = Resonator(freq=1.0, levels=2, label="r", T1=1.0)
+    chip = Chip([r], backend="qutip", frame="rotating")
+    seq = QuantumSequence(chip)
+    seq.delay(r, 2.0)
+    request = dict(solver="mcsolve", run_args={"ntraj": 3, "seeds": 7}, options={"atol": 1e-9})
+    problem = seq.build_problem([1.0, 1.5, 2.0], states="final", initial_state={"r": 1}, **request)
+    batch = seq.build_batch(seq.vary("initial_state", [{"r": 0}, {"r": 1}]), duration=3.0, states="none", **request)
+    for item, states in ((problem, "final"), *((point, "none") for point in batch.problems)):
+        assert (item.solver, item.run_args["ntraj"], item.run_args["seeds"]) == ("mcsolve", 3, 7)
+        assert (item.options["atol"], item.states) == (1e-9, states)
+    assert (problem.tlist[0], problem.tlist[-1]) == (1.0, 2.0)
+    assert all(point.tlist[0] == 0.0 and point.tlist[-1] == 3.0 for point in batch.problems)
 
 
 @pytest.mark.validation
@@ -147,7 +161,7 @@ def test_monitored_generator_preserves_distinct_noncommuting_channels():
     import qutip
     from quchip import CollapseChannel, with_monitoring
     from quchip.declarative import DeviceModel
-    from quchip.engine.monitoring import monitored_operators
+    from quchip.dynamics.monitoring import monitored_operators
 
     class MeasuredQubit(DeviceModel):
         def local_hamiltonian(self, op, p):
@@ -167,9 +181,9 @@ def test_monitored_generator_preserves_distinct_noncommuting_channels():
         split = loss + [np.sqrt(e) * op for e, op in zip(etas, monitored)]
         split += [np.sqrt(1 - e) * op for e, op in zip(etas, monitored)]
         expected = qutip.liouvillian(
-            0 * chip.backend.identity(2), problem.backend._collapse_operators(problem.engine_result)
+            0 * qutip.qeye(2), problem.backend._collapse_operators(problem.engine_result)
         )
-        actual = qutip.liouvillian(0 * chip.backend.identity(2), split)
+        actual = qutip.liouvillian(0 * qutip.qeye(2), split)
         np.testing.assert_allclose(actual.full(), expected.full(), atol=1e-14)
         assert len(monitored) == 3
     selected = replace(selected, run_args={"ntraj": 4, "seeds": 3},

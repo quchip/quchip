@@ -6,7 +6,7 @@ expectation-value traces use :class:`ObservableTrace`. External-plane amplitude,
 quadrature, and photon flux use :class:`OutputFieldTrace`.
 :func:`wrap_solver_result` wraps raw backend output into a
 :class:`SimulationResult`. A partitioned solve (see
-:mod:`quchip.engine.partitioned`) combines its per-component results into a
+:mod:`quchip.dynamics.partitioned`) combines its per-component results into a
 :class:`~quchip.results.partitioned.PartitionedSimulationResult`.
 """
 

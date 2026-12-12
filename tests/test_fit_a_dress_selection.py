@@ -19,7 +19,7 @@ class _ToyDeviceModel(DeviceModel):
     Declares no explicit ``tunable_param_names``, so ``omega``/``anharm``
     reach :meth:`~quchip.devices.base.BaseDevice.tunable_params` through
     derivation (every declared ``parameter()`` field). Exercises the generic
-    ``tunable_params``/``set_tunable_param``/``tunable_param_bounds`` seam
+    ``tunable_params``/``tunable_param_bounds`` seam
     :func:`~quchip.inverse_design.fit.fit_a_dress` already walks — no
     ``fit.py`` change is needed for a model it has never seen.
     """
@@ -65,9 +65,9 @@ class _KappaCoupling(BaseCoupling):
         return "kappa"
 
     def interaction_hamiltonian(self):
-        from quchip.backend import get_default_backend
+        from quchip.algebra.array import array_kernel
 
-        backend = get_default_backend()
+        backend = array_kernel()
         return self.kappa * backend.tensor(self.device_a.number_operator(), self.device_b.number_operator())
 
 
@@ -171,10 +171,10 @@ def test_jax_backed_selection_gets_exact_jacobian_sized_to_the_reduced_vector(
 ) -> None:
     """A JAX-native backend keeps the exact Jacobian path, sized to the vary-reduced vector."""
     pytest.importorskip("dynamiqs")
+    import scipy.optimize
     from scipy.optimize import least_squares as scipy_least_squares
 
     from quchip.backend.dynamiqs import DynamiqsBackend
-    from quchip.inverse_design import fit as fit_module
 
     checked = False
 
@@ -194,7 +194,7 @@ def test_jax_backed_selection_gets_exact_jacobian_sized_to_the_reduced_vector(
         checked = True
         return scipy_least_squares(fun, *args, **kwargs)
 
-    monkeypatch.setattr(fit_module, "least_squares", recording_least_squares)
+    monkeypatch.setattr(scipy.optimize, "least_squares", recording_least_squares)
 
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
     r = Resonator(freq=7.0, levels=3, label="r")

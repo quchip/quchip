@@ -10,15 +10,17 @@ import jax.numpy as jnp
 import numpy as np
 
 from quchip.approximations import Approximation
-from quchip.algebra import algebra_context
+from quchip.algebra.array import array_kernel
 from quchip.chip.ports import Port
 from quchip.declarative.expr import PhysicsExpr, bound_values, walk_expr, materialize_expr
 from quchip.devices.base import BaseDevice
 from quchip.devices.spaces import FockSpace
-from quchip.engine.assembly import _apply_2pi_scalar
+from quchip.engine.assembly import angular
 from quchip.engine.ir import LinearResponseProblem
+from quchip.engine.network import compiled_network, field_channels
 from quchip.engine.output_network import pad_mixing
-from quchip.engine.reference import ReferencePlane, cw_transfer
+from quchip.chip.port_network import ReferencePlane
+from quchip.engine.reference import cw_transfer
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import (
     concrete_array_module, contains_tracer, maybe_concrete_scalar, raise_if, select_array_module, squared_magnitude,
@@ -29,10 +31,7 @@ _POLE_RESOLUTION = 100.0
 
 
 class UnsupportedLinearModel(Exception):
-    """Signal that a valid chip requires the general stationary solver.
-
-    The message, when there is one, says which part of the model the route does not support.
-    """
+    """Signal that a valid chip requires the general stationary solver."""
 
 
 def is_linear_mode(device: Any, backend: Any) -> bool:
@@ -42,8 +41,7 @@ def is_linear_mode(device: Any, backend: Any) -> bool:
     if not isinstance(device.local_space(), FockSpace) or device._time_terms():
         return False
     try:
-        with algebra_context(backend):
-            authored = device.unresolved_hamiltonian()
+        authored = device.unresolved_hamiltonian()
         _add_hamiltonian_expr(backend.array_module.zeros((1, 1), dtype=complex),
                               authored, Exact(), {device.label: 0}, backend, local=True)
     except UnsupportedLinearModel:
@@ -59,8 +57,7 @@ def try_build_linear_response_problem(
 ) -> LinearResponseProblem | None:
     """Return a compact passive-linear problem, or ``None`` for fallback."""
     try:
-        with algebra_context(chip.backend):
-            return _build_linear_response_problem(chip, frequencies, plane_labels=plane_labels)
+        return _build_linear_response_problem(chip, frequencies, plane_labels=plane_labels)
     except UnsupportedLinearModel:
         return None
 
@@ -70,7 +67,6 @@ def try_build_weak_probe_problem(
     frequencies: Any,
     *,
     plane_labels: tuple[str, ...],
-    conserving: bool = True,
 ) -> tuple[LinearResponseProblem, str] | None:
     """Return a compact problem for an infinitesimal probe and its route, or ``None``.
 
@@ -78,27 +74,22 @@ def try_build_weak_probe_problem(
     An excitation-conserving chip with a stationary vacuum is projected onto its
     vacuum and one-excitation states (``"vacuum_response"``). Both are exact for
     an infinitesimal probe. Only the harmonic route stays exact for a finite
-    probe or noisy inputs. ``conserving=False`` omits the broadening of the
-    channels that conserve ``N``, such as dephasing, so the damping of the
-    drift is the energy loss alone. The harmonic route has no such channels.
+    probe or noisy inputs.
     """
     problem = try_build_linear_response_problem(chip, frequencies, plane_labels=plane_labels)
     if problem is not None:
         return problem, "linear_response"
     try:
-        with algebra_context(chip.backend):
-            return _build_vacuum_response_problem(chip, frequencies, plane_labels=plane_labels,
-                                                  conserving=conserving), "vacuum_response"
+        return build_vacuum_response_problem(chip, frequencies, plane_labels=plane_labels), "vacuum_response"
     except UnsupportedLinearModel:
         return None
 
 
-def _build_vacuum_response_problem(
+def build_vacuum_response_problem(
     chip: Any,
     frequencies: Any,
     *,
     plane_labels: tuple[str, ...],
-    conserving: bool = True,
 ) -> LinearResponseProblem:
     """Project an excitation-conserving chip onto its vacuum and one-excitation states.
 
@@ -108,8 +99,7 @@ def _build_vacuum_response_problem(
     stationary, and to first order in the probe the coherences ``|1_j><0|``
     evolve in the one-excitation block alone, whatever the anharmonicities,
     cross-Kerr terms or cutoffs. A conserving channel with ``L|0> = c|0>`` adds
-    ``c* L_1 - |c|²/2 - (L†L)_1 / 2`` to that block, unless ``conserving`` is
-    false. Every block comes from the terms' local operators, so the full
+    ``c* L_1 - |c|²/2 - (L†L)_1 / 2`` to that block. Every block comes from the terms' local operators, so the full
     product space is never formed.
     """
     model = sector_response_model(chip, plane_labels)
@@ -119,16 +109,15 @@ def _build_vacuum_response_problem(
     excited = np.argmax(sectors.space(1).levels, axis=1)
     order = np.argsort(excited, kind="stable")
     identity = xp.eye(order.size, dtype=complex)
-    block = TWO_PI * (xp.asarray(sectors.hamiltonian(1)) - xp.asarray(sectors.hamiltonian(0))[0, 0] * identity)
+    block = angular(xp.asarray(sectors.hamiltonian(1)) - xp.asarray(sectors.hamiltonian(0))[0, 0] * identity)
     rows = []
     for index in range(len(model.channels)):
         # A lowering channel has zero diagonal blocks, so this adds only the conserving channels.
-        if conserving:
-            shift = model.channel_block(index, 0, 0)[0, 0]
-            kept = model.channel_block(index, 1, 1)
-            block = block + 1j * (
-                xp.conj(shift) * kept - 0.5 * squared_magnitude(shift) * identity - 0.5 * kept.conj().T @ kept
-            )
+        shift = model.channel_block(index, 0, 0)[0, 0]
+        kept = model.channel_block(index, 1, 1)
+        block = block + 1j * (
+            xp.conj(shift) * kept - 0.5 * squared_magnitude(shift) * identity - 0.5 * kept.conj().T @ kept
+        )
         rows.append(model.channel_block(index, 0, 1)[0])
     inbound, outbound = reference_transfers(model.references, frequencies)
     problem = LinearResponseProblem(
@@ -153,39 +142,21 @@ def vacuum_drift(chip: Any) -> tuple[tuple[str, ...], Any] | None:
     model.
     """
     try:
-        problem = _build_vacuum_response_problem(chip, np.zeros(1), plane_labels=())
+        problem = build_vacuum_response_problem(chip, np.zeros(1), plane_labels=())
     except UnsupportedLinearModel:
         return None
-    return problem.mode_labels, response_drift(problem)
-
-
-def response_drift(problem: LinearResponseProblem) -> Any:
-    """Return the drift ``A = -iH - C†C/2`` of a weak-probe problem, in rad/ns.
-
-    The backends solve ``S(f) = S_d + C (-i 2π f - A)^-1 (-C† S_d)`` with this
-    drift, so its eigenvalues are the poles of the response.
-    """
-    xp = concrete_array_module(problem.hamiltonian, problem.couplings)
-    couplings = xp.asarray(problem.couplings, dtype=complex)
-    return -1j * xp.asarray(problem.hamiltonian, dtype=complex) - 0.5 * couplings.conj().T @ couplings
+    return problem.mode_labels, problem.drift()
 
 
 @dataclass(frozen=True)
 class ResponsePoles:
     """Eigensystem of a weak-probe drift, with the poles in increasing frequency.
 
-    Attributes
-    ----------
-    values : array_like
-        Eigenvalues ``λ_p`` of the drift in rad/ns. They stay differentiable on
-        a fixed structure away from degenerate poles.
-    vectors : array_like
-        Right eigenvectors as columns, with the derivative stopped, for
-        discrete choices and checks.
-    inverse : array_like
-        Inverse of ``vectors``. Its rows are the left eigenvectors.
-    drift : array_like
-        The drift ``A`` in rad/ns.
+    ``values`` holds the eigenvalues ``λ_p`` of the drift ``drift`` (``A``), both in
+    rad/ns. They stay differentiable on a fixed structure away from degenerate
+    poles. ``vectors`` holds the right eigenvectors as columns, with the derivative
+    stopped, for discrete choices and checks. The rows of ``inverse``, the inverse
+    of ``vectors``, are the left eigenvectors.
     """
 
     values: Any
@@ -236,7 +207,7 @@ def response_poles(problem: LinearResponseProblem) -> ResponsePoles:
     resolve raise. This happens near an exceptional point, where two poles
     merge.
     """
-    drift = response_drift(problem)
+    drift = problem.drift()
     xp = concrete_array_module(drift)
     count = drift.shape[0]
     center = 1j * xp.imag(xp.trace(drift)) / count
@@ -307,7 +278,7 @@ def _with_mode_responses(problem: LinearResponseProblem, model: Any, order: Any)
     internal_rates = xp.asarray([_scalar_value(mode.internal_rate, backend) for mode in modes])
     # Internal loss damps only the pole amplitude. The diagonal -i kappa_i/2
     # gives the drift of an unread loss channel and stays differentiable at zero loss.
-    h = h + xp.diag(xp.concatenate((xp.zeros(count), TWO_PI * frequencies - 0.5j * internal_rates)))
+    h = h + xp.diag(xp.concatenate((xp.zeros(count), angular(frequencies) - 0.5j * internal_rates)))
     # The retained block already contains the network Hamiltonian. Add only
     # the new rows and columns of each series-product term.
     for downstream, upstream, coefficient in compiled.generated_pairs:
@@ -351,12 +322,7 @@ class _SectorResponseModel:
 def reference_transfers(references: list[Any], frequencies: Any) -> tuple[Any, Any]:
     """Return the inbound and outbound continuous-wave transfer columns of ``references``.
 
-    Parameters
-    ----------
-    references : list
-        Reference planes with their inbound and outbound signal runs.
-    frequencies : array_like
-        Probe frequencies in GHz.
+    ``frequencies`` are probe frequencies in GHz.
     """
     xp = concrete_array_module(frequencies, tuple(element.tracked_values for reference in references
                                                   for element in (*reference.inbound, *reference.outbound)))
@@ -371,20 +337,18 @@ def reference_transfers(references: list[Any], frequencies: Any) -> tuple[Any, A
             columns([reference.outbound for reference in references]))
 
 
+def plane_references(chip: Any, plane_labels: tuple[str, ...]) -> list[Any]:
+    """Return the reference planes of the exposures ``plane_labels``, in that order."""
+    network = chip.port_network
+    channels = () if network is None else compiled_network(network).channels
+    references = {channel.exposure.label: channel.reference for channel in channels}
+    return [references[label] for label in plane_labels]
+
+
 def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorResponseModel:
-    """Assemble every channel on its local support and require a conserving vacuum-input model.
-
-    A chip without a port network keeps only its device channels, and then
-    ``plane_labels`` must be empty.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip to read.
-    plane_labels : tuple[str, ...]
-        Labels of the exposed reference planes.
-    """
-    from quchip.engine.excitation import authored_excitation_changes, lowers_by_one
+    """Assemble every channel on its local support and require a conserving vacuum-input model."""
+    from quchip.declarative.excitation import authored_excitation_changes
+    from quchip.engine.excitation import lowers_by_one
 
     network = chip.port_network
     if network is None and plane_labels:
@@ -404,7 +368,7 @@ def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorRe
         operator, rate, support = contribution.operator, contribution.rate, contribution.support
         source, name, owner = contribution.source_label, contribution.channel_name, contribution.owner
         operator_labels = tuple(labels[index] for index in support) if support else labels
-        changes = authored_excitation_changes(operator, operator_labels, backend, sectors.bases)
+        changes = authored_excitation_changes(operator, operator_labels, array_kernel(), sectors.bases)
         if maybe_concrete_scalar(_scalar_value(rate, backend)) != 0.0:
             if not lowers_by_one(changes) and (changes != {0} or isinstance(owner, Port)):
                 raise UnsupportedLinearModel(
@@ -425,7 +389,7 @@ def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorRe
         raise UnsupportedLinearModel("An output network mixes the outputs.")
     if network is not None and any(
             field.input_occupation is not None and maybe_concrete_scalar(field.input_occupation) != 0.0
-            for field in network._field_channels(compiled)):
+            for field in field_channels(network, compiled)):
         raise UnsupportedLinearModel("An input carries thermal noise.")
     if entries:
         ports = sectors.port_couplings()
@@ -495,7 +459,7 @@ def _build_linear_response_problem(
     for port in network.ports:
         raw_ports[port.label] = _port_coupling_vector(port, chip, mode_index, backend)
 
-    compiled = network._compile()
+    compiled = compiled_network(network)
     if compiled.output_network is not None:
         raise UnsupportedLinearModel
     exposure_couplings = xp.stack(
@@ -551,7 +515,7 @@ def _build_linear_response_problem(
         plane_indices=plane_indices,
         inbound_transfer=inbound_transfer,
         outbound_transfer=outbound_transfer,
-        field_channels=network._field_channels(compiled),
+        field_channels=field_channels(network, compiled),
     )
 
 
@@ -586,7 +550,7 @@ def _add_hamiltonian_expr(
             matrix,
             mode_index[creators[0]],
             mode_index[annihilators[0]],
-            _apply_2pi_scalar(coefficient),
+            angular(coefficient),
         )
     return matrix
 

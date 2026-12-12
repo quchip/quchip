@@ -1,9 +1,9 @@
 """Excitation-number structure of resolved chips.
 
 ``N`` is the total isolated energy-level index of a product state. This module
-finds the changes of ``N`` that the defined operators carry, proves whether the
-retained static model of a chip conserves ``N``, and indexes product states by
-``N``. :class:`ExcitationStructure` holds these facts for one resolved system
+proves whether the retained static model of a chip conserves ``N`` and indexes
+product states by ``N``. The changes of ``N`` that one defined operator carries
+come from :mod:`quchip.declarative.excitation`. :class:`ExcitationStructure` holds these facts for one resolved system
 and one approximation, and the engine's routes read them from it.
 """
 
@@ -11,23 +11,19 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from functools import cached_property, lru_cache, reduce
+from functools import cached_property, lru_cache
 from math import prod
 from typing import Any
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 
-from quchip.declarative.expr import (
-    PhysicsExpr, bound_values, declared_excitation_changes, is_energy_diagonal, materialize_expr,
+from quchip.algebra.array import array_kernel
+from quchip.declarative.excitation import (
+    ENERGY_MATRIX_COPIES, authored_excitation_changes, energy_matrix, excitation_sectors,
 )
+from quchip.declarative.expr import PhysicsExpr, bound_values
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
-
-
-def excitation_sectors(dims: tuple[int, ...]) -> np.ndarray:
-    """Total energy-level index of every C-order product state."""
-    return np.indices(tuple(dims)).reshape(len(dims), -1).sum(axis=0)
 
 
 @lru_cache(maxsize=1024)
@@ -46,15 +42,7 @@ def sector_levels(dims: tuple[int, ...], total: int) -> np.ndarray:
 
 
 def sector_size(dims: Sequence[int], total: int) -> int:
-    """Count the product states of ``dims`` whose levels sum to ``total``.
-
-    Parameters
-    ----------
-    dims : sequence of int
-        Level count of each device.
-    total : int
-        Total energy-level index.
-    """
+    """Count the product states of ``dims`` whose levels sum to ``total``."""
     counts = [1] + [0] * total
     for dimension in dims:
         counts = [sum(counts[n - level] for level in range(min(dimension - 1, n) + 1)) for n in range(total + 1)]
@@ -67,13 +55,6 @@ def excitation_classes(changes: frozenset[int] | None, maximum: int) -> tuple[tu
     A class holds the totals that steps ``n -> n +- c`` with every
     intermediate total in ``[0, maximum]`` connect. Unknown changes give one
     class.
-
-    Parameters
-    ----------
-    changes : frozenset of int or None
-        Changes of the total energy-level index, or ``None`` when unknown.
-    maximum : int
-        Largest retained total.
     """
     if changes is None:
         return (tuple(range(maximum + 1)),)
@@ -131,100 +112,6 @@ def scatter(matrix: Any, index: Any, values: Any, add: bool = False) -> Any:
     return matrix
 
 
-def concrete_excitation_changes(
-    matrix: Any,
-    dims: tuple[int, ...],
-    energy_vectors: Any | None = None,
-) -> frozenset[int] | None:
-    """Return the total level changes carried by a concrete operator.
-
-    ``matrix`` acts on a product basis whose energy-ordered states are the
-    columns of ``energy_vectors``. ``None`` means the product basis is already
-    energy ordered. ``dims`` counts the energy levels per subsystem. Exact
-    nonzero comparison can add round-off weights but never omits a band.
-    Traced operators return ``None``: their bands are not statically known.
-    """
-    if contains_tracer((matrix, energy_vectors)):
-        return None
-    values = np.asarray(matrix, dtype=complex)
-    if energy_vectors is not None:
-        vectors = np.asarray(energy_vectors, dtype=complex)
-        values = vectors.conj().T @ values @ vectors
-    levels = excitation_sectors(dims)
-    rows, cols = np.nonzero(values)
-    return frozenset(int(change) for change in np.unique(levels[cols] - levels[rows]))
-
-
-def authored_excitation_changes(
-    operator: Any,
-    labels: tuple[str, ...],
-    backend: Any,
-    bases: Mapping[str, Any] | None,
-) -> frozenset[int] | None:
-    """Return the total energy-level changes that an operator carries, as defined.
-
-    Level changes that matrix contributions define, and factored algebra,
-    supply structural support. Scalar coefficients do not change it, including
-    at zero. Constant leaves are checked in the captured energy bases at
-    compile time. Unknown matrix support or traced energy vectors return
-    ``None``. No small-entry threshold supplies a conservation proof. A
-    product on a truncated energy basis is checked as one complete matrix.
-
-    Parameters
-    ----------
-    operator : PhysicsExpr or backend operator
-        Operator on ``labels`` in the coordinates that their devices define.
-    labels : tuple[str, ...]
-        Ordered device labels supporting ``operator``.
-    backend : Backend
-        Backend used to build ``operator``.
-    bases : mapping or None
-        Captured basis records keyed by device label.
-    """
-    declared = declared_excitation_changes(operator)
-    if declared is not None:
-        return declared
-    if bases is None or any(label not in bases for label in labels):
-        return None
-    bindings = bound_values(operator) if isinstance(operator, PhysicsExpr) else None
-
-    def changes(node: Any, support: tuple[str, ...]) -> frozenset[int] | None:
-        declared = declared_excitation_changes(node)
-        if declared is not None:
-            return declared
-        if isinstance(node, PhysicsExpr):
-            if not node.labels or is_energy_diagonal(node, bases):
-                return frozenset({0})
-            if node.kind in ("scale", "embed"):
-                operand = node.args[1] if node.kind == "scale" else node.args[0]
-                return changes(operand, operand.labels)
-            # A product on a truncated energy basis also passes through discarded
-            # levels, so only its complete matrix gives its retained changes.
-            truncated = node.kind == "matmul" and any(
-                bases[label].resolved_dim < bases[label].native_dim for label in node.labels
-            )
-            if node.kind in ("add", "sub", "tensor", "matmul") and not truncated:
-                left, right = (changes(arg, arg.labels) for arg in node.args)
-                if left is None or right is None:
-                    return None
-                if node.kind in ("add", "sub"):
-                    return left | right
-                return frozenset(a + b for a in left for b in right)
-            # An opaque parameter-dependent function has no fixed support proof.
-            if node.parameter_paths():
-                return None
-            if node.kind == "matrix" and contains_tracer(node.args[0]):
-                return None
-            if node.kind == "function" and contains_tracer(node.numeric_values()):
-                return None
-        elif contains_tracer(node):
-            return None
-        energy = _energy_matrix(node, support, backend, bases, bindings)
-        return None if energy is None else concrete_excitation_changes(*energy)
-
-    return changes(operator, labels)
-
-
 def largest_changing_entry(
     operator: Any,
     labels: tuple[str, ...],
@@ -236,18 +123,9 @@ def largest_changing_entry(
     The operator is read as one complete matrix in the captured energy bases,
     in its own units. ``None`` means that a basis is missing, that the matrix
     would not fit in memory, or that the operator, its parameters or the
-    energy vectors are traced.
-
-    Parameters
-    ----------
-    operator : PhysicsExpr or backend operator
-        Operator on ``labels`` in the coordinates that their devices define.
-    labels : tuple[str, ...]
-        Ordered device labels supporting ``operator``.
-    backend : Backend
-        Backend used to build ``operator``.
-    bases : mapping or None
-        Captured basis records keyed by device label.
+    energy vectors are traced. ``operator`` acts on ``labels``, in the coordinates
+    that their devices define, and ``bases`` holds the captured basis records keyed
+    by device label.
     """
     if bases is None or any(label not in bases for label in labels):
         return None
@@ -257,9 +135,9 @@ def largest_changing_entry(
     from quchip.utils.memory import dense_bytes, fits_memory
 
     dimension = prod(bases[label].native_dim for label in labels)
-    if not fits_memory(dense_bytes(dimension, dimension, copies=_ENERGY_MATRIX_COPIES)):
+    if not fits_memory(dense_bytes(dimension, dimension, copies=ENERGY_MATRIX_COPIES)):
         return None
-    energy = _energy_matrix(operator, labels, backend, bases, bindings)
+    energy = energy_matrix(operator, labels, backend, bases, bindings)
     if energy is None:
         return None
     values, dims = energy
@@ -267,39 +145,8 @@ def largest_changing_entry(
     return float(np.abs(values[levels[:, None] != levels[None, :]]).max(initial=0.0))
 
 
-# The local operator, the energy vectors and the products of the basis change.
-_ENERGY_MATRIX_COPIES = 5
-
-
-def _energy_matrix(node: Any, support: tuple[str, ...], backend: Any, bases: Mapping[str, Any],
-                   bindings: Any) -> tuple[np.ndarray, tuple[int, ...]] | None:
-    """Return ``node`` on ``support`` in the product energy basis and its level counts, or ``None`` when traced."""
-    records = [bases[label] for label in support]
-    if contains_tracer(tuple(record.energy_vectors for record in records)):
-        return None
-    from quchip.utils.memory import dense_bytes, require_memory
-
-    dimension = prod(record.native_dim for record in records)
-    require_memory(dense_bytes(dimension, dimension, copies=_ENERGY_MATRIX_COPIES),
-                   task="Excitation-number proof on local support",
-                   remedy="Use factored operators or set their excitation_changes.")
-    with jax.ensure_compile_time_eval(), backend.eager_operators():
-        matrix = backend.to_array(materialize_expr(node, backend, bindings=bindings, local_bases=bases))
-    if contains_tracer(matrix):
-        return None
-    vectors = np.asarray(reduce(np.kron, [record.energy_vectors for record in records]), dtype=complex)
-    values = vectors.conj().T @ np.asarray(matrix, dtype=complex) @ vectors
-    return values, tuple(int(record.energy_vectors.shape[1]) for record in records)
-
-
 def format_changes(changes: frozenset[int] | None) -> str:
-    """Return ``changes`` as text, with each symmetric pair written ``±c``.
-
-    Parameters
-    ----------
-    changes : frozenset of int or None
-        Changes of ``N``, or ``None`` when unknown.
-    """
+    """Return ``changes`` as text, with each symmetric pair written ``±c``."""
     if changes is None:
         return "unknown"
     if not changes:
@@ -314,23 +161,12 @@ def keeps_zero_total_only(approximation: Any) -> bool:
 
     Such an approximation removes every change of ``N`` from a coupling or an
     intrinsic two-device term. Retained terms bypass the filter.
-
-    Parameters
-    ----------
-    approximation : Approximation
-        Approximation the model is resolved with.
     """
     return bool(approximation.filters_terms and approximation.conserves_excitation_number())
 
 
 def lowers_by_one(changes: frozenset[int] | None) -> bool:
-    """Return whether ``changes`` proves that an operator lowers ``N`` by one and does nothing else.
-
-    Parameters
-    ----------
-    changes : frozenset of int or None
-        Changes of ``N`` that the operator carries, or ``None`` when unknown.
-    """
+    """Return whether ``changes`` proves that an operator lowers ``N`` by one and does nothing else."""
     return changes is not None and changes <= {1}
 
 
@@ -364,6 +200,23 @@ class ExcitationTerm:
     kind: str
     changes: frozenset[int] | None
     largest_entry: float | None = None
+
+
+def retained_pair_ports(
+    chip: Any, bases: Mapping[str, Any], pairs: Sequence[tuple[str, str, Any]],
+) -> dict[str, tuple[tuple[str, ...], frozenset[int] | None]]:
+    """Return the support and changes of each port in a generated Hamiltonian, before the excitation cutoff."""
+    if not pairs:
+        return {}
+    labels = dict.fromkeys(label for downstream, upstream, _ in pairs for label in (downstream, upstream))
+    ports = [port for port in chip.ports if port.label in labels]
+    records = {record.owner.label: record for record in chip.collapse_records(bases, ports)}
+    result = {}
+    for label in labels:
+        record = records[label]
+        support = tuple(chip.devices[i].label for i in record.support)
+        result[label] = support, authored_excitation_changes(record.operator, support, array_kernel(), bases)
+    return result
 
 
 class ExcitationStructure:
@@ -415,11 +268,7 @@ class ExcitationStructure:
         self._chip, self._bases = chip, resolution.bases
         self._interactions = tuple(interaction_contributions(chip))
         self._pairs = () if resolution.network is None else tuple(resolution.network.generated_pairs)
-        self._pair_ports = tuple(dict.fromkeys(label for downstream, upstream, _ in self._pairs
-                                               for label in (downstream, upstream)))
         self._interaction_changes: list[frozenset[int] | None] = []
-        self._authored_ports: dict[str, frozenset[int] | None] = {}
-        self._retained_ports: dict[str, frozenset[int] | None] = {}
         self._entries: dict[int, float | None] = {}
 
     @cached_property
@@ -430,21 +279,17 @@ class ExcitationStructure:
             if changes is None:
                 return None
             found.update(changes)
-        weights: dict[str, frozenset[int]] = {}
-        for label in self._pair_ports:
-            changes = self._authored_port(label)
+        for downstream, upstream, _ in self._pairs:
+            changes = self._pair_changes(downstream, upstream)
             if changes is None:
                 return None
-            weights[label] = changes
-        # A generated pair L_d^dagger L_u changes N by u - d.
-        for downstream, upstream, _ in self._pairs:
-            found.update(up - down for up in weights[upstream] for down in weights[downstream])
+            found.update(changes)
         return frozenset(found | {-change for change in found})
 
     @cached_property
     def conserves(self) -> bool:
         """Whether the static model conserves ``N``."""
-        return self.changes == {0} and all(lowers_by_one(self._retained_port(label)) for label in self._pair_ports)
+        return self.changes == {0} and all(lowers_by_one(port.changes) for port in self.ports)
 
     def interaction_changes(self) -> Iterator[frozenset[int] | None]:
         """Yield the changes of ``N`` of each coupling and retained term, in chip order.
@@ -456,7 +301,7 @@ class ExcitationStructure:
             if index == len(self._interaction_changes):
                 filtered = not term.retained and keeps_zero_total_only(self.approximation)
                 self._interaction_changes.append(frozenset({0}) if filtered else authored_excitation_changes(
-                    term.expression(), term.labels, self._chip.backend, self._bases))
+                    term.expression(), term.labels, array_kernel(), self._bases))
             yield self._interaction_changes[index]
 
     @cached_property
@@ -474,16 +319,14 @@ class ExcitationStructure:
             for index, (term, changes) in enumerate(zip(self._interactions, self.interaction_changes()))
         ]
         for downstream, upstream, _ in self._pairs:
-            up, down = self._authored_port(upstream), self._authored_port(downstream)
-            changes = None if up is None or down is None else frozenset(
-                sign * (u - d) for u in up for d in down for sign in (1, -1))
+            changes = self._pair_changes(downstream, upstream)
             found.append((None, f"{upstream} -> {downstream}", "cascade", changes))
         return tuple(found)
 
     @cached_property
     def ports(self) -> tuple[ExcitationTerm, ...]:
         """Changes of ``N`` of each port of a generated pair, in the chip's retained coordinates."""
-        return tuple(ExcitationTerm(label, "port", self._retained_port(label)) for label in self._pair_ports)
+        return tuple(ExcitationTerm(label, "port", changes) for label, changes in self._port_changes.items())
 
     @cached_property
     def breaking(self) -> tuple[ExcitationTerm, ...]:
@@ -509,7 +352,7 @@ class ExcitationStructure:
         found = []
         for contribution in chip.collapse_records(self._bases):
             support_labels = tuple(labels[index] for index in contribution.support) or labels
-            changes = authored_excitation_changes(contribution.operator, support_labels, chip.backend, self._bases)
+            changes = authored_excitation_changes(contribution.operator, support_labels, array_kernel(), self._bases)
             found.append(ExcitationTerm(f"{contribution.source_label}.{contribution.channel_name}", "channel", changes))
         return tuple(found)
 
@@ -560,33 +403,22 @@ class ExcitationStructure:
             return max(self.sector_sizes(max_total))
         return prod(self.dims)
 
-    def _authored_port(self, label: str) -> frozenset[int] | None:
-        if label not in self._authored_ports:
-            port = self._chip.port(label)
-            ((channel, _paths),) = port._collapse_channels_with_paths(self._chip)
-            self._authored_ports[label] = authored_excitation_changes(
-                channel.operator, port.resolve_targets(self._chip), self._chip.backend, self._bases)
-        return self._authored_ports[label]
+    @cached_property
+    def _port_changes(self) -> dict[str, frozenset[int] | None]:
+        ports = retained_pair_ports(self._chip, self._bases, self._pairs)
+        return {label: changes for label, (_, changes) in ports.items()}
 
-    def _retained_port(self, label: str) -> frozenset[int] | None:
-        """Read a port's operator in the chip's retained coordinates, as assembly does."""
-        if label not in self._retained_ports:
-            from quchip.chip.effective import retained_operator
-
-            chip, port = self._chip, self._chip.port(label)
-            ((channel, _paths),) = port._collapse_channels_with_paths(chip)
-            operator, labels = channel.operator, tuple(port.resolve_targets(chip))
-            retained = retained_operator(chip, operator, labels, chip.backend, f"port:{port.label}",
-                                         bases=self._bases, local_bases=self._bases)
-            if retained is not None:
-                operator, labels = retained, retained.labels
-            self._retained_ports[label] = authored_excitation_changes(operator, labels, chip.backend, self._bases)
-        return self._retained_ports[label]
+    def _pair_changes(self, downstream: str, upstream: str) -> frozenset[int] | None:
+        """A generated pair L_d† L_u changes N by u − d, and its adjoint by d − u."""
+        up, down = self._port_changes[upstream], self._port_changes[downstream]
+        if up is None or down is None:
+            return None
+        return frozenset(sign * (u - d) for u in up for d in down for sign in (1, -1))
 
     def _largest_entry(self, index: int) -> float | None:
         if index not in self._entries:
             term = self._interactions[index]
-            self._entries[index] = largest_changing_entry(term.expression(), term.labels, self._chip.backend,
+            self._entries[index] = largest_changing_entry(term.expression(), term.labels, array_kernel(),
                                                           self._bases)
         return self._entries[index]
 
@@ -606,11 +438,6 @@ def round_off_advisory(structure: ExcitationStructure) -> str | None:
     largest level span of one device. The heuristic does not change the
     verdict, and ``None`` means that it does not apply. The search stops at
     the first term that rules it out.
-
-    Parameters
-    ----------
-    structure : ExcitationStructure
-        Record of a chip whose static model does not conserve ``N``.
     """
     span = structure.level_span
     breaking = [(index, label, changes) for index, label, _kind, changes in structure._term_changes
@@ -646,22 +473,13 @@ def excitation_structure(chip: Any, approximation: Any, *, resolution: Any = Non
     """Return the excitation structure of ``chip`` under ``approximation``.
 
     The record is built once for each resolved system and approximation.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose static model is read.
-    approximation : Approximation
-        Approximation that selects the static terms.
-    resolution : optional
-        Resolved local bases to reuse. ``None`` resolves the chip.
-    complete : bool, default=False
-        Evaluate every fact now and keep no reference to ``chip``. Such a
-        record is not cached.
+    ``resolution`` holds resolved local bases to reuse, and ``None`` resolves the
+    chip. With ``complete``, every fact is evaluated now and the record keeps no
+    reference to ``chip``. Such a record is not cached.
     """
     from quchip.engine.assembly import resolve_system
 
-    resolution = resolve_system(chip, chip.backend) if resolution is None else resolution
+    resolution = resolve_system(chip, array_kernel()) if resolution is None else resolution
     if complete:
         return ExcitationStructure(chip, approximation, resolution)._evaluated()
     cache = resolution.excitation
@@ -677,36 +495,24 @@ def drive_excitation_changes(chip: Any, drive: Any, target: Any, bases: Mapping[
     The operator-band filter applies to a coupling drive under every
     approximation, so an approximation whose retained bands conserve ``N``
     removes every change of a coupling drive that no captured map retains.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip that owns the drive.
-    drive : BaseDrive
-        Drive whose own terms are read.
-    target : object
-        Device or coupling that receives the drive.
-    bases : mapping
-        Resolved basis records keyed by device label.
-    approximation : Approximation
-        Approximation the model is resolved with.
+    ``target`` is the device or coupling that receives the drive.
     """
     from quchip.control.drive import CouplingDrive
     from quchip.engine.assembly import _drive_authored_terms, _keeps_drive_band, retained_operator_on_support
 
     changes: set[int] = set()
-    for _, authored in _drive_authored_terms(chip, drive, target, chip.backend):
+    for _, authored in _drive_authored_terms(chip, drive, target):
         support = tuple(chip.device_index(label) for label in authored.labels)
         retained = any(term.projection is not None for term in chip.effective_terms)
         if retained:
-            authored, support = retained_operator_on_support(chip, authored, support, chip.backend,
+            authored, support = retained_operator_on_support(chip, authored, support, array_kernel(),
                                                    f"drive:{drive.label}", bases=bases)
         weights: set[int] | frozenset[int] | None
         if not retained and isinstance(drive, CouplingDrive) and approximation.conserves_excitation_number():
             weights = {0}
         else:
             weights = authored_excitation_changes(authored, tuple(chip.devices[i].label for i in support),
-                                                  chip.backend, bases)
+                                                  array_kernel(), bases)
             if weights is None:
                 return None
             if len(support) == 1:

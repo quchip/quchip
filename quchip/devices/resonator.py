@@ -1,57 +1,8 @@
-"""Linear-resonator device model.
+"""Linear resonator: a harmonic mode with ``H/h = f n``.
 
-Hamiltonian:
-
-.. math:: H = \\omega \\, \\hat{n}
-
-where :math:`\\hat{n} = a^\\dagger a` is the Fock-basis number operator
-and :math:`\\omega` is the bare cavity frequency.
-
-Approximation
--------------
-Strictly harmonic / non-interacting: no Kerr, no cross-Kerr, no drive
-backaction other than what couplings/drives themselves introduce. It models the
-ideal cavity / transmission-line-resonator mode and applies to readout
-cavities, filter modes, photonic oscillators, and cavity-QED benchmarks, where
-anharmonicity is absent or modelled separately. For Kerr / anharmonic cavities,
-use a device that owns an explicit ``(K/2) n(n-1)`` term (see
-``examples/kerr_cat_qubit.py``).
-
-Optional dissipation
---------------------
-If you pass ``internal_quality_factor = Q``, the device adds a single unobserved
-photon-loss collapse operator ``sqrt(kappa) a`` with :math:`\\kappa = 2\\pi\\,f/Q`
-(energy-decay rate, 1/ns).
-
-**Quality-factor convention (physics, not a unit conversion).**
-``internal_quality_factor`` is defined against this class's *ordinary*
-frequency ``freq`` (GHz), which gives the decay rate
-:math:`\\kappa = 2\\pi\\,f/Q` (energy decay, 1/ns). The :math:`2\\pi` here is
-intrinsic to the physical definition of Q, not an ordinary→angular units
-conversion at the engine boundary. ``Q/(2*pi)`` is the number of
-ordinary-frequency cycles per e-folding of energy, so energy decays as
-:math:`e^{-t/\\tau} = e^{-\\kappa t}` with
-:math:`\\kappa = \\omega/Q = 2\\pi f/Q`.
-
-Noise hooks inherited from :class:`~quchip.devices.base.BaseDevice`
-(``T1``, ``T2``, ``thermal_occupation``) produce the Lindblad
-channels described in that base class. For circuit-QED conventions
-see Krantz et al., *Applied Physics Reviews* **6**, 021318 (2019), §V.
-
-References
-----------
-* Walls & Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 7.
-* Blais, Grimsmo, Girvin & Wallraff, *Circuit quantum electrodynamics*,
-  *Reviews of Modern Physics* **93**, 025005 (2021).
-
-Example
--------
->>> from quchip.chip import Chip
->>> from quchip.devices import Resonator
->>> r = Resonator(freq=7.2, levels=6, label="readout")
->>> chip = Chip(devices=[r])
->>> r.freq, r.levels
-(7.2, 6)
+The model is strictly harmonic, with no Kerr or cross-Kerr term, and
+:class:`~quchip.devices.kerr_cavity.KerrCavity` adds a Kerr term. See Walls and
+Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 7.
 """
 # Because the 2π is intrinsic to the definition of Q, the `2\\pi` lives in the
 # resonator's photon-loss noise channel and must not be moved to the units

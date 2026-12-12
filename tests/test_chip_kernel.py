@@ -26,7 +26,8 @@ from quchip import (
     eliminate,
     parameter,
 )
-from quchip.algebra import ArrayAlgebra, ArrayOperator, active_algebra
+from quchip.algebra import ArrayAlgebra, ArrayOperator
+from quchip.algebra.array import array_kernel
 from quchip.control.envelopes import Gaussian
 from tests.physics_sentinel.test_refactor_references import assert_matches
 from tools.write_refactor_references import bus_elimination, load_references
@@ -80,6 +81,19 @@ def test_pair_gives_its_statics_and_its_own_calls() -> None:
 
 
 @pytest.mark.unit
+def test_two_chips_that_share_a_device_follow_a_write_to_it() -> None:
+    """Two chips that hold one device both give its new frequency after a write, also from filled caches."""
+    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
+    r = Resonator(freq=7.0, levels=3, label="r")
+    pair, alone = Chip([q, r], [Capacitive(q, r, g=0.05, label="qr")]), Chip([q])
+    before = pair.freq(q)
+    assert alone.freq(q) == pytest.approx(5.0)
+    q.freq = 5.2
+    assert alone.freq(q) == pytest.approx(5.2)
+    assert pair.freq(q) - before == pytest.approx(0.2, abs=1e-3)
+
+
+@pytest.mark.unit
 def test_status_prints_the_dressed_frequencies(capsys: pytest.CaptureFixture[str]) -> None:
     """status() prints each device with its dressed frequency."""
     chip, _, _ = _pair()
@@ -103,7 +117,7 @@ def test_resolved_model_of_a_default_chip_is_stored_by_the_kernel() -> None:
 
 @pytest.mark.e2e
 def test_own_calls_of_a_default_chip_load_no_solver_library() -> None:
-    """After every own call of a chip and of a sequence, and after a reduction, sys.modules holds no solver library."""
+    """After every own call of a chip, sys.modules holds no solver library, and the handed-out objects are kernel's."""
     script = (
         "import contextlib, io, sys\n"
         "from quchip import Capacitive, ChargeDrive, Chip, DuffingTransmon, QuantumSequence, Resonator\n"
@@ -125,37 +139,54 @@ def test_own_calls_of_a_default_chip_load_no_solver_library() -> None:
         "joined = Chip([q, q2, r], [Capacitive(q, r, g=0.05), Capacitive(q2, r, g=0.04)])\n"
         "reduced = eliminate(joined, r).chip\n"
         "reduced.freq(q); eliminate_spectators(joined, [q, q2]).chip.freq(q2)\n"
+        "handed = (q.lowering_operator(), chip.state({q: 1}), chip.dress().eigenstates[0], chip.bare_state(q=1),\n"
+        "          chip.observable(q, 'n'), chip.from_array(q.number_operator(), device=q))\n"
+        "print(sorted({type(value).__name__ for value in handed}))\n"
         "print(sorted(name for name in ('qutip', 'dynamiqs') if sys.modules.get(name) is not None))\n"
     )
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
-    assert done.stdout.strip().splitlines()[-1] == "[]"
+    assert done.stdout.strip().splitlines()[-2:] == ["['ArrayOperator']", "[]"]
 
+
+@pytest.mark.e2e
+def test_import_of_quchip_loads_no_extra() -> None:
+    """After import quchip in a new process, sys.modules holds no extras package, no solver or plot library, and no
+    SciPy optimizer."""
+    script = (
+        "import sys, quchip\n"
+        "extras = ('quchip.backend', 'quchip.results', 'quchip.dynamics', 'quchip.gateset', 'quchip.viz',"
+        " 'quchip.interop.scqubits', 'quchip.interop.qutip_qip')\n"
+        "libraries = ('qutip', 'matplotlib', 'dynamiqs', 'loky')\n"
+        "print(sorted(name for name in sys.modules if name.startswith((*extras, 'scipy.optimize'))"
+        " or name.split('.')[0] in libraries))\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "[]"
 
 @pytest.mark.unit
-def test_operators_and_kets_are_of_the_default_solver_or_of_the_kernel() -> None:
-    """Outside every scope the helpers return objects of QuTiP, or of the kernel on an install without it."""
+def test_operators_and_kets_are_of_the_kernel_on_every_install() -> None:
+    """Outside every scope the helpers return kernel objects, and chip.backend names the solver or raises."""
     chip, q, _ = _pair()
-    expected = "Qobj" if HAS_SOLVER else "ArrayOperator"
     helpers = (q.lowering_operator(), q.number_operator(), q.basis_state(1), chip.state({q: 1}),
                chip.operator_in_dressed_basis(q, "n"), chip.dress().eigenstates[0],
                chip.resolve().dress().eigenstates[0],
                eliminate(chip, "r").mapping.project_state(chip.state({q: 1})))
-    assert {type(value).__name__ for value in helpers} == {expected}
-    assert type(chip.backend).__name__ == ("QuTiPBackend" if HAS_SOLVER else "ArrayAlgebra")
-    assert active_algebra() is chip.backend
-    lowering = chip.backend.to_array(q.lowering_operator())
-    np.testing.assert_allclose(lowering, np.diag(np.sqrt(np.arange(1.0, 4.0)), 1), atol=1e-15)
-    if not HAS_SOLVER:
-        assert isinstance(q.lowering_operator(), ArrayOperator) and isinstance(chip.backend, ArrayAlgebra)
+    assert all(isinstance(value, ArrayOperator) for value in helpers)
+    assert isinstance(array_kernel(), ArrayAlgebra)
+    if HAS_SOLVER:
+        assert type(chip.backend).__name__ == "QuTiPBackend"
+    else:
+        with pytest.raises(ImportError, match=r"quchip\[dynamics\]"):
+            chip.backend
+    np.testing.assert_allclose(np.asarray(q.lowering_operator()), np.diag(np.sqrt(np.arange(1.0, 4.0)), 1), atol=1e-15)
 
 
 @pytest.mark.unit
 def test_resolved_model_gives_the_same_kets_after_its_chip_is_gone() -> None:
-    """dress() of a resolved model whose chip was collected returns kets of the default solver, as with the chip."""
+    """dress() of a resolved model whose chip was collected returns kernel kets, as with the chip."""
     resolved = _pair()[0].resolve()
     gc.collect()
-    expected = "Qobj" if HAS_SOLVER else "ArrayOperator"
-    assert type(resolved.dress().eigenstates[0]).__name__ == expected
+    assert isinstance(resolved.dress().eigenstates[0], ArrayOperator)
 
 
 @pytest.mark.e2e
@@ -272,7 +303,7 @@ def test_resolved_cascade_holds_the_exchange_with_its_sign() -> None:
     assert total[3, 1] == pytest.approx(np.conj(total[1, 3]), abs=1e-15)
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_dress_at_a_time_keeps_the_frame_and_the_time_of_the_resolved_model() -> None:
     """dress(at_time=t) of a driven model equals the eigenvalues of its Hamiltonian in its frame at that time."""
     chip, q, r = _pair()

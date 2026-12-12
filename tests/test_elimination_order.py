@@ -21,7 +21,7 @@ from quchip import (
     eliminate_spectators,
 )
 from quchip.chip.effective import retained_support
-from quchip.chip.transformations.elimination_order import EliminationOrder
+from quchip.transformations.elimination_order import EliminationOrder
 
 
 def _ring(n, keep=(), g=0.03, fc=6.30):

@@ -24,7 +24,7 @@ from quchip import (
     QuantumSequence,
     Resonator,
 )
-from quchip.backend import Backend, coerce_backend, get_default_backend
+from quchip.backend import coerce_backend, get_default_backend
 from quchip.backend.qutip import QuTiPBackend
 
 
@@ -167,29 +167,19 @@ def test_backend_override_keeps_chip_state(chip_backend: str, override: str, lev
         np.testing.assert_allclose(_initial_populations(result), [0.0, 1.0, 0.0], rtol=0, atol=_ROUNDOFF)
 
 
-class _ProtocolBatchBackend(QuTiPBackend):
-    """QuTiP solves dispatched through the protocol's default batch path."""
-
-    prepare_batch = Backend.prepare_batch
-    solve_batch = Backend.solve_batch
-
-
 @pytest.mark.optional_backend
-@pytest.mark.parametrize(
-    ("chip_backend", "override"),
-    [
-        pytest.param("qutip", "dynamiqs", id="dynamiqs"),
-        pytest.param("dynamiqs", _ProtocolBatchBackend(), id="protocol-batch"),
-    ],
-)
-def test_backend_override_keeps_batched_chip_states(chip_backend: str, override: Backend | str) -> None:
+def test_backend_override_keeps_batched_chip_states() -> None:
     """Each batched chip.state() ket starts in its prepared level under a per-call backend override."""
     pytest.importorskip("dynamiqs")
-    q, chip, sequence = _transmon_chip(chip_backend)
+    q, chip, sequence = _transmon_chip("qutip")
     states = sequence.vary("initial_state", [chip.state({q: level}) for level in range(3)])
-    results = sequence.simulate_batch(states, tlist=np.array([0.0, 1.0]), backend=override, progress=False)
+    results = sequence.simulate_batch(states, tlist=np.array([0.0, 1.0]), backend="dynamiqs", progress=False)
     for level, result in enumerate(results):
+        assert result._backend is coerce_backend("dynamiqs")
         np.testing.assert_allclose(_initial_populations(result), np.eye(3)[level], rtol=0, atol=_ROUNDOFF)
+    assert chip.backend is coerce_backend("qutip")
+    with pytest.raises(ValueError, match="must belong"):
+        QuantumSequence(chip).simulate_batch(states, tlist=[0.0, 1.0], backend="dynamiqs")
 
 
 @pytest.mark.optional_backend

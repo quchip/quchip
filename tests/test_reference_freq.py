@@ -12,9 +12,7 @@ import pytest
 
 from quchip.chip.chip import Chip
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.engine import simulate
-
-
+from quchip.dynamics.solve import simulate
 def _plus(chip: Chip, q: DuffingTransmon) -> object:
     """|+> = (|0> + |1>)/sqrt(2) on the chip Hilbert space."""
     return (chip.bare_state({q: 0}) + chip.bare_state({q: 1})) / np.sqrt(2)
@@ -81,7 +79,7 @@ class TestCoRotatingReadout:
         res = simulate(chip, [], t, initial_state=_plus(chip, q),
                        e_ops={q: [q.sigma_x]}, states="all")
         sx_eop = np.real(np.asarray(res.expect(q, index=0)))
-        sx_op = np.asarray(q.sigma_x.full())
+        sx_op = np.asarray(q.sigma_x)
         sx_manual = np.array([np.real(np.trace(sx_op @ np.asarray(res.dm_at(tt).full()))) for tt in t])
 
         npt.assert_allclose(sx_eop, sx_manual, atol=1e-9,

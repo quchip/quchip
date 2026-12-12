@@ -34,12 +34,12 @@ from __future__ import annotations
 
 from itertools import product
 from math import prod
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 import jax
 
-from quchip.engine.ir import CanonicalOperator
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.utils.jax_utils import (
     array_namespace as _array_namespace,
     contains_tracer,
@@ -49,7 +49,6 @@ from quchip.utils.jax_utils import (
 __all__ = [
     "decompose_bands",
     "decompose_canonical_bands",
-    "decompose_two_body_canonical_bands",
     "canonical_to_coo",
     "canonical_to_dense_array",
     "local_mode_bands",
@@ -151,7 +150,6 @@ def prune_zero_diagonals(canonical: CanonicalOperator) -> CanonicalOperator:
         np.asarray(canonical.offsets, dtype=int)[keep_idx],
         shape=canonical.shape,
         dims=canonical.dims,
-        basis=canonical.basis,
         subsystem_labels=canonical.subsystem_labels,
         tag=canonical.tag,
     )
@@ -248,7 +246,7 @@ def canonical_to_coo(canonical: CanonicalOperator) -> tuple[Any, Any, Any]:
 
     CSR is already explicitly sparse and keeps its stored ``nnz``. Traced
     operators keep their layout-native sparsity (CSR through indices/indptr, DIA
-    through offsets), so the COO size stays static under jit. The
+    through offsets and the support), so the COO size stays static under jit. The
     fanout-everything fallback fires only when the layout's *structural*
     metadata is traced, or for dense, which has no structural metadata.
     """
@@ -295,6 +293,9 @@ def canonical_to_coo(canonical: CanonicalOperator) -> tuple[Any, Any, Any]:
         col_range = np.arange(n_cols, dtype=int)
         row_range = col_range - offset
         valid = (row_range >= 0) & (row_range < n_rows)
+        if traced and canonical.support is not None:
+            # A position outside the support is no entry, so it joins no band.
+            valid &= canonical.support[diag_idx]
         valid_cols = col_range[valid]
         valid_rows = row_range[valid]
 
@@ -332,7 +333,6 @@ def _canonical_from_csr(
     *,
     shape: tuple[int, int],
     dims: tuple[int, ...],
-    basis: str,
     subsystem_labels: tuple[str, ...],
     tag: str | None,
 ) -> CanonicalOperator:
@@ -353,7 +353,6 @@ def _canonical_from_csr(
         indptr,
         shape=shape,
         dims=dims,
-        basis=basis,
         subsystem_labels=subsystem_labels,
         tag=tag,
     )
@@ -366,7 +365,6 @@ def _canonical_band_from_single_weight(
     *,
     shape: tuple[int, int],
     dims: tuple[int, ...],
-    basis: str,
     subsystem_labels: tuple[str, ...],
     tag: str | None,
 ) -> CanonicalOperator:
@@ -374,8 +372,12 @@ def _canonical_band_from_single_weight(
     # compact representation.
     xp = _array_namespace(values)
     diag_values = xp.zeros((1, shape[1]), dtype=complex)
+    support = None
     if _is_jax_array(values):
         diag_values = diag_values.at[0, cols].set(values)
+        if contains_tracer(values):
+            support = np.zeros((1, shape[1]), dtype=bool)
+            support[0, cols] = True
     else:
         diag_values[0, cols] = values
     return CanonicalOperator.from_dia(
@@ -383,9 +385,9 @@ def _canonical_band_from_single_weight(
         np.asarray([weight], dtype=int),
         shape=shape,
         dims=dims,
-        basis=basis,
         subsystem_labels=subsystem_labels,
         tag=tag,
+        support=support,
     )
 
 
@@ -394,7 +396,6 @@ def _sandwich_canonical(canonical: CanonicalOperator, left: Any, right: Any) -> 
     return CanonicalOperator.from_dense(
         left @ canonical_to_dense_array(canonical) @ right,
         dims=canonical.dims,
-        basis=canonical.basis,
         subsystem_labels=canonical.subsystem_labels,
         tag=canonical.tag,
     )
@@ -417,7 +418,7 @@ def decompose_canonical_bands(
     * Dense operators, or sparse operators with traced structure, take
       :func:`decompose_bands` and emit dense bands.
 
-    Copies the subsystem metadata (``dims``, ``basis``, ``subsystem_labels``,
+    Copies the subsystem metadata (``dims``, ``subsystem_labels``,
     ``tag``) onto every band, so downstream engine operations can still find each
     band's subsystem. ``total_changes`` optionally gives the weights the
     operator can carry, and the function skips other weights as structural zeros.
@@ -434,33 +435,6 @@ def decompose_canonical_bands(
     }
 
 
-def decompose_two_body_canonical_bands(
-    canonical: CanonicalOperator,
-    dims: list[int],
-    *,
-    semantic_to_solver: Any | None = None,
-) -> dict[tuple[int, int], CanonicalOperator]:
-    """Decompose a canonical two-body operator by ``(Δa, Δb)`` per-subsystem change.
-
-    *canonical* is in the product basis ``|i_a⟩ ⊗ |i_b⟩``, with mode ``b`` as
-    the fast index. ``dims`` is ``[d_a, d_b]``. Each band has a definite
-    excitation change on each mode, so assembly attaches the carrier
-    ``exp(−i (Δa · ω_a + Δb · ω_b) t)``. This is the standard rotating-frame
-    form for a bilinear coupling (see e.g. Magesan & Gambetta, *PRA* **101**,
-    052308 (2020), Eq. (2)).
-    """
-    if len(dims) != 2:
-        raise ValueError(f"dims must have exactly 2 entries, got {len(dims)}")
-    return cast(
-        dict[tuple[int, int], CanonicalOperator],
-        _decompose_product_canonical_bands(
-            canonical,
-            dims,
-            semantic_to_solver=semantic_to_solver,
-        ),
-    )
-
-
 @jax.ensure_compile_time_eval()
 def _decompose_product_canonical_bands(
     canonical: CanonicalOperator,
@@ -473,6 +447,9 @@ def _decompose_product_canonical_bands(
 
     ``total_changes`` gives the total level changes the operator can carry,
     and bands with any other total weight are skipped as structural zeros.
+    With numbers, a band whose Frobenius norm is at or below 1e-12 of the norm
+    of the operator is dropped. A traced operator keeps every band of its
+    structure, also one whose value is zero while its derivative is not.
     """
     if not dims or any(dim < 1 for dim in dims):
         raise ValueError(f"dims must contain positive subsystem dimensions, got {dims}")
@@ -498,7 +475,7 @@ def _decompose_product_canonical_bands(
     if canonical.layout == "dense" or _canonical_has_nonconcrete_structure(canonical):
         return {
             weights: CanonicalOperator.from_dense(
-                values, dims=canonical.dims, basis=canonical.basis,
+                values, dims=canonical.dims,
                 subsystem_labels=canonical.subsystem_labels, tag=canonical.tag,
             )
             for weights, values in _decompose_dense_bands(
@@ -515,14 +492,20 @@ def _decompose_product_canonical_bands(
     changes = column_states - row_states
 
     bands: dict[tuple[int, ...], CanonicalOperator] = {}
-    metadata: dict[str, Any] = dict(shape=canonical.shape, dims=canonical.dims, basis=canonical.basis,
+    metadata: dict[str, Any] = dict(shape=canonical.shape, dims=canonical.dims,
                                     subsystem_labels=canonical.subsystem_labels, tag=canonical.tag)
+    if not changes.shape[0]:
+        return bands
+    # One sort by weight, row and column: each band is then a contiguous run, in the order of its entries.
+    order = np.lexsort((cols, rows, *changes.T[::-1]))
+    sorted_changes = changes[order]
+    starts = np.flatnonzero(np.concatenate(([True], np.any(sorted_changes[1:] != sorted_changes[:-1], axis=1))))
     groups: list[tuple[tuple[int, ...], np.ndarray]] = []
-    for weights in sorted({tuple(int(value) for value in change) for change in changes}):
+    for first, stop in zip(starts.tolist(), [*starts[1:].tolist(), order.size]):
+        weights = tuple(int(value) for value in sorted_changes[first])
         if total_changes is not None and sum(weights) not in total_changes:
             continue
-        positions = np.flatnonzero(np.all(changes == weights, axis=1))
-        groups.append((weights, positions[np.lexsort((cols[positions], rows[positions]))]))
+        groups.append((weights, order[first:stop]))
     if not groups:
         return bands
     # Gather every band's values at once; each band is then a static slice.
@@ -591,7 +574,7 @@ def embed_on_support(backend: Any, op: Any, support: tuple[int, ...], dims: Any)
     """
     # The engine uses this single arity dispatch for chip component
     # contributions (`Chip.dynamic_contributions` /
-    # `Chip.collapse_contributions`).
+    # `Chip.collapse_records`).
     if len(support) == 0:
         return op
     if len(support) == 1:

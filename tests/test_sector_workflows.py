@@ -5,6 +5,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from quchip.algebra.array import array_kernel
+
 from quchip import ChargeDrive, Chip, DuffingTransmon, Exact, fit_a_dress
 from quchip.declarative import CouplingModel, Scalar, parameter
 
@@ -134,10 +136,17 @@ def test_projected_cascade_port_is_not_declared_conserving():
     rotated = EffectiveTerms(("a",), (2,), np.zeros((2, 2)), label="rotated",
                              projection=OperatorProjection(("a",), (2,), ("a",), (2,), hadamard))
     chip = Chip([a, b], port_network=network, effective_terms=[rotated], approximation=Exact())
-    # Both authored ports lower one level, but the projected upstream port also keeps and raises levels.
+    # The Hadamard map gives the upstream port weights -1, 0, 1. Multiplying by b† subtracts
+    # one from each. The Hermitian conjugate supplies the opposite changes of the cascade.
+    lower = np.array([[0., 1.], [0., 0.]])
+    product = np.kron(hadamard.T @ lower @ hadamard, lower.T)
+    lab = np.diag([0., 5.2, 5., 10.2]) + (product - product.T) / (4j * np.pi)
+    np.testing.assert_allclose(chip.resolve(frame="lab").hamiltonian().matrix(), lab, rtol=0., atol=1.e-14)
     structure = chip.excitation_structure()
     assert not structure.conserves
-    assert [(term.label, term.changes) for term in structure.breaking] == [("a_out", frozenset({-1, 0, 1}))]
+    assert [(term.label, term.changes) for term in structure.breaking] == [
+        ("a_out -> b_out", frozenset({-2, -1, 0, 1, 2})), ("a_out", frozenset({-1, 0, 1})),
+    ]
     default = QuantumSequence(chip).build_problem([0.0, 1.0]).initial_state
     default = np.ravel(np.asarray(chip.backend.to_array(default)))
     np.testing.assert_allclose(default, np.ravel(np.asarray(chip.backend.to_array(chip.state({})))), atol=1e-12)
@@ -225,7 +234,7 @@ def test_traced_sector_state_matches_the_eager_state_and_central_differences():
 
     def state(g):
         bound = chip.with_params({"qr.g": g})
-        return jnp.ravel(bound.backend.to_array(bound.state(q=1)))
+        return jnp.ravel(bound.state(q=1).to_array())
 
     np.testing.assert_allclose(jax.jit(state)(0.04), state(0.04), atol=1e-12)
     _, tangent = jax.jvp(jax.jit(state), (0.04,), (1.0,))
@@ -292,12 +301,12 @@ def test_fit_rechecks_dimension_when_tracing_cannot_prove_conservation():
 
 def test_opaque_traced_operator_requires_declared_changes():
     """Undeclared traced matrix support is unknown; a supplied conservation declaration survives tracing."""
-    from quchip.engine.excitation import authored_excitation_changes
+    from quchip.declarative.excitation import authored_excitation_changes
     from quchip.declarative.expr import PhysicsExpr
     from quchip.engine.assembly import resolve_system
 
     chip = pair()
-    bases = resolve_system(chip, chip.backend).bases
+    bases = resolve_system(chip, array_kernel()).bases
     seen = []
 
     @jax.jit

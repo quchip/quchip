@@ -4,9 +4,7 @@ import numpy as np
 import pytest
 
 from quchip import Chip, DuffingTransmon, QuantumSequence
-from quchip.engine import solve_problem
-
-
+from quchip.dynamics.solve import solve_problem
 def _sequence(backend="qutip", *, noisy=False):
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, label="q", T1=20.0 if noisy else None)
     return QuantumSequence(Chip([q], frame="rotating", backend=backend))
@@ -75,8 +73,7 @@ def test_dissipation_exclusion_retains_network_hamiltonian():
     )
     assert normal.engine_result.collapse_terms
     assert closed.engine_result.collapse_terms == ()
-    assert closed.engine_result.port_terms == ()
-    assert normal.engine_result.port_terms
+    assert any(term.source == "feedline" for term in normal.engine_result.collapse_terms)
 
 
 @pytest.mark.validation

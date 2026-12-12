@@ -1,41 +1,21 @@
-"""Coupling models for two-body interactions between devices.
-
-Couplers own their local Hamiltonians. A coupling defines the interaction
-Hamiltonian ``H_int ∈ L(H_a ⊗ H_b)`` on the two-device subspace, and the engine
-embeds it into the full chip space at assembly time. Coupling strengths are in
-GHz.
-
-References
-----------
-Blais, A., Huang, R.-S., Wallraff, A., Girvin, S. M., & Schoelkopf, R. J.
-    Cavity quantum electrodynamics for superconducting electrical circuits:
-    An architecture for quantum computation. PRA 69, 062320 (2004), Eq. 11.
-Krantz, P., Kjaergaard, M., Yan, F., Orlando, T. P., Gustavsson, S., &
-    Oliver, W. D. A quantum engineer's guide to superconducting qubits.
-    Applied Physics Reviews 6, 021318 (2019), §V.
-Blais, A., Grimsmo, A. L., Girvin, S. M., & Wallraff, A. Circuit quantum
-    electrodynamics. Rev. Mod. Phys. 93, 025005 (2021).
-"""
+"""Coupling models for two-body interactions between devices."""
 
 from __future__ import annotations
 
 from typing import Any, Callable, ClassVar, cast
 
-from quchip.algebra import Operator, OperatorAlgebra, active_algebra
+from quchip.algebra import ArrayAlgebra, ArrayOperator, Operator
+from quchip.algebra.array import array_kernel
 from quchip.chip.coupling_base import BaseCoupling as _BaseCoupling
 from quchip.declarative.expr import PhysicsExpr
 from quchip.declarative.models import CouplingModel
 from quchip.declarative.ops import EndpointOps
 from quchip.declarative.parameters import UNBOUND, Scalar, parameter
 from quchip.devices.base import BaseDevice
+from quchip.utils.jax_utils import contains_tracer
 
 
 __all__ = ["Capacitive", "Coupling", "CrossKerr", "TunableCapacitive"]
-
-
-def _get_backend() -> OperatorAlgebra:
-    """Return the algebra that is active at call time."""
-    return active_algebra()
 
 
 def _full(s: Any, a: EndpointOps, b: EndpointOps) -> PhysicsExpr:
@@ -62,7 +42,7 @@ class Capacitive(CouplingModel, type_key="quchip.chip.couplings.Capacitive"):
     differs from the dispersive condition ``|ω_a − ω_b| ≫ g``, which determines
     whether the *retained* exchange term ``g · (a†b + a b†)`` can be treated
     perturbatively (see :class:`TunableCapacitive` /
-    :func:`~quchip.chip.transformations.eliminate` for the dispersive
+    :func:`~quchip.transformations.eliminate` for the dispersive
     reduction). You select the approximation on the chip or for one solve,
     never on the coupling.
 
@@ -134,29 +114,6 @@ class Capacitive(CouplingModel, type_key="quchip.chip.couplings.Capacitive"):
     def __repr__(self) -> str:
         """Return a compact endpoint/coupling summary."""
         return f"Capacitive('{self.device_a_label}' <-> '{self.device_b_label}', g={self.g})"
-
-    @classmethod
-    def from_dict(
-        cls,
-        d: dict[str, Any],
-        device_a: BaseDevice,
-        device_b: BaseDevice,
-    ) -> "Capacitive":
-        """Reconstruct a capacitive coupling from serialized state.
-
-        Parameters
-        ----------
-        d : dict[str, Any]
-            Serialized coupling fields.
-        device_a, device_b : BaseDevice
-            Resolved endpoint devices.
-        """
-        return cls(
-            device_a=device_a,
-            device_b=device_b,
-            g=d["g"],
-            label=cast(str, d.get("label")),
-        )
 
 
 class TunableCapacitive(CouplingModel, type_key="quchip.chip.couplings.TunableCapacitive"):
@@ -360,13 +317,21 @@ class Coupling(_BaseCoupling, type_key="quchip.chip.couplings.Coupling"):
             op_a=lambda d: d.number_operator(),
             op_b=lambda d: d.number_operator())
 
-    **Callable form**: ``H_int = g · interaction(device_a, device_b, backend)``::
+    **Callable form**: ``H_int = g · interaction(device_a, device_b, bk)``::
 
         Coupling(q, r, g=0.02,
             interaction=lambda a, b, bk: (
                 bk.tensor(bk.dag(a.lowering_operator()), b.lowering_operator())
                 + bk.tensor(a.lowering_operator(), bk.dag(b.lowering_operator()))
             ))
+
+    The array kernel ``bk`` and its ``ArrayOperator`` objects are the same in
+    a solve as in the statics. Use ``a @ b`` for a matrix product and
+    ``bk.to_array(a)`` for the entries of an operator.
+
+    A traced factor stays outside ``from_array``: ``z * bk.from_array(M)``
+    keeps the entries of ``M``, and ``bk.from_array(z * M)`` is a traced
+    matrix with no known entries (``PHYSICS.md`` §4.4).
 
     The selected chip approximation is applied to the complete user-supplied
     operator after the physics that the user defines is assembled.
@@ -380,7 +345,7 @@ class Coupling(_BaseCoupling, type_key="quchip.chip.couplings.Coupling"):
     op_a, op_b : callable or None, default=None
         Local operator factories for product form.
     interaction : callable or None, default=None
-        Callable receiving both devices and the active backend.
+        Callable receiving both devices and the array kernel.
     label : str or None, default=None
         Coupling label, generated when omitted.
     """
@@ -396,7 +361,7 @@ class Coupling(_BaseCoupling, type_key="quchip.chip.couplings.Coupling"):
         *,
         op_a: Callable[[BaseDevice], Operator] | None = None,
         op_b: Callable[[BaseDevice], Operator] | None = None,
-        interaction: Callable[[BaseDevice, BaseDevice, OperatorAlgebra], Operator] | None = None,
+        interaction: Callable[[BaseDevice, BaseDevice, ArrayAlgebra], Operator] | None = None,
         label: str | None = None,
     ) -> None:
         """Initialize a user-defined product-form or callable interaction."""
@@ -423,16 +388,22 @@ class Coupling(_BaseCoupling, type_key="quchip.chip.couplings.Coupling"):
 
     def interaction_hamiltonian(self) -> Operator:
         """User-defined interaction on ``H_a ⊗ H_b``, scaled by ``g``."""
-        backend = _get_backend()
+        backend = array_kernel()
         # device_a/device_b are typed BaseDevice | str for late label binding, but
         # Chip._resolve_devices() resolves both to concrete BaseDevice instances
         # before interaction_hamiltonian() is ever invoked (see is_resolved).
+        first, second = cast(BaseDevice, self.device_a), cast(BaseDevice, self.device_b)
         if self._interaction is not None:
-            return self.g * self._interaction(cast(BaseDevice, self.device_a), cast(BaseDevice, self.device_b), backend)
+            operator = self._interaction(first, second, backend)
+            if contains_tracer(self.g) and not isinstance(operator, (ArrayOperator, PhysicsExpr)):
+                # A solver object can reject a traced scalar. Scale the known entries in the kernel.
+                dims = [first.local_space().dimension, second.local_space().dimension]
+                operator = backend.from_array(operator, dims=[dims, dims])
+            return self.g * operator
         # op_a / op_b both guaranteed non-None by __init__ validation.
         return self.g * backend.tensor(
-            self._op_a(cast(BaseDevice, self.device_a)),  # type: ignore[misc]
-            self._op_b(cast(BaseDevice, self.device_b)),  # type: ignore[misc]
+            self._op_a(first),  # type: ignore[misc]
+            self._op_b(second),  # type: ignore[misc]
         )
 
     def __repr__(self) -> str:

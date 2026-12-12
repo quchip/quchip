@@ -1,4 +1,4 @@
-"""Visualization coverage for result populations/state/Wigner plots and device-level plots."""
+"""Visualization coverage for the population plots of a result."""
 
 from __future__ import annotations
 
@@ -10,20 +10,17 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from matplotlib.colors import to_rgba
-from matplotlib.figure import Figure
 
-from quchip import Resonator
 from quchip.backend import SolverResult, get_default_backend
 from quchip.results import SimulationResult
 
 
 def _density_matrix_from_weights(weights: dict[tuple[int, ...], float], dims: list[int]) -> object:
-    backend = get_default_backend()
+    import qutip
+
     density_matrix = None
     for basis_state, weight in weights.items():
-        kets = [backend.basis(dim, level) for dim, level in zip(dims, basis_state)]
-        ket = kets[0] if len(kets) == 1 else backend.tensor_states(*kets)
-        projector = backend.matmul(ket, backend.dag(ket))
+        projector = qutip.ket2dm(qutip.basis(dims, list(basis_state)))
         term = weight * projector
         density_matrix = term if density_matrix is None else density_matrix + term
     return density_matrix
@@ -120,26 +117,4 @@ def test_plot_populations_explicit_color_override_wins(sample_result: Simulation
     fig = sample_result.plot_populations(trace_out=["q1", "r0"], colors={(1,): "#123456"})
     line = _line_by_label(fig.axes[0], "|1>")
     assert to_rgba(line.get_color()) == pytest.approx(to_rgba("#123456"))
-    plt.close(fig)
-
-
-def test_plot_state_population_respects_supplied_axes(sample_result: SimulationResult) -> None:
-    """plot_state in population mode draws onto the figure owning the supplied axes."""
-    fig, ax = plt.subplots()
-    returned = sample_result.plot_state(0, trace_out=["q1", "r0"], ax=ax)
-    assert returned is fig
-    plt.close(fig)
-
-
-def test_device_plot_methods_return_figures_and_respect_axes() -> None:
-    """Device plot_energy_levels and plot_wavefunction return figures and honor supplied axes."""
-    device = Resonator(freq=6.0, levels=4, label="r0")
-
-    fig = device.plot_energy_levels()
-    assert isinstance(fig, Figure)
-    plt.close(fig)
-
-    fig, ax = plt.subplots()
-    returned = device.plot_wavefunction(0, ax=ax)
-    assert returned is fig
     plt.close(fig)

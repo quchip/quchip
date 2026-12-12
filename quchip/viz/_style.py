@@ -44,13 +44,7 @@ _GRAPH_PALETTE = [
 
 
 def _cyclic_colors(keys: Iterable[Any], palette: str | Sequence[Any]) -> dict[Any, Any]:
-    """Map each key to a colour by cycling a palette in iteration order.
-
-    *palette* is either a matplotlib colormap name (e.g. ``"tab10"``) or an
-    explicit sequence of colours. Keys wrap with ``idx % len`` so an arbitrary
-    number of keys always resolves to a colour. Callers that need deduplicated
-    keys (e.g. ``dict.fromkeys``) should dedup before calling.
-    """
+    """Map each key to a colour by cycling a palette in iteration order."""
     if isinstance(palette, str):
         cmap = plt.get_cmap(palette)
         colors: Sequence[Any] = [cmap(i) for i in range(cmap.N)]
@@ -69,18 +63,3 @@ def _resolve_single_axes(
         fig, ax = plt.subplots(figsize=figsize)
         return fig, ax
     return cast(Figure, ax.figure), ax
-
-
-def _resolve_dual_axes(ax: Iterable[Axes] | None) -> tuple[Figure, tuple[Axes, Axes]]:
-    """Return ``(fig, (ax1, ax2))``, creating a 1x2 figure when *ax* is ``None``."""
-    if ax is None:
-        fig, axes = plt.subplots(1, 2, figsize=(10.0, 4.0))
-        return fig, (axes[0], axes[1])
-
-    try:
-        axes = tuple(ax)
-    except TypeError as exc:
-        raise ValueError("ax must be None or an iterable of exactly two Axes") from exc
-    if len(axes) != 2:
-        raise ValueError("ax must be None or an iterable of exactly two Axes")
-    return axes[0].figure, (axes[0], axes[1])

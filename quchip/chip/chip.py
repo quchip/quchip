@@ -1,14 +1,4 @@
-"""Composite quantum system: :class:`Chip` holds devices, couplings, and control.
-
-A chip owns the devices and the couplings between them. Each device owns its
-local Hamiltonian, and each coupling owns its two-body interaction Hamiltonian.
-The chip can also own the :class:`ControlEquipment` that wires the classical
-control lines. The engine turns a chip into a solver-ready problem.
-
-All public parameters, including device frequencies, coupling strengths, drive
-amplitudes, and crosstalk coefficients, stay JAX-traceable and sweepable, so a
-single loss function can span any of them.
-"""
+"""Composite quantum system: :class:`Chip` holds devices, couplings, and control."""
 
 from __future__ import annotations
 
@@ -17,17 +7,15 @@ from collections import Counter
 from dataclasses import replace
 from math import prod
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, overload
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Literal, Mapping, NamedTuple, Sequence, overload
 
 import numpy as np
 from jax.core import Tracer
 
-from quchip.algebra import Operator, State, active_algebra, algebra_context, scoped_algebra
-from quchip.algebra.array import ArrayAlgebra
-from quchip.algebra.context import kernel_scope
+from quchip.algebra import Operator, State
+from quchip.algebra.array import array_kernel
 from quchip.approximations import Approximation, RWA, require_approximation
 from quchip.cutoff import ExcitationCutoff, active_cutoff, require_space
-from quchip.chip.analysis import ChipAnalysis, KerrMatrix
 from quchip.chip.effective import EffectiveTerms
 from quchip.chip.port_network import PortNetwork
 from quchip.chip.ports import Port
@@ -39,20 +27,21 @@ from quchip.control.signal import Crosstalk, SignalTransform
 from quchip.declarative.dissipation import CollapseContribution
 from quchip.declarative.expr import PhysicsExpr
 from quchip.devices.base import BaseDevice
-from quchip.engine.dressing import DressedResult
-from quchip.engine.frames import FramePlan, static_frame
-from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
+from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar, numbers_of
 from quchip.utils.labeling import LabelKeyedDict, resolve_label
 from quchip.utils.stack import user_stacklevel
-from quchip.utils.values import TracedKey, copy_value, scoped_entry, scoped_hit
+from quchip.utils.values import TracedKey, cache_entry, copy_value, scoped_hit
 from quchip.utils.warning_categories import AccuracyWarning
 
 if TYPE_CHECKING:
-    from quchip.algebra import OperatorAlgebra
+    from quchip.algebra import ArrayAlgebra
+    from quchip.analysis.chip_analysis import ChipAnalysis, KerrMatrix
+    from quchip.engine.dressing import DressedResult
     from quchip.backend.protocol import Backend
-    from quchip.chip.partition import PartitionResult
+    from quchip.transformations.partition import PartitionResult
     from quchip.engine.excitation import ExcitationStructure
-    from quchip.engine.ir import EngineResult, FrameSpec, SolveProblem
+    from quchip.engine.ir import EngineResult, FrameSpec
+    from quchip.dynamics.problems import SolveProblem
     from quchip.results.results import SimulationBatchResult, SimulationResult
     from quchip.results.steady_state import SteadyStateResult
     from quchip.gateset import CircuitRun, PulseGateSet
@@ -87,7 +76,7 @@ def _same_concrete_value(a: Any, b: Any) -> bool:
 
 def _as_physics_expr(
     authored: Any,
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     *,
     labels: tuple[str, ...],
     dims: tuple[int, ...],
@@ -123,13 +112,7 @@ def _identity_if_opaque(fingerprint: Callable[[], Any], owner: Any) -> Any:
 
 
 def operator_cache_value(value: Any) -> Any:
-    """Return a content-based cache key for one concrete port operator.
-
-    Parameters
-    ----------
-    value : expression, backend operator, str or None
-        Concrete port operator. A traced value raises ``ValueError``.
-    """
+    """Return a content-based cache key for one concrete port operator."""
     if value is None or isinstance(value, str):
         return value
     if isinstance(value, PhysicsExpr) and value.kind == "matrix":
@@ -154,8 +137,36 @@ def operator_cache_value(value: Any) -> Any:
     return array.shape, array.dtype.str, array.tobytes()
 
 
+class ComponentKeys(NamedTuple):
+    """Cache keys of the components of a chip, read once for the cache keys that share them."""
+
+    devices: tuple[Any, ...]
+    couplings: tuple[Any, ...]
+    effective_terms: tuple[Any, ...]
+    # Each port with its target labels and the key of its operator. The keys of its values differ by cache.
+    ports: tuple[tuple[Port, tuple[str, ...], Any], ...]
+    network: Any
+
+
+def component_keys(chip: "Chip") -> ComponentKeys:
+    """Return the keys of the components of *chip*, with a traced or opaque value keyed by identity."""
+    from quchip.declarative.parameters import component_fingerprint
+
+    network = chip.port_network
+    return ComponentKeys(
+        tuple(component_fingerprint(device, traced=True) for device in chip.devices),
+        tuple(component_fingerprint(coupling, traced=True) for coupling in chip.couplings),
+        tuple(_identity_if_opaque(terms.fingerprint, terms) for terms in chip.effective_terms),
+        tuple((port, tuple(port.resolve_targets(chip)),
+               _identity_if_opaque(lambda: operator_cache_value(port.operator), port.operator)) for port in chip.ports),
+        None if network is None else _identity_if_opaque(network.fingerprint, network),
+    )
+
+
 def _frame_cache_value(frame: Any, *, traced: bool = False) -> Any:
     """Return a stable cache key for one frame specification; see :func:`_concrete_cache_value`."""
+    from quchip.engine.frames import FramePlan
+
     if isinstance(frame, str):
         return frame
     if isinstance(frame, FramePlan):
@@ -178,107 +189,14 @@ def _require_unique_drive_labels(lines: Any) -> None:
         raise ValueError(f"Drive labels must be unique; {duplicates} repeat.")
 
 
-def selected_algebra(chip: "Chip") -> "OperatorAlgebra | None":
-    """Return the algebra that a call, the chip or `set_default_backend()` selects, or None when none does.
+def selects_jax_solver(chip: "Chip") -> bool:
+    """Return if the call, the chip or ``set_default_backend()`` selects a solver on JAX, and load no solver."""
+    import jax.numpy as jnp
 
-    The order is that of :attr:`Chip.backend`. None stands for the default
-    backend, which this function does not load, so the statics can ask for
-    the array type of a call without a solver library.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip of the call.
-    """
-    return selected_algebra_for(chip._backend)
-
-
-def selected_algebra_for(chip_backend: "OperatorAlgebra | None") -> "OperatorAlgebra | None":
-    """Return what :func:`selected_algebra` returns for a chip built with ``backend=chip_backend``.
-
-    A resolved model keeps the backend argument of its chip, so it selects
-    the same algebra after the chip is gone.
-
-    Parameters
-    ----------
-    chip_backend : OperatorAlgebra or None
-        Backend that the chip was built with, or None for a chip with no backend.
-    """
     from quchip.backend import selected_default_backend
 
-    override = scoped_algebra()
-    if override is not None:
-        return override
-    if chip_backend is not None:
-        return chip_backend
-    return selected_default_backend()
-
-
-def unselected_solver() -> "OperatorAlgebra":
-    """Return the algebra of a result whose call selected no backend: QuTiP, or the array kernel without QuTiP.
-
-    A result that builds its kets or operators later keeps the selection of
-    its call. Unlike :attr:`Chip.backend`, this function does not read a
-    default that ``set_default_backend()`` selected after that call.
-    """
-    from quchip.algebra.array import array_kernel
-    from quchip.backend import qutip_if_installed
-
-    backend = qutip_if_installed()
-    return array_kernel() if backend is None else backend
-
-
-def result_algebra(chip: "Chip") -> "OperatorAlgebra | None":
-    """Return the algebra of the solver objects that the result of a kernel call on *chip* builds later.
-
-    It is what :func:`selected_algebra` returns outside the scope of that
-    call. None stands for a call that selected no backend. The result then
-    builds its first operator or ket with :func:`unselected_solver`.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip of the call.
-    """
-    from quchip.algebra.context import caller_scoped_algebra
-    from quchip.backend import selected_default_backend
-
-    override = caller_scoped_algebra()
-    if override is not None:
-        return override
-    return selected_default_backend() if chip._backend is None else chip._backend
-
-
-def _default_solver_name() -> str:
-    """Return the class name of the default backend of :attr:`Chip.backend`, without loading a solver library."""
-    from quchip.backend import qutip_installed, selected_default_backend
-
-    selected = selected_default_backend()
-    if selected is not None:
-        return type(selected).__name__
-    return "QuTiPBackend" if qutip_installed() else "ArrayAlgebra"
-
-
-def solver_backend(chip: "Chip") -> "Backend":
-    """Return the solver backend of a call on *chip*.
-
-    The order is that of :attr:`Chip.backend`. On an install without a solver
-    library the call raises the ``ImportError`` of
-    :func:`~quchip.backend.get_default_backend`.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip of the solve.
-    """
-    from quchip.backend import get_default_backend
-    from quchip.backend.protocol import Backend
-
-    override = scoped_algebra()
-    if isinstance(override, Backend):
-        return override
-    # The scope of one of the chip's own calls holds the array kernel, which selects no solver.
-    return get_default_backend() if chip._backend is None else chip._backend
+    selected = chip._backend or selected_default_backend()
+    return selected is not None and selected.array_module is jnp
 
 
 class Chip:
@@ -428,7 +346,8 @@ class Chip:
         if approximation is None:
             # Before the couplings bind their devices, so that a warning raised as an error leaves them unbound.
             self._warn_default_rwa()
-        self._analysis = ChipAnalysis(self)
+        # chip.analysis builds the statics on first use.
+        self._analysis: ChipAnalysis | None = None
 
         for coupling in self._couplings:
             coupling._resolve_devices(self._device_map)
@@ -448,9 +367,6 @@ class Chip:
         # values produced under a JAX trace are never retained.
         self._unresolved_hamiltonian_cache: tuple[Any, Any, PhysicsExpr] | None = None
         self._resolved_result_cache: tuple[Any, Any, EngineResult] | None = None
-        # The resolved model of the chip's own calls, which the array kernel builds. A solve keeps its
-        # model, in the layout of its backend, in the entry above, so neither replaces the other.
-        self._kernel_result_cache: tuple[Any, Any, EngineResult] | None = None
         # The gate set of run(). Copies, dictionaries, and pickles of the chip leave it out.
         self._gateset: PulseGateSet | None = None
 
@@ -476,14 +392,12 @@ class Chip:
     def __getstate__(self) -> dict[str, Any]:
         """Return the state as defined, without the gate set and the caches that the chip rebuilds on demand."""
         state = self.__dict__.copy()
-        state.update(_analysis=None, _unresolved_hamiltonian_cache=None, _resolved_result_cache=None,
-                     _kernel_result_cache=None, _gateset=None)
+        state.update(_analysis=None, _unresolved_hamiltonian_cache=None, _resolved_result_cache=None, _gateset=None)
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__.update(state)
         self._gateset = None
-        self._analysis = ChipAnalysis(self)
 
     # ------------------------------------------------------------------
     # Hamiltonian
@@ -510,14 +424,9 @@ class Chip:
         """
         # The 2π boundary crossing and the subtraction are both in
         # `quchip.engine.assembly._build_static_h0`.
-        with kernel_scope():
-            return self._unresolved_hamiltonian()
-
-    def _unresolved_hamiltonian(self) -> PhysicsExpr:
-        """Build :meth:`unresolved_hamiltonian` on the active algebra."""
         from quchip.declarative.parameters import component_fingerprint
 
-        backend = self.backend
+        backend = array_kernel()
         signature = (
             type(backend).__qualname__,
             tuple(component_fingerprint(d, traced=True) for d in self._devices),
@@ -528,42 +437,41 @@ class Chip:
         if scoped_hit(cache, signature):
             return cache[2]
 
-        with algebra_context(backend):
-            labels = tuple(device.label for device in self._devices)
-            H: PhysicsExpr | None = None
-            for i, dev in enumerate(self._devices):
-                h_local = _as_physics_expr(
-                    dev.unresolved_hamiltonian(),
-                    backend,
-                    labels=(dev.label,),
-                    dims=(dev.local_space().dimension,),
-                    name=rf"\hat H_{{{dev.label}}}",
-                )
-                h_emb = h_local.embed(labels, self.authored_dims)
-                H = h_emb if H is None else H + h_emb
+        labels = tuple(device.label for device in self._devices)
+        H: PhysicsExpr | None = None
+        for i, dev in enumerate(self._devices):
+            h_local = _as_physics_expr(
+                dev.unresolved_hamiltonian(),
+                backend,
+                labels=(dev.label,),
+                dims=(dev.local_space().dimension,),
+                name=rf"\hat H_{{{dev.label}}}",
+            )
+            h_emb = h_local.embed(labels, self.authored_dims)
+            H = h_emb if H is None else H + h_emb
 
-            for coupling in self._couplings:
-                idx_a = self._label_to_index[coupling.device_a_label]
-                idx_b = self._label_to_index[coupling.device_b_label]
-                local_labels = (coupling.device_a_label, coupling.device_b_label)
-                local_dims = (
-                    self._devices[idx_a].local_space().dimension,
-                    self._devices[idx_b].local_space().dimension,
-                )
-                h_int = _as_physics_expr(
-                    coupling.interaction_hamiltonian(),
-                    backend,
-                    labels=local_labels,
-                    dims=local_dims,
-                    name=rf"\hat H_{{{coupling.label}}}",
-                )
-                H = H + h_int.embed(labels, self.authored_dims)
+        for coupling in self._couplings:
+            idx_a = self._label_to_index[coupling.device_a_label]
+            idx_b = self._label_to_index[coupling.device_b_label]
+            local_labels = (coupling.device_a_label, coupling.device_b_label)
+            local_dims = (
+                self._devices[idx_a].local_space().dimension,
+                self._devices[idx_b].local_space().dimension,
+            )
+            h_int = _as_physics_expr(
+                coupling.interaction_hamiltonian(),
+                backend,
+                labels=local_labels,
+                dims=local_dims,
+                name=rf"\hat H_{{{coupling.label}}}",
+            )
+            H = H + h_int.embed(labels, self.authored_dims)
 
         assert H is not None
         for terms in self.effective_terms:
             H = H + terms.expression().embed(labels, self.authored_dims)
-        # Expressions whose values belong to a JAX trace are reused only inside that trace.
-        self._unresolved_hamiltonian_cache = scoped_entry(signature, H, traced=contains_tracer(H.numeric_values()))
+        # An expression whose values belong to a JAX trace is reused only inside that trace.
+        self._unresolved_hamiltonian_cache = cache_entry(signature, H, traced=contains_tracer(H.numeric_values()))
         return H
 
     def hamiltonian(self) -> PhysicsExpr:
@@ -598,20 +506,18 @@ class Chip:
         -----
         The result holds arrays and no solver object, and the call builds it
         on the array kernel (:class:`~quchip.algebra.ArrayAlgebra`), so it
-        needs no solver library. A solve builds its own resolved model in the
-        storage layout of its backend.
+        needs no solver library. A solver converts these operators to its own
+        storage layout.
         """
-        with kernel_scope():
-            return self._resolve(frame=frame, approximation=approximation)
+        return self._resolve(frame=frame, approximation=approximation)
 
     def _resolve(
         self, *, frame: FrameSpec | None = None, approximation: Approximation | None = None,
-        _resolution: Any = None, _check_collapse_frames: bool = True,
+        _resolution: Any = None, _check_collapse_frames: bool | Literal["fallback"] = True,
+        _dense_compact: bool | None = None,
     ) -> EngineResult:
         """Resolve with optional preparation supplied by frame planning.
 
-        The model is built on the active algebra: the solver backend of a
-        solve, or the array kernel inside :meth:`resolve`.
         ``_check_collapse_frames=False`` serves a solve without dissipation,
         which leaves the collapse channels out.
         """
@@ -620,21 +526,22 @@ class Chip:
             build_engine_result,
         )
 
-        from quchip.declarative.parameters import component_fingerprint
+        from quchip.engine.frames import static_frame
 
         frame_spec = static_frame(self, frame)
         strategy = self.approximation if approximation is None else require_approximation(approximation)
         equipment = self.control_equipment
         control_lines = () if equipment is None else equipment.lines
         try:
+            keys = component_keys(self)
             signature = (
                 _check_collapse_frames,
-                id(self.backend),
+                _dense_compact if active_cutoff(self) is not None else None,
                 strategy,
                 self.basis,
                 self._space,
                 _frame_cache_value(frame_spec, traced=True),
-                tuple(component_fingerprint(device, traced=True) for device in self.devices),
+                keys.devices,
                 tuple(
                     (device.label, _concrete_cache_value(device._reference_freq_override, traced=True))
                     for device in self.devices
@@ -643,8 +550,8 @@ class Chip:
                     (device.label, id(type(device).dissipation))
                     for device in self.devices
                 ),
-                tuple(component_fingerprint(coupling, traced=True) for coupling in self.couplings),
-                tuple(_identity_if_opaque(terms.fingerprint, terms) for terms in self.effective_terms),
+                keys.couplings,
+                keys.effective_terms,
                 tuple(
                     (
                         line.label,
@@ -661,47 +568,51 @@ class Chip:
                 tuple(
                     (
                         port.label,
-                        tuple(port.resolve_targets(self)),
+                        targets,
                         tuple(
                             (name, _concrete_cache_value(value, traced=True))
                             for name, value in port.parameter_values().items()
                         ),
-                        _identity_if_opaque(lambda: operator_cache_value(port.operator), port.operator),
+                        operator,
                     )
-                    for port in self.ports
+                    for port, targets, operator in keys.ports
                 ),
-                None if (network := self.port_network) is None else _identity_if_opaque(network.fingerprint, network),
+                keys.network,
             )
         except ValueError:
             signature = None
 
-        slot = "_kernel_result_cache" if isinstance(self.backend, ArrayAlgebra) else "_resolved_result_cache"
-        cache = getattr(self, slot, None)
+        cache = self._resolved_result_cache
         if signature is not None and scoped_hit(cache, signature):
             return cache[2]
 
-        local_resolution, resolved_frame = prepare_engine_assembly(self, frame_spec, strategy, resolution=_resolution)
-        policy = active_cutoff(self)
-        if policy is not None:
-            from dataclasses import replace
+        def build() -> EngineResult:
+            local_resolution, resolved_frame = prepare_engine_assembly(
+                self, frame_spec, strategy, resolution=_resolution)
+            policy = active_cutoff(self)
+            if policy is not None:
+                from dataclasses import replace
 
-            from quchip.engine.pulse_space import PulseSpace
+                from quchip.engine.pulse_space import PulseSpace
 
-            # The contract of a chip with an active cutoff lives on every label with N <= K.
-            space = PulseSpace.create(local_resolution.dims, tuple(device.label for device in self.devices),
-                                      range(policy.max_total + 1), local_resolution.bases)
-            local_resolution = replace(local_resolution, space=space)
-        result = build_engine_result(
-            self,
-            [],
-            resolved_frame=resolved_frame,
-            approximation=strategy,
-            _local_resolution=local_resolution,
-            _check_collapse_frames=_check_collapse_frames,
-        )
+                # The contract of a chip with an active cutoff lives on every label with N <= K.
+                space = PulseSpace.create(local_resolution.dims, tuple(device.label for device in self.devices),
+                                          range(policy.max_total + 1), local_resolution.bases, dense=_dense_compact)
+                local_resolution = replace(local_resolution, space=space)
+            return build_engine_result(
+                self,
+                [],
+                resolved_frame=resolved_frame,
+                approximation=strategy,
+                _local_resolution=local_resolution,
+                _check_collapse_frames=_check_collapse_frames,
+            )
+
+        # Inside jax.jit, a chip with numbers resolves to numbers, so that the cached model holds no tracer.
+        result = numbers_of(build)
         if signature is not None:
             # A traced resolution is reused only inside the JAX trace that produced it.
-            setattr(self, slot, scoped_entry(signature, result, traced=result._contains_tracer()))
+            self._resolved_result_cache = cache_entry(signature, result, traced=result._contains_tracer())
         return result
 
     # ------------------------------------------------------------------
@@ -726,63 +637,30 @@ class Chip:
         *not* included, because the schedule owns them.
         """
         # Drive terms enter through the engine assembly's drive compilation.
-        backend = self.backend
         out: list[tuple[Operator, Any, tuple[int, ...], Any, str, str]] = []
-        with algebra_context(backend):
-            for coupling in self._couplings:
-                terms = coupling._time_terms()
-                if not terms:
-                    continue
-                idx_a = self._label_to_index[coupling.device_a_label]
-                idx_b = self._label_to_index[coupling.device_b_label]
-                out.extend(
-                    (
-                        term.operator,
-                        term.coefficient,
-                        (idx_a, idx_b),
-                        coupling,
-                        "coupling",
-                        "coupling_dynamic",
-                    )
-                    for term in terms
+        for coupling in self._couplings:
+            terms = coupling._time_terms()
+            if not terms:
+                continue
+            idx_a = self._label_to_index[coupling.device_a_label]
+            idx_b = self._label_to_index[coupling.device_b_label]
+            out.extend(
+                (
+                    term.operator,
+                    term.coefficient,
+                    (idx_a, idx_b),
+                    coupling,
+                    "coupling",
+                    "coupling_dynamic",
                 )
-            for i, dev in enumerate(self._devices):
-                out.extend(
-                    (term.operator, term.coefficient, (i,), dev, "device", "device_dynamic")
-                    for term in dev._time_terms()
-                )
+                for term in terms
+            )
+        for i, dev in enumerate(self._devices):
+            out.extend(
+                (term.operator, term.coefficient, (i,), dev, "device", "device_dynamic")
+                for term in dev._time_terms()
+            )
         return out
-
-    def collapse_contributions(
-        self,
-        bases: Mapping[str, Any] | None = None,
-    ) -> list[tuple[Operator, Any, tuple[int, ...], str, str, tuple[str, ...]]]:
-        """Return every Lindblad collapse operator on the chip, with its support.
-
-        Returns ``(operator, rate, support, source, channel, parameter_paths)``
-        tuples. An operator local to a device or a drive line has one device
-        index, and a coupling's two-body operator has two. Rates are in
-        1/ns and are ready for the Lindblad equation. Each component owns its
-        rate physics, including any intrinsic 2π (for example, κ = 2π·f/Q for a
-        resonator).
-
-        Every returned operator is defined locally, and the engine transforms
-        it into the same fixed local solver bases as the Hamiltonian. This is
-        the standard local-Lindblad approximation (Breuer & Petruccione, *The
-        Theory of Open Quantum Systems*, Oxford, 2002, Ch. 3). It is not a
-        dressed-basis (polaron-frame) master equation. It applies to the full
-        chip, independent of which components have noise. See the ``"chip"``
-        entry of :meth:`physics_notes`.
-
-        Parameters
-        ----------
-        bases : mapping or None, default=None
-            Captured basis records, or ``None`` to resolve them.
-        """
-        return [
-            (c.operator, c.rate, c.support, c.source_label, c.channel_name, c.parameter_paths)
-            for c in self.collapse_records(bases)
-        ]
 
     def collapse_records(
         self,
@@ -794,8 +672,19 @@ class Chip:
         Each :class:`~quchip.declarative.dissipation.CollapseContribution`
         holds the operator, the rate in 1/ns, the support, the owner's label,
         the channel name, the parameter paths and the component that defines
-        the channel. :meth:`collapse_contributions` returns the same channels
-        as tuples without the owner.
+        the channel. An operator local to a device or a drive line has one
+        device index in its support, and a coupling's two-body operator has
+        two. A rate is ready for the Lindblad equation: each component owns
+        its rate physics, including any intrinsic 2π (for example,
+        κ = 2π·f/Q for a resonator).
+
+        Every operator is defined locally, and the engine transforms it into
+        the same fixed local solver bases as the Hamiltonian. This is the
+        standard local-Lindblad approximation (Breuer & Petruccione, *The
+        Theory of Open Quantum Systems*, Oxford, 2002, Ch. 3). It is not a
+        dressed-basis (polaron-frame) master equation. It applies to the full
+        chip, independent of which components have noise. See the ``"chip"``
+        entry of :meth:`physics_notes`.
 
         Parameters
         ----------
@@ -805,89 +694,88 @@ class Chip:
             Components whose channels the result holds, or ``None`` for every
             component.
         """
-        backend = self.backend
+        backend = array_kernel()
         out: list[CollapseContribution] = []
         wanted = None if owners is None else {id(owner) for owner in owners}
 
         def skip(owner: Any) -> bool:
             return wanted is not None and id(owner) not in wanted
 
-        with algebra_context(backend):
-            for i, dev in enumerate(self._devices):
-                if skip(dev):
+        for i, dev in enumerate(self._devices):
+            if skip(dev):
+                continue
+            out.extend(
+                CollapseContribution(
+                    channel.operator,
+                    channel.rate,
+                    (i,),
+                    dev.label,
+                    channel.name,
+                    parameter_paths,
+                    dev,
+                )
+                for channel, parameter_paths in dev._collapse_channels_with_paths(
+                    None if bases is None else bases[dev.label]
+                )
+            )
+        if self.control_equipment is not None:
+            for line in self.control_equipment.lines:
+                if line.device_label is None or skip(line):
                     continue
-                out.extend(
+                idx = self._label_to_index[line.device_label]
+                device = self._devices[idx]
+                for channel, parameter_paths in line._collapse_channels_with_paths(device):
+                    out.append(
+                        CollapseContribution(
+                            channel.operator,
+                            channel.rate,
+                            (idx,),
+                            line.label,
+                            channel.name,
+                            parameter_paths,
+                            line,
+                        )
+                    )
+        for coupling in self._couplings:
+            if skip(coupling):
+                continue
+            idx_a = self._label_to_index[coupling.device_a_label]
+            idx_b = self._label_to_index[coupling.device_b_label]
+            for channel, parameter_paths in coupling._collapse_channels_with_paths():
+                out.append(
                     CollapseContribution(
                         channel.operator,
                         channel.rate,
-                        (i,),
-                        dev.label,
+                        (idx_a, idx_b),
+                        coupling.label,
                         channel.name,
                         parameter_paths,
-                        dev,
-                    )
-                    for channel, parameter_paths in dev._collapse_channels_with_paths(
-                        None if bases is None else bases[dev.label]
+                        coupling,
                     )
                 )
-            if self.control_equipment is not None:
-                for line in self.control_equipment.lines:
-                    if line.device_label is None or skip(line):
-                        continue
-                    idx = self._label_to_index[line.device_label]
-                    device = self._devices[idx]
-                    for channel, parameter_paths in line._collapse_channels_with_paths(device):
-                        out.append(
-                            CollapseContribution(
-                                channel.operator,
-                                channel.rate,
-                                (idx,),
-                                line.label,
-                                channel.name,
-                                parameter_paths,
-                                line,
-                            )
-                        )
-            for coupling in self._couplings:
-                if skip(coupling):
-                    continue
-                idx_a = self._label_to_index[coupling.device_a_label]
-                idx_b = self._label_to_index[coupling.device_b_label]
-                for channel, parameter_paths in coupling._collapse_channels_with_paths():
-                    out.append(
-                        CollapseContribution(
-                            channel.operator,
-                            channel.rate,
-                            (idx_a, idx_b),
-                            coupling.label,
-                            channel.name,
-                            parameter_paths,
-                            coupling,
-                        )
+        for terms in self.effective_terms:
+            if skip(terms):
+                continue
+            support = tuple(self._label_to_index[label] for label in terms.labels)
+            for channel in terms.channels:
+                out.append(CollapseContribution(terms.channel_expression(channel), channel.rate, support,
+                                                terms.label, channel.name, (), terms))
+        for port in self.ports:
+            if skip(port):
+                continue
+            support = tuple(self._label_to_index[label] for label in port.resolve_targets(self))
+            for channel, parameter_paths in port._collapse_channels_with_paths(self):
+                out.append(
+                    CollapseContribution(
+                        channel.operator,
+                        channel.rate,
+                        support,
+                        port.label,
+                        channel.name,
+                        parameter_paths,
+                        port,
                     )
-            for terms in self.effective_terms:
-                if skip(terms):
-                    continue
-                support = tuple(self._label_to_index[label] for label in terms.labels)
-                for channel in terms.channels:
-                    out.append(CollapseContribution(terms.channel_expression(channel), channel.rate, support,
-                                                    terms.label, channel.name, (), terms))
-            for port in self.ports:
-                if skip(port):
-                    continue
-                support = tuple(self._label_to_index[label] for label in port.resolve_targets(self))
-                for channel, parameter_paths in port._collapse_channels_with_paths(self):
-                    out.append(
-                        CollapseContribution(
-                            channel.operator,
-                            channel.rate,
-                            support,
-                            port.label,
-                            channel.name,
-                            parameter_paths,
-                            port,
-                        )
-                    )
+                )
         if any(terms.projection is not None for terms in self.effective_terms):
             from quchip.chip.effective import retained_operator
 
@@ -948,8 +836,8 @@ class Chip:
         return self._coupling_map[label]
 
     @property
-    def backend(self) -> OperatorAlgebra:
-        """Active backend: per-call override, then chip-specific backend, then process default.
+    def backend(self) -> Backend:
+        """Solver backend of the chip: per-call override, then chip-specific backend, then process default.
 
         The per-call override is the ``backend=`` argument of
         :meth:`~quchip.control.sequence.QuantumSequence.simulate` /
@@ -958,15 +846,20 @@ class Chip:
         dynamiqs gradient solves without changing global state.
 
         The process default is the backend that
-        :func:`~quchip.backend.set_default_backend` selected, or QuTiP. On an
-        install without a solver library the property returns the array kernel
-        (:class:`~quchip.algebra.ArrayAlgebra`), which builds operators and
-        states and has no solver.
+        :func:`~quchip.backend.set_default_backend` selected, or QuTiP. The
+        backend only solves: the chip's own calculations run on the array
+        kernel, and the operators and kets that the chip and its devices hand
+        out are kernel objects (:class:`~quchip.algebra.ArrayOperator`) on
+        every backend.
+
+        Raises
+        ------
+        ImportError
+            The solver library is not installed. The message gives the
+            install line of the ``dynamics`` extra.
         """
-        # `quchip.algebra.algebra_context` sets the scope of the per-call
-        # backend override. The chip's own calls open it with the array kernel.
-        selected = selected_algebra(self)
-        return active_algebra() if selected is None else selected
+        from quchip.backend import get_default_backend
+        return get_default_backend() if self._backend is None else self._backend
 
     @property
     def frame(self) -> FrameSpec | None:
@@ -1099,13 +992,13 @@ class Chip:
             )
         network.validate_for(self)
         self._port_network = network
-        self._resolved_result_cache = self._kernel_result_cache = None
+        self._resolved_result_cache = None
 
     def disconnect_network(self) -> PortNetwork | None:
         """Detach and return the accessible field boundary."""
         network = self._port_network
         self._port_network = None
-        self._resolved_result_cache = self._kernel_result_cache = None
+        self._resolved_result_cache = None
         return network
 
     def set_noise(
@@ -1221,6 +1114,7 @@ class Chip:
         **kwargs: Any,
     ) -> str:
         """Render the chip topology through :mod:`quchip.viz.chip`.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------
@@ -1245,24 +1139,6 @@ class Chip:
             values=values,
             **kwargs,
         )
-
-    def plot_energy_levels(self, *, ax: Any = None, **kwargs: Any) -> Any:
-        """Render the dressed spectrum through :mod:`quchip.viz.chip`.
-
-        Parameters
-        ----------
-        ax : object or None, default=None
-            Matplotlib axes. ``None`` creates axes.
-        **kwargs : Any
-            Additional renderer options.
-        """
-        from quchip.viz.chip import plot_energy_levels
-
-        return plot_energy_levels(self, ax=ax, **kwargs)
-
-    # ------------------------------------------------------------------
-    # Frame management
-    # ------------------------------------------------------------------
 
     def set_frame(self, frame: FrameSpec | None) -> None:
         """Set the frame that the simulation inputs use.
@@ -1327,6 +1203,10 @@ class Chip:
         :meth:`freq`, :meth:`dress`, :meth:`dispersive_shift`, … For all other
         quantities, use ``chip.analysis``.
         """
+        if self._analysis is None:
+            from quchip.analysis.chip_analysis import ChipAnalysis
+
+            self._analysis = ChipAnalysis(self)
         return self._analysis
 
     def dress(
@@ -1351,7 +1231,7 @@ class Chip:
         labeling : {"DE"}, default="DE"
             Confidence-ordered row-greedy overlap assignment.
         """
-        return self._analysis.dress(
+        return self.analysis.dress(
             overlap_threshold=overlap_threshold,
             force=force,
             labeling=labeling,
@@ -1360,7 +1240,7 @@ class Chip:
     @property
     def is_dressed(self) -> bool:
         """True if a valid dressed-state result is cached. See :attr:`ChipAnalysis.is_dressed`."""
-        return self._analysis.is_dressed
+        return self.analysis.is_dressed
 
     def energy(
         self,
@@ -1377,11 +1257,11 @@ class Chip:
         **device_state_kwargs : int
             Device-label keyword levels.
         """
-        return self._analysis.energy(device_states, **device_state_kwargs)
+        return self.analysis.energy(device_states, **device_state_kwargs)
 
     def dressed_spectrum(self) -> Any:
         """Return raw dressed eigenvalues without Python scalar coercion. See :meth:`ChipAnalysis.dressed_spectrum`."""
-        return self._analysis.dressed_spectrum()
+        return self.analysis.dressed_spectrum()
 
     def dressed_index(
         self,
@@ -1398,7 +1278,7 @@ class Chip:
         **device_state_kwargs : int
             Device-label keyword levels.
         """
-        return self._analysis.dressed_index(device_states, **device_state_kwargs)
+        return self.analysis.dressed_index(device_states, **device_state_kwargs)
 
     def bare_label(self, dressed_index: int) -> tuple[int, ...]:
         """Return the bare-state label assigned to a dressed index.
@@ -1408,7 +1288,7 @@ class Chip:
         dressed_index : int
             Dressed eigenstate index.
         """
-        return self._analysis.bare_label(dressed_index)
+        return self.analysis.bare_label(dressed_index)
 
     def operator_in_dressed_basis(
         self,
@@ -1430,7 +1310,7 @@ class Chip:
         truncate : int, optional
             Keep only the lowest dressed states.
         """
-        return self._analysis.operator_in_dressed_basis(device, op, truncate=truncate)
+        return self.analysis.operator_in_dressed_basis(device, op, truncate=truncate)
 
     def drive_matrix_elements(
         self,
@@ -1455,7 +1335,7 @@ class Chip:
             Drive labels or objects to include. The default is all wired drives.
 
         """
-        return self._analysis.drive_matrix_elements(transition, drives=drives)
+        return self.analysis.drive_matrix_elements(transition, drives=drives)
 
     def rotation_amplitude(
         self,
@@ -1482,7 +1362,7 @@ class Chip:
         angle : scalar, default=pi
             Rotation angle in rad.
         """
-        return self._analysis.rotation_amplitude(transition, line, envelope, angle)
+        return self.analysis.rotation_amplitude(transition, line, envelope, angle)
 
     def state_components(
         self,
@@ -1503,7 +1383,7 @@ class Chip:
         **device_state_kwargs : int
             Device-label keyword levels.
         """
-        return self._analysis.state_components(
+        return self.analysis.state_components(
             state,
             n_components=n_components,
             **device_state_kwargs,
@@ -1517,7 +1397,7 @@ class Chip:
         device_a, device_b : str or BaseDevice
             Devices whose dressed cross-Kerr shift is requested.
         """
-        return self._analysis.dispersive_shift(device_a, device_b)
+        return self.analysis.dispersive_shift(device_a, device_b)
 
     # ``static_zz`` is the same physics under a different name: the static ZZ
     # interaction strength equals the dressed dispersive (cross-Kerr) shift.
@@ -1531,14 +1411,14 @@ class Chip:
         excitation number, which terms break it, and the block size that
         dressed calculations diagonalize. See :meth:`ChipAnalysis.excitation_structure`.
         """
-        return self._analysis.excitation_structure()
+        return self.analysis.excitation_structure()
 
     def kerr_matrix(self) -> KerrMatrix:
         """Return the labeled dressed self-Kerr and cross-Kerr matrix in GHz.
 
         See :meth:`ChipAnalysis.kerr_matrix`.
         """
-        return self._analysis.kerr_matrix()
+        return self.analysis.kerr_matrix()
 
     def dressed_anharmonicity(self, device: str | BaseDevice) -> float:
         """Return the dressed anharmonicity of one device with the other devices grounded (GHz).
@@ -1550,7 +1430,7 @@ class Chip:
         device : str or BaseDevice
             Device label or object.
         """
-        return self._analysis.dressed_anharmonicity(device)
+        return self.analysis.dressed_anharmonicity(device)
 
     def transition_frequency(
         self,
@@ -1573,7 +1453,7 @@ class Chip:
         Unspecified spectators are in their ground state. ``target`` and
         entries in ``when`` accept either device objects or labels.
         """
-        return self._analysis.transition_frequency(
+        return self.analysis.transition_frequency(
             target,
             lower,
             upper,
@@ -1596,7 +1476,7 @@ class Chip:
         states : sequence of mappings or level tuples
             Bare labels spanning the requested subspace.
         """
-        return self._analysis.effective_subspace_hamiltonian(states)
+        return self.analysis.effective_subspace_hamiltonian(states)
 
     @overload
     def freq(
@@ -1631,11 +1511,11 @@ class Chip:
         frequency. Under ``jax.jit`` the scalar is a traced 0-d array, and the
         overload is type-only and preserves traceability.
         """
-        return self._analysis.freq(target, when=when)
+        return self.analysis.freq(target, when=when)
 
     def frame_info(self) -> dict[str, Any]:
         """Return the per-device frame reference frequency ``ω_ref,i`` (GHz). See :meth:`ChipAnalysis.frame_info`."""
-        return self._analysis.frame_info()
+        return self.analysis.frame_info()
 
     def physics_notes(self) -> dict[str, list[str]]:
         """Collect :meth:`physics_notes` from every component.
@@ -1659,7 +1539,7 @@ class Chip:
 
         The chip-level ``"chip"`` entry states the local-Lindblad
         approximation, under which this chip builds every collapse operator
-        (see :meth:`collapse_contributions`). The entry is always present,
+        (see :meth:`collapse_records`). The entry is always present,
         because the approximation always applies. The dict is for inspection and audit,
         not for runtime dispatch.
         """
@@ -1714,36 +1594,34 @@ class Chip:
 
         return clone_chip(self)
 
+    def _parameter_owners(self) -> Iterator[tuple[str, str, int, Any]]:
+        """Yield ``(path prefix, kind, index, component)`` for each component that holds values, in path order."""
+        for index, device in enumerate(self._devices):
+            yield device.label, "device", index, device
+        for index, coupling in enumerate(self._couplings):
+            yield coupling.label, "coupling", index, coupling
+        if self._control_equipment is not None:
+            for index, line in enumerate(self._control_equipment.lines):
+                yield f"drive.{line.label}", "drive", index, line
+            for index, transform in enumerate(self._control_equipment.signal_chain):
+                yield f"control.{index}", "control", index, transform
+        for index, port in enumerate(self.ports):
+            yield f"port.{port.label}", "port", index, port
+        if self._port_network is not None:
+            yield "network", "network", 0, self._port_network
+
     def parameter_targets(self) -> dict[str, tuple[str, int, str, Any]]:
         """Map public parameter paths to component-owned local values."""
         targets: dict[str, tuple[str, int, str, Any]] = {}
-
-        def add(path: str, target: tuple[str, int, str, Any]) -> None:
-            if path in targets:
-                raise ValueError(
-                    f"Parameter path {path!r} is ambiguous; give the colliding components distinct labels."
-                )
-            targets[path] = target
-
-        for index, device in enumerate(self._devices):
-            for name, value in device.parameter_values().items():
-                add(f"{device.label}.{name}", ("device", index, name, value))
-        for index, coupling in enumerate(self._couplings):
-            for name, value in coupling.parameter_values().items():
-                add(f"{coupling.label}.{name}", ("coupling", index, name, value))
-        if self._control_equipment is not None:
-            for index, line in enumerate(self._control_equipment.lines):
-                for name, value in line.parameter_values().items():
-                    add(f"drive.{line.label}.{name}", ("drive", index, name, value))
-            for index, transform in enumerate(self._control_equipment.signal_chain):
-                for name, value in transform.parameter_values().items():
-                    add(f"control.{index}.{name}", ("control", index, name, value))
-        for index, port in enumerate(self.ports):
-            for name, value in port.parameter_values().items():
-                add(f"port.{port.label}.{name}", ("port", index, name, value))
-        if self._port_network is not None:
-            for name, value in self._port_network.parameters.items():
-                add(f"network.{name}", ("network", 0, name, value))
+        for prefix, kind, index, component in self._parameter_owners():
+            values = component.parameters if kind == "network" else component.parameter_values()
+            for name, value in values.items():
+                path = f"{prefix}.{name}"
+                if path in targets:
+                    raise ValueError(
+                        f"Parameter path {path!r} is ambiguous; give the colliding components distinct labels."
+                    )
+                targets[path] = (kind, index, name, value)
         return targets
 
     @property
@@ -1757,7 +1635,9 @@ class Chip:
         equipment = self._control_equipment
         lines = () if equipment is None else equipment.lines
         signal_chain = () if equipment is None else equipment.signal_chain
-        selected = selected_algebra(self)
+        from quchip.backend import selected_default_backend
+
+        solver = selected_default_backend() if self._backend is None else self._backend
         return MappingProxyType(
             {
                 "devices": tuple(
@@ -1802,7 +1682,7 @@ class Chip:
                 "frame": self._frame_spec,
                 "approximation": type(self._approximation).__name__,
                 "space": self._space,
-                "backend": _default_solver_name() if selected is None else type(selected).__name__,
+                "backend": "QuTiPBackend" if solver is None else type(solver).__name__,
             }
         )
 
@@ -1823,29 +1703,21 @@ class Chip:
             )
 
         cloned = self.clone()
+        owners = {(kind, index): component for _, kind, index, component in cloned._parameter_owners()}
+        # A device takes its values in one step, and a signal transform is checked after its last value.
         device_bindings: dict[int, dict[str, Any]] = {}
         changed_transforms: dict[int, SignalTransform] = {}
         for path, value in copy_value(dict(bindings)).items():
             kind, index, name, _ = targets[path]
             if kind == "device":
                 device_bindings.setdefault(index, {})[name] = value
-            elif kind == "coupling":
-                cloned._couplings[index].set_parameter_value(name, value)
-            elif kind == "drive":
-                assert cloned._control_equipment is not None
-                cloned._control_equipment._lines[index].set_parameter_value(name, value)
             elif kind == "control":
-                assert cloned._control_equipment is not None
-                transform = cloned._control_equipment._signal_chain[index]
-                setattr(transform, name, value)
-                changed_transforms[index] = transform
-            elif kind == "network":
-                assert cloned._port_network is not None
-                cloned._port_network.set_parameter_value(name, value)
+                setattr(owners[kind, index], name, value)
+                changed_transforms[index] = owners[kind, index]
             else:
-                cloned.ports[index].set_parameter_value(name, value)
+                owners[kind, index].set_parameter_value(name, value)
         for index, local_bindings in device_bindings.items():
-            cloned._devices[index].set_parameter_values(local_bindings)
+            owners["device", index].set_parameter_values(local_bindings)
         for transform in changed_transforms.values():
             transform.validate()
         return cloned
@@ -1862,12 +1734,11 @@ class Chip:
         An active excitation cutoff couples every device through its global
         budget, so this method raises for it.
         """
-        from quchip.chip.partition import partition_chip
+        from quchip.transformations.partition import partition_chip
         from quchip.engine.routes import require_workflow
 
         require_workflow(self, "partition()")
-        with kernel_scope():
-            return partition_chip(self)
+        return partition_chip(self)
 
     def status(self) -> None:
         """Print a short diagnostic dashboard for the chip."""
@@ -1916,7 +1787,7 @@ class Chip:
             print("- control equipment: none")
 
     # ------------------------------------------------------------------
-    # Observable helpers — delegate to quchip.chip.observables
+    # Observable helpers — delegate to quchip.engine.chip_observables
     # ------------------------------------------------------------------
 
     def from_array(self, data: Any, device: str | BaseDevice | None = None) -> Any:
@@ -1934,7 +1805,7 @@ class Chip:
         device : str, BaseDevice, or None, default=None
             Owner of the local operator. ``None`` treats ``data`` as full-space.
         """
-        from quchip.chip.observables import from_array
+        from quchip.engine.chip_observables import from_array
 
         return from_array(self, data, device)
 
@@ -1957,7 +1828,7 @@ class Chip:
         op : str or array-like
             Named or explicit local operator.
         """
-        from quchip.chip.observables import observable
+        from quchip.engine.chip_observables import observable
 
         return observable(self, device, op)
 
@@ -1997,7 +1868,7 @@ class Chip:
         ...     correlators={("q1", "q2"): ("Z", "Z")},
         ... )
         """
-        from quchip.chip.observables import e_ops
+        from quchip.engine.chip_observables import e_ops
 
         return e_ops(self, correlators=correlators, **specs)
 
@@ -2037,9 +1908,22 @@ class Chip:
         >>> chip.set_state_order(qb, tc, cr)
         >>> _ = chip.bare_state("eg1")  # {qb: 1, tc: 0, cr: 1}
         """
-        from quchip.chip.states import set_state_order
-
-        set_state_order(self, *devices, levels=levels)
+        order = tuple(resolve_label(d) for d in devices)
+        available = list(self._device_map.keys())
+        unknown = [lbl for lbl in order if lbl not in self._device_map]
+        if unknown:
+            raise ValueError(f"Unknown device(s) in state order: {unknown}. Available: {available}")
+        if len(set(order)) != len(order):
+            raise ValueError(f"Duplicate device in state order: {order}")
+        missing = sorted(set(available) - set(order))
+        if missing:
+            raise ValueError(
+                f"set_state_order must name every device; missing {missing}. "
+                f"Available: {available}"
+            )
+        self._state_order = order
+        if levels is not None:
+            self._level_symbols = dict(levels)
 
     def superposition(
         self,
@@ -2072,9 +1956,9 @@ class Chip:
         ...     (np.sqrt(0.7), {qb: 1, cr: 1}),
         ... )
         """
-        from quchip.chip.states import superposition
+        from quchip.chip.states import normalized_superposition
 
-        return superposition(self, *components)
+        return normalized_superposition(self, components, self.state)
 
     def state(
         self,
@@ -2114,7 +1998,7 @@ class Chip:
         **device_state_kwargs : int
             Per-device energy levels keyed by label.
         """
-        return self._analysis.state(device_states, **device_state_kwargs)
+        return self.analysis.state(device_states, **device_state_kwargs)
 
     def compact_state(self, *components: Any, dressed: bool = True) -> Any:
         """Prepare a reusable state without a full product-space allocation.
@@ -2171,7 +2055,7 @@ class Chip:
         **device_state_kwargs : int or State
             Per-device levels or local kets keyed by label, for one product state.
         """
-        from quchip.chip.states import bare_state
+        from quchip.engine.bare_states import bare_state
 
         return bare_state(self, *components, **device_state_kwargs)
 
@@ -2193,6 +2077,7 @@ class Chip:
 
     def set_pulse_gateset(self, pulse_gateset: PulseGateSet | None) -> None:
         """Keep a gate set for :meth:`run`, or remove the kept one with ``None``.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Parameters
         ----------
@@ -2216,6 +2101,7 @@ class Chip:
 
     def calibrate(self, *selection: Any, **options: Any) -> PulseGateSet:
         """Calibrate the chip's gate set, built first when the chip has none, and return it.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Without a gate set, or with arguments of :meth:`PulseGateSet.standard
         <quchip.gateset.PulseGateSet.standard>`, this builds a standard gate set and
@@ -2256,6 +2142,7 @@ class Chip:
 
     def run(self, circuit: Any, initial: Any = None, **options: Any) -> CircuitRun:
         """Run a circuit with the chip's gate set and return the computational state.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         This calls :meth:`PulseGateSet.run <quchip.gateset.PulseGateSet.run>` of
         :attr:`pulse_gateset`. To run another gate set on this chip, call its
@@ -2455,14 +2342,7 @@ class Chip:
     # ------------------------------------------------------------------
 
     def _check_problem(self, problem: Any, index: int | None = None) -> None:
-        """Validate that *problem* is a SolveProblem built for *this* chip.
-
-        Raises ``TypeError`` when *problem* does not duck-type as a
-        :class:`SolveProblem`, or ``ValueError`` when it was built for a
-        different chip. When *index* is given the message is phrased for the
-        ``problems[index]`` list position (used by :meth:`solve_many`), and
-        otherwise it is phrased for a single problem (used by :meth:`solve`).
-        """
+        """Validate that *problem* is a SolveProblem built for *this* chip."""
         if not hasattr(problem, "engine_result") or not hasattr(problem, "chip"):
             type_name = type(problem).__name__
             if index is None:
@@ -2479,6 +2359,7 @@ class Chip:
 
     def solve(self, problem: "SolveProblem") -> "SimulationResult":
         """Solve a typed :class:`SolveProblem` through this chip's backend.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Call :func:`quchip.check_truncation` to inspect saved boundary samples.
 
@@ -2487,8 +2368,7 @@ class Chip:
         problem : SolveProblem
             Prepared problem built for this chip.
         """
-        from quchip.engine import solve_problem
-
+        from quchip.dynamics.solve import solve_problem
         self._check_problem(problem)
         return solve_problem(problem)
 
@@ -2496,6 +2376,7 @@ class Chip:
         self, batch_or_problems: Any, *, progress: bool = True, max_workers: int | None = None,
     ) -> "SimulationBatchResult":
         """Solve a :class:`SolveBatch` or list of problems.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Chip-level validation checks only what uses ``self`` (every input was
         built for *this* chip).
@@ -2512,10 +2393,10 @@ class Chip:
             which honors ``LOKY_MAX_CPU_COUNT``, or fewer when the available
             memory cannot hold them. ``1`` solves in this process.
         """
-        # `quchip.engine.solve_many` owns the single SolveBatch / list
+        # `quchip.dynamics.solve.solve_many` owns the single SolveBatch / list
         # input-shape dispatch and the batching.
-        from quchip.engine import solve_many
-        from quchip.engine.ir import SolveBatch
+        from quchip.dynamics.solve import solve_many
+        from quchip.dynamics.problems import SolveBatch
 
         if isinstance(batch_or_problems, SolveBatch):
             if batch_or_problems.chip is not self:
@@ -2536,6 +2417,7 @@ class Chip:
         approximation: Approximation | None = None,
     ) -> "SteadyStateResult":
         """Solve this chip's unique static Lindblad steady state.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         A chip that conserves the total excitation ``N`` and has an
         :class:`~quchip.ExcitationCutoff` or more than 64 product states needs
@@ -2559,7 +2441,7 @@ class Chip:
         approximation : Approximation or None, default=None
             Solve approximation, or ``None`` to use the chip default.
         """
-        from quchip.engine.steady_state import steadystate
+        from quchip.dynamics.steady_state import steadystate
 
         return steadystate(
             self,
@@ -2579,6 +2461,7 @@ class Chip:
         progress: bool = True,
     ) -> Any:
         """Solve static Lindblad steady states over parameter sweep axes.
+        Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
 
         Parameters
         ----------
@@ -2595,7 +2478,7 @@ class Chip:
         progress : bool, default=True
             Show backend progress where supported.
         """
-        from quchip.engine.steady_state import steadystate_batch
+        from quchip.dynamics.steady_state import steadystate_batch
 
         return steadystate_batch(
             self,
@@ -2622,8 +2505,7 @@ class Chip:
         """
         from quchip.chip.describe import describe_chip
 
-        with kernel_scope():
-            return describe_chip(self)
+        return describe_chip(self)
 
     def __repr__(self) -> str:
         return (

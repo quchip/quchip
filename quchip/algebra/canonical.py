@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from typing import Any, Literal, TypeAlias
 
 import numpy as np
@@ -22,38 +22,28 @@ class CanonicalOperator:
     a 2D ``(n_diags, n_cols)`` array paired with ``offsets``. ``dims`` must
     multiply to ``shape[0]`` and ``subsystem_labels`` names each subsystem.
 
-    Attributes
-    ----------
-    layout : {"dense", "csr", "dia"}
-        Storage layout of ``values``.
-    values : array_like
-        Matrix or sparse-layout values.
-    shape : tuple of int
-        Square operator shape.
-    dims : tuple of int
-        Subsystem dimensions.
-    basis : str
-        Basis convention for ``values``.
-    subsystem_labels : tuple of str
-        Labels matching ``dims``.
-    indices, indptr, offsets : array_like or None
-        Sparse CSR/DIA metadata.
-    tag : str or None
-        Optional diagnostic label.
+    ``support`` belongs to ``dia`` with traced values. It is a concrete boolean
+    array of the shape of ``values`` that marks the stored positions which are
+    entries of the operator. None marks every position inside the matrix.
     """
 
     layout: CanonicalLayout
     values: Any
     shape: tuple[int, int]
     dims: tuple[int, ...]
-    basis: str
     subsystem_labels: tuple[str, ...]
     indices: Any | None = None
     indptr: Any | None = None
     offsets: Any | None = None
     tag: str | None = None
+    support: Any | None = None
 
     def __post_init__(self) -> None:
+        self._validate()
+        for name in ("values", "indices", "indptr", "offsets"):
+            object.__setattr__(self, name, capture_solve_input(getattr(self, name)))
+
+    def _validate(self) -> None:
         if self.shape[0] != self.shape[1]:
             raise ValueError(f"CanonicalOperator data must be square, got shape {self.shape}")
         expected_dim = 1
@@ -66,8 +56,16 @@ class CanonicalOperator:
                 f"subsystem_labels length {len(self.subsystem_labels)} does not match dims length {len(self.dims)}"
             )
         self._validate_payload()
-        for name in ("values", "indices", "indptr", "offsets"):
-            object.__setattr__(self, name, capture_solve_input(getattr(self, name)))
+        if self.support is not None and (self.layout != "dia" or self.support.shape != self.values.shape):
+            raise ValueError("support belongs to a dia CanonicalOperator and has the shape of its values")
+
+    def _sharing(self, **changes: Any) -> "CanonicalOperator":
+        """Return a validated copy with ``changes`` that shares every other buffer, which this operator owns."""
+        shared = object.__new__(type(self))
+        for item in fields(self):
+            object.__setattr__(shared, item.name, changes.get(item.name, getattr(self, item.name)))
+        shared._validate()
+        return shared
 
     def _validate_payload(self) -> None:
         if self.layout == "dense":
@@ -118,32 +116,16 @@ class CanonicalOperator:
         values: Any,
         *,
         dims: tuple[int, ...],
-        basis: str,
         subsystem_labels: tuple[str, ...],
         tag: str | None = None,
     ) -> "CanonicalOperator":
-        """Build a dense canonical operator.
-
-        Parameters
-        ----------
-        values : array_like
-            Square dense matrix.
-        dims : tuple of int
-            Subsystem dimensions.
-        basis : str
-            Basis convention for ``values``.
-        subsystem_labels : tuple of str
-            Labels matching ``dims``.
-        tag : str or None, optional
-            Diagnostic label.
-        """
+        """Build a dense canonical operator."""
         shape = tuple(values.shape)
         return cls(
             layout="dense",
             values=values,
             shape=(shape[0], shape[1]),
             dims=dims,
-            basis=basis,
             subsystem_labels=subsystem_labels,
             tag=tag,
         )
@@ -157,27 +139,10 @@ class CanonicalOperator:
         *,
         shape: tuple[int, int],
         dims: tuple[int, ...],
-        basis: str,
         subsystem_labels: tuple[str, ...],
         tag: str | None = None,
     ) -> "CanonicalOperator":
-        """Build a CSR canonical operator.
-
-        Parameters
-        ----------
-        values, indices, indptr : array_like
-            CSR arrays.
-        shape : tuple of int
-            Square matrix shape.
-        dims : tuple of int
-            Subsystem dimensions.
-        basis : str
-            Basis convention for ``values``.
-        subsystem_labels : tuple of str
-            Labels matching ``dims``.
-        tag : str or None, optional
-            Diagnostic label.
-        """
+        """Build a CSR canonical operator."""
         return cls(
             layout="csr",
             values=values,
@@ -185,7 +150,6 @@ class CanonicalOperator:
             indptr=indptr,
             shape=shape,
             dims=dims,
-            basis=basis,
             subsystem_labels=subsystem_labels,
             tag=tag,
         )
@@ -198,82 +162,45 @@ class CanonicalOperator:
         *,
         shape: tuple[int, int],
         dims: tuple[int, ...],
-        basis: str,
         subsystem_labels: tuple[str, ...],
         tag: str | None = None,
+        support: Any | None = None,
     ) -> "CanonicalOperator":
-        """Build a DIA canonical operator.
-
-        Parameters
-        ----------
-        values, offsets : array_like
-            Stored diagonals and integer offsets.
-        shape : tuple of int
-            Square matrix shape.
-        dims : tuple of int
-            Subsystem dimensions.
-        basis : str
-            Basis convention for ``values``.
-        subsystem_labels : tuple of str
-            Labels matching ``dims``.
-        tag : str or None, optional
-            Diagnostic label.
-        """
+        """Build a DIA canonical operator."""
         return cls(
             layout="dia",
             values=values,
             offsets=offsets,
             shape=shape,
             dims=dims,
-            basis=basis,
             subsystem_labels=subsystem_labels,
             tag=tag,
+            support=support,
         )
 
     def with_metadata(
         self,
         *,
         dims: tuple[int, ...] | None = None,
-        basis: str | None = None,
         subsystem_labels: tuple[str, ...] | None = None,
         tag: str | None = None,
     ) -> "CanonicalOperator":
-        """Return a metadata-adjusted copy with unchanged values.
-
-        Parameters
-        ----------
-        dims : tuple of int or None, optional
-            Replacement subsystem dimensions.
-        basis : str or None, optional
-            Replacement basis convention.
-        subsystem_labels : tuple of str or None, optional
-            Replacement subsystem labels.
-        tag : str or None, optional
-            Replacement diagnostic label.
-        """
-        return replace(
-            self,
+        """Return a metadata-adjusted copy that shares the values."""
+        return self._sharing(
             dims=self.dims if dims is None else dims,
-            basis=self.basis if basis is None else basis,
             subsystem_labels=self.subsystem_labels if subsystem_labels is None else subsystem_labels,
             tag=self.tag if tag is None else tag,
         )
 
     def scaled(self, factor: Any, *, tag: str | None = None) -> "CanonicalOperator":
-        """Return a scalar multiple without changing the operator layout.
-
-        Parameters
-        ----------
-        factor : scalar
-            Multiplier applied to ``values``.
-        tag : str or None, optional
-            Replacement diagnostic label.
-        """
-        return replace(
-            self,
-            values=self.values * factor,
-            tag=self.tag if tag is None else tag,
-        )
+        """Return a scalar multiple in the same layout, which shares the sparse structure."""
+        values = self.values * factor
+        if type(values) is np.ndarray and values.base is None:
+            # The product is a new array that nothing else holds, so it needs no copy.
+            values.flags.writeable = False
+        else:
+            values = capture_solve_input(values)
+        return self._sharing(values=values, tag=self.tag if tag is None else tag)
 
     def _csr_rows(self, xp: Any) -> Any:
         """Expand row pointers while keeping the nonzero count static under JAX."""
@@ -367,10 +294,7 @@ class CanonicalOperator:
         """
         if contains_tracer((self.values, self.indices, self.indptr, self.offsets)):
             return self._structural_fingerprint()
-        base: tuple[Any, ...] = (
-            self.layout, tuple(self.shape), tuple(self.dims),
-            str(self.basis), tuple(self.subsystem_labels),
-        )
+        base: tuple[Any, ...] = (self.layout, tuple(self.shape), tuple(self.dims), tuple(self.subsystem_labels))
         try:
             values_arr = np.ascontiguousarray(np.asarray(self.values))
         except Exception:
@@ -398,8 +322,7 @@ class CanonicalOperator:
             return (tuple(shape), str(dtype) if dtype is not None else None)
 
         return (
-            self.layout, tuple(self.shape), tuple(self.dims),
-            str(self.basis), tuple(self.subsystem_labels), "traced",
+            self.layout, tuple(self.shape), tuple(self.dims), tuple(self.subsystem_labels), "traced",
             _shape_dtype(self.values), _shape_dtype(self.indices),
             _shape_dtype(self.indptr), _shape_dtype(self.offsets),
         )

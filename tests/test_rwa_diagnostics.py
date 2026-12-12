@@ -5,6 +5,8 @@ import warnings
 import numpy as np
 import pytest
 
+from quchip.algebra.array import array_kernel
+
 from quchip import Capacitive, Chip, DuffingTransmon, Exact, Fluxonium, RWA, Resonator
 
 
@@ -204,7 +206,7 @@ def test_sparse_compact_diagnostics_preserve_resonance_and_mask(levels, strength
     chip = Chip([a, b], [Capacitive(a, b, g=strength, label="ab")], approximation=RWA())
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        terms = list(resolved_energy_interactions(chip, resolve_system(chip, chip.backend), chip.approximation))
+        terms = list(resolved_energy_interactions(chip, resolve_system(chip, array_kernel()), chip.approximation))
     assert len(caught) == (1 if strength else 0)
     if strength:
         assert "nonzero resonant entry" in str(caught[0].message)
@@ -227,11 +229,11 @@ def test_zero_entries_at_resonance_do_not_produce_nan_or_false_warnings():
 
     from quchip.engine.assembly import _band_diagnostics, _dropped_band_advisory
     from quchip.engine.bands import canonical_to_coo
-    from quchip.engine.ir import CanonicalOperator
+    from quchip.algebra.canonical import CanonicalOperator
 
     def diagnostics(value):
         operator = CanonicalOperator.from_dense(
-            jnp.zeros((4, 4)).at[1, 2].set(value), dims=(2, 2), basis="fock", subsystem_labels=("a", "b"),
+            jnp.zeros((4, 4)).at[1, 2].set(value), dims=(2, 2), subsystem_labels=("a", "b"),
         )
         return _band_diagnostics(*canonical_to_coo(operator), (2, 2), (jnp.array([0, 5]), jnp.array([0, 5])))
 

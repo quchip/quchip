@@ -30,15 +30,17 @@ custom Hamiltonians and loss channels describe other systems.
 
 ## Install
 
-`quchip` requires Python 3.11 or newer.
+`quchip` requires Python 3.11 or newer. For the example below, install
+the dynamics extra, which includes QuTiP.
 
 ```bash
-python -m pip install quchip
+python -m pip install "quchip[dynamics]"
 ```
 
-Install `quchip[dynamiqs]` for the JAX backend, which the derivatives below
-need. The [installation page](https://docs.quchip.org/get-started/installation)
-lists the other extras and the install from source.
+Install `quchip[dynamiqs]` for the JAX derivatives below. A plain
+`pip install quchip` gives the core for chip definitions, spectra,
+reductions and fits. See the [installation page](https://docs.quchip.org/get-started/installation)
+for the other extras and instructions for installing from source.
 
 ## Define and simulate a chip
 

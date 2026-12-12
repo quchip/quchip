@@ -84,7 +84,7 @@ def _linear_resonator(*, kappa_in: float, kappa_out: float = 0.0):
 
 def test_coherent_port_input_uses_standard_slh_hamiltonian_sign() -> None:
     """A coherent source composes as i(beta* L - beta L-dagger)."""
-    from quchip.engine.input_output import (
+    from quchip.dynamics.input_output import (
         add_port_inputs,
         port_operators,
         resolve_stationary_engine,
@@ -103,7 +103,7 @@ def test_coherent_port_input_uses_standard_slh_hamiltonian_sign() -> None:
 
 def test_coherent_port_input_leaves_resolved_slh_input_free() -> None:
     """Binding beta adds solve physics beside the immutable resolved SLH value."""
-    from quchip.engine.input_output import add_port_inputs, resolve_stationary_engine
+    from quchip.dynamics.input_output import add_port_inputs, resolve_stationary_engine
 
     _, input_port, _, chip = _linear_resonator(kappa_in=0.04)
     engine = resolve_stationary_engine(chip, ((input_port.label, 6.0),))
@@ -121,8 +121,8 @@ def test_coherent_port_input_leaves_resolved_slh_input_free() -> None:
 
 def test_output_field_uses_standard_slh_plus_sign() -> None:
     """The reported field is b_out = beta I + L at the reference plane."""
-    from quchip.analysis.vna import _output_field_matrix
-    from quchip.engine.input_output import port_operators, resolve_stationary_engine
+    from quchip.dynamics.vna import _output_field_matrix
+    from quchip.dynamics.input_output import port_operators, resolve_stationary_engine
 
     _, input_port, _, chip = _linear_resonator(kappa_in=0.04)
     engine = resolve_stationary_engine(chip, ((input_port.label, 6.0),))
@@ -1098,7 +1098,7 @@ def test_nonlinear_stationary_state_matches_long_time_master_equation() -> None:
         ),
         start=0,
     )
-    port_term = engine.port_terms[0]
+    port_term = next(term for term in engine.collapse_terms if term.source == "p")
     coupling = np.exp(1j * port_term.phase) * np.sqrt(port_term.rate) * backend.from_canonical_operator(
         port_term.operator
     )

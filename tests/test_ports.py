@@ -28,7 +28,6 @@ def test_internal_loss_and_ports_are_distinct_collapse_channels() -> None:
     chip = Chip([resonator], port_network=PortNetwork.from_ports([input_port, output_port]))
 
     terms = chip.resolve().collapse_terms
-    port_terms = chip.resolve().port_terms
     rates = {term.source: float(term.rate) for term in terms}
     paths = {term.source: term.parameter_paths for term in terms}
 
@@ -37,8 +36,7 @@ def test_internal_loss_and_ports_are_distinct_collapse_channels() -> None:
     np.testing.assert_allclose(rates["in"], 2 * np.pi * 6.8 / 15_000)
     np.testing.assert_allclose(rates["out"], 2 * np.pi * 6.8 / 18_000)
     assert paths["in"] == ("r.freq", "port.in.external_quality_factor")
-    assert [term.label for term in port_terms] == ["in", "out"]
-    assert port_terms[0] is next(term for term in terms if term.source == "in")
+    assert [term.label for term in terms if term.source in {"in", "out"}] == ["in", "out"]
 
 
 def test_loaded_quality_factor_name_is_removed() -> None:
@@ -134,16 +132,20 @@ def test_port_with_mixed_frame_bands_is_rejected_as_dynamic() -> None:
     port = Port(resonator, rate=0.02, operator=lowering + lowering.T, label="p")
     chip = Chip([resonator], port_network=PortNetwork.from_ports([port]))
 
-    assert chip.resolve(frame="lab").port_terms[0].frame_frequency == 0.0
+    assert next(term for term in chip.resolve(frame="lab").collapse_terms if term.source == "p").frame_frequency == 0.0
     with pytest.raises(ValueError, match="different phases"):
         chip.resolve(frame={"r": 6.0})
 
     nearly_lowering = Port(resonator, rate=0.02, operator=lowering + 1e-11 * lowering.T, label="p")
     near_chip = Chip([resonator], port_network=PortNetwork.from_ports([nearly_lowering]))
-    assert near_chip.resolve(frame={"r": 6.0}).port_terms[0].frame_frequency == pytest.approx(6.0)
+    with pytest.raises(ValueError, match="different phases"):
+        near_chip.resolve(frame={"r": 6.0})
+    term = next(term for term in near_chip.resolve(frame="lab").collapse_terms if term.source == "p")
+    np.testing.assert_array_equal(term.operator.to_dense(), nearly_lowering.operator)
 
 
-def test_explicit_port_uses_the_resolved_energy_frame_for_charge_basis_devices() -> None:
+@pytest.mark.parametrize("scale", [1., np.exp(.39j), 3 + 4j])
+def test_explicit_port_uses_the_resolved_energy_frame_for_charge_basis_devices(scale) -> None:
     """An explicit energy-lowering port is stationary in a non-Fock device's energy frame."""
     transmon = ChargeBasisTransmon(
         E_C=0.2,
@@ -155,15 +157,21 @@ def test_explicit_port_uses_the_resolved_energy_frame_for_charge_basis_devices()
         label="q",
     )
     vectors = np.asarray(transmon.eigenvectors())
-    lowering = np.outer(vectors[:, 0], vectors[:, 1].conj())
+    lowering = scale * np.outer(vectors[:, 0], vectors[:, 1].conj())
     port = Port(transmon, rate=0.02, operator=lowering, label="drive")
 
-    term = Chip(
+    terms = Chip(
         [transmon],
         port_network=PortNetwork.from_ports([port]),
-    ).resolve(frame={"q": transmon.freq}).port_terms[0]
+    ).resolve(frame={"q": transmon.freq}).collapse_terms
+    term = next(term for term in terms if term.source == "drive")
 
     assert term.frame_frequency == pytest.approx(transmon.freq)
+
+    # A genuine reverse transition rules out the frame even beside the strong one.
+    mixed = Port(transmon, rate=0.02, operator=lowering + 1.e-13 * lowering.conj().T, label="drive")
+    with pytest.raises(ValueError, match="different phases"):
+        Chip([transmon], port_network=PortNetwork.from_ports([mixed])).resolve(frame={"q": transmon.freq})
 
 
 def test_in_place_port_operator_mutation_invalidates_resolution_cache() -> None:
@@ -182,7 +190,8 @@ def test_in_place_port_operator_mutation_invalidates_resolution_cache() -> None:
     second = chip.resolve(frame="lab")
 
     assert second is not first
-    np.testing.assert_allclose(second.port_terms[0].operator.to_dense(), operator)
+    port_term = next(term for term in second.collapse_terms if term.source == "p")
+    np.testing.assert_allclose(port_term.operator.to_dense(), operator)
 
 
 def test_port_collapse_ownership_does_not_depend_on_display_labels() -> None:
@@ -203,4 +212,4 @@ def test_port_collapse_ownership_does_not_depend_on_display_labels() -> None:
     ).resolve(frame="lab")
 
     assert len(resolved.collapse_terms) == 2
-    assert resolved.port_terms[0].rate == pytest.approx(0.02)
+    assert resolved.slh.external_channels[0].collapse_term.rate == pytest.approx(0.02)

@@ -16,25 +16,24 @@ classifiers = [
 ]
 dependencies = [
     "numpy",
-    "qutip>=5.3",
     "scipy",
-    "matplotlib",
-    "tqdm",
-    "loky",
-    "psutil",
     "jax",
+    "psutil",
+    "tqdm",
 ]
 
 [project.optional-dependencies]
-dynamiqs = ["dynamiqs>=0.3.7"]
-viz = ["pyvis"]
+dynamics = ["qutip>=5.3", "loky", "equinox"]
+dynamiqs = ["quchip[dynamics]", "dynamiqs>=0.3.7"]
+viz = ["matplotlib", "pyvis"]
 scqubits = ["scqubits>=4.2"]
 # The processor uses the circuit API of qutip-qip 0.5, from its development versions on,
-# which need Python 3.12.
-qutip-qip = ["qutip-qip>=0.5.0.dev0; python_version >= '3.12'"]
-test = ["pytest", "pyvis", "scqubits>=4.2", "jupytext", "nbconvert", "ipykernel"]
-dev = ["ruff", "mypy", "pytest", "pyvis", "jupytext", "nbconvert", "ipykernel"]
-docs = ["sphinx", "furo", "myst-parser", "sphinx-copybutton"]
+# which need Python 3.12. No release on PyPI has it yet, so "all" leaves this extra out.
+qutip-qip = ["quchip[dynamics]", "qutip-qip>=0.5.0.dev0; python_version >= '3.12'"]
+all = ["quchip[dynamics,dynamiqs,viz,scqubits]"]
+test = ["quchip[all]", "pytest", "jupytext", "nbconvert", "ipykernel"]
+dev = ["ruff", "mypy", "pytest", "jupytext", "nbconvert", "ipykernel"]
+docs = ["quchip[dynamiqs,viz]", "sphinx", "furo", "myst-parser", "sphinx-copybutton"]
 
 [project.urls]
 Homepage = "https://quchip.org"
