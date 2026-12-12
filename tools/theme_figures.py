@@ -4,9 +4,12 @@ Every figure is drawn once with the light quchip tokens as ``<name>.svg``.
 This script writes ``<name>-dark.svg`` by swapping tokens, ``<name>.pdf``
 from the light SVG (glyphs are already outlines, so the PDF stays small), and
 ``<name>-dark.png`` beside any light ``<name>.png`` (the README pair). The
-README links to copies of each pair in ``docs/_static/readme``, and the script
-refreshes them. Colors outside the token map are reported so figures stay on
-the palette.
+README links to copies in ``docs/_static/readme``, and the script refreshes
+them. The README shows each light PNG on its own white card, which reads on
+light and dark pages; the dark copies serve the READMEs of earlier releases.
+The script also writes the README's wordmark, the light wordmark on a white
+card. Colors outside the token map are reported so figures stay on the
+palette.
 
 ``rsvg-convert`` output differs between runs, so the script renders a PDF or
 dark PNG only when its light SVG differs from ``HEAD``, is untracked, or has
@@ -20,15 +23,19 @@ no rendered file yet. ``--force`` renders every one.
 from __future__ import annotations
 
 import argparse
+import io
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+from PIL import Image, ImageDraw
+
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = ROOT / "docs" / "images"
 README_IMAGES = ROOT / "docs" / "_static" / "readme"
+WORDMARK = ROOT / "docs" / "_static" / "quchip-wordmark-light.png"
 
 # light token -> dark token (quchip identity, tokens/quchip.tokens.json)
 TOKENS = {
@@ -113,6 +120,22 @@ def publish_readme_pair(light_png: Path) -> list[str]:
     return copied
 
 
+def publish_wordmark_card() -> str | None:
+    """Write the light wordmark on a white card for the README, and return its name when it changed."""
+    mark = Image.open(WORDMARK).convert("RGBA")
+    margin_x, margin_y, radius = 59, 30, 24
+    card = Image.new("RGBA", (mark.width + 2 * margin_x, mark.height + 2 * margin_y), (255, 255, 255, 0))
+    ImageDraw.Draw(card).rounded_rectangle((0, 0, card.width - 1, card.height - 1), radius=radius, fill="#ffffff")
+    card.alpha_composite(mark, (margin_x, margin_y))
+    buffer = io.BytesIO()
+    card.save(buffer, format="PNG", optimize=True)
+    target = README_IMAGES / "quchip-wordmark.png"
+    if target.exists() and target.read_bytes() == buffer.getvalue():
+        return None
+    target.write_bytes(buffer.getvalue())
+    return target.name
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stems", nargs="*", help="figure stems (default: every light SVG)")
@@ -124,6 +147,9 @@ def main() -> int:
         else sorted(path for path in IMAGES.glob("*.svg") if not path.stem.endswith("-dark"))
     )
     status = 0
+    wordmark = publish_wordmark_card()
+    if wordmark:
+        print(f"README wordmark: {wordmark}")
     for source in sources:
         if not source.exists():
             print(f"missing: {source}", file=sys.stderr)

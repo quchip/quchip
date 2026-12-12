@@ -23,6 +23,16 @@ python -m pip install 'quchip[scqubits]'  # scqubits interoperability
 You can combine extras, for example `quchip[dynamiqs,viz]`. See
 {doc}`backend and solver options <../reference/backends-and-solvers>` for numerical settings.
 
+## Install from source
+
+To install the current development version:
+
+```bash
+git clone https://github.com/quchip/quchip.git
+cd quchip
+python -m pip install .
+```
+
 ## Check the installation
 
 ```bash

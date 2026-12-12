@@ -61,6 +61,16 @@ upgrade.
   than before and takes 2.8 min; on three such transmons, the first call
   takes 37 s instead of 27 s.
 
+#### Documentation and examples
+
+- The README is shorter. "How quchip works" now follows the example, and the
+  README points to the documentation for the install options, guides and
+  studies. The installation page gains the install from source. Each README
+  figure sits on its own white card and reads on light and dark pages, since
+  GitHub picked the light or dark image by the system's color scheme and not
+  by its own theme. The spectrum colors each branch by the state that it
+  resembles.
+
 ## [0.5.0] - 2026-12-09 <a id="quchip-0-5-0"></a>
 
 ### 0.5 series highlights
