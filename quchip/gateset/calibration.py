@@ -24,6 +24,7 @@ import itertools
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from numbers import Real
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -156,6 +157,11 @@ class GateCalibration:
         after it).
     sequence : QuantumSequence
         Calibrated pulses with the trailing ``vz`` entries.
+    fit_duration : float or None, keyword-only, default None
+        Duration of the fitted evolution in ns, including any trailing idle
+        and delayed fields. Use a finite nonnegative value. Zero describes
+        an instantaneous gate. If unknown, ``None`` leaves the scores
+        available but ``channel`` raises.
     spectators : dict of str to float
         Average gate fidelity of the gate's own block with each other gate-set
         qubit in dressed level 1, with the implemented corrections.
@@ -228,10 +234,27 @@ class GateCalibration:
     version: int = 0
     cutoff_difference: float | None = None
     block_qubits: tuple[str, ...] = ()
-    # A dataclass replacement carries the original fit interval along with the block.
+    fit_duration: float | None = field(kw_only=True, default=None)
     _nominal_duration: float = field(kw_only=True, default=0.0, repr=False)
     _padding: float = field(kw_only=True, default=0.0, repr=False)
-    _fit_duration: float = field(kw_only=True, default=0.0, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.fit_duration is not None:
+            self.fit_duration = self._channel_end()
+
+    def _channel_end(self) -> float:
+        """Check the interval again when reading a mutable calibration report."""
+        duration = self.fit_duration
+        if duration is None:
+            raise ValueError("The fitted interval is unknown. Supply fit_duration in ns or recalibrate the gate.")
+        if isinstance(duration, bool) or not isinstance(duration, Real) or not 0 <= duration < np.inf:
+            raise ValueError("fit_duration must be finite and nonnegative in ns.")
+        return float(duration)
+
+    def _superoperator(self) -> np.ndarray:
+        """Return the channel of the fitted block in column-stacked order."""
+        block = np.asarray(self.block)
+        return np.kron(block.conj(), block)
 
     @property
     def infidelity(self) -> float:
@@ -249,15 +272,20 @@ class GateCalibration:
         ``times`` record the interval solved during calibration, including
         any trailing idle or delayed field. The record has no solves of
         its own and ``batch`` is ``None``.
+
+        Raises
+        ------
+        ValueError
+            ``fit_duration`` is unknown or invalid.
         """
         from quchip.results.channel import SubspaceChannel
 
-        block = np.asarray(self.block)
+        end = self._channel_end()
         qubits = self.block_qubits or self.qubits
-        return SubspaceChannel(superoperator=np.kron(block.conj(), block),
+        return SubspaceChannel(superoperator=self._superoperator(),
                              labels=tuple(itertools.product((0, 1), repeat=len(qubits))), devices=tuple(qubits),
                              leakage=np.asarray(self.leakage_per_input), frame="dressed", frequencies={},
-                             times=(0.0, self._fit_duration), channels=(), batch=None)
+                             times=(0.0, end), channels=(), batch=None)
 
     @property
     def eigenvalue_infidelity(self) -> float:
@@ -269,7 +297,10 @@ class GateCalibration:
         gate against preparation and measurement, but not all: an SY in place
         of an SX scores 0. ``infidelity`` counts them.
         """
-        return self.channel.eigenvalue_infidelity(self.ideal)
+        from quchip.results.channel import channel_eigenvalue_infidelity
+
+        dimension = 2 ** len(self.block_qubits or self.qubits)
+        return channel_eigenvalue_infidelity(self._superoperator(), self.ideal, dimension)
 
     def summary(self) -> str:
         """Return a text report."""

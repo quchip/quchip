@@ -4177,8 +4177,11 @@ The calibrated sequence ends with `vz(q, -φ_q)`.
 `GateCalibration.channel` maps `ρ` to `B ρ B†` with `B = Z(φ) V`. The
 calibration solve omits dissipation even on a chip with collapse channels.
 Only leakage out of the computational subspace reduces the trace. The
-channel records the fit interval, including any idle and the last delivered
-field. Later changes to the chip leave that interval on the original report.
+channel records `(0, fit_duration)` in ns. The end is the later of the
+scheduled end, including any trailing idle, and the end of the last
+delivered field. The pulse sequence alone can therefore understate the
+fit duration. A virtual gate can have zero duration. Later changes to
+the chip leave the original interval on the report.
 
 The report gives the error after the ideal gate, as cycle benchmarking and
 cycle error reconstruction define it. Its generator is `H = i log U_P`, where

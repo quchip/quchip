@@ -2,7 +2,7 @@
 
 import pickle
 import warnings
-from dataclasses import replace
+from dataclasses import fields, replace
 
 import numpy as np
 import pytest
@@ -10,7 +10,7 @@ import pytest
 from quchip import ChargeDrive, Chip, Delay, DuffingTransmon, NativeGate, PulseGateSet, QuantumSequence, Square
 from quchip.control import SignalTransform
 from quchip.declarative import parameter
-from quchip.gateset import Knob
+from quchip.gateset import GateCalibration, Knob
 
 
 def _qubit(label="q", freq=5.107, **noise):
@@ -29,6 +29,40 @@ def _calibrate(gates):
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=".*calibration status")
         return gates.calibrate(max_nfev=0, progress=False)
+
+
+def _public_fields(fit):
+    return {f.name: getattr(fit, f.name) for f in fields(fit) if f.init and not f.name.startswith("_")}
+
+
+def test_public_calibration_fields_distinguish_a_padded_fit_from_an_unknown_interval():
+    """An idle extending the program to 1.625 ns remains in the channel reconstructed from the public fields."""
+    chip = Chip([_qubit()])
+    sequence = QuantumSequence(chip)
+    sequence.delay("q", .5)
+    gates = PulseGateSet(chip, ["q"])
+    key = ("REST", ("q",))
+    gates.add(NativeGate(*key, sequence, duration=1.625, ideal=np.eye(2)))
+    fit = _calibrate(gates)[key]
+    public = _public_fields(fit)
+    assert fit.sequence.total_duration == .5
+    assert public["fit_duration"] == 1.625
+    restored = GateCalibration(**public)
+    assert restored.channel.times == (0., 1.625)
+    np.testing.assert_array_equal(restored.channel.superoperator, fit.channel.superoperator)
+    del public["fit_duration"]
+    unknown = GateCalibration(**public)
+    assert unknown.fit_duration is None
+    assert unknown.summary() == fit.summary()
+    assert unknown.eigenvalue_infidelity == fit.channel.eigenvalue_infidelity(fit.ideal)
+    with pytest.raises(ValueError, match="fit_duration"):
+        _ = unknown.channel
+    for invalid in (-.1, np.inf, -np.inf, np.nan, True, "1"):
+        with pytest.raises(ValueError, match="fit_duration"):
+            replace(fit, fit_duration=invalid)
+    restored.fit_duration = -.1
+    with pytest.raises(ValueError, match="fit_duration"):
+        _ = restored.channel
 
 
 @pytest.mark.unit
@@ -91,6 +125,8 @@ def test_calibrated_timing_survives_template_edits_and_line_changes():
     gates.add(NativeGate("P", ("q",), seq, ideal="X"))
     key = ("P", ("q",))
     fit = _calibrate(gates)[key]
+    assert fit.fit_duration == pytest.approx(2.4 + 3.137)
+    assert GateCalibration(**_public_fields(fit)).channel.times == pytest.approx((0., 5.537))
     frozen = gates.with_params({})
     seq.delay("q", 4.)
     for model in (gates, frozen):
@@ -323,6 +359,8 @@ def test_a_virtual_native_has_no_elapsed_time_or_dynamical_evolution():
     expected = np.diag(np.exp([.135j, -.135j]))
     gates.add(NativeGate(*key, seq, duration=0., ideal=expected))
     fit = _calibrate(gates)[key]
+    assert fit.fit_duration == 0.
+    assert GateCalibration(**_public_fields(fit)).channel.times == (0., 0.)
     assert fit.channel.times == (0., 0.)
     assert fit.solves == 0 and fit.history.shape == (0, 2)
     np.testing.assert_allclose(fit.block, expected, rtol=0, atol=1e-15)

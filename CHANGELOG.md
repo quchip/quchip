@@ -483,6 +483,8 @@ This file records notable user-visible changes to quchip.
 
 #### New features
 
+- `GateCalibration.fit_duration` gives the fitted interval in ns. Pass it when rebuilding
+  a report. An unknown interval raises on `.channel`. ([#272](https://github.com/quchip/quchip/pull/272))
 - `x.to_backend("qutip")` and `x.to_backend("dynamiqs")` preserve subsystem
   dimensions and units for states, operators and Hamiltonians. ([#272](https://github.com/quchip/quchip/pull/272))
 - The class keywords `type_key` and `type_aliases` fix the type that

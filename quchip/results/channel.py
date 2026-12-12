@@ -169,15 +169,8 @@ class SubspaceChannel:
             Unitary target on the computational labels, in the label order of
             this record.
         """
-        from scipy.optimize import linear_sum_assignment
-
         block, dimension = self._block(np)
-        target = self._target(np, target, dimension)
-        found = np.linalg.eigvals(np.asarray(block))
-        ideal = np.linalg.eigvals(_conjugation(np, target))
-        rows, columns = linear_sum_assignment(np.abs(found[:, None] - ideal[None, :]))
-        overlap = abs(np.sum(np.conj(ideal[columns]) * found[rows])) / dimension**2
-        return float(dimension * (1.0 - overlap) / (dimension + 1))
+        return channel_eigenvalue_infidelity(block, target, dimension)
 
     def error(self, target: Any) -> SubspaceChannel:
         """Return the error map after the ideal gate, ``E = Λ ∘ U⁻¹``, so that ``Λ = E ∘ U``.
@@ -282,7 +275,8 @@ class SubspaceChannel:
         indices = [i + dimension * j for j in computational for i in computational]
         return xp.asarray(self.superoperator)[np.ix_(indices, indices)], len(computational)
 
-    def _target(self, xp: Any, target: Any, dimension: int) -> Any:
+    @staticmethod
+    def _target(xp: Any, target: Any, dimension: int) -> Any:
         target = xp.asarray(target, dtype=complex)
         if target.shape != (dimension, dimension):
             raise ValueError(f"The target has shape {target.shape}; the computational labels need "
@@ -304,6 +298,18 @@ class SubspaceChannel:
         diagonal = [index * (dimension + 1) for index in range(dimension)]
         leakage = 1.0 - xp.sum(xp.real(superoperator[np.ix_(diagonal, diagonal)]), axis=0)
         return dataclasses.replace(self, superoperator=superoperator, labels=labels, leakage=leakage)
+
+
+def channel_eigenvalue_infidelity(block: Any, target: Any, dimension: int) -> float:
+    """Score a computational superoperator against a unitary without requiring an evolution interval."""
+    from scipy.optimize import linear_sum_assignment
+
+    target = SubspaceChannel._target(np, target, dimension)
+    found = np.linalg.eigvals(np.asarray(block))
+    ideal = np.linalg.eigvals(_conjugation(np, target))
+    rows, columns = linear_sum_assignment(np.abs(found[:, None] - ideal[None, :]))
+    overlap = abs(np.sum(np.conj(ideal[columns]) * found[rows])) / dimension**2
+    return float(dimension * (1.0 - overlap) / (dimension + 1))
 
 
 def _require_unitary(target: Any) -> None:

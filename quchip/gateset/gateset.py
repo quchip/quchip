@@ -1443,9 +1443,9 @@ class PulseGateSet:
         for qubit, phase in calibration.free_z.items():
             sequence.vz(qubit, -phase)
         calibration.sequence = sequence
-        calibration._nominal_duration, calibration._padding, calibration._fit_duration = self._block_times(
+        calibration._nominal_duration, calibration._padding, calibration.fit_duration = self._block_times(
             sequence, duration)
-        if calibration._fit_duration == 0.0:
+        if calibration.fit_duration == 0.0:
             calibration.solves = 0
             calibration.history = np.empty((0, 2))
         return calibration

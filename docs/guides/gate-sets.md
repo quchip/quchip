@@ -143,9 +143,14 @@ other qubits where it is largest. Pass
 `calibration.channel` projects the coherent evolution onto these states.
 It omits dissipation even if the chip has collapse channels. A loss of trace
 measures leakage. Use `gateset.run()` to include environmental noise.
-`calibration.channel.times` gives the interval used for the fit in ns,
-including any trailing idle and delayed fields. It stays with the fit
-when the chip changes.
+`calibration.fit_duration` gives the elapsed time of the fit in ns,
+including any trailing idle and delayed fields. The interval
+`calibration.channel.times` is `(0.0, calibration.fit_duration)`. It
+stays with the fit when the chip changes. When rebuilding a report,
+pass the original `fit_duration=` value. The sequence alone can end
+earlier. A virtual gate can have duration zero. If the duration is
+unknown, the report still gives its scores, but `.channel` raises
+until you supply the interval or recalibrate.
 
 Static ZZ between a CR target and another qubit adds an error during the CR
 tones that the echo does not remove. When the target couples to another
