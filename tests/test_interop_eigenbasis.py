@@ -55,3 +55,16 @@ def test_tunable_param_names_pinned_empty():
     d = _dev()
     assert d.tunable_param_names == ()
     assert d.tunable_params() == {}
+
+
+@pytest.mark.parametrize(("name", "value", "message"), [
+    ("coupling_channel", "voltage", "coupling_channel must be one of"),
+    ("collapse_rate_threshold", -1e-3, "collapse_rate_threshold must be non-negative"),
+])
+def test_relaxation_option_write_is_checked_as_at_construction(name, value, message):
+    """A write of an invalid relaxation option raises ValueError and leaves the device unchanged."""
+    d = _dev()
+    before = getattr(d, name)
+    with pytest.raises(ValueError, match=message):
+        setattr(d, name, value)
+    assert getattr(d, name) == before

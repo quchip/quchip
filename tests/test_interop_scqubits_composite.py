@@ -114,9 +114,48 @@ def test_coupling_factor_shares_imported_device_gauge():
     chip = from_scqubits(hs)
     device = chip.devices[0]
 
-    factor = _device_gauge_matrix(tmon, tmon.n_operator, device)
+    factor = _device_gauge_matrix(tmon, tmon.eigensys(evals_count=tmon.truncated_dim), tmon.n_operator, device)
     np.testing.assert_allclose(factor, np.asarray(device.charge_coupling_operator()), atol=1e-8)
 
+
+@pytest.mark.unit
+def test_a_conversion_asks_for_one_eigensystem_of_each_subsystem(monkeypatch):
+    """Import takes one scqubits eigensystem of each subsystem, and export one for each lifted subsystem."""
+    import collections
+    import sys
+
+    calls: collections.Counter = collections.Counter()
+    lifted: collections.Counter = collections.Counter()
+    for cls in (scq.Transmon, scq.Oscillator, scq.Fluxonium):
+        eigensys = cls.eigensys
+
+        def counted(self, *args, _eigensys=eigensys, **kwargs):
+            calls[self.id_str] += 1
+            if sys._getframe(1).f_globals["__name__"].startswith("quchip"):
+                lifted[self.id_str] += 1
+            return _eigensys(self, *args, **kwargs)
+
+        monkeypatch.setattr(cls, "eigensys", counted)
+    tmon = scq.Transmon(EJ=30.0, EC=0.2, ng=0.25, ncut=31, truncated_dim=4, id_str="tmon")
+    osc = scq.Oscillator(E_osc=6.0, truncated_dim=3, id_str="osc")
+    flx = scq.Fluxonium(EJ=8.9, EC=2.5, EL=0.5, flux=0.5, cutoff=110, truncated_dim=5, id_str="flx")
+    hs = scq.HilbertSpace([tmon, osc, flx])
+    hs.add_interaction(g=0.035, op1=tmon.n_operator, op2=osc.creation_operator, add_hc=True)
+    hs.add_interaction(g=0.02, op1=tmon.n_operator, op2=(np.eye(3), osc), add_hc=False)
+    hs.add_interaction(g=0.01 + 0.002j, op1=(tmon.n_operator(), tmon), op2=flx.n_operator, add_hc=True)
+    calls.clear()
+    from_scqubits(hs)
+    assert calls == {"tmon": 1, "osc": 1, "flx": 1}
+
+    transmon = ChargeBasisTransmon(E_C=0.2, E_J=30.0, n_g=0.25, levels=4, num_basis=63, basis="eigen", label="tmon")
+    first, second = Resonator(freq=6.0, levels=3, label="r1"), Resonator(freq=6.5, levels=3, label="r2")
+    chip = Chip([transmon, first, second], couplings=[Capacitive(transmon, first, g=0.035, label="a"),
+                                                      Capacitive(transmon, second, g=0.03, label="b"),
+                                                      Capacitive(first, second, g=0.01, label="c")],
+                approximation=Exact())
+    lifted.clear()
+    to_scqubits(chip)
+    assert lifted == {"tmon": 1, "r1": 1, "r2": 1}
 
 def test_driven_proxy_spectrum_gauge_consistent():
     """A charge term added to the frozen import reproduces the source spectrum."""

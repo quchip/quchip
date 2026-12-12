@@ -21,7 +21,9 @@ from quchip import (
     Square,
 )
 from quchip.control.envelopes import Envelope
+from quchip.control.ops import DriveOp
 from quchip.control.signal import AnalyticSignal, SignalTransform
+from quchip.declarative.signals import Constant
 from quchip.devices.spaces import CustomSpace
 from tests.extension_guide import (
     CableLoss,
@@ -43,17 +45,7 @@ def test_spin_half_uses_a_custom_space_with_analytic_spectrum():
     np.testing.assert_allclose(Chip([spin]).resolve().bases["spin"].energies, [-2.0, 2.0])
 
 
-def test_spin_half_traverses_projection_drive_serialization_and_jax_paths():
-    class ArrayBackend:
-        @staticmethod
-        def from_array(value, *, dims):
-            _ = dims
-            return jnp.asarray(value)
-
-        @staticmethod
-        def to_array(value):
-            return jnp.asarray(value)
-
+def test_spin_half_traverses_projection_drive_serialization_and_jax_paths(jax_arrays):
     spin = SpinHalf(freq=4.0, basis="eigen", label="spin")
     drive = ChargeDrive(spin, label="xy")
     chip = Chip([spin], frame="rotating", approximation=RWA())
@@ -67,7 +59,7 @@ def test_spin_half_traverses_projection_drive_serialization_and_jax_paths():
     assert restored.freq == pytest.approx(4.0)
 
     gradient = jax.grad(
-        lambda freq: jnp.real(SpinHalf(freq=freq).unresolved_hamiltonian().matrix(backend=ArrayBackend())[1, 1])
+        lambda freq: jnp.real(SpinHalf(freq=freq).unresolved_hamiltonian().matrix(backend=jax_arrays)[1, 1])
     )(4.0)
     assert gradient == pytest.approx(0.5)
 
@@ -90,7 +82,7 @@ def test_charge_phase_drive_maps_delivered_iq_to_two_observables():
     mode = DuffingTransmon(5.0, -0.25, levels=3, label="q")
     drive = ChargePhaseDrive(mode, label="iq")
     signal = AnalyticSignal.from_pulse(
-        quchip.engine.ir.DriveOp(
+        DriveOp(
             target_label="q",
             drive_label="iq",
             envelope=Square(duration=2.0, amplitude=0.02j),
@@ -104,7 +96,7 @@ def test_charge_phase_drive_maps_delivered_iq_to_two_observables():
 
 
 def test_cable_loss_is_ordered_serializable_and_differentiable():
-    raw = AnalyticSignal(quchip.engine.ir.Constant(1.0))
+    raw = AnalyticSignal(Constant(1.0))
     transform = CableLoss(line="xy", loss_db=6.0)
 
     delivered = transform.apply({("xy", 0): raw})[("xy", 0)]

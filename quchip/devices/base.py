@@ -22,7 +22,6 @@ mK. Engine assembly converts Hamiltonians to angular frequency.
 
 from __future__ import annotations
 
-from types import MemberDescriptorType
 from operator import index
 import copy
 from abc import ABC, abstractmethod
@@ -30,10 +29,11 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Mapping, Self, TypeVar
 
 import jax.numpy as jnp
 
-from quchip.algebra import Operator, State, active_algebra
+from quchip.algebra import Operator, State
+from quchip.algebra.array import array_kernel
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.parameters import parameter
-from quchip.utils.jax_utils import maybe_concrete_scalar, squared_magnitude
+from quchip.utils.jax_utils import maybe_concrete_scalar
 from quchip.utils.labeling import auto_label
 from quchip.utils.registry import Registrable
 from quchip.utils.state_versioning import StateVersioned
@@ -41,7 +41,7 @@ from quchip.utils.state_versioning import StateVersioned
 if TYPE_CHECKING:
     from quchip.control.drive import BaseDrive
     from quchip.devices.spaces import LocalSpace, TruncationBoundary
-    from quchip.engine.basis import BasisRecord
+    from quchip.declarative.basis import BasisRecord
     from quchip.engine.ir import EngineResult, FrameSpec
 
 
@@ -56,15 +56,7 @@ NOISE_FIELDS: tuple[str, ...] = (
 
 
 def validate_level_pair(lower: Any, upper: Any, dimension: int) -> None:
-    """Validate an ordered pair of energy-level indices.
-
-    Parameters
-    ----------
-    lower, upper : int
-        Energy-level indices with ``lower < upper``.
-    dimension : int
-        Number of levels of the device.
-    """
+    """Validate an ordered pair of energy-level indices."""
     for name, value in (("lower", lower), ("upper", upper)):
         if isinstance(value, bool) or not isinstance(value, int):
             raise TypeError(f"{name} must be an integer level index, got {type(value).__name__}.")
@@ -78,70 +70,6 @@ def validate_level_pair(lower: Any, upper: Any, dimension: int) -> None:
         raise ValueError(
             f"Transition levels must satisfy lower < upper, got {lower} and {upper}."
         )
-
-
-def energy_basis_dissipation(device: Any, p: Any) -> tuple[CollapseChannel, ...]:
-    """Build relaxation and dephasing from one retained energy basis.
-
-    Parameters
-    ----------
-    device : BaseDevice
-        Device whose noise fields define the channels.
-    p : ParameterNamespace
-        Symbolic parameters of the device.
-    """
-    from quchip.engine.basis import resolve_device_basis
-
-    ladder = device.collapse_model == "ladder"
-    relaxation = device.T1 is not None or (ladder and device.thermal_occupation is not None)
-    dephasing = BaseDevice._dephasing_rate(device.T1, device.T2) is not None
-    if not relaxation and not dephasing:
-        return ()
-    record = resolve_device_basis(
-        device, basis="eigen", levels=device.projection_levels or device.local_space().dimension,
-    )
-    vectors = record.energy_vectors
-    transitions: list[tuple[Any, Any]] = []
-    if relaxation and ladder:
-        lower = jnp.diag(jnp.sqrt(jnp.arange(1, record.resolved_dim)), 1).astype(jnp.complex128)
-        transitions.append((vectors @ lower @ vectors.conj().T, 1.0 / p.T1 if device.T1 is not None else 1.0))
-    elif relaxation:
-        physical = (
-            device.phase_coupling_operator()
-            if device.coupling_channel == "flux"
-            else device.charge_coupling_operator()
-        )
-        matrix_elements = vectors.conj().T @ physical @ vectors
-        normalization = squared_magnitude(matrix_elements[0, 1])
-        norm_concrete = maybe_concrete_scalar(normalization)
-        if norm_concrete is not None and norm_concrete < 1e-24:
-            raise ValueError("The selected coupling_channel has a dark 0-to-1 transition.")
-        for upper in range(1, record.resolved_dim):
-            for lower_index in range(upper):
-                rate_ratio = squared_magnitude(matrix_elements[lower_index, upper]) / normalization
-                ratio_concrete = maybe_concrete_scalar(rate_ratio)
-                if ratio_concrete is not None and ratio_concrete < device.collapse_rate_threshold:
-                    continue
-                down = jnp.outer(vectors[:, lower_index], vectors[:, upper].conj())
-                transitions.append((down, rate_ratio / p.T1))
-    occupation = None
-    if device.thermal_occupation is not None:
-        # A concrete zero stays exact, so the absorption rate is an exact zero.
-        occupation = 0.0 if maybe_concrete_scalar(device.thermal_occupation) == 0.0 else p.thermal_occupation
-    channels = [
-        channel
-        for down, rate in transitions
-        for channel in BaseDevice._emission_channels(
-            rate, occupation, down, down.conj().T,
-            emission_name="matrix_element_emission", absorption_name="matrix_element_absorption",
-        )
-    ]
-    if dephasing:
-        rate = 1.0 / p.T2
-        if device.T1 is not None:
-            rate = rate - 1.0 / (2.0 * p.T1)
-        channels.append(CollapseChannel(record.authored_level_operator(), 2.0 * rate, "pure_dephasing"))
-    return tuple(channels)
 
 
 #: Self-type for fluent helpers (e.g. ``_restore_reference_freq``) so a
@@ -199,11 +127,12 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         kw_only=True,
     )
 
-    #: Parameters eligible for inverse design. DeviceModel derives these
-    #: from declared fields unless the class or an ancestor supplies a tuple.
-    #: Explicit tuples remain authoritative when inherited; an empty tuple
-    #: excludes the device from inverse design. Plain BaseDevice subclasses
-    #: default to an empty tuple without derivation.
+    #: Parameters eligible for inverse design and sweeps. Each name is a
+    #: parameter() field, since fits and sweeps set it by name. DeviceModel
+    #: derives these from declared fields unless the class or an ancestor
+    #: supplies a tuple. Explicit tuples remain authoritative when inherited;
+    #: an empty tuple excludes the device from inverse design. Plain
+    #: BaseDevice subclasses default to an empty tuple without derivation.
     tunable_param_names: ClassVar[tuple[str, ...]] = ()
 
     #: ``(dressed_observable, declared_field)`` pairs used when this device
@@ -300,10 +229,6 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
             candidate = {field: getattr(self, field, None) for field in NOISE_FIELDS}
             candidate[name] = value
             _validate_noise_params(**candidate)
-        if name in ("T1", "collapse_model", "coupling_channel") and hasattr(self, "collapse_model"):
-            current = {"T1": self.T1, "collapse_model": self.collapse_model,
-                       "coupling_channel": getattr(self, "coupling_channel", None), name: value}
-            validate_relaxation(current["collapse_model"], current["coupling_channel"], current["T1"])
 
     # -- Bare-parameter introspection (inverse design / autodiff) ------------
 
@@ -311,11 +236,12 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         """Return ``{name: current_value}`` for every bare parameter that the device exposes for fits and sweeps.
 
         By default, it walks :attr:`tunable_param_names` and reads each
-        attribute. Subclasses with derived bare parameters, e.g. circuit-level
-        devices that calculate ``freq`` from ``E_C``/``E_J``/``E_L``, should
-        override the class attribute, not this method. Override this method
-        only when the *list* itself is not static, e.g. for flux-tunable
-        devices that gain ``phi_ext`` only at some operating points.
+        attribute. Each name is a ``parameter()`` field, since a fit or a
+        sweep sets it by name, and setting a name that is no field raises
+        ``TypeError``. Subclasses with derived bare parameters, e.g.
+        circuit-level devices that calculate ``freq`` from
+        ``E_C``/``E_J``/``E_L``, list their circuit fields in the class
+        attribute and do not override this method.
         """
         return {name: getattr(self, name) for name in self.tunable_param_names}
 
@@ -334,30 +260,6 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     def default_fit_parameters(self) -> tuple[str, ...]:
         """Return the conservative bare-parameter selection for default targets."""
         return self.dressed_fit_param_names
-
-    def set_tunable_param(self, name: str, value: Any) -> None:
-        """Update a bare parameter named in :meth:`tunable_params`.
-
-        Parameters
-        ----------
-        name : str
-            Tunable field name.
-        value : Any
-            Replacement numerical value.
-
-        Notes
-        -----
-        The default implementation uses :func:`setattr`, so any direct
-        attribute (``freq``, ``anharmonicity``, ``E_C``, …) works. Subclasses
-        with derived properties that must back-propagate to private state
-        should override this method.
-        """
-        if name not in self.tunable_param_names:
-            raise ValueError(
-                f"{type(self).__name__} does not expose {name!r} as a tunable "
-                f"parameter. Allowed: {list(self.tunable_param_names)}"
-            )
-        setattr(self, name, value)
 
     def tunable_param_bounds(self, name: str, value: float) -> tuple[float, float]:
         """Return ``(lower, upper)`` bounds for a tunable parameter at a seed value.
@@ -437,20 +339,21 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         Parameters
         ----------
         name : str
-            Defined or tunable parameter name.
+            Defined parameter name.
         value : Any
             Replacement value.
         """
-        tunable = self.tunable_params()
-        if name in tunable:
-            self.set_tunable_param(name, value)
-            return
         from quchip.declarative.parameters import parameter_fields
 
-        if name in parameter_fields(type(self)):
-            setattr(self, name, value)
-            return
-        raise KeyError(name)
+        if name not in parameter_fields(type(self)):
+            if name in self.tunable_param_names:
+                raise TypeError(
+                    f"{type(self).__name__} lists {name!r} in tunable_param_names, but {name!r} is no parameter() "
+                    f"field, so it cannot be set by name. Define it in the class body as "
+                    f"`{name}: Scalar = parameter()`."
+                )
+            raise KeyError(name)
+        setattr(self, name, value)
 
     def set_parameter_values(self, values: Mapping[str, Any]) -> None:
         """Validate a complete candidate before applying a local parameter group.
@@ -493,11 +396,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         return candidate
 
     def _commit_parameter_candidate(self, candidate: "BaseDevice") -> None:
-        """Adopt validated attribute storage, including slots defined by extensions."""
-        for cls in type(self).__mro__:
-            for descriptor in vars(cls).values():
-                if isinstance(descriptor, MemberDescriptorType) and hasattr(candidate, descriptor.__name__):
-                    descriptor.__set__(self, descriptor.__get__(candidate))
+        """Adopt the validated attribute storage of the candidate."""
         object.__setattr__(self, "__dict__", candidate.__dict__)
 
     def validate(self) -> None:
@@ -563,12 +462,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         return {field: d.get(field) for field in NOISE_FIELDS}
 
     def _restore_reference_freq(self: _DeviceT, d: dict[str, Any]) -> _DeviceT:
-        """Restore a serialized ``reference_freq`` override (helper for from_dict).
-
-        Sets the override only when the key is present (an absent key keeps the
-        automatic default). Returns ``self`` (typed as the concrete
-        subclass) so ``from_dict`` can ``return cls(...)._restore_reference_freq(d)``.
-        """
+        """Restore a serialized ``reference_freq`` override (helper for from_dict)."""
         if "reference_freq" in d:
             self.reference_freq = d["reference_freq"]
         return self
@@ -577,7 +471,11 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     @abstractmethod
     def unresolved_hamiltonian(self) -> Operator:
-        """Return the local Hamiltonian as the device defines it, before engine policies."""
+        """Return the local Hamiltonian as the device defines it, before engine policies.
+
+        Concrete device operators are :class:`~quchip.algebra.ArrayOperator`
+        objects in statics and solves. Use ``@`` for their matrix product.
+        """
         ...
 
     def hamiltonian(self) -> Any:
@@ -723,19 +621,19 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     def lowering_operator(self) -> Operator:
         """Bosonic lowering operator ``a`` on the truncated Fock basis."""
-        return self.local_space().operator("a", active_algebra())
+        return self.local_space().operator("a", array_kernel())
 
     def raising_operator(self) -> Operator:
         """Bosonic raising operator ``a†`` on the truncated Fock basis."""
-        return self.local_space().operator("adag", active_algebra())
+        return self.local_space().operator("adag", array_kernel())
 
     def number_operator(self) -> Operator:
         """Number operator ``n̂ = a†a`` on the truncated Fock basis."""
-        return self.local_space().operator("n", active_algebra())
+        return self.local_space().operator("n", array_kernel())
 
     def energy_level_operator(self) -> Operator:
         """Return the energy-level index expressed in the device's own local basis."""
-        from quchip.engine.basis import resolve_device_basis
+        from quchip.declarative.basis import resolve_device_basis
         import jax
 
         with jax.ensure_compile_time_eval():
@@ -743,7 +641,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     def identity(self) -> Operator:
         """Identity operator on the truncated Fock basis."""
-        return self.local_space().operator("I", active_algebra())
+        return self.local_space().operator("I", array_kernel())
 
     def local_operator(self, name: str) -> Operator:
         """Map an operator-name string to this device's own local operator.
@@ -762,7 +660,8 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         this vocabulary. ``"charge"``, ``"phase"`` and ``"flux"`` use the
         corresponding physical coupling operator when the device defines it.
         Other names are found in :meth:`local_space`. A subclass can override
-        this method to supply more derived operators.
+        this method to supply more derived operators. The array kernel
+        builds concrete operators for this hook on every solver.
         """
         physical = {
             "charge": "charge_coupling_operator",
@@ -787,7 +686,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         if name == "I":
             return self.identity()
         try:
-            return self.local_space().operator(name, active_algebra())
+            return self.local_space().operator(name, array_kernel())
         except ValueError as error:
             raise ValueError(f"Unknown operator {name!r} for device {self.label!r}: {error}") from error
 
@@ -799,7 +698,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         n : int
             Non-negative basis index below ``levels``.
         """
-        return active_algebra().basis(self.levels, n)
+        return array_kernel().basis(self.levels, n)
 
     def coherent_state(self, alpha: complex) -> State:
         """Return coherent state ``|alpha>`` on the truncated Fock basis.
@@ -809,42 +708,20 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         alpha : complex
             Dimensionless coherent-state amplitude.
         """
-        return active_algebra().coherent(self.levels, alpha)
-
-    def plot_energy_levels(self, *, ax: Any = None, **kwargs: Any) -> Any:
-        """Plot the device's bare energy-level ladder.
-
-        Parameters
-        ----------
-        ax : matplotlib Axes or None, keyword-only
-            Existing axes, or ``None`` to create one.
-        **kwargs : Any
-            Plot styling forwarded to the visualization helper.
-        """
-        from quchip.viz.device import plot_energy_levels
-        return plot_energy_levels(self, ax=ax, **kwargs)
-
-    def plot_wavefunction(self, n: int, *, ax: Any = None, **kwargs: Any) -> Any:
-        """Plot an eigenstate wavefunction.
-
-        Parameters
-        ----------
-        n : int
-            Eigenstate index.
-        ax : matplotlib Axes or None, keyword-only
-            Existing axes, or ``None`` to create one.
-        **kwargs : Any
-            Plot styling forwarded to the visualization helper.
-        """
-        from quchip.viz.device import plot_wavefunction
-        return plot_wavefunction(self, n, ax=ax, **kwargs)
+        return array_kernel().coherent(self.levels, alpha)
 
     # -- Pauli operators on the two lowest isolated energy states -----------
+
+    def _eigen_basis(self, levels: int) -> BasisRecord:
+        """Return the energy basis of this device with levels retained states."""
+        from quchip.declarative.basis import resolve_device_basis
+
+        return resolve_device_basis(self, basis="eigen", levels=levels)
 
     def _pauli_operator(self, name: str, *, basis: BasisRecord | None = None) -> Operator:
         from quchip.declarative.parameters import component_fingerprint
         from quchip.devices.spaces import FockSpace
-        from quchip.engine.basis import resolve_device_basis
+        from quchip.declarative.basis import resolve_device_basis
         from quchip.utils.jax_utils import contains_tracer
 
         matrices: dict[str, Any] = {}
@@ -867,7 +744,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
             if not contains_tracer(matrix):
                 matrices[name] = matrix
         dimension = self.local_space().dimension
-        return active_algebra().from_array(matrix, dims=[[dimension], [dimension]])
+        return array_kernel().from_array(matrix, dims=[[dimension], [dimension]])
 
     @property
     def sigma_x(self) -> Operator:
@@ -906,7 +783,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         ``|i><i|`` and ``projector(i, j)`` for ``|i><j|``. No subspace
         approximation: the operator acts on the device's full local space.
         """
-        backend = active_algebra()
+        backend = array_kernel()
         ket_i = backend.basis(self.local_space().dimension, i)
         ket_j = backend.basis(self.local_space().dimension, j)
         return backend.matmul(ket_i, backend.dag(ket_j))
@@ -922,7 +799,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         The operator ``|lower><upper| + |upper><lower|`` is returned in the
         device's own local basis.
         """
-        from quchip.engine.basis import resolve_device_basis
+        from quchip.declarative.basis import resolve_device_basis
 
         authored_dimension = self.local_space().dimension
         validate_level_pair(
@@ -933,7 +810,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         vectors = resolve_device_basis(self, basis="native").energy_vectors
         off_diagonal = jnp.outer(vectors[:, lower], jnp.conj(vectors[:, upper]))
         matrix = off_diagonal + jnp.conj(off_diagonal.T)
-        return active_algebra().from_array(
+        return array_kernel().from_array(
             matrix,
             dims=[[authored_dimension], [authored_dimension]],
         )
@@ -946,7 +823,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         lower, upper : int
             Isolated energy-level indices with ``lower < upper``.
         """
-        from quchip.engine.basis import resolve_device_basis
+        from quchip.declarative.basis import resolve_device_basis
 
         validate_level_pair(
             lower,
@@ -1041,9 +918,9 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         *Applied Physics Reviews* **6**, 021318 (2019), §V.
         """
         from quchip.declarative.expr import materialize_expr
-        from quchip.engine.basis import resolve_device_basis
+        from quchip.declarative.basis import resolve_device_basis
 
-        backend = active_algebra()
+        backend = array_kernel()
         policy = self.resolved_basis()
         levels = self.resolved_dimension() if policy == "eigen" else None
         basis = resolve_device_basis(self, basis=policy, levels=levels)
@@ -1109,7 +986,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         ``thermal_occupation`` directly.
         """
         # A caller that reads a single scalar decay rate, e.g. the Purcell fold
-        # of `quchip.chip.transformations.eliminate_device`, then need not
+        # of `quchip.transformations.eliminate_device`, then need not
         # special-case each device's channel structure.
         #
         # A channel's existence and the applicable formula are a static decision
@@ -1223,35 +1100,6 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
             f"{type(self).__name__}(label={self.label!r}, "
             f"freq={getattr(self, 'freq', None)!r}, levels={self.levels})"
         )
-
-
-def validate_relaxation(
-    collapse_model: Any, coupling_channel: Any, T1: Any, collapse_rate_threshold: Any = 0.0,
-    channels: tuple[str, ...] | None = None,
-) -> None:
-    """Check the relaxation options of an energy-basis device. ``channels=None`` skips the channel names.
-
-    Parameters
-    ----------
-    collapse_model : str
-        ``"fermi_golden"`` or ``"ladder"``.
-    coupling_channel : str or None
-        Operator channel through which the device relaxes.
-    T1 : float or None
-        Relaxation time in ns.
-    collapse_rate_threshold : float, default=0.0
-        Smallest relative rate that keeps a transition.
-    channels : tuple[str, ...] or None, default=None
-        Valid names for ``coupling_channel``.
-    """
-    if collapse_model not in ("fermi_golden", "ladder"):
-        raise ValueError(f"collapse_model must be 'fermi_golden' or 'ladder', got {collapse_model!r}.")
-    if channels is not None and coupling_channel not in (None, *channels):
-        raise ValueError(f"coupling_channel must be one of {channels} or None, got {coupling_channel!r}.")
-    if collapse_model == "fermi_golden" and T1 is not None and coupling_channel is None:
-        raise ValueError("coupling_channel is required when T1 uses matrix-element relaxation.")
-    if collapse_rate_threshold < 0:
-        raise ValueError("collapse_rate_threshold must be non-negative.")
 
 
 def _validate_noise_params(

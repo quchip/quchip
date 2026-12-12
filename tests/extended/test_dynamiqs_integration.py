@@ -123,9 +123,9 @@ def test_concrete_build_ships_no_dead_zero_structure_to_dynamiqs() -> None:
 
     # The coupling fold cancels the lab-frame interaction out of H₀ exactly;
     # its offsets must be pruned so only the diagonal (offset 0) remains.
-    static = description.static_terms[0].operator
-    assert static.layout == "dia"
-    assert tuple(int(x) for x in np.asarray(static.offsets)) == (0,)
+    static = problem.backend.from_canonical_operator(description.static_terms[0].operator)
+    assert type(static.data).__name__ == "SparseDIADataArray"
+    assert tuple(int(x) for x in np.asarray(static.data.offsets)) == (0,)
 
 
 def test_dropped_term_audit_survives_traced_coupling() -> None:

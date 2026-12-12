@@ -9,8 +9,8 @@ from typing import Any, Mapping
 from quchip.utils.values import DeferredValue
 from quchip.backend import Backend, SteadyStateSolverResult
 from quchip.devices.base import BaseDevice
-from quchip.results._batch import BatchResult
-from quchip.utils.labeling import resolve_label
+from quchip.results.batch import BatchResult
+from quchip.utils.labeling import observable_entry, observable_key, resolve_label
 
 
 @dataclass(frozen=True)
@@ -109,17 +109,7 @@ class SteadyStateResult:
         index : int or None, optional
             Entry of a list-valued observable.
         """
-        resolved = tuple(resolve_label(item) for item in key) if isinstance(key, tuple) else resolve_label(key)
-        value = self._expectations[resolved]
-        if isinstance(value, tuple):
-            if index is None:
-                raise ValueError(
-                    f"expect[{key!r}] contains {len(value)} values; specify index=0..{len(value) - 1}"
-                )
-            return value[index]
-        if index is not None:
-            raise ValueError(f"expect[{key!r}] is a single value; drop the index argument")
-        return value
+        return observable_entry(self._expectations[observable_key(key)], key, index, "value")
 
     def reduced_state(self, device: str | BaseDevice) -> Any:
         """Partial-trace the stationary state down to one device.
@@ -173,8 +163,7 @@ def stationary_expectations(values: Any, meta: Any, frame: Any, backend: Backend
     """
     expectations: dict[Any, Any] = {}
     if meta is not None:
-        from quchip.engine.observables import recombine_expect
-
+        from quchip.dynamics.observables import recombine_expect
         xp = backend.array_module
         flat = [xp.asarray([value], dtype=complex) for value in values or ()]
         _, recombined = recombine_expect(flat, meta, xp.asarray([0.0]), frame.demod_freqs)

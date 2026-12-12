@@ -11,9 +11,9 @@ import numpy as np
 
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.expr import PhysicsExpr, materialize_expr
-from quchip.engine.excitation import authored_excitation_changes
+from quchip.declarative.excitation import authored_excitation_changes
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
-from quchip.utils.values import copy_value, value_fingerprint
+from quchip.utils.values import complex_from_dict, complex_to_dict, copy_value, value_fingerprint
 
 
 @dataclass(frozen=True, eq=False)
@@ -198,11 +198,9 @@ class OperatorProjection:
         return own if not self.parents else (own, tuple(p.fingerprint() for p in self.parents))
 
     def to_dict(self) -> dict[str, Any]:
-        matrix = np.asarray(self.embedding)
         data = dict(source_labels=list(self.source_labels), source_dims=list(self.source_dims),
                     target_labels=list(self.target_labels), target_dims=list(self.target_dims),
-                    real=matrix.real.tolist(), imag=matrix.imag.tolist(),
-                    overrides={key: p.to_dict() for key, p in self.overrides})
+                    **complex_to_dict(self.embedding), overrides={key: p.to_dict() for key, p in self.overrides})
         if self.parents:
             data["parents"] = [p.to_dict() for p in self.parents]
         if self.unchanged_labels:
@@ -215,7 +213,7 @@ class OperatorProjection:
         if not required <= set(data) <= required | {"parents", "unchanged_labels"}:
             raise ValueError("Invalid serialized OperatorProjection fields.")
         return cls(tuple(data["source_labels"]), tuple(data["source_dims"]), tuple(data["target_labels"]),
-                   tuple(data["target_dims"]), np.asarray(data["real"]) + 1j * np.asarray(data["imag"]),
+                   tuple(data["target_dims"]), complex_from_dict(data),
                    tuple((key, cls.from_dict(p)) for key, p in data["overrides"].items()),
                    tuple(cls.from_dict(p) for p in data.get("parents", ())),
                    tuple(data.get("unchanged_labels", ())))
@@ -276,32 +274,13 @@ def replace_effective_terms(chip: Any, terms: Sequence[EffectiveTerms]) -> None:
     """Replace the retained contributions of a chip that a reduction builds.
 
     The caller validates the new terms against the chip.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip that a reduction has built and still owns.
-    terms : sequence of EffectiveTerms
-        Contributions that the chip holds from now on.
     """
     chip._effective_terms = tuple(terms)
 
 
 def in_device_order(chip: Any, operator: Any, labels: tuple[str, ...],
                      dims: tuple[int, ...]) -> tuple[Any, tuple[str, ...], tuple[int, ...]]:
-    """Return an operator, its labels and its dimensions with the tensor factors in the chip's device order.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip that defines the device order.
-    operator : array_like
-        Matrix on the product space of ``labels``.
-    labels : tuple[str, ...]
-        Device labels in the operator's tensor order.
-    dims : tuple[int, ...]
-        Dimension of each device in ``labels``.
-    """
+    """Return an operator, its labels and its dimensions with the tensor factors in the chip's device order."""
     order = tuple(sorted(range(len(labels)), key=lambda index: chip.device_index(labels[index])))
     if order == tuple(range(len(labels))):
         return operator, labels, dims
@@ -327,14 +306,8 @@ def _retained_owners(chip: Any, labels: tuple[str, ...], owner_key: str | None) 
 def retained_support(chip: Any, labels: tuple[str, ...], owner_key: str | None = None) -> tuple[str, ...]:
     """Return, in device order, the devices that a surviving operator on ``labels`` acts on in retained coordinates.
 
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose captured maps the operator follows.
-    labels : tuple[str, ...]
-        Devices the operator acts on in their own coordinates.
-    owner_key : str or None, default=None
-        Owner whose operator a map can already hold in retained coordinates.
+    ``labels`` are in their own coordinates, and ``owner_key`` names an owner whose
+    operator a map can already hold in retained coordinates.
     """
     _owners, reached = _retained_owners(chip, tuple(labels), owner_key)
     return tuple(sorted(reached, key=chip.device_index))
@@ -584,18 +557,14 @@ class EffectiveTerms:
 
     def to_dict(self) -> dict[str, Any]:
         """Persist concrete retained terms without serializing a live calculation."""
-
-        def matrix(value: Any) -> dict[str, Any]:
-            array = np.asarray(value, dtype=complex)
-            return {"real": array.real.tolist(), "imag": array.imag.tolist()}
-
         data = dict(
             projection=None if self.projection is None else self.projection.to_dict(),
             label=self.label,
             labels=list(self.labels),
             dims=list(self.dims),
-            hamiltonian=matrix(self.hamiltonian),
-            channels=[dict(name=c.name, operator=matrix(c.operator), rate=float(c.rate)) for c in self.channels],
+            hamiltonian=complex_to_dict(self.hamiltonian),
+            channels=[dict(name=c.name, operator=complex_to_dict(c.operator), rate=float(c.rate))
+                      for c in self.channels],
         )
         if self.notes:
             data["notes"] = list(self.notes)
@@ -619,15 +588,11 @@ class EffectiveTerms:
         required = {"label", "labels", "dims", "hamiltonian", "channels", "projection"}
         if not required <= set(data) <= required | {"notes", "excitation_changes", "omitted_responses"}:
             raise ValueError("Invalid serialized EffectiveTerms fields.")
-
-        def matrix(value: dict[str, Any]) -> Any:
-            return np.asarray(value["real"]) + 1j * np.asarray(value["imag"])
-
         return cls(
             tuple(data["labels"]),
             tuple(data["dims"]),
-            matrix(data["hamiltonian"]),
-            tuple(CollapseChannel(matrix(c["operator"]), c["rate"], c["name"]) for c in data["channels"]),
+            complex_from_dict(data["hamiltonian"]),
+            tuple(CollapseChannel(complex_from_dict(c["operator"]), c["rate"], c["name"]) for c in data["channels"]),
             data["label"],
             None if data["projection"] is None else OperatorProjection.from_dict(data["projection"]),
             tuple(data.get("notes", ())),

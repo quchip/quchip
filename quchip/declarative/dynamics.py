@@ -19,25 +19,12 @@ from quchip.declarative.parameters import (
     parameter,
     parameter_fields,
     resolve_declared_params,
-    serializable_value,
+    saved_field_names,
+    saved_fields,
     validate_declared_fields,
 )
 from quchip.utils.constants import TWO_PI
 from quchip.utils.registry import Registrable
-
-
-def _synthesize_coefficient_init(
-    cls: type,
-    fields: dict[str, Parameter],
-) -> Any:
-    """Build a constructor from a coefficient's defined fields."""
-    signature = build_declared_signature(fields)
-
-    def initialize(self: Any, **arguments: Any) -> None:
-        for name, value in resolve_declared_params(cls, arguments, fields=fields).items():
-            setattr(self, name, value)
-
-    return synthesize_init(cls, signature, initialize)
 
 
 class TimeCoefficient(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
@@ -64,10 +51,12 @@ class TimeCoefficient(Registrable, ABC, registry_root=True, metaclass=Declarativ
 
         jtu.register_pytree_node(cls, _flatten, _unflatten)
         if "__init__" not in cls.__dict__:
-            cls.__init__ = _synthesize_coefficient_init(  # type: ignore[method-assign]
-                cls,
-                fields,
-            )
+            def initialize(self: Any, **arguments: Any) -> None:
+                for name, value in resolve_declared_params(cls, arguments, fields=fields).items():
+                    setattr(self, name, value)
+
+            cls.__init__ = synthesize_init(  # type: ignore[method-assign]
+                cls, build_declared_signature(fields), initialize)
 
     @abstractmethod
     def value(self, t: Any) -> Any:
@@ -81,24 +70,17 @@ class TimeCoefficient(Registrable, ABC, registry_root=True, metaclass=Declarativ
 
     def _signal_program(self) -> Any:
         """Convert this coefficient to the engine's private signal program."""
-        from quchip.engine.ir import CoefficientRef
+        from quchip.declarative.signals import CoefficientRef
 
         return CoefficientRef(self)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the concrete coefficient and its numerical fields."""
-        data = super().to_dict()
-        data.update(
-            {
-                name: serializable_value(getattr(self, name))
-                for name in type(self).__quchip_param_fields__
-            }
-        )
-        return data
+        return {**super().to_dict(), **saved_fields(self)}
 
     @classmethod
     def _from_dict_payload(cls, data: dict[str, Any]) -> TimeCoefficient:
-        return cls(**{name: data[name] for name in cls.__quchip_param_fields__})
+        return cls(**{name: data[name] for name in saved_field_names(cls) if name in data})
 
 
 class CosineCoefficient(TimeCoefficient, type_key="quchip.declarative.dynamics.CosineCoefficient"):
@@ -124,7 +106,7 @@ class CosineCoefficient(TimeCoefficient, type_key="quchip.declarative.dynamics.C
         )
 
     def _signal_program(self) -> Any:
-        from quchip.engine.ir import Carrier, PolarScale, RealPart
+        from quchip.declarative.signals import Carrier, PolarScale, RealPart
 
         return RealPart(
             PolarScale(

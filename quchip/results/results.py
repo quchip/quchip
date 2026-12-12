@@ -18,17 +18,15 @@ import numpy as np
 
 from quchip.backend import Backend, SolverResult
 from quchip.devices.base import BaseDevice
-from quchip.results._batch import BatchResult
+from quchip.results.batch import BatchResult
 from quchip.utils.constants import TWO_PI
-from quchip.utils.labeling import resolve_label
+from quchip.utils.labeling import observable_entry, observable_key, resolve_label
 
-# Mirrors quchip.viz.results.StateMode so the plot_state shim can re-expose the
-# same literal without a hard import of the lazily loaded viz module.
-StateMode = Literal["population", "dm"]
 Frame = Literal["integration", "lab"]
 
 if TYPE_CHECKING:
-    from quchip.engine.ir import SLHChannel, SolveBatch, SolveProblem
+    from quchip.engine.ir import SLHChannel
+    from quchip.dynamics.problems import SolveBatch, SolveProblem
 
 
 @dataclass(frozen=True)
@@ -199,19 +197,7 @@ class SimulationResult:
     def _resolve_trace(self, key: Any, index: int | None = None) -> ObservableTrace:
         if not isinstance(self._expect_data, dict):
             raise TypeError("Expectation-value access requires dict-form e_ops (pass e_ops as a dict)")
-        resolved_key: Any = (
-            tuple(resolve_label(k) for k in key) if isinstance(key, tuple) else resolve_label(key)
-        )
-        trace = self._expect_data[resolved_key]
-        if isinstance(trace, list):
-            if index is None:
-                raise ValueError(
-                    f"expect[{key!r}] contains {len(trace)} traces; specify index=0..{len(trace) - 1}"
-                )
-            return trace[index]
-        if index is not None:
-            raise ValueError(f"expect[{key!r}] is a single trace, not a list; drop the index argument")
-        return trace
+        return observable_entry(self._expect_data[observable_key(key)], key, index, "trace")
 
     def expect(self, key: Any, index: int | None = None) -> Any:
         """Return an expectation trace over ``self.times``.
@@ -243,7 +229,7 @@ class SimulationResult:
         method : {"exact", "nearest", "interpolate"}, default="exact"
             Time-selection rule.
         """
-        from quchip.results._time import observable_at
+        from quchip.results.times import observable_at
 
         return observable_at(self.times, t, values, method, self._backend.array_module)
 
@@ -258,9 +244,6 @@ class SimulationResult:
             Entry of a list-valued observable.
         """
         return self._resolve_trace(key, index).values[-1]
-
-    # Alias: reads nicely at call sites that say "give me the values array".
-    expect_values = expect
 
     # ------------------------------------------------------------------
     # External fields
@@ -331,7 +314,7 @@ class SimulationResult:
         """
         name = self._channel_key(key)
         if name not in self._jump_rate_cache:
-            from quchip.engine.observables import collapse_number_operator
+            from quchip.dynamics.observables import collapse_number_operator
 
             operator = collapse_number_operator(self._channels[name].coupling, self._backend, tag=f"flux:{name}")
             flux = self._backend.array_module.real(self._backend.expect_over_time(operator, self._stacked_states()))
@@ -429,7 +412,8 @@ class SimulationResult:
         return lifted
 
     def _target_state(self, target):
-        from quchip.engine.states import CompactState, compatible_values
+        from quchip.engine.states import CompactState
+        from quchip.dynamics.states import compatible_values
         backend = self._backend
         space = self._excitation_space
         if isinstance(target, CompactState):
@@ -660,7 +644,7 @@ class SimulationResult:
 
     def _saved_state(self, t: Any, method: str) -> tuple[Any, Any]:
         """Return a kept native state and its time index."""
-        from quchip.results._time import require_valid, time_selection
+        from quchip.results.times import require_valid, time_selection
         from quchip.utils.jax_utils import contains_tracer
 
         if method not in ("exact", "nearest"):
@@ -813,12 +797,27 @@ class SimulationResult:
         backend = self._backend
         if self._excitation_space is not None:
             from math import prod
+            from quchip.utils.jax_utils import squared_magnitude
             from quchip.utils.memory import require_memory
             require_memory((256 + 8 * len(self.dims) + 16 * len(self.times)) * prod(self.dims),
                            task="Full product population dictionary",
                            remedy="Use population(device, level) instead.")
-            states = self._backend.stack_states(self.states)
-            values = backend.array_module.real(backend.populations_over_time(states))
+            space, xp = self._excitation_space, backend.array_module
+            if all(space.bases[label].energy_to_solver() is None for label in space.labels):
+                # The energy labels are the solver labels, so each saved amplitude or diagonal entry belongs to one
+                # label, and no state is lifted.
+                saved = xp.asarray(backend.to_array(self._stacked_states()), dtype=complex)
+                ket = self._is_ket_trajectory()
+                saved = saved[..., 0] if ket else xp.diagonal(saved, axis1=1, axis2=2)
+                columns = np.ravel_multi_index(tuple(space.levels.T), space.dims)
+                lifted = xp.zeros((saved.shape[0], prod(self.dims)), dtype=complex)
+                if xp is np:
+                    lifted[:, columns] = saved
+                else:
+                    lifted = lifted.at[:, columns].set(saved)
+                values = squared_magnitude(lifted) if ket else xp.real(lifted)
+            else:
+                values = xp.real(backend.populations_over_time(backend.stack_states(self.states)))
             return {label: values[:, i] for i, label in enumerate(self._basis_labels)}
         basis_labels = self._basis_labels
 
@@ -880,9 +879,12 @@ class SimulationResult:
             return xp.real(diags @ xp.asarray(selected, dtype=float))
         basis = self._bases.get(label)
         if basis is not None and basis.energy_to_solver() is not None:
+            from quchip.algebra.array import array_kernel
+
             vector = xp.asarray(basis.energy_state(level))
-            projector = backend.from_array(xp.outer(vector, vector.conj()), dims=[[dev_dim], [dev_dim]])
-            embedded = backend.embed(projector, dev_idx, self.dims)
+            kernel = array_kernel()
+            projector = kernel.from_array(xp.outer(vector, vector.conj()), dims=[[dev_dim], [dev_dim]])
+            embedded = backend.native_operator(kernel.embed(projector, dev_idx, self.dims))
             return xp.real(backend.expect_over_time(embedded, stacked))
 
         # Marginalize the other devices without enumerating product-basis labels.
@@ -904,6 +906,7 @@ class SimulationResult:
         **kwargs: Any,
     ) -> Any:
         """Plot per-basis-state populations over time.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------
@@ -920,41 +923,9 @@ class SimulationResult:
 
         return plot_populations(self, trace_out=trace_out, computational=computational, ax=ax, **kwargs)
 
-    def plot_state(
-        self,
-        index: int,
-        *,
-        trace_out: str | BaseDevice | list[str | BaseDevice] | None = None,
-        computational: bool = False,
-        mode: StateMode = "population",
-        ax: Any = None,
-        **kwargs: Any,
-    ) -> Any:
-        """Plot one stored state as populations or a density matrix.
-
-        Parameters
-        ----------
-        index : int
-            Saved-state index.
-        trace_out : device object, str, sequence, or None, optional
-            Devices to trace out.
-        computational : bool, default=False
-            Restrict labels to computational levels.
-        mode : {"population", "density_matrix"}, default="population"
-            Plot representation.
-        ax : matplotlib.axes.Axes or None, optional
-            Destination axes.
-        **kwargs
-            Forwarded to :func:`quchip.viz.plot_state`.
-        """
-        from quchip.viz.results import plot_state
-
-        return plot_state(
-            self, index, trace_out=trace_out, computational=computational, mode=mode, ax=ax, **kwargs
-        )
-
     def plot_expectation(self, *, keys: list[Any] | None = None, ax: Any = None, **kwargs: Any) -> Any:
         """Plot expectation-value traces over time.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------
@@ -968,31 +939,6 @@ class SimulationResult:
         from quchip.viz.results import plot_expectation
 
         return plot_expectation(self, keys=keys, ax=ax, **kwargs)
-
-    def plot_wigner(
-        self,
-        index: int = -1,
-        *,
-        trace_out: str | BaseDevice | list[str | BaseDevice] | None = None,
-        ax: Any = None,
-        **kwargs: Any,
-    ) -> Any:
-        """Plot the Wigner function of one stored state.
-
-        Parameters
-        ----------
-        index : int, default=-1
-            Saved-state index.
-        trace_out : device object, str, sequence, or None, optional
-            Devices to trace out before plotting.
-        ax : matplotlib.axes.Axes or None, optional
-            Destination axes.
-        **kwargs
-            Forwarded to :func:`quchip.viz.plot_wigner`.
-        """
-        from quchip.viz.results import plot_wigner
-
-        return plot_wigner(self, index, trace_out=trace_out, ax=ax, **kwargs)
 
     def __repr__(self) -> str:
         t_min = float(self.times[0]) if len(self.times) > 0 else 0.0
@@ -1013,7 +959,7 @@ class SimulationResult:
 class SimulationBatchResult(BatchResult[SimulationResult]):
     """Ordered, immutable batch of :class:`SimulationResult` with stacked helpers.
 
-    Returned by :func:`~quchip.engine.solve_many` and by any sweep that solves
+    Returned by :func:`~quchip.dynamics.solve.solve_many` and by any sweep that solves
     many problems in one call. The batch keeps the iteration order, so each
     per-element result maps one-to-one onto the input that produced it.
 
@@ -1054,7 +1000,7 @@ class SimulationBatchResult(BatchResult[SimulationResult]):
         return measure_result(self, devices, t=t, basis=basis)
 
     def _require_shared_times(self, values: Any) -> Any:
-        from quchip.results._time import require_valid
+        from quchip.results.times import require_valid
 
         if not self._results:
             raise RuntimeError("Empty batch has no time coordinates.")
@@ -1235,9 +1181,9 @@ def wrap_solver_result(solver_result: SolverResult, problem: SolveProblem, backe
                        label_targets: Any = None) -> SimulationResult:
     """Wrap a raw backend :class:`SolverResult` into a user-facing :class:`SimulationResult`.
 
-    The engine-side :class:`~quchip.engine.ir.SolveProblem` carries the
+    The engine-side :class:`~quchip.dynamics.problems.SolveProblem` carries the
     metadata needed to rebuild dict-form observables
-    (:func:`~quchip.engine.observables.build_observable_traces`) and to label
+    (:func:`~quchip.dynamics.observables.build_observable_traces`) and to label
     devices for partial-trace helpers.
 
     Parameters
@@ -1257,7 +1203,7 @@ def wrap_solver_result(solver_result: SolverResult, problem: SolveProblem, backe
         from quchip.results.trajectories import TrajectoryResult
 
         return TrajectoryResult(solver_result.native, problem, label_targets=label_targets)
-    from quchip.engine.truncation import boundary_traces
+    from quchip.dynamics.truncation import boundary_traces
 
     plan = problem.truncation
     samples = None
@@ -1273,8 +1219,7 @@ def wrap_solver_result(solver_result: SolverResult, problem: SolveProblem, backe
     observable_traces = None
     output_traces = None
     if problem.e_ops_meta is not None:
-        from quchip.engine.observables import build_observable_traces
-
+        from quchip.dynamics.observables import build_observable_traces
         observable_traces, output_traces = build_observable_traces(
             solver_result,
             problem.tlist,
@@ -1324,15 +1269,10 @@ def wrap_solver_results_from_batch(
 def capture_label_targets(problem: SolveProblem, captured: dict[int, list[tuple[Any, Any, Any]]]) -> Any:
     """Capture the label-target record of a solve, once for each chip and approximation of a batch.
 
-    Parameters
-    ----------
-    problem : SolveProblem
-        Finished solve request.
-    captured : dict
-        ``(chip, approximation, record)`` entries already captured for this batch, by chip identity.
-        The function adds new ones.
+    ``captured`` maps the identity of a chip to its ``(chip, approximation, record)``
+    entries of this batch, and the function adds new ones.
     """
-    from quchip.engine.states import LabelTargets
+    from quchip.dynamics.states import LabelTargets
 
     if problem.chip is None:
         return None

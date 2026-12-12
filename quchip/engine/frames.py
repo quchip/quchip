@@ -26,19 +26,18 @@ from __future__ import annotations
 import functools
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Literal, Mapping, Sequence
 
 import jax
 import numpy as np
 
+from quchip.algebra.array import array_kernel
 from quchip.approximations import require_approximation
-from quchip.engine.ir import (
-    CoherentOp,
-    ResolvedFrame,
-    _is_scalar_like,
-    decompose_carrier_bands,
-    evaluate_signal_program,
-)
+from quchip.engine.basis import apply_local_maps
+from quchip.engine.ir import ResolvedFrame, _is_scalar_like
+from quchip.engine.network import active_pairs, fed_ports
+from quchip.declarative.signals import decompose_carrier_bands, evaluate_signal_program
+from quchip.control.ops import CoherentOp
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import array_namespace, contains_tracer, maybe_concrete_scalar
 from quchip.utils.labeling import resolve_label
@@ -63,7 +62,7 @@ def static_frame(chip: "Chip", frame: Any = None) -> Any:
 
     A chip without a frame keeps its static calculations in the lab frame.
     Time-domain solves choose their own frame for such a chip (see
-    :func:`quchip.engine.problem.prepare_solve_problem_context`).
+    :func:`quchip.dynamics.problem.prepare_solve_problem_context`).
     """
     if frame is not None:
         return frame
@@ -84,7 +83,8 @@ def same_frequency(first: Any, second: Any) -> bool:
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
-    from quchip.engine.ir import ControlOp, FrameSpec
+    from quchip.engine.ir import FrameSpec
+    from quchip.control.ops import ControlOp
 
 @dataclass(frozen=True)
 class FrameTone:
@@ -92,18 +92,7 @@ class FrameTone:
 
     ``coefficients`` pairs each device label with its energy-index weight
     ``k_d = column - row``. Lowering has positive weight, opposite to the level
-    change. ``weight`` is ``|h_band|² ∫|envelope|² dt`` when available.
-
-    Attributes
-    ----------
-    coefficients : tuple of (str, int)
-        Device labels and energy-index weights ``column - row``.
-    freq : scalar
-        Constraint frequency in GHz.
-    weight : float or None
-        Integrated constraint weight, when available.
-    source : str
-        Description of the originating term or tone.
+    change. ``freq`` is in GHz. ``weight`` is ``|h_band|² ∫|envelope|² dt`` when available.
     """
 
     coefficients: tuple[tuple[str, int], ...]
@@ -116,21 +105,10 @@ class FrameTone:
 class FrameResidual:
     """Describe a rejected constraint that remains time dependent.
 
-    ``frequency`` is its residual oscillation frequency, ``Σ_d k_d ω_d`` for
+    ``frequency`` is its residual oscillation frequency in GHz, ``Σ_d k_d ω_d`` for
     a static coupling or ``Σ_d k_d ω_d - freq`` for a tone. ``source`` and
     ``devices`` identify its origin, and ``weight`` records its
     integrated strength when available.
-
-    Attributes
-    ----------
-    source : str
-        Description of the rejected constraint.
-    devices : tuple of str
-        Devices participating in the constraint.
-    frequency : scalar
-        Residual frequency in GHz.
-    weight : float or None
-        Integrated constraint weight, when available.
     """
 
     source: str
@@ -150,18 +128,7 @@ class FramePlan:
     accepted tone constraints that fixed driven clusters, including each tone's
     source, charge coefficients, frequency, and weight.
 
-    Attributes
-    ----------
-    frequencies : mapping
-        Frame frequency in GHz for each device label.
-    clusters : tuple of tuple of str
-        Device groups linked by accepted constraints.
-    pins : tuple of (str, scalar)
-        Reference frequencies in GHz used for free variables.
-    residuals : tuple of FrameResidual
-        Rejected constraints that remain time dependent.
-    tones : tuple of FrameTone
-        Accepted driven constraints.
+    ``frequencies`` and ``pins`` are in GHz.
     """
 
     frequencies: Mapping[str, Any]
@@ -173,10 +140,7 @@ class FramePlan:
     def concrete_key(self) -> tuple[Any, ...]:
         """Return a hashable key for concrete frame content.
 
-        Raises
-        ------
-        ValueError
-            If a frame, pin, residual, or tone frequency is traced.
+        Raises ``ValueError`` when a frame, pin, residual or tone frequency is traced.
         """
 
         def scalar(value: Any) -> float:
@@ -333,7 +297,7 @@ def _compile_time(function: Any) -> Any:
 
     @functools.wraps(function)
     def wrapper(chip: Any, *args: Any, **kwargs: Any) -> Any:
-        with jax.ensure_compile_time_eval(), chip.backend.eager_operators():
+        with jax.ensure_compile_time_eval():
             return function(chip, *args, **kwargs)
 
     return wrapper
@@ -354,6 +318,43 @@ def resolve_reference_frequencies(chip: Any, *, local_resolution: Any = None) ->
     }
 
 
+def _name_list(names: Sequence[str]) -> str:
+    """Join names as ``'a', 'b' and 'c'``, and shorten more than four to three and a count."""
+    shown = list(names) if len(names) <= 4 else [*names[:3], f"{len(names) - 3} more"]
+    return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + f" and {shown[-1]}"
+
+
+# A solve on a chip without a frame uses the first of these frames that fits it, and a batch the first that fits
+# every point.
+DEFAULT_FRAME_ORDER = ("rotating", "auto", "lab")
+
+
+def choose_default_frame(chip: Chip, resolve: Any, resolution: Any) -> tuple[str, str | None, Any]:
+    """Resolve a chip without a frame in the first frame of :data:`DEFAULT_FRAME_ORDER` that fits it.
+
+    Returns the frame mode, the reason for a fallback (``None`` for the rotating frame), and the
+    output of ``resolve``.
+    """
+    if unreliable := chip.analysis.unreliable_references(_local_resolution=resolution):
+        names = [name for name, _ in unreliable]
+        raise ValueError(
+            "The chip sets no frame, and the rotating frame of a solve needs the dressed 0 -> 1 frequency of each "
+            f"device, but the dressed label assignment is unreliable for {_name_list(names)} ({names[0]}: "
+            f"{unreliable[0][1]}). Choose a frame with Chip(frame='lab') or chip.set_frame('lab'). frame='auto' "
+            "may also work: it gives exchange-coupled devices one frequency. A reference_freq on each of these "
+            "devices gives the rotating frame its frequencies instead."
+        )
+    try:
+        return "rotating", None, resolve("rotating")
+    except IncompatibleFrameError as error:
+        reason = str(error)
+    try:
+        return "auto", reason, resolve("auto")
+    except IncompatibleFrameError as error:
+        # The planner sets frames from couplings, cascades and tones, but not from collapse operators.
+        return "lab", str(error), resolve("lab")
+
+
 def _warn_unreliable_references(chip: Any, local_resolution: Any) -> None:
     """Warn when the rotating frame takes a dressed reference whose label assignment is unreliable.
 
@@ -361,8 +362,6 @@ def _warn_unreliable_references(chip: Any, local_resolution: Any) -> None:
     rotating frame. An explicit ``frame="rotating"`` keeps the frame and warns.
     """
     import warnings
-
-    from quchip.engine.problem import _name_list
 
     if not (unreliable := chip.analysis.unreliable_references(_local_resolution=local_resolution)):
         return
@@ -391,49 +390,26 @@ def plan_frame(
 
     A retained static coupling band imposes ``Σ_d k_d ω_d = 0``. Each entry in
     ``tones`` imposes ``Σ_d k_d ω_d = freq``. Cascade-generated network
-    couplings add equality constraints between their device frequencies. The
+    couplings require matching signed port carriers. The
     non-strict planner keeps the consistent subset of tones and exchange bands
     with the largest total integrated strength. Definition order breaks ties.
     Free variables are pinned to device references in definition order.
     Coupling bands whose integer weights sum to a nonzero value cannot override these choices.
     Rejected constraints become residual oscillations.
 
-    Parameters
-    ----------
-    chip : Chip
-        The chip whose devices receive frame frequencies.
-    tones : sequence of FrameTone
-        Charge-vector constraints requested by scheduled or stationary tones.
-    approximation : Approximation
-        Decides which coupling bands are retained.
-    strict : bool
-        Apply stationary ordering when true: the planner must satisfy, in
-        order, cascade constraints, exchange coupling bands with nonzero charge
-        vectors summing to zero, and tones. Raise :class:`FrameConflict` when a
-        tone conflicts. Only non-exchange coupling bands can remain as
-        residuals.
-    solve_duration : float, optional
-        Integration-window duration used for the static-coupling weight
-        ``|h_band|² solve_duration``. If omitted or traced, static-coupling
-        weights remain unknown.
-    reference_frequencies : mapping, optional
-        Per-device reference frequencies for pins, defaulting to the devices'.
-    local_resolution : optional
-        Resolved local bases from assembly, reused when already calculated.
-
-    Returns
-    -------
-    FramePlan
-        Frequencies, clusters, pins, and residuals.
-
-    Raises
-    ------
-    FrameConflict
-        In strict mode, when a tone cannot be made static.
+    With ``strict``, the planner applies stationary ordering: it must satisfy, in
+    order, cascade constraints, exchange coupling bands with nonzero charge
+    vectors summing to zero, and tones. It raises :class:`FrameConflict` when a
+    tone conflicts, and only non-exchange coupling bands can remain as
+    residuals. ``solve_duration`` sets the static-coupling weight
+    ``|h_band|² solve_duration``. If it is omitted or traced, static-coupling
+    weights remain unknown. ``reference_frequencies`` gives the pins of each
+    device and defaults to the devices' references. ``local_resolution`` reuses
+    the local bases that assembly resolved.
     """
-    from quchip.engine.assembly import resolve_system, coupling_band_records
+    from quchip.engine.assembly import resolve_system, coupling_band_records, port_band_records
 
-    resolution = local_resolution if local_resolution is not None else resolve_system(chip, chip.backend)
+    resolution = local_resolution if local_resolution is not None else resolve_system(chip, array_kernel())
     references = (
         resolve_reference_frequencies(chip, local_resolution=resolution)
         if reference_frequencies is None
@@ -446,11 +422,22 @@ def plan_frame(
     hard: list[_Row] = []
     soft: list[_Row] = []
     after_pins: list[_Row] = []
-    network = chip.port_network
-    for group in () if network is None else network.dynamical_supports(chip, _compiled=resolution.network):
-        for first, second in zip(group, group[1:], strict=False):
-            hard.append(_Row({first: Fraction(1), second: Fraction(-1)}, zero, None, "cascade", group, -1, False))
-    for record in coupling_band_records(chip, resolution, chip.backend):
+    # A cascade needs one phase across both couplings. For opposite
+    # single-device charges the device frequencies must have opposite signs.
+    if resolution.network is not None:
+        pairs = active_pairs(resolution.network.generated_pairs)
+        ports = dict.fromkeys(label for d, u, _ in pairs for label in (d, u))
+        bands = {p: port_band_records(chip, chip.port(p), resolution, array_kernel()) for p in ports}
+        for downstream, upstream, _ in pairs:
+            records = bands[downstream] + bands[upstream]
+            for first, second in zip(records, records[1:]):
+                coefficients = _normalized([
+                    *zip(first.devices, first.charges, strict=True),
+                    *((d, -k) for d, k in zip(second.devices, second.charges, strict=True)),
+                ])
+                if coefficients:
+                    hard.append(_Row(coefficients, zero, None, "cascade", tuple(coefficients), -1, False))
+    for record in coupling_band_records(chip, resolution, array_kernel()):
         if (not record.retained and not approximation.keeps_operator_band(record.charges)) or not any(record.charges):
             continue
         coefficients = _normalized(zip(record.devices, record.charges, strict=True))
@@ -652,7 +639,7 @@ def frame_tones(
     for delivered in _build_delivered_signals(chip, list(operations)).values():
         drive, target = delivered.drive, delivered.target
         bands = drive_bands(chip, drive, target, resolution.bases, resolution.dims,
-                            chip.backend, approximation, embed=False)
+                            array_kernel(), approximation, embed=False)
         records = [record for record, _, _, _ in bands]
         source = f"{drive.label} → {target.label}" + (" (crosstalk)" if delivered.origin == "crosstalk" else "")
         tones += _signal_tones(delivered.signal.program, records, span, source)
@@ -704,12 +691,12 @@ def _fed_port_records(chip: "Chip", exposure: str, resolution: Any) -> list[Any]
     network = chip.port_network
     fed = (
         [(chip.port(exposure), 1.0)] if network is None
-        else network.fed_ports(chip, exposure, _compiled=resolution.network)
+        else fed_ports(network, chip, exposure, _compiled=resolution.network)
     )
     records: list[Any] = []
     for port, coefficient in fed:
         gain = None if contains_tracer(coefficient) else float(np.abs(np.asarray(coefficient)))
-        for record in port_band_records(chip, port, resolution, chip.backend):
+        for record in port_band_records(chip, port, resolution, array_kernel()):
             amplitude = None if gain is None or record.amplitude is None else gain * record.amplitude / TWO_PI
             records.append(replace(record, amplitude=amplitude))
     return records
@@ -768,7 +755,7 @@ def _support(program: Any) -> tuple[float, float] | None:
     for ``Multiply``, and take their union for ``Add``. Return ``None`` when no
     finite support can be established.
     """
-    from quchip.engine.ir import Add, Multiply, Shift, Window, signal_children
+    from quchip.declarative.signals import Add, Multiply, Shift, Window, signal_children
 
     if isinstance(program, Window):
         bounds = _support(program.child)
@@ -826,7 +813,7 @@ def planning_resolution(chip: "Chip") -> Any:
     """
     from quchip.engine.assembly import resolve_system
 
-    return resolve_system(chip, chip.backend)
+    return resolve_system(chip, array_kernel())
 
 
 def resolve_for_operations(
@@ -836,7 +823,7 @@ def resolve_for_operations(
     frame: Any = None,
     approximation: Any = None,
     solve_window: Any = None,
-    _check_collapse_frames: bool = True,
+    _check_collapse_frames: bool | Literal["fallback"] = True,
 ) -> Any:
     """Resolve ``chip`` with an operation-aware ``"auto"`` frame when requested.
 
@@ -981,16 +968,11 @@ class FrameMap:
     each device applies its energy-to-solver map. A Hamiltonian also gains
     ``−2π Σᵢ fᵢ nᵢ``, which assembly adds.
 
-    Attributes
-    ----------
-    frequencies : tuple
-        Frame frequency of each device, in GHz.
-    energies : array_like, shape (N,)
-        Frame energy ``Σᵢ fᵢ nᵢ`` of each coordinate, in GHz.
-    dims : tuple of int
-        Tensor factors of the coordinates.
-    transforms : tuple
-        Energy-to-solver map of each factor, or None where the factor uses energy coordinates.
+    ``frequencies`` holds the frame frequency of each device and ``energies`` the
+    frame energy ``Σᵢ fᵢ nᵢ`` of each coordinate, with shape ``(N,)``, both in GHz.
+    ``dims`` holds the tensor factors of the coordinates, and ``transforms`` the
+    energy-to-solver map of each factor, or None where the factor uses energy
+    coordinates.
     """
 
     frequencies: tuple[Any, ...]
@@ -1003,18 +985,8 @@ class FrameMap:
                space: Any = None) -> "FrameMap":
         """Return the map of product solver coordinates, or of the energy rows of an excitation space.
 
-        Parameters
-        ----------
-        frame : ResolvedFrame
-            Integration frame of the solve.
-        labels : sequence of str
-            Device labels in tensor order.
-        bases : mapping
-            Resolved basis record of each device.
-        xp : module
-            Array module of the states.
-        space : PulseSpace or None, optional
-            Excitation space whose rows are energy levels. None selects product solver coordinates.
+        ``labels`` are in tensor order. ``space`` is an excitation space whose rows
+        are energy levels, and None selects product solver coordinates.
         """
         frequencies = tuple(frame.frequencies.get(label, 0.0) for label in labels)
         xp = jax.numpy if contains_tracer(frequencies) else xp
@@ -1033,22 +1005,13 @@ class FrameMap:
         return cls(frequencies, energies, tuple(bases[label].resolved_dim for label in labels), tuple(transforms))
 
     def label_energy(self, levels: Sequence[int]) -> Any:
-        """Return the frame energy ``Σᵢ fᵢ kᵢ`` of a product label k, in GHz.
-
-        Parameters
-        ----------
-        levels : sequence of int
-            Energy level of each device.
-        """
+        """Return the frame energy ``Σᵢ fᵢ kᵢ`` of a product label k, in GHz."""
         return sum(frequency * level for frequency, level in zip(self.frequencies, levels))
 
     def phases(self, t: Any) -> Any:
         """Return the diagonal ``exp(i 2π t E)`` of ``U(t)†``, with shape ``(N,)`` or ``(T, N)``.
 
-        Parameters
-        ----------
-        t : scalar or array_like, shape (T,)
-            Absolute time or times in ns.
+        ``t`` is the absolute time in ns, a scalar or an array of shape ``(T,)``.
         """
         xp = array_namespace(self.energies) if not contains_tracer(t) else jax.numpy
         return xp.exp(1j * TWO_PI * xp.asarray(t)[..., None] * self.energies)
@@ -1057,15 +1020,9 @@ class FrameMap:
         """Map kets on the last axis from the lab frame into the integration frame, or back.
 
         A ket of shape ``(N,)`` and a time array of shape ``(T,)`` give one ket per time.
-
-        Parameters
-        ----------
-        values : array_like, shape (..., N)
-            Kets in the coordinates of this map.
-        t : scalar or array_like
-            Absolute time or times in ns.
-        to_lab : bool, default=False
-            Map from the integration frame into the lab frame.
+        ``values`` has shape ``(..., N)`` in the coordinates of this map, and ``t`` is
+        the absolute time in ns. ``to_lab`` maps from the integration frame into the
+        lab frame.
         """
         if maybe_concrete_scalar(t) == 0.0:
             return values
@@ -1077,14 +1034,9 @@ class FrameMap:
     def operators(self, values: Any, t: Any, *, to_lab: bool = False) -> Any:
         """Map density matrices or observables on the last two axes: ``U† X U``, or ``U X U†`` back.
 
-        Parameters
-        ----------
-        values : array_like, shape (..., N, N)
-            Operators in the coordinates of this map.
-        t : scalar or array_like
-            Absolute time or times in ns.
-        to_lab : bool, default=False
-            Map from the integration frame into the lab frame.
+        ``values`` has shape ``(..., N, N)`` in the coordinates of this map, and ``t``
+        is the absolute time in ns. ``to_lab`` maps from the integration frame into
+        the lab frame.
         """
         if maybe_concrete_scalar(t) == 0.0:
             return values
@@ -1101,17 +1053,10 @@ class FrameMap:
         if all(transform is None for transform in self.transforms):
             return values
         xp = jax.numpy if contains_tracer((values, self.transforms)) else array_namespace(values)
-        count = len(self.dims)
-        lead = values.shape[: values.ndim - (2 if operator else 1)]
-        tensor = values.reshape((*lead, *self.dims, *(self.dims if operator else ())))
-        for axis, transform in enumerate(self.transforms):
-            if transform is None:
-                continue
-            local = xp.asarray(transform)
-            local = xp.conj(local.T) if to_energy else local
-            sides = [(len(lead) + axis, local)]
-            if operator:
-                sides.append((len(lead) + count + axis, xp.conj(local)))
-            for position, matrix in sides:
-                tensor = xp.moveaxis(xp.tensordot(matrix, tensor, axes=([1], [position])), 0, position)
+        lead = values.ndim - (2 if operator else 1)
+        tensor = values.reshape((*values.shape[:lead], *self.dims, *(self.dims if operator else ())))
+        tensor = apply_local_maps(xp, tensor, self.transforms, adjoint=to_energy, first=lead)
+        if operator:
+            tensor = apply_local_maps(xp, tensor, self.transforms, adjoint=to_energy, conjugate=True,
+                                      first=lead + len(self.dims))
         return tensor.reshape(values.shape)

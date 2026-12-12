@@ -431,6 +431,43 @@ def test_compact_operators_are_stored_sparse_on_qutip():
     assert len(terms) == 6 and all(term.operator.layout == "csr" for term in terms)
 
 
+@pytest.mark.e2e
+@pytest.mark.optional_backend
+@pytest.mark.parametrize("cutoff", [None, 1])
+def test_compact_frame_and_jump_operators_keep_the_solver_memory_check(monkeypatch, cutoff):
+    """The bare, frame and decay operators each need a guarded dense allocation on dynamiqs."""
+    pytest.importorskip("dynamiqs")
+    from quchip.utils import memory
+
+    def model():
+        r = Resonator(freq=6.0, levels=4, T1=20.0, label="r")
+        chip = Chip([r], frame="rotating", backend="dynamiqs")
+        if cutoff is not None:
+            chip = chip.with_space(ExcitationCutoff(cutoff))
+        return QuantumSequence(chip).build_problem([0.0, 1.0], initial_state={"r": 1}).engine_result
+
+    result = model()
+    assert result.dims == (2,)
+    (jump,) = result.collapse_terms
+    assert jump.operator.layout == "dense"
+    np.testing.assert_array_equal(jump.operator.to_dense(), [[0.0, 1.0], [0.0, 0.0]])
+
+    require = memory.require_memory
+    sizes = []
+
+    def limit_jump(required, *, task, remedy):
+        if task.startswith("A dense compact operator"):
+            sizes.append(required)
+            if len(sizes) == 3:
+                monkeypatch.setattr(memory, "available_memory_bytes", lambda: required - 1)
+        require(required, task=task, remedy=remedy)
+
+    monkeypatch.setattr(memory, "require_memory", limit_jump)
+    with pytest.raises(MemoryError, match="dense compact operator"):
+        model()
+    assert sizes == [2 * 2**2 * 16] * 3
+
+
 @pytest.mark.unit
 @pytest.mark.optional_backend
 def test_a_dense_compact_operator_that_cannot_fit_raises(monkeypatch):

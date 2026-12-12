@@ -1,8 +1,23 @@
 # Backends and solvers
 
-QuTiP is the default backend. Use dynamiqs for JAX gradients, compiled batches,
+QuTiP is the default backend, from the `dynamics` extra
+(`pip install "quchip[dynamics]"`). Use dynamiqs for JAX gradients, compiled batches,
 or accelerator execution. Both solve the model as defined, with its frame,
-approximation, controls, and loss channels.
+approximation, controls, and loss channels. The statics run on the core and need neither.
+
+The chip hands out its operators and states as `quchip.algebra.ArrayOperator`
+objects on every install: `q.lowering_operator()`, `chip.observable()`,
+`chip.state()`, `chip.bare_state()` and the kets of `chip.dress()`. A solve
+accepts them as an initial state and as observables, and its results hold the
+types of its backend: `qutip.Qobj` for QuTiP and a dynamiqs `QArray` for
+dynamiqs. `numpy.asarray()` reads an `ArrayOperator` and a `QArray`, and
+`.full()` gives the matrix of a `Qobj`. `qutip.Qobj(x)` converts an
+`ArrayOperator` for a QuTiP function.
+
+The array kernel also builds the model for a solve. A `Coupling` callback
+receives the kernel and works with the same operators as a device hook.
+The backend converts this model into solver inputs. The kets from
+`problem.engine_result.dress()` are kernel objects on both backends.
 
 ## Choose a backend and equation
 
@@ -11,7 +26,7 @@ chip = Chip(devices, couplings, backend="qutip")
 result = sequence.simulate(duration=100.0, backend="qutip")
 ```
 
-Install `quchip[dynamiqs]` and set `backend="dynamiqs"` on the chip or solve, or call
+Install `"quchip[dynamiqs]"`, which includes `dynamics`, and set `backend="dynamiqs"` on the chip or solve, or call
 `set_default_backend("dynamiqs")` to use it for every chip without its own backend.
 quchip cannot convert traced Hamiltonian values, operator arrays, port parameters, and
 pulse coefficients to QuTiP objects, but you can bind traced parameters on a QuTiP chip
@@ -25,6 +40,15 @@ and then call `simulate(backend="dynamiqs")`.
 Leave `solver` unset for this selection, because an explicit `solver="sesolve"`
 rejects collapse channels and density matrices. Use `dissipation=False` for an
 intentional Hamiltonian-only calculation.
+
+Use `frame="lab"` when a jump has terms that rotate at different frequencies.
+For example, a two-level `CollapseChannel(op.sigma_x, rate, "flip")` combines
+raising and lowering in the energy basis of a diagonal Hamiltonian. A solve
+with no frame set tries the rotating, planned and lab frames in order and
+warns about its choice. An incompatible explicit frame raises an error.
+Under differentiation quchip also checks that the cancellation of rotating
+terms holds as the traced parameters vary. A trajectory needs each
+individual jump to have one phase, even when the total dissipator is constant.
 
 Both backends evolve a deterministic solve in an invariant excitation space
 when quchip can prove one from the initial state and the retained operators.
@@ -80,6 +104,19 @@ controls or another method. Cascade-generated Hamiltonians keep adaptive
 integration. `diag` cannot be combined with adaptive tolerances or step
 controls.
 
+An open system also needs a well-conditioned basis of eigenvectors.
+For example, equal decay rates in a three-level cascade give a Jordan
+block. The middle population can then contain a term proportional to
+`t exp(−γt)`, which a sum of pure exponentials misses. quchip checks
+`‖V‖₁ ‖V⁻¹‖₁` for the eigenvector matrix `V`. A failed inverse or a value
+at least `1/√eps` (about 67 million in double precision) rules out
+diagonalization. An explicit `method="diag"` on a master equation or a
+jump trajectory raises `ValueError` in this case. Automatic selection
+for a small constant master equation falls back to `vern9` with
+`rtol=1e-10`, `atol=1e-12` and the original step limits. The same fallback
+applies when the dense diagonalization workspace would exceed available
+memory. An explicit request for that workspace raises `MemoryError`.
+
 `rtol` and `atol` set error tolerances, `max_step` caps an internal step in ns,
 and `nsteps` caps the step count. quchip supplies pulse-aware step limits, and an
 explicit `max_step` or `nsteps` overrides the corresponding limit.
@@ -89,12 +126,23 @@ QuTiP's `mesolve` assembles the Lindblad generator as a D²×D² superoperator,
 with one term per time-dependent Hamiltonian part. Operators with at most one
 quarter nonzero entries, e.g. a reduced model's bands and jumps, are stored
 as CSR, so these terms stay sparse. Before assembly, quchip estimates peak
-memory from the entries QuTiP keeps, excluding products below the QuTiP
-tidy-up tolerance. If the estimate exceeds available memory, `mesolve` warns
+memory from the stored coordinates, including pairs of jump entries whose
+product lies below QuTiP's sparse tidy-up tolerance. If the estimate
+exceeds available memory, `mesolve` warns
 and uses QuTiP's `matrix_form`, which evaluates the master equation on the D×D
 density matrix and is slower. Stationary states, propagators with collapse
 operators and `smesolve` raise `MemoryError`. dynamiqs applies the generator
-without forming it.
+without forming it. Selecting `columns` of an open-system propagator on
+QuTiP still requires the generator. The separate output check counts
+only the requested columns.
+
+In `smesolve` and `ssesolve`, QuTiP forms products of jump operators
+before applying their coefficients. quchip moves a common power of two
+into the jumps and the inverse into their coefficients to preserve small
+rates. A constant Hamiltonian uses the square of each factor. The
+measured fields keep their amplitudes and phases. If the range of
+entries is too wide for the scaled products in double precision, the
+solve raises `ValueError` before scaling.
 
 ## dynamiqs integration and gradients
 

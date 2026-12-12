@@ -55,7 +55,7 @@
    :toctree:
    :template: autosummary/module.rst
    :recursive:
-{% for item in modules %}
+{% for item in modules if (fullname ~ '.' ~ item) in reference_modules %}
    {{ item }}
 {%- endfor %}
 {% endif %}

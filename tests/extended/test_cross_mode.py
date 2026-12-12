@@ -17,8 +17,8 @@ from quchip.control.envelopes import Gaussian, Square
 from quchip.utils.labeling import reset_label_counters
 from quchip.devices.resonator import Resonator
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.engine import simulate
-from quchip.engine.ir import DriveOp
+from quchip.dynamics.solve import simulate
+from quchip.control.ops import DriveOp
 
 FRAME_MODES: list[tuple[str, str | float | dict[str, float]]] = [
     ("lab", "lab"),
@@ -104,7 +104,7 @@ def test_cross_mode_demodulated_amplitude_match():
         )
         e_ops = {"r": r.lowering_operator()}
         result = simulate(chip, [dop], tlist, e_ops=e_ops, options=SOLVER_OPTS)
-        expect_results[mode_name] = np.asarray(result.expect_values("r"))
+        expect_results[mode_name] = np.asarray(result.expect("r"))
 
     ref = expect_results["rotating"]
     for mode_name, _ in FRAME_MODES:

@@ -1,68 +1,24 @@
-"""Backend selection and concrete backend implementations.
-
-quchip ships two backends:
-
-* :class:`QuTiPBackend`: CPU, ``qutip.Qobj`` operators, process-parallel sweeps
-  with loky. Default backend.
-* :class:`DynamiqsBackend`: JAX/dynamiqs, fully differentiable, native ``vmap``
-  batched solves. Optional extra (``pip install "quchip[dynamiqs]"``).
-
-The public entry points are :func:`get_default_backend` /
-:func:`set_default_backend` / :func:`reset_default_backend`.
-
-Example
--------
->>> from quchip.backend import get_default_backend, set_default_backend
->>> backend = get_default_backend()  # QuTiPBackend by default
->>> set_default_backend("dynamiqs")   # doctest: +SKIP
-"""
-# Engine internals scope a backend to a single assembly pass with
-# `quchip.algebra.algebra_context`.
+"""Backend selection and concrete backend implementations."""
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
-import sys
-
-from quchip.algebra.containers import EigensystemData
-from quchip.algebra.context import scoped_algebra
-from quchip.algebra.dims import (
-    compute_two_body_permutation,
-    default_solver_steps,
-    normalize_dims_from_list,
-    validate_two_body_indices,
-)
 from quchip.backend.containers import (
     BatchSolveError,
     DeferredBatch,
-    EagerBatch,
-    PreparedBatch,
     PreparedHamiltonian,
     SolverResult,
     SteadyStateSolverResult,
-    VmappedBatch,
 )
-from quchip.backend.protocol import Backend, Operator, State
+from quchip.backend.protocol import Backend
 from quchip.utils.optional import import_optional
 
 __all__ = [
     "Backend",
-    "Operator",
-    "State",
     "SolverResult",
     "BatchSolveError",
     "SteadyStateSolverResult",
     "PreparedHamiltonian",
-    "PreparedBatch",
-    "EagerBatch",
-    "VmappedBatch",
     "DeferredBatch",
-    "EigensystemData",
-    "compute_two_body_permutation",
-    "default_solver_steps",
-    "normalize_dims_from_list",
-    "validate_two_body_indices",
     "QuTiPBackend",
     "get_default_backend",
     "set_default_backend",
@@ -80,8 +36,8 @@ _default_backend: Backend | None = None
 def _resolve_backend_class(name: str) -> type[Backend]:
     """Import and return the backend class registered under *name*.
 
-    Emits a clear install hint when the optional dynamiqs/JAX stack is
-    missing rather than surfacing the raw ``ImportError``.
+    A missing solver library raises ``ImportError`` with the install line of
+    its extra: ``dynamics`` for QuTiP and ``dynamiqs`` for dynamiqs.
     """
     module_spec = _LAZY_BACKENDS.get(name)
     if module_spec is None:
@@ -91,7 +47,7 @@ def _resolve_backend_class(name: str) -> type[Backend]:
     if name == "dynamiqs":
         module = import_optional(module_name, caller="DynamiqsBackend", extra="dynamiqs", library="dynamiqs and JAX")
     else:
-        module = importlib.import_module(module_name)
+        module = import_optional(module_name, caller="QuTiPBackend", extra="dynamics", library="QuTiP")
     return getattr(module, class_name)
 
 
@@ -106,13 +62,7 @@ _class_instances: dict[type, Backend] = {}
 
 
 def coerce_backend(backend: str | Backend) -> Backend:
-    """Resolve a backend name to its shared per-class instance, or pass an instance through.
-
-    Parameters
-    ----------
-    backend : {"qutip", "dynamiqs"} or Backend
-        Backend name or instance.
-    """
+    """Resolve a backend name to its shared per-class instance, or pass an instance through."""
     if isinstance(backend, str):
         cls = _resolve_backend_class(backend)
         instance = _class_instances.get(cls)
@@ -128,39 +78,18 @@ def coerce_backend(backend: str | Backend) -> Backend:
 def get_default_backend() -> Backend:
     """Return the active default backend.
 
-    Returns, in this order, the backend of the nearest
-    :func:`~quchip.algebra.context.algebra_context`, the user-set default from
-    :func:`set_default_backend`, or the shared :class:`QuTiPBackend`, which
-    ``backend="qutip"`` also names.
-    """
-    override = scoped_algebra()
-    if isinstance(override, Backend):
-        return override
+    Return the backend chosen by :func:`set_default_backend`, or the shared
+    :class:`QuTiPBackend` that ``backend="qutip"`` also names.
 
+    Raises
+    ------
+    ImportError
+        The default is the QuTiP backend and QuTiP is not installed. The
+        message gives the install line of the ``dynamics`` extra.
+    """
     if _default_backend is None:
         return coerce_backend("qutip")
     return _default_backend
-
-
-def default_backend_if_installed() -> Backend | None:
-    """Return the default backend, or None on an install without QuTiP.
-
-    The default backend is the one that :func:`set_default_backend` selected,
-    or the shared :class:`QuTiPBackend`. Unlike :func:`get_default_backend`,
-    this function reads no scope and raises no ``ImportError``.
-    """
-    return qutip_if_installed() if _default_backend is None else _default_backend
-
-
-def qutip_installed() -> bool:
-    """Return if QuTiP is installed, without loading it."""
-    # A missing library is found without a new import attempt on every call.
-    return sys.modules.get("qutip") is not None or importlib.util.find_spec("qutip") is not None
-
-
-def qutip_if_installed() -> Backend | None:
-    """Return the shared :class:`QuTiPBackend`, or None on an install without QuTiP."""
-    return coerce_backend("qutip") if qutip_installed() else None
 
 
 def selected_default_backend() -> Backend | None:
@@ -177,8 +106,8 @@ def set_default_backend(backend: str | Backend) -> None:
     Parameters
     ----------
     backend : {"qutip", "dynamiqs"} or Backend
-        Backend name or instance. A chip-specific backend or a scoped
-        calculation override takes precedence. ``"dynamiqs"`` requires the
+        Backend name or instance. A chip-specific backend or a per-call
+        override takes precedence. ``"dynamiqs"`` requires the
         optional ``quchip[dynamiqs]`` dependencies.
 
     Raises

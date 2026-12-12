@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from quchip import Capacitive, Chip, DuffingTransmon, Resonator
-from quchip.chip.sw import (
+from quchip.analysis.sw import (
     bare_hamiltonian,
     h_effective_second_order,
     mode_blocks,
@@ -138,7 +138,7 @@ def test_effective_hamiltonian_is_the_dense_projection_in_the_energy_basis(basis
     chip = Chip([q, r], [Capacitive(q, r, g=.05)], basis=basis, approximation=Exact())
     h, labels, dims = bare_hamiltonian(chip)
     h = np.asarray(h)
-    authored = np.asarray(chip.resolve(frame="lab").hamiltonian().matrix(backend=chip.backend))
+    authored = np.asarray(chip.resolve(frame="lab").hamiltonian().matrix())
     np.testing.assert_allclose(np.linalg.eigvalsh(h), np.linalg.eigvalsh(authored), atol=1e-12)
     # The tilted mode's local block is diagonal: its levels are the energy basis.
     q_block = h[::dims[1], ::dims[1]]

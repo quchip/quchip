@@ -1,12 +1,4 @@
-"""Metadata of defined parameters, synthesized ``__init__`` signatures, and validation.
-
-Concrete :class:`~quchip.declarative.models.DeviceModel`,
-:class:`~quchip.declarative.models.CouplingModel`, and
-:class:`~quchip.control.envelopes.Envelope` subclasses use :func:`parameter` to
-define fields. This module resolves those definitions into synthesized
-constructors and enforces their sign constraints at construction and on later
-writes.
-"""
+"""Metadata of defined parameters, synthesized ``__init__`` signatures, and validation."""
 
 from __future__ import annotations
 
@@ -223,6 +215,25 @@ def serializable_value(value: Any) -> Any:
     return concrete if concrete is not None else value
 
 
+def saved_field_names(cls: type) -> tuple[str, ...]:
+    """Return the serialized parameters of *cls* and then its serialized settings, in definition order."""
+    fields: dict[str, Parameter | Setting] = {**parameter_fields(cls), **setting_fields(cls)}
+    return tuple(name for name, spec in fields.items() if spec.serialize)
+
+
+def saved_fields(component: Any, *, skip_unbound: bool = False) -> dict[str, Any]:
+    """Return the saved form of the serialized fields of *component*. An unbound parameter saves as ``None``."""
+    settings = setting_fields(type(component))
+    data: dict[str, Any] = {}
+    for name in saved_field_names(type(component)):
+        value = getattr(component, name)
+        if name in settings:
+            data[name] = value
+        elif not (skip_unbound and value is UNBOUND):
+            data[name] = serializable_value(value)
+    return data
+
+
 def validate_sign(name: str, spec: Parameter, value: Any) -> None:
     """Enforce defined sign constraints on concrete scalars.
 
@@ -237,29 +248,34 @@ def validate_sign(name: str, spec: Parameter, value: Any) -> None:
         raise ValueError(f"{name} must be non-negative, got {value}")
 
 
+def field_arguments(
+    fields: dict[str, Any], kind: Any = inspect.Parameter.KEYWORD_ONLY,
+) -> list[inspect.Parameter]:
+    """Return one constructor argument of the given kind per field, required when the field has no default."""
+    return [inspect.Parameter(name, kind, default=inspect.Parameter.empty if spec.required else spec.default)
+            for name, spec in fields.items()]
+
+
 def build_declared_signature(
     param_fields: dict[str, Parameter],
+    leading: tuple[inspect.Parameter, ...] = (),
+    middle: tuple[inspect.Parameter, ...] = (),
     trailing: tuple[inspect.Parameter, ...] = (),
 ) -> inspect.Signature:
-    """Build a synthesized ``__init__`` signature from defined param fields.
+    """Build a synthesized ``__init__`` signature.
 
-    Defined parameters become optional positional-or-keyword arguments in
-    definition order. *trailing* appends structural keyword-only parameters
-    such as ``levels`` and ``label``.
+    Its arguments are ``self``, *leading*, the parameters that are not
+    keyword-only, *middle*, the keyword-only parameters and *trailing*.
     """
-    params = [inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD)]
-    for name, spec in param_fields.items():
-        if spec.kw_only:
-            continue
-        default = inspect.Parameter.empty if spec.required else spec.default
-        params.append(inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD, default=default))
-    for name, spec in param_fields.items():
-        if not spec.kw_only:
-            continue
-        default = inspect.Parameter.empty if spec.required else spec.default
-        params.append(inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=default))
-    params.extend(trailing)
-    return inspect.Signature(params)
+    return inspect.Signature([
+        inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD),
+        *leading,
+        *field_arguments({name: spec for name, spec in param_fields.items() if not spec.kw_only},
+                         inspect.Parameter.POSITIONAL_OR_KEYWORD),
+        *middle,
+        *field_arguments({name: spec for name, spec in param_fields.items() if spec.kw_only}),
+        *trailing,
+    ])
 
 
 def synthesize_init(
@@ -269,19 +285,7 @@ def synthesize_init(
     *,
     doc: str | None = None,
 ) -> Any:
-    """Bind a defined signature before delegating to its owning initializer.
-
-    The returned ``__init__`` takes its qualified name from the class ``cls``.
-
-    Parameters
-    ----------
-    signature : inspect.Signature
-        Signature that the initializer binds and reports.
-    initializer : callable
-        Function that receives the bound arguments.
-    doc : str or None, default=None
-        Docstring of the initializer.
-    """
+    """Bind a defined signature before delegating to its owning initializer."""
     def __init__(self: Any, *args: Any, **kwargs: Any) -> None:
         bound = signature.bind(self, *args, **kwargs)
         bound.apply_defaults()
@@ -300,15 +304,7 @@ def resolve_declared_params(
     *,
     fields: dict[str, Parameter] | None = None,
 ) -> dict[str, Any]:
-    """Resolve defined parameters into a {name: value} dict.
-
-    Walks ``parameter_fields(cls)``. For each defined field, it pops the
-    matching kwarg from *params* (or uses its default), runs the concrete-only
-    positivity check, and collects the result. Returns a dict of validated
-    parameter values, one entry for each defined field. Raises ``TypeError``
-    if a required field is missing or if *params* still contains unrecognized
-    keys after the loop.
-    """
+    """Resolve defined parameters into a {name: value} dict."""
     resolved_fields = parameter_fields(cls) if fields is None else fields
     values: dict[str, Any] = {}
     for name, spec in resolved_fields.items():
@@ -321,6 +317,13 @@ def resolve_declared_params(
         unknown = ", ".join(sorted(params))
         raise TypeError(f"Unexpected parameter(s): {unknown}")
     return values
+
+
+def resolve_declared_fields(cls: type, params: dict[str, Any], *, fields: dict[str, Parameter] | None = None,
+                            ) -> dict[str, Any]:
+    """Resolve the settings and then the parameters of *cls* from the constructor arguments *params*."""
+    settings = resolve_declared_settings(cls, params)
+    return {**settings, **resolve_declared_params(cls, params, fields=fields)}
 
 
 def resolve_declared_settings(cls: type, values: dict[str, Any]) -> dict[str, Any]:

@@ -16,7 +16,7 @@ from quchip import (
     RWA,
     Square,
 )
-from quchip.engine.ir import evaluate_signal_program
+from quchip.declarative.signals import evaluate_signal_program
 
 
 @pytest.mark.unit

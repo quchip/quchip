@@ -14,7 +14,7 @@ from quchip.approximations import RWA
 import pytest
 
 from quchip import Capacitive, Chip, DuffingTransmon, Resonator
-from quchip.chip.transformations import eliminate
+from quchip.transformations import eliminate
 
 _LEG_G = 0.08
 _Q0_FREQ = 5.0

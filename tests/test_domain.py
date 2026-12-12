@@ -18,7 +18,6 @@ import pytest
 from quchip.backend.protocol import Backend
 from quchip.utils.labeling import reset_label_counters
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.declarative.expr import materialize_expr
 from quchip.devices.resonator import Resonator
 from quchip.chip.chip import Chip
 from quchip.chip.couplings import Capacitive
@@ -54,12 +53,8 @@ class TestCapacitive:
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3)
         r = Resonator(freq=6.0, levels=5)
         c = Capacitive(q, r, g=g)
-        H_int = materialize_expr(c.interaction_hamiltonian(), backend)
-
-        bra_00 = backend.tensor_states(backend.basis(3, 0), backend.basis(5, 0))
-        ket_11 = backend.tensor_states(backend.basis(3, 1), backend.basis(5, 1))
-
-        element = complex(backend.dag(bra_00) * H_int * ket_11)
+        matrix = c.interaction_hamiltonian().matrix(backend=backend)
+        element = complex(matrix[0, 6])
         assert abs(element) > 1e-15, "Counter-rotating term should be non-zero"
         np.testing.assert_allclose(element.real, -g, atol=1e-10)
 
@@ -77,7 +72,7 @@ class TestCollapseOperators:
 
         # Check rate: (0,1) element = √(1/T1) · 1.0  (from lowering op)
         expected_rate = np.sqrt(1.0 / T1)
-        c_full = c_ops[0].full()
+        c_full = np.asarray(c_ops[0])
         np.testing.assert_allclose(abs(c_full[0, 1]), expected_rate, atol=1e-12)
 
     def test_T1_T2_two_ops(self) -> None:
@@ -94,7 +89,7 @@ class TestCollapseOperators:
         # Second op is √(2·γ_φ) · n̂ — diagonal with (1,1) element = √(2·γ_φ) · 1.
         # The factor 2 makes the 0–1 coherence decay at γ_φ (not γ_φ/2), so the
         # input T2 equals the resulting coherence time.
-        dephasing_full = c_ops[1].full()
+        dephasing_full = np.asarray(c_ops[1])
         np.testing.assert_allclose(abs(dephasing_full[1, 1]), np.sqrt(2.0 * gamma_phi), atol=1e-12)
 
 
@@ -111,13 +106,13 @@ class TestCollapseOperators:
         assert len(c_ops) == 2  # downward (a) + upward (a†)
 
         # Default γ=1.0: downward rate √(n̄+1), upward rate √n̄
-        down_full = c_ops[0].full()
+        down_full = np.asarray(c_ops[0])
         np.testing.assert_allclose(
             abs(down_full[0, 1]),
             np.sqrt(n_bar + 1),
             atol=1e-12,
         )
-        up_full = c_ops[1].full()
+        up_full = np.asarray(c_ops[1])
         np.testing.assert_allclose(
             abs(up_full[1, 0]),
             np.sqrt(n_bar),
@@ -141,13 +136,13 @@ class TestCollapseOperators:
         # 2 ops: downward √((n̄+1)/T1)·a  +  upward √(n̄/T1)·a†
         assert len(c_ops) == 2
         gamma = 1.0 / T1
-        down_full = c_ops[0].full()
+        down_full = np.asarray(c_ops[0])
         np.testing.assert_allclose(
             abs(down_full[0, 1]),
             np.sqrt(gamma * (n_bar + 1)),
             atol=1e-12,
         )
-        up_full = c_ops[1].full()
+        up_full = np.asarray(c_ops[1])
         np.testing.assert_allclose(
             abs(up_full[1, 0]),
             np.sqrt(gamma * n_bar),

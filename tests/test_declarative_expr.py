@@ -97,7 +97,7 @@ def test_nonadjacent_two_body_embedding_preserves_subsystem_axes():
     assert jnp.allclose(materialize_array(embedded), expected)
 
 
-def test_opaque_function_displays_arguments_and_stays_differentiable():
+def test_opaque_function_displays_arguments_and_stays_differentiable(jax_arrays):
     """A matrix function remains opaque in display while its bound values trace through JAX."""
     omega = PhysicsExpr.parameter(scope="q", name="freq", symbol=r"\omega")
     expr = PhysicsExpr.from_function(
@@ -108,19 +108,9 @@ def test_opaque_function_displays_arguments_and_stays_differentiable():
         name=r"\hat X",
     )
 
-    class ArrayBackend:
-        @staticmethod
-        def from_array(value, *, dims):
-            _ = dims
-            return value
-
-        @staticmethod
-        def to_array(value):
-            return value
-
     assert expr.latex() == r"\hat X\!\left(\omega_{q}\right)"
     def loss(value):
-        return jnp.real(expr.matrix({"q.freq": value}, backend=ArrayBackend())[1, 1])
+        return jnp.real(expr.matrix({"q.freq": value}, backend=jax_arrays)[1, 1])
 
     assert jax.grad(loss)(jnp.asarray(5.0)) == pytest.approx(1.0)
 
@@ -139,7 +129,7 @@ def test_opaque_function_displays_arguments_and_stays_differentiable():
 
     def device_loss(value):
         rebound = OpaqueDevice(freq=value, levels=2, label="opaque")
-        return jnp.real(rebound.unresolved_hamiltonian().matrix(backend=ArrayBackend())[1, 1])
+        return jnp.real(rebound.unresolved_hamiltonian().matrix(backend=jax_arrays)[1, 1])
 
     assert jax.grad(device_loss)(jnp.asarray(5.0)) == pytest.approx(1.0)
 

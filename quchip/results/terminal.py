@@ -107,7 +107,7 @@ class IQReadout:
             Two-sided offsets in GHz. ``None`` uses the standard grid.
         """
         # The wiring does not depend on the frame, so the lab frame skips the chip's frame checks.
-        wiring = ReadoutWiring.capture(chip._resolve(frame="lab").slh, chip.backend.array_module)
+        wiring = ReadoutWiring.capture(chip.resolve(frame="lab").slh, chip.backend.array_module)
         return wiring.iq_readout(output, means=means, frequency=frequency, receiver=receiver,
                                  noise_frequencies=noise_frequencies)
 
@@ -167,7 +167,7 @@ class ReadoutWiring:
     def iq_readout(self, output: Any, *, means: Any, frequency: Any, receiver: Any,
                    noise_frequencies: Any = None) -> Any:
         """Propagate conditional coherent boundary templates and downstream noise."""
-        from quchip.engine.field_statistics import propagate_noise
+        from quchip.dynamics.field_statistics import propagate_noise
         from quchip.engine.output_network import pad_mixing
         from quchip.engine.reference import cw_transfer
         from quchip.results.receiver import engineering_iq, integrate_noise, noise_grid

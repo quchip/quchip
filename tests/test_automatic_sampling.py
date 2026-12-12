@@ -3,6 +3,8 @@
 import numpy as np
 import pytest
 
+from quchip.algebra.array import array_kernel
+
 from quchip import Chip, DuffingTransmon, QuantumSequence
 
 
@@ -20,7 +22,7 @@ def test_automatic_idle_grid_resolves_fast_population_exchange():
     q.reference_freq = 0.0
     chip = Chip([q], frame="lab")
     options = {"rtol": 1e-9, "atol": 1e-11}
-    result = QuantumSequence(chip).simulate(options=options, duration=1.0, initial_state=chip.backend.basis(2, 0),
+    result = QuantumSequence(chip).simulate(options=options, duration=1.0, initial_state=array_kernel().basis(2, 0),
                                            partition=False, e_ops={"q": q.number_operator()})
     times = np.asarray(result.times)
     assert np.max(np.diff(times)) <= 1 / (32 * 2 * q.rate)
@@ -33,17 +35,18 @@ def test_automatic_idle_grid_resolves_fast_population_exchange():
 
 def test_sparse_spectral_span_covers_off_diagonal_and_ignores_energy_origin():
     from scipy import sparse
-    from quchip.engine.ir import CanonicalOperator, StaticTerm
+    from quchip.engine.ir import StaticTerm
+    from quchip.algebra.canonical import CanonicalOperator
     from quchip.engine.solver_hints import static_spectral_span
 
     matrix = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=complex)
-    metadata = dict(dims=(2,), basis="fock", subsystem_labels=("q",))
+    metadata = dict(dims=(2,), subsystem_labels=("q",))
     csr, dia = sparse.csr_matrix(matrix), sparse.dia_matrix(matrix)
     operators = [CanonicalOperator.from_dense(matrix, **metadata),
                  CanonicalOperator.from_csr(csr.data, csr.indices, csr.indptr, shape=csr.shape, **metadata),
                  CanonicalOperator.from_dia(dia.data, dia.offsets, shape=dia.shape, **metadata)]
     for operator in operators:
-        shift = CanonicalOperator.from_dense(np.eye(2) * 1000.0, dims=(2,), basis="fock", subsystem_labels=("q",))
+        shift = CanonicalOperator.from_dense(np.eye(2) * 1000.0, dims=(2,), subsystem_labels=("q",))
         assert static_spectral_span((StaticTerm(operator), StaticTerm(shift))) == pytest.approx(2.0)
 
 
@@ -77,7 +80,7 @@ def test_readout_demodulation_is_sampled_even_when_solver_state_is_stationary():
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, label="q")
     q.reference_freq = 0.0
     chip = Chip([q], frame={"q": 5.0})
-    initial = (chip.backend.basis(2, 0) + chip.backend.basis(2, 1)) / np.sqrt(2)
+    initial = (array_kernel().basis(2, 0) + array_kernel().basis(2, 1)) / np.sqrt(2)
     result = QuantumSequence(chip).simulate(duration=1.0, initial_state=initial,
                                            e_ops=chip.e_ops(q="X"))
     assert len(result.times) >= 161
@@ -85,10 +88,12 @@ def test_readout_demodulation_is_sampled_even_when_solver_state_is_stationary():
 
 
 def test_carrier_hint_uses_product_and_power_frequencies():
-    from quchip.engine.ir import CanonicalOperator, Carrier, DynamicTerm, Multiply, ScalarModulation, SignalPower
+    from quchip.engine.ir import DynamicTerm
+    from quchip.algebra.canonical import CanonicalOperator
+    from quchip.declarative.signals import Carrier, Multiply, ScalarModulation, SignalPower
     from quchip.engine.solver_hints import _max_abs_carrier_freq
 
-    operator = CanonicalOperator.from_dense(np.eye(2), dims=(2,), basis="fock", subsystem_labels=("q",))
+    operator = CanonicalOperator.from_dense(np.eye(2), dims=(2,), subsystem_labels=("q",))
     for signal, expected in [(Multiply((Carrier(3.0), Carrier(5.0))), 8.0),
                              (SignalPower(Carrier(3.0), 2), 6.0)]:
         term = DynamicTerm(operator, ScalarModulation(signal))
@@ -96,12 +101,13 @@ def test_carrier_hint_uses_product_and_power_frequencies():
 
 
 def test_large_sparse_spectral_bound_does_not_need_dense_materialization(monkeypatch):
-    from quchip.engine.ir import CanonicalOperator, StaticTerm
+    from quchip.engine.ir import StaticTerm
+    from quchip.algebra.canonical import CanonicalOperator
     from quchip.engine.solver_hints import static_spectral_span
 
     size = 4096
     operator = CanonicalOperator.from_dia(np.ones((2, size)), np.array([-1, 1]), shape=(size, size),
-                                         dims=(size,), basis="fock", subsystem_labels=("q",))
+                                         dims=(size,), subsystem_labels=("q",))
     def reject_dense(self):
         raise AssertionError("Sampling must not materialize the global sparse Hamiltonian")
     monkeypatch.setattr(CanonicalOperator, "to_dense", reject_dense)
@@ -142,11 +148,11 @@ def test_native_cutoff_reconstruction_is_sampled_in_rotating_frame():
     q = Exchange(label="q", levels=2)
     chip = Chip([q], frame="rotating")
     from quchip import check_truncation, with_truncation
-    from quchip.engine import solve_problem
-    from quchip.engine.sampling import automatic_tlist
+    from quchip.dynamics.solve import solve_problem
+    from quchip.dynamics.sampling import automatic_tlist
 
     problem = with_truncation(QuantumSequence(chip).build_problem(
-        [0.0, 1.0], initial_state=chip.backend.basis(2, 0), states="none"))
+        [0.0, 1.0], initial_state=array_kernel().basis(2, 0), states="none"))
     from dataclasses import replace
     result = solve_problem(replace(problem, tlist=automatic_tlist([problem])))
     assert check_truncation(result, threshold=2.0)["q"] > 0.997
@@ -162,7 +168,7 @@ def test_requested_output_carrier_is_resolved_in_rotating_frame():
     network.port("coupler", target=mode, rate=0.001)
     chip = Chip([mode], port_network=network, frame="rotating")
     plane = network.external_port("coupler")
-    initial = (chip.backend.basis(2, 0) + chip.backend.basis(2, 1)) / np.sqrt(2)
+    initial = (array_kernel().basis(2, 0) + array_kernel().basis(2, 1)) / np.sqrt(2)
     result = QuantumSequence(chip).simulate(duration=1.0, initial_state=initial,
                                            e_ops={plane: plane.output}, states="none")
     assert len(result.times) >= 161
@@ -278,7 +284,7 @@ def test_delayed_initial_emission_preserves_zero_fill_onset():
     network.link(port, cable)
     plane = network.expose("readout", at=cable.port(2))
     chip = Chip([mode], port_network=network, frame="rotating")
-    initial = (chip.backend.basis(2, 0) + chip.backend.basis(2, 1)) / np.sqrt(2)
+    initial = (array_kernel().basis(2, 0) + array_kernel().basis(2, 1)) / np.sqrt(2)
     result = QuantumSequence(chip).simulate(duration=3.0, initial_state=initial,
                                             e_ops={plane: plane.output}, states="none")
     assert 1.0 in result.times

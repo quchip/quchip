@@ -60,14 +60,16 @@ import jax.tree_util as jtu
 import numpy as np
 
 from quchip.control.drive import BaseDrive
-from quchip.engine import ir
-from quchip.engine.ir import signal_children, signal_window_bounds
+from quchip.control.ops import DriveOp
+from quchip.declarative import signals
+from quchip.declarative.signals import signal_children, signal_window_bounds
 from quchip.results.propagator import solver_levels
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
 
 _CHARGE_ATOL = 1e-12
-_PULSE_LOCAL_NODES = (ir.Constant, ir.EnvelopeRef, ir.Carrier, ir.Window, ir.Shift, ir.Scale, ir.PolarScale,
-                      ir.Add, ir.Multiply, ir.Conjugate, ir.RealPart, ir.ImagPart, ir.SignalPower)
+_PULSE_LOCAL_NODES = (signals.Constant, signals.EnvelopeRef, signals.Carrier, signals.Window, signals.Shift,
+                      signals.Scale, signals.PolarScale, signals.Add, signals.Multiply, signals.Conjugate,
+                      signals.RealPart, signals.ImagPart, signals.SignalPower)
 
 
 def _dense(term_operator: Any) -> Any:
@@ -75,9 +77,37 @@ def _dense(term_operator: Any) -> Any:
     return concrete_array_module(dense).asarray(dense)
 
 
-def _charges(matrix: np.ndarray, total: np.ndarray) -> frozenset[int]:
-    rows, cols = np.nonzero(np.abs(matrix) > _CHARGE_ATOL * max(1.0, float(np.abs(matrix).max(initial=0.0))))
-    return frozenset((total[rows] - total[cols]).tolist())
+def _charges(rows: np.ndarray, cols: np.ndarray, values: np.ndarray, total: np.ndarray) -> frozenset[int]:
+    """Return the N-charges, row minus column, of the entries above the amplitude threshold."""
+    magnitude = np.abs(values)
+    kept = magnitude > _CHARGE_ATOL * max(1.0, float(magnitude.max(initial=0.0)))
+    return frozenset((total[rows[kept]] - total[cols[kept]]).tolist())
+
+
+def _dense_entries(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    rows, cols = np.nonzero(matrix)
+    return rows, cols, matrix[rows, cols]
+
+
+def _entries(operator: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the nonzero coordinates and values of a canonical operator without a dense matrix.
+
+    A repeated coordinate keeps its last value, as ``to_dense()`` does.
+    """
+    values = np.asarray(operator.values)
+    if operator.layout == "dense":
+        return _dense_entries(values)
+    size = operator.shape[0]
+    if operator.layout == "csr":
+        rows = np.repeat(np.arange(size), np.diff(np.asarray(operator.indptr)))
+        cols = np.asarray(operator.indices)
+    else:
+        offsets = np.asarray(operator.offsets)
+        grid = np.broadcast_to(np.arange(operator.shape[1]), values.shape)
+        valid = (grid - offsets[:, None] >= 0) & (grid - offsets[:, None] < size)
+        rows, cols, values = (grid - offsets[:, None])[valid], grid[valid], values[valid]
+    last = len(rows) - 1 - np.unique((rows * size + cols)[::-1], return_index=True)[1]
+    return rows[last], cols[last], values[last]
 
 
 def _foreign_node(signal: Any) -> str:
@@ -96,10 +126,10 @@ def model_check(problem: Any) -> str:
     engine_result = problem.engine_result
     total = solver_levels(engine_result).sum(axis=1)
     for term in engine_result.static_terms:
-        if _charges(_dense(term.operator), total) - {0}:
+        if _charges(*_entries(term.operator), total) - {0}:
             return "a static term changes the excitation number (no RWA)"
     for term in engine_result.collapse_terms:
-        if len(_charges(_dense(term.operator), total)) > 1:
+        if len(_charges(*_entries(term.operator), total)) > 1:
             return f"collapse operator {term.source}.{term.channel} mixes excitation numbers"
     return ""
 
@@ -182,7 +212,7 @@ class _Phase:
 
 
 def _lowered(chip: Any, op: Any) -> Any:
-    from quchip.engine.problem import build_solve_problem
+    from quchip.dynamics.problem import build_solve_problem
 
     stop = float(op.start_time) + float(op.envelope.duration)
     return build_solve_problem(chip, [op], np.array([0.0, max(stop, 1.0)]), states="final", frame="lab",
@@ -233,7 +263,7 @@ def _harmonics(signal: Any, probed: Any, phase: Any) -> frozenset[int] | None:
         if item.name in children:
             continue
         value, stand_in = getattr(signal, item.name), getattr(probed, item.name)
-        if isinstance(signal, ir.PolarScale) and item.name == "theta" and isinstance(stand_in, _Phase):
+        if isinstance(signal, signals.PolarScale) and item.name == "theta" and isinstance(stand_in, _Phase):
             if not _same(value, phase):
                 return None
             own = 1
@@ -250,15 +280,15 @@ def _harmonics(signal: Any, probed: Any, phase: Any) -> frozenset[int] | None:
     def plus(left: frozenset[int], right: frozenset[int]) -> frozenset[int]:
         return frozenset(a + b for a in left for b in right)
 
-    if isinstance(signal, ir.Add):
+    if isinstance(signal, signals.Add):
         combined = frozenset().union(*sets)
-    elif isinstance(signal, ir.Multiply):
+    elif isinstance(signal, signals.Multiply):
         combined = reduce(plus, sets, frozenset({0}))
-    elif isinstance(signal, ir.Conjugate):
+    elif isinstance(signal, signals.Conjugate):
         combined = frozenset(-h for h in sets[0])
-    elif isinstance(signal, (ir.RealPart, ir.ImagPart)):
+    elif isinstance(signal, (signals.RealPart, signals.ImagPart)):
         combined = sets[0] | frozenset(-h for h in sets[0])
-    elif isinstance(signal, ir.SignalPower):
+    elif isinstance(signal, signals.SignalPower):
         exponent = float(signal.exponent)
         if sets[0] == frozenset({0}):
             combined = sets[0]
@@ -282,7 +312,7 @@ def lower_pulse(chip: Any, op: Any) -> Delivered:
     levels = solver_levels(engine_result)
     total = levels.sum(axis=1)
     labels = np.array([device.label for device in chip.devices])
-    probed = _probed(chip, op) if isinstance(op, ir.DriveOp) and op.freq is not None else None
+    probed = _probed(chip, op) if isinstance(op, DriveOp) and op.freq is not None else None
     windows: list[tuple[float, float]] = []
     terms = []
     for position, term in enumerate(engine_result.dynamic_terms):
@@ -293,7 +323,7 @@ def lower_pulse(chip: Any, op: Any) -> Delivered:
                              "has no time window, so the gate set cannot bound the gate.")
         windows.extend((float(lo), float(hi)) for lo, hi in bounds)
         matrix = _dense(term.operator)
-        charges = _charges(matrix, total)
+        charges = _charges(*_dense_entries(matrix), total)
         follows = True
         if probed is not None:
             harmonics = None
@@ -304,7 +334,7 @@ def lower_pulse(chip: Any, op: Any) -> Delivered:
                                    follows))
     support = (min(lo for lo, _ in windows), max(hi for _, hi in windows)) if windows else None
     own_signal = ""
-    if isinstance(op, ir.DriveOp) and chip.control_equipment is not None:
+    if isinstance(op, DriveOp) and chip.control_equipment is not None:
         drive = next((line for line in chip.control_equipment.lines if line.label == op.drive_label), None)
         if drive is not None and type(drive).signal is not BaseDrive.signal:
             own_signal = type(drive).__name__
@@ -315,20 +345,10 @@ def lower_pulse(chip: Any, op: Any) -> Delivered:
 class Piece:
     """A time-disjoint part of a native gate.
 
-    Attributes
-    ----------
-    start, stop : float
-        Delivered span in ns, relative to the gate start.
-    carrier : float or None
-        Common carrier ``freq`` in GHz, or ``None`` for baseband pulses only.
-    frame : str or None
-        Common virtual-Z frame of the carrier pulses.
-    covariant : bool
-        Whether placement and frame shifts reuse the template propagator.
-    reason : str
-        Why reuse is not exact, or ``""``.
-    matrix : numpy.ndarray
-        Lab-frame template propagator over the span, in solver coordinates.
+    The span from ``start`` to ``stop`` is in ns, relative to the gate start.
+    ``carrier`` is the common carrier ``freq`` in GHz, or ``None`` for baseband
+    pulses only. ``reason`` says why reuse is not exact, or is ``""``. ``matrix``
+    is the lab-frame template propagator over the span, in solver coordinates.
     """
 
     start: float
@@ -363,7 +383,7 @@ def covariance(ops: list[Any], delivered: list[Delivered], piece_indices: list[i
     if model_reason:
         return False, model_reason, None, None
     piece_ops = [ops[i] for i in piece_indices]
-    if any(not isinstance(op, ir.DriveOp) for op in piece_ops):
+    if any(not isinstance(op, DriveOp) for op in piece_ops):
         return False, "the piece holds an operation that is not a drive pulse", None, None
     carriers = {float(op.freq) for op in piece_ops if op.freq is not None}
     frames = {op.frame for op in piece_ops if op.freq is not None}
@@ -400,17 +420,10 @@ def covariance(ops: list[Any], delivered: list[Delivered], piece_indices: list[i
 class GatePropagator:
     """Cached propagator of one calibrated native.
 
-    Attributes
-    ----------
-    duration : float
-        Span in ns from the gate start to the end of its defined window or
-        of its last delivered field, whichever is later.
-    pieces : list of Piece
-        Time-disjoint pieces in time order.
-    covariant : bool
-        True when every piece is covariant.
-    defect : float
-        Largest unitarity defect of the piece propagators.
+    ``duration`` is the span in ns from the gate start to the end of its defined
+    window or of its last delivered field, whichever is later. ``pieces`` are in
+    time order, and ``defect`` is the largest unitarity defect of their
+    propagators.
     """
 
     duration: float
@@ -424,16 +437,9 @@ class GatePropagator:
     def placed(self, start: float, offsets: dict[str, float], total: np.ndarray, idle: "Idle") -> np.ndarray:
         """Return the lab-frame propagator over ``[start, start + duration]``.
 
-        Parameters
-        ----------
-        start : float
-            Gate start time in ns.
-        offsets : dict of str to float
-            Accumulated virtual-Z angle of each frame at the gate start.
-        total : numpy.ndarray
-            Total excitation number of each solver coordinate.
-        idle : Idle
-            Free evolution between pieces.
+        ``start`` is in ns. ``offsets`` holds the accumulated virtual-Z angle of each
+        frame at the gate start, and ``total`` the total excitation number of each
+        solver coordinate.
         """
         if not self.covariant:
             raise ValueError("A non-covariant gate needs a solve for each placement.")

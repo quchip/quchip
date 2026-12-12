@@ -92,21 +92,3 @@ def test_invalid_export_declaration_leaves_no_ghost_import_registration():
 
         def import_model(self, obj, **opts):
             return "valid"
-
-
-def test_registered_mappings_warns_and_returns_a_copy_of_the_import_registry():
-    """registered_mappings warns with its removal release and returns a dict that does not alias the registry."""
-    from quchip.interop.base import registered_mappings
-
-    class ListedMapping(ModelMapping):
-        source = "fakemod.ListedSource"
-
-        def import_model(self, obj, **opts):
-            return "listed"
-
-    with pytest.warns(DeprecationWarning, match=r"registered_mappings\(\).*no replacement.*quchip 0\.7\.0"):
-        mappings = registered_mappings()
-    assert mappings["fakemod.ListedSource"] is ListedMapping
-    mappings.clear()
-    with pytest.warns(DeprecationWarning):
-        assert registered_mappings()["fakemod.ListedSource"] is ListedMapping

@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
       - run: uv venv --python ${{ matrix.python }}
-      - run: uv pip install -e '.[dev,test,dynamiqs]' ${{ matrix.pins }}
+      - run: uv pip install -e '.[dev,test]' ${{ matrix.pins }}
       - name: Report resolved versions
         run: uv pip freeze
       - name: Unit and end-to-end dependency checks

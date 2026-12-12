@@ -30,7 +30,7 @@ def _arr(op, *, t=None):
 def test_tunable_capacitive_drive_is_independent_of_chip_approximation():
     """The coupling authors one interaction before the chip chooses an approximation."""
     from quchip import ParametricDrive
-    from quchip.engine.ir import DriveOp
+    from quchip.control.ops import DriveOp
     from quchip.control.envelopes import Square
 
     chip_rwa, c_rwa = _chip(TunableCapacitive, g_0=0.0)
@@ -58,7 +58,7 @@ def test_crosskerr_interaction_is_diagonal_and_pumpable():
     """CrossKerr's diagonal interaction can also be addressed by a coupling drive."""
     from quchip import ParametricDrive
     from quchip.control.envelopes import Square
-    from quchip.engine.ir import DriveOp
+    from quchip.control.ops import DriveOp
 
     chip, c = _chip(CrossKerr, chi=-0.0005)
     h = _arr(c.interaction_hamiltonian())

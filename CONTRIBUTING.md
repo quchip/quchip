@@ -12,10 +12,18 @@ cd quchip
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e '.[dev,test,dynamiqs]'
+python -m pip install -e '.[dev,test]'
 ```
 
-QuTiP is the default backend, and the `dynamiqs` extra lets you run the JAX-native solver, gradient, and batching tests.
+The `test` extra installs every extra that PyPI can resolve (`all`): QuTiP, the default backend, dynamiqs for the JAX-native solver, gradient, and batching tests, Matplotlib and pyvis for the plots, and scqubits. The qutip-qip tests need Python 3.12 and qutip-qip from GitHub, which the `qutip-qip` extra names.
+
+The core-only lane runs the test modules of `tests/core_only.txt` in an install with no extra, as the `core-only` CI job does:
+
+```bash
+python3 -m venv .venv-core
+.venv-core/bin/python -m pip install -e . pytest
+grep -Ev '^(#|$)' tests/core_only.txt | xargs .venv-core/bin/python -m pytest -m "unit or e2e"
+```
 
 ## Tests
 
@@ -39,11 +47,13 @@ integration workflows and physics, including every physics sentinel. On a
 developer machine, aim for under 30 seconds for units and 3–5 minutes for
 E2E, as runtime targets rather than guarantees across machines or optional
 dependencies. To inspect regressions, use `--durations=20`. To limit runaway
-checks, CI stops the unit step after two minutes and the E2E step after ten
-minutes.
+checks, CI stops the unit and core-only steps after two minutes each and
+the E2E step after 15 minutes. Both daily suites run on draft pull requests
+that change code.
 
 Expensive gradients, convergence studies, full guide replays, and exhaustive
-checks stay in `validation`. Run them separately, or run all tests:
+checks stay in `validation`. The pre-merge job allows 20 minutes for this
+suite. Run it separately or run all tests with the following commands.
 
 ```bash
 python -m pytest -m validation --durations=20
@@ -84,12 +94,12 @@ stay available for focused work, but they carry no runtime budget.
 
 | Event | Checks |
 | --- | --- |
-| PR opened or updated | Lint/types, then separate `unit` and `e2e` runs on Python 3.11 and 3.12 |
+| PR opened or updated | Lint/types, then separate `unit` and `e2e` runs on Python 3.11 and 3.12 with every extra, and qutip-qip from a pinned revision on 3.12. The `core-only` job runs `tests/core_only.txt` and a check of a plain `pip install .` with no extra |
 | PR marked ready for review, or updated while ready | `validation` on Python 3.11 |
 | Push to `main` | Relevant docs build/deployment; no repeated test or benchmark run |
 | Manual pre-merge run | `validation` on Python 3.11 |
 | Manual benchmark run | Closed-system ladder or conditional-response suite against the selected comparison ref |
-| Weekly dependency canary | `unit` and `e2e` on Python 3.11 and 3.12 with fresh dependencies, with and without the `test` extra |
+| Weekly dependency canary | `unit` and `e2e` on Python 3.11 and 3.12 with fresh dependencies, and once more with scqubits 4.x |
 
 Open new PRs as drafts (`gh pr create --draft`). Drafts run the fast checks,
 and marking a PR ready for review starts validation. While the PR is ready,
@@ -131,24 +141,47 @@ During physics development, run new or changed validation tests locally.
 When the PR is ready to merge, run the complete validation suite by marking
 it ready for review or via a manual pre-merge run, as described above.
 
-Ruff uses a 120-character line limit. Public API docstrings use NumPy-style sections and imperative summaries that end with periods. Each test has a one-line docstring that states the invariant under test.
+Ruff uses a 120-character line limit. Each test has a one-line docstring that states the invariant under test.
 
-Document every parameter of public constructors, functions, and methods,
-including keyword-only and inherited arguments. Where applicable, give accepted
-forms, defaults, units, allowed choices or ranges, and the meaning of `None`.
-Expand forwarded options or link to the documentation that defines them. Keep descriptions
-short. Put equations and derivations in `Notes`, with primary physics
-references. Describe result attributes and return values with shapes, axis
-order, and units.
+A docstring describes a parameter once, at the call that a user reads. A name
+that a user calls has a NumPy-style docstring with an imperative summary that
+ends with a period. Such a name is a root export, a public member of an object
+that a user holds, a name that the [extension guide](docs/extensions.md) uses,
+or a type that one of these returns. Document every parameter of its
+constructors, functions and methods, including keyword-only and inherited
+arguments. Where applicable, give accepted forms, defaults, units, allowed
+choices or ranges, and the meaning of `None`. Expand forwarded options or link
+to the documentation that defines them. Keep descriptions short. Put equations
+and derivations in `Notes`, with primary physics references. Describe result
+attributes and return values with shapes, axis order, and units.
+
+A name that only quchip calls has a summary line. It has further lines only
+where they state what the code does not show: a unit, a shape, a frame, a sign,
+a factor of 2π, a validity limit or a reference. Leave out a parameter block
+that repeats the names and types of the signature. Before a derivation or a
+convention leaves a docstring, make sure that `PHYSICS.md` holds it.
+
+An override inherits the docstring of the method that it overrides, so write
+none when it behaves as that method describes. An override that differs keeps
+a full docstring, since a docstring on an override hides the inherited
+parameter block from `help()` and from the API reference. A backend states its
+differences for the inherited methods in its class docstring.
+
+The API reference shows the names that `tools/check_api_docs.py` lists: the
+exports of the root and of the user packages, the types that public calls
+return, the quchip base classes of these, and the names that their docstrings
+link to. A module-level name that only quchip calls has no entry, and a module
+without a user name has no page, as most modules of `quchip.engine`,
+`quchip.algebra`, `quchip.backend` and `quchip.utils`.
 
 With the docs extra installed, run `python tools/check_api_docs.py`. It finds
-missing descriptions and obsolete parameter names on package exports and on
-the returned types it lists, and examines structure only. Review numerical
-conventions and references against the implementation, then inspect rendered
-API pages. A successful Sphinx build alone does not show completeness. The
-check includes the dynamiqs backend when that extra is installed. The docs job
-installs `.[docs,dynamiqs]`, so it inspects both backend implementations and
-can build the complete reference with warnings treated as errors.
+missing descriptions and obsolete parameter names on the names that the
+reference shows, apart from the linked names that it lists, and examines
+structure only. Review numerical conventions and references against the
+implementation, then inspect rendered API pages. A successful Sphinx build
+alone does not show completeness. The `docs` extra installs the `dynamiqs` and
+`viz` extras, and the docs job installs `.[docs]` with the constraint file, so
+it can build the complete reference with warnings treated as errors.
 
 ## Examples and notebooks
 

@@ -1,0 +1,321 @@
+"""Solve requests that quchip hands to a backend.
+
+:class:`SolveProblem` and :class:`SolveBatch` are the frozen requests of a
+time-domain solve, :class:`SteadyStateProblem` the request of a stationary
+solve, and :class:`CoherenceResponseProblem` the frequency response on the
+coherences between adjacent excitation sectors. The chip owns the backend
+selection, so ``options`` must not hold a ``"backend"`` key.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias
+
+import numpy as np
+
+from quchip.engine.ir import EngineResult
+from quchip.utils.jax_utils import contains_tracer
+from quchip.utils.values import capture_solve_input
+
+if TYPE_CHECKING:
+    from quchip.declarative.signals import ScalarModulation
+
+
+def _solver_of(chip: Any) -> Any:
+    """Return the backend that solves a problem of *chip*."""
+    return chip.backend
+
+
+def _capture_chip(request: Any) -> None:
+    """Fill the backend and the device records of a request from its chip."""
+    if request.backend is None and request.chip is not None:
+        object.__setattr__(request, "backend", _solver_of(request.chip))
+    if not request.device_info:
+        object.__setattr__(request, "device_info", tuple(
+            (device.label, device.computational) for device in getattr(request.chip, "devices", ())
+        ))
+
+
+def _reject_backend_option(options: dict[str, Any], *, cls_name: str) -> dict[str, Any]:
+    """Reject a chip-owned ``"backend"`` key and return a defensive copy of ``options``.
+
+    Backend selection is chip-owned, so a ``"backend"`` key in solver options
+    violates that rule. The returned dict is a fresh copy so callers cannot
+    mutate the stored options after construction.
+    """
+    if "backend" in options:
+        raise ValueError(
+            f"{cls_name}.options must not contain 'backend'. "
+            "Backend selection is chip-owned -- use chip.backend instead."
+        )
+    return dict(options)
+
+
+StateStorage: TypeAlias = Literal["all", "final", "none"]
+
+
+@dataclass(frozen=True)
+class SolveProblem:
+    """Immutable simulation request handed from the chip pipeline to a backend.
+
+    Backend selection is captured separately from ``options``, which reject a
+    ``"backend"`` key. ``e_ops`` holds expectation operators that are ready for
+    the backend, and ``e_ops_meta`` reconstructs flattened band expectations
+    into public dict-keyed observables. ``initial_state`` is in solver
+    coordinates and ``tlist`` in ns. ``run_args`` holds the keywords of a native
+    trajectory call, apart from the integrator options. ``monitoring`` maps a
+    channel index to its ``(efficiency, phase)``, as ``with_monitoring()``
+    prepares it, and ``truncation`` is the boundary-population plan.
+    ``states=None`` keeps the native stochastic defaults, and a deterministic
+    request resolves it to ``"all"``. ``device_info`` holds the device labels
+    and computational flags in subsystem order.
+    """
+
+    chip: Any  # Chip (typed as Any to avoid runtime import cycles)
+    engine_result: Any  # EngineResult
+    initial_state: Any
+    tlist: Any
+    e_ops: Any = None
+    e_ops_meta: Any = None
+    resolved_frame: Any = None
+    solver: str | None = None
+    options: dict[str, Any] = field(default_factory=dict)
+    truncation: Any = field(default=None, repr=False, compare=False, kw_only=True)
+    states: StateStorage | None = field(default=None, kw_only=True)
+    run_args: dict[str, Any] = field(default_factory=dict, kw_only=True)
+    monitoring: dict[int, tuple[Any, Any]] | None = field(default=None, kw_only=True)
+    backend: Any = field(default=None, repr=False, compare=False, kw_only=True)
+    device_info: tuple[tuple[str, bool], ...] = field(default=(), kw_only=True)
+
+    @property
+    def stochastic(self) -> bool:
+        """Return if an explicitly selected native solver produces trajectories."""
+        return self.solver not in (None, "sesolve", "mesolve")
+
+    @property
+    def dissipation(self) -> bool:
+        """Return if this calculation includes the resolved dissipators."""
+        return self.engine_result.dissipation
+
+    def solver_name(self, backend: Any) -> str:
+        """Return the selected solver name.
+
+        An explicit ``solver`` takes precedence, but ``sesolve`` is rejected for a density
+        matrix. Otherwise, select ``sesolve`` only for a ket with no collapse terms, and
+        ``mesolve`` for a density matrix or any problem with collapse terms.
+        """
+        is_ket = backend.is_ket(self.initial_state)
+        if self.solver is not None:
+            if self.solver == "sesolve" and not is_ket:
+                raise ValueError("sesolve evolves kets only; a density matrix needs mesolve.")
+            if self.solver == "sesolve" and self.engine_result.collapse_terms:
+                raise ValueError(
+                    "sesolve cannot include dissipation; use mesolve or explicitly build with dissipation=False."
+                )
+            return self.solver
+        return "sesolve" if is_ket and not self.engine_result.collapse_terms else "mesolve"
+
+    def __post_init__(self) -> None:
+        if self.solver not in (None, "sesolve", "mesolve", "mcsolve", "ssesolve", "smesolve",
+                               "jssesolve", "dssesolve", "dsmesolve"):
+            raise ValueError(f"Unknown solver {self.solver!r}.")
+        if self.stochastic and isinstance(self.engine_result, EngineResult) and self.dissipation:
+            self.engine_result._require_trajectory_frame()
+        if self.run_args and not self.stochastic:
+            raise ValueError("run_args requires an explicitly selected native trajectory solver.")
+        if self.states is None and not self.stochastic:
+            object.__setattr__(self, "states", "all")
+        if self.states not in (None, "all", "final", "none"):
+            raise ValueError('states must be "all", "final", or "none".')
+        options = _reject_backend_option(self.options, cls_name="SolveProblem")
+        if "t0" in options:
+            raise ValueError("The initial-state time is tlist[0]; set tlist instead of option 't0'.")
+        if not self.stochastic and {"store_states", "store_final_state"} & options.keys():
+            raise ValueError('Use states="all"|"final"|"none" instead of storage flags in options.')
+        reserved = {"H", "state", "psi0", "rho0", "tlist", "tsave", "e_ops", "exp_ops", "options",
+                    "c_ops", "sc_ops", "jump_ops"} & self.run_args.keys()
+        if reserved:
+            raise ValueError(f"run_args cannot override assembled inputs: {sorted(reserved)}")
+        object.__setattr__(self, "options", options)
+        for name in ("monitoring", "run_args", "options", "tlist", "e_ops"):
+            object.__setattr__(self, name, capture_solve_input(getattr(self, name)))
+        _capture_chip(self)
+        if self.truncation is None and self.chip is not None and isinstance(self.engine_result, EngineResult):
+            from quchip.dynamics.truncation import capture_truncation
+
+            object.__setattr__(self, "truncation", capture_truncation(self.chip, self.engine_result))
+        copy_state = getattr(self.initial_state, "copy", None)
+        if copy_state is not None:
+            object.__setattr__(self, "initial_state", copy_state())
+
+
+@dataclass(frozen=True)
+class CoherenceResponseProblem:
+    """Frequency response on adjacent excitation-sector coherences.
+
+    The probe frequencies are in GHz and the sector Hamiltonians in rad/ns,
+    ordered by excitation number from zero. ``lowering`` holds the channel
+    blocks from N to N-1, shaped ``(channels, d[N-1], d[N])``, and
+    ``conserving`` the number-conserving blocks, shaped
+    ``(conserving_channels, d[N], d[N])``. ``sources`` holds the negative probe
+    commutators on ``(N, N-1)``, shaped ``(d[N], d[N-1], inputs)``. Entry zero
+    of ``lowering`` and ``sources`` is unused and empty. ``scattering`` is the
+    complete instantaneous SLH scattering matrix, ``plane_indices`` the selected
+    external channels in input and output order, and the reference-plane
+    transfer factors are shaped ``(frequencies, channels)``.
+    """
+
+    frequencies: Any
+    hamiltonians: tuple[Any, ...]
+    lowering: tuple[Any, ...]
+    conserving: tuple[Any, ...]
+    sources: tuple[Any, ...]
+    scattering: Any
+    plane_indices: tuple[int, ...]
+    inbound_transfer: Any
+    outbound_transfer: Any
+
+
+@dataclass(frozen=True)
+class SteadyStateProblem:
+    """Immutable static Lindblad request handed from a chip to its backend.
+
+    ``device_info`` holds the device labels and computational flags in
+    subsystem order.
+    """
+
+    chip: Any
+    engine_result: EngineResult
+    e_ops: Any = None
+    e_ops_meta: Any = None
+    resolved_frame: Any = None
+    options: dict[str, Any] = field(default_factory=dict)
+    backend: Any = field(default=None, repr=False, compare=False, kw_only=True)
+    device_info: tuple[tuple[str, bool], ...] = field(default=(), kw_only=True)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "options",
+            capture_solve_input(_reject_backend_option(self.options, cls_name="SteadyStateProblem")),
+        )
+        object.__setattr__(self, "e_ops", capture_solve_input(self.e_ops))
+        _capture_chip(self)
+
+
+@dataclass(frozen=True)
+class SolveBatch:
+    """Explicit solve problems sharing one dispatch owner and sweep shape.
+
+    ``problems`` are in flat sweep order, and ``params`` holds the bound
+    parameter mappings on the sweep grid of ``shape``.
+    """
+
+    chip: Any
+    problems: tuple[SolveProblem, ...]
+    params: Any = None
+    shape: tuple[int, ...] = ()
+    axes: tuple[tuple[str, Any], ...] = ()
+    # Original collection coordinates for errors raised during compiled execution.
+    _failure_context: tuple[tuple[int, dict[str, Any]], ...] = field(default=(), repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "axes", capture_solve_input(self.axes))
+        if not self.problems:
+            return
+        reference = self.problems[0]
+        expected_dynamic = len(reference.engine_result.dynamic_terms)
+        expected_dims = tuple(reference.engine_result.dims)
+        for index, problem in enumerate(self.problems):
+            if problem.backend is not reference.backend:
+                raise ValueError("Every SolveProblem in a SolveBatch must share a captured backend.")
+            actual_dynamic = len(problem.engine_result.dynamic_terms)
+            if actual_dynamic != expected_dynamic:
+                raise ValueError(
+                    f"SolveProblem {index} has {actual_dynamic} dynamic terms; expected {expected_dynamic}."
+                )
+            if tuple(problem.engine_result.dims) != expected_dims:
+                raise ValueError(
+                    f"SolveProblem {index} has dims {tuple(problem.engine_result.dims)}; "
+                    f"expected {expected_dims}. Structural settings cannot vary in a SolveBatch."
+                )
+            if (problem.solver != reference.solver or problem.options != reference.options
+                    or problem.states != reference.states):
+                raise ValueError("Every SolveProblem in a SolveBatch must share solver options.")
+            if (problem.tlist is not reference.tlist
+                    and not contains_tracer((problem.tlist, reference.tlist))
+                    and np.array_equal(np.asarray(problem.tlist), np.asarray(reference.tlist))):
+                object.__setattr__(problem, "tlist", reference.tlist)
+
+    @property
+    def has_shared_tlist(self) -> bool:
+        """Return if every point has the same captured time grid."""
+        return all(problem.tlist is self.problems[0].tlist for problem in self.problems)
+
+    @property
+    def batch_size(self) -> int:
+        return len(self.problems)
+
+    @property
+    def initial_states(self) -> tuple[Any, ...]:
+        return tuple(problem.initial_state for problem in self.problems)
+
+    @property
+    def tlist(self) -> Any:
+        if not self.has_shared_tlist:
+            raise ValueError("Batch points have different time grids; inspect each problem's tlist.")
+        return self.problems[0].tlist
+
+    def signals_for(self, slot: int) -> tuple[ScalarModulation, ...]:
+        """Return one dynamic slot across all batch points."""
+        return tuple(
+            problem.engine_result.dynamic_terms[slot].time_dependence
+            for problem in self.problems
+        )
+
+    def __len__(self) -> int:
+        return self.batch_size
+
+    def __iter__(self) -> Iterator[SolveProblem]:
+        for index in range(self.batch_size):
+            yield self.element(index)
+
+    def __getitem__(self, item: Any) -> Any:
+        if isinstance(item, slice):
+            return [self.element(index) for index in range(*item.indices(self.batch_size))]
+        return self.element(item)
+
+    def params_at(self, point: int | tuple[int, ...]) -> dict[str, Any]:
+        """Return sweep values at one grid coordinate, a flat index or a multidimensional sweep coordinate."""
+        if self.params is None:
+            return {}
+        if self.shape == ():
+            if point not in (0, ()):
+                raise IndexError(f"Scalar batch only accepts 0 or (), got {point!r}")
+            return dict(self.params.item().items())
+        coordinate = point if isinstance(point, tuple) else np.unravel_index(point, self.shape)
+        return dict(self.params[coordinate].items())
+
+    def element(self, index: int) -> SolveProblem:
+        """Return one solve request by flat batch index."""
+        return self.problems[index]
+
+
+def aggregate_batch_metadata(engine_results: list[EngineResult]) -> dict[str, Any]:
+    """Conservatively combine advisory solver hints across batch points."""
+    metadata = dict(engine_results[0].metadata)
+    for key in ("max_carrier_freq_ghz", "spectral_bound_ghz", "max_step_ns"):
+        metadata.pop(key, None)
+
+    for key in ("max_carrier_freq_ghz", "spectral_bound_ghz"):
+        values = [result.metadata[key] for result in engine_results if key in result.metadata]
+        if values:
+            metadata[key] = max(values)
+
+    step_values = [result.metadata.get("max_step_ns") for result in engine_results]
+    non_none = [value for value in step_values if value is not None]
+    if len(non_none) == len(step_values) and non_none:
+        metadata["max_step_ns"] = min(non_none)
+    return metadata

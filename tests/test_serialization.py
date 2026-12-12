@@ -29,7 +29,7 @@ from quchip import (
 from quchip.control.envelopes import Envelope
 from quchip.devices.base import BaseDevice
 from tests.extension_guide import FrequencyModulatedMode, ModulatedCapacitive
-from quchip.engine.ir import DriveOp
+from quchip.control.ops import DriveOp
 
 
 def _assert_json_primitives(value: Any) -> None:

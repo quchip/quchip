@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import warnings
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from typing import Any, Callable, TypeVar, cast
 
 import jax
@@ -17,15 +18,19 @@ from jax.tree_util import tree_leaves
 import jax.numpy as jnp
 import numpy as np
 
+try:
+    from jax.extend.core import get_opaque_trace_state
+except ImportError:  # JAX before 0.10 exports it only from jax.core.
+    from jax.core import get_opaque_trace_state  # type: ignore[attr-defined, no-redef, unused-ignore]
+
 
 T = TypeVar("T")
+# The trace state of the import, which is that of code outside every JAX transformation.
+_NO_TRACE = get_opaque_trace_state()
 
 
 def contains_tracer(pytree: Any) -> bool:
     """Return ``True`` if *pytree* has a :class:`jax.core.Tracer` leaf.
-
-    It uses :func:`jax.tree_util.tree_leaves`, so it traverses nested tuples,
-    lists, dicts, and custom registered pytrees correctly.
 
     It covers all built-in JAX transforms, because ``jit``, ``vmap``, ``grad``,
     ``linearize``, ``pmap``, and their composition all make subclasses of
@@ -45,15 +50,6 @@ def raise_if(invalid: Any, error: Callable[..., Exception], *values: Any) -> Non
     ``error`` as concrete arrays there. Inside ``jit``, the exception reaches
     the caller as a JAX runtime error with the same message, so only an eager
     check raises the type that ``error`` returns.
-
-    Parameters
-    ----------
-    invalid : bool or array_like
-        Scalar condition, concrete or traced.
-    error : callable
-        Returns the exception for the concrete ``values``.
-    *values : array_like
-        Diagnostic values for the exception.
     """
     def check(flag: Any, *concrete: Any) -> None:
         if bool(flag):
@@ -68,10 +64,7 @@ def raise_if(invalid: Any, error: Callable[..., Exception], *values: Any) -> Non
 
 
 def array_namespace(array: Any) -> Any:
-    """Return the namespace of the array (``jax.numpy`` or ``numpy``).
-
-    It uses ``__array_namespace__`` when available and falls back to NumPy.
-    """
+    """Return the namespace of the array (``jax.numpy`` or ``numpy``)."""
     # As the single source of truth for array-namespace dispatch,
     # array_namespace keeps the dispatch logic the same in the engine, control,
     # and analysis layers.
@@ -119,11 +112,10 @@ def concrete_array_module(*values: Any) -> Any:
 def maybe_concrete_scalar(value: Any) -> float | None:
     """Return a Python ``float`` if *value* is a concrete, real-valued 0-d scalar, else ``None``.
 
-    It examines a parameter that can be a JAX tracer. For a tracer, a
-    non-scalar, or a complex or other value that cannot convert to float, it
-    returns ``None`` instead of a ``float`` or an error. Callers therefore
-    treat complex-valued input like traced input, and skip the concrete
-    validation check rather than run it on a lossy cast.
+    For a tracer, a non-scalar, or a complex or other value that cannot convert
+    to float, it returns ``None`` instead of a ``float`` or an error. Callers
+    therefore treat complex-valued input like traced input, and skip the
+    concrete validation check rather than run it on a lossy cast.
     """
     # Device, drive, and envelope constructors use maybe_concrete_scalar to
     # examine parameters that can be JAX tracers.
@@ -145,7 +137,27 @@ def maybe_concrete_scalar(value: Any) -> float | None:
 
 def staging() -> bool:
     """Return True inside ``jax.jit``, where JAX stages every operation, also on concrete values."""
-    return isinstance(jnp.zeros(()), Tracer)
+    # The comparison costs a hundredth of the array, and settles every call outside a transformation.
+    return get_opaque_trace_state() != _NO_TRACE and isinstance(jnp.zeros(()), Tracer)
+
+
+def numbers_of(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
+    """Return ``fn(*args, **kwargs)``, with each operation on numbers evaluated at once, also inside ``jax.jit``.
+
+    Inside ``jax.jit``, JAX stages every operation, also an operation on
+    numbers, and a cache of a chip with numbers would keep its tracers. Inside
+    :func:`jax.ensure_compile_time_eval`, an operation whose inputs are all
+    numbers gives numbers, and an operation with a traced input is staged as
+    usual. ``fn`` runs in the caller's thread, under the caller's JAX
+    configuration. A cache that stores the result reuses it under the
+    configuration of the call that computed it, so a later call under another
+    one, such as another ``jax.default_prng_impl``, gets the stored value.
+    """
+    # Outside jax.jit the context would add nothing, and it would run a jitted function one operation at a time.
+    if not staging():
+        return fn(*args, **kwargs)
+    with jax.ensure_compile_time_eval():
+        return fn(*args, **kwargs)
 
 
 def outside_trace(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
@@ -157,7 +169,10 @@ def outside_trace(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     result. JAX keeps its trace state per thread, so a worker thread computes
     ``fn`` eagerly, on the caller's default device. ``fn`` must not read a
     traced value. Warnings that ``fn`` raises are raised again in the calling
-    thread.
+    thread. The worker does not have the JAX configuration that a context
+    manager sets in the caller's thread, such as ``jax.default_prng_impl``.
+    quchip uses it for the fixed work of a gate set, which builds and runs
+    solves that cannot run inside :func:`numbers_of`.
     """
     if not staging():
         return fn(*args, **kwargs)
@@ -176,7 +191,7 @@ def outside_trace(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
 
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        result, caught = pool.submit(call).result()
+        result, caught = pool.submit(copy_context().run, call).result()
     finally:
         pool.shutdown(wait=False)
     for item in caught:

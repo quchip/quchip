@@ -1,27 +1,10 @@
-"""TwoPhotonDrive: parametric two-photon drive for Kerr-cat qubits.
+"""Two-photon drive: a parametric drive of ``a^2 + a_dag^2`` for Kerr-cat qubits.
 
-Physical Hamiltonian (lab frame)::
-
-    H_drive = eps2(t) * [a_dag^2 * exp(-i*2pi*omega_d*t) + a^2 * exp(+i*2pi*omega_d*t)]
-
-At resonance (omega_d = 2*omega_f), the rotating-frame Hamiltonian is::
-
-    H_rot = eps2(t) * (a_dag^2 + a^2)
-
-The drive maps the delivered in-phase signal to ``a^2 + a_dag^2``. A carrier
-frequency of ``2*omega_f`` makes the weight-two operator bands resonant in the
-corresponding rotating frame.
-
-The real-field projection halves the scheduled amplitude, so an envelope of
-amplitude ``A(t)`` scheduled on this drive contributes
-``A(t)/2 * (a_dag^2 + a^2)`` to ``H_rot``, not ``A(t) * (a_dag^2 + a^2)``. A
-schedule of ``amplitude = 2*eps2(t)`` realizes the ``eps2(t)`` coefficient
-shown in ``H_rot`` above.
-
-References
-----------
-.. [1] Grimm et al., Nature 584, 205 (2020). arXiv:1907.12131.
-.. [2] Hajr et al., PRX Quantum 5, 020347 (2024). arXiv:2404.16697.
+In the lab frame the drive adds
+``eps2(t) * [a_dag^2 * exp(-i*2pi*f_d*t) + a^2 * exp(+i*2pi*f_d*t)]``, which
+is the static ``eps2(t) * (a_dag^2 + a^2)`` in the rotating frame of the
+cavity at ``f_d = 2 f``. :class:`TwoPhotonDrive` gives the factor 1/2 between
+the scheduled amplitude and ``eps2``.
 """
 
 from __future__ import annotations

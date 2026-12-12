@@ -41,12 +41,10 @@ from typing import Any, Literal
 import jax
 import jax.numpy as jnp
 import numpy as np
-from scipy.optimize import brentq, least_squares
 
 from quchip.analysis.effective_hamiltonian import effective_hamiltonian_between_states
-from quchip.algebra import algebra_context
 from quchip.chip import Chip
-from quchip.chip.chip import selected_algebra
+from quchip.chip.chip import selects_jax_solver
 from quchip.chip.serialization import serialize_chip
 from quchip.cutoff import active_cutoff
 from quchip.declarative.models import CouplingModel, DeviceModel
@@ -136,6 +134,8 @@ def _estimate_bare_g(
                 f"or drop the target with constraints={{{coupling.label!r}: {{{spec.kind!r}: None}}}}."
             )
         raise ValueError(message)
+    from scipy.optimize import brentq
+
     return brentq(lambda strength: obs_at_strength(strength) - target_val, lo, hi)
 
 
@@ -256,20 +256,28 @@ def _pack_initial_params(
     return names, np.asarray(values, dtype=float)
 
 
-def _working_chip(candidate: Chip, label: Any, evaluator: str) -> Chip:
-    """Pick the full chip or a one-hop local neighborhood for this target."""
+def _working_chip(candidate: Chip, label: Any, evaluator: str, models: dict[tuple[str, ...], Chip]) -> Chip:
+    """Pick the full chip or a one-hop local neighborhood for this target.
+
+    ``models`` holds the neighborhoods of *candidate* by their device labels, so the targets of one
+    neighborhood share its restricted chip and its eigensystems.
+    """
     if evaluator != "local":
         return candidate
-    return build_local_subsystem(candidate, device_labels_for_local_eval(candidate, label))
+    labels = device_labels_for_local_eval(candidate, label)
+    if labels not in models:
+        models[labels] = build_local_subsystem(candidate, labels)
+    return models[labels]
 
 
-def _target_model(candidate: Chip, spec: TargetSpec, evaluator: str, max_hilbert_dim: int) -> Chip:
+def _target_model(candidate: Chip, spec: TargetSpec, evaluator: str, max_hilbert_dim: int,
+                  models: dict[tuple[str, ...], Chip]) -> Chip:
     """Resolve and check the actual model before each spectral target evaluation."""
     locator = spec.label
     if isinstance(locator, str) and locator in candidate.coupling_map:
         coupling = candidate.coupling_map[locator]
         locator = (coupling.device_a_label, coupling.device_b_label)
-    working = _working_chip(candidate, locator, evaluator)
+    working = _working_chip(candidate, locator, evaluator, models)
     if spec.kind in _TARGET_LEVEL_SUMS:
         policy = active_cutoff(working)
         if policy is not None and _TARGET_LEVEL_SUMS[spec.kind] > policy.max_total:
@@ -287,38 +295,38 @@ def _target_model(candidate: Chip, spec: TargetSpec, evaluator: str, max_hilbert
     return working
 
 
-def _evaluate_checked_spec(candidate: Chip, spec: TargetSpec, evaluator: str, max_hilbert_dim: int) -> Any:
+def _evaluate_checked_spec(candidate: Chip, spec: TargetSpec, evaluator: str, max_hilbert_dim: int,
+                           models: dict[tuple[str, ...], Chip]) -> Any:
     """Apply the matrix budget to the selected model before evaluating its observable."""
-    working = _target_model(candidate, spec, evaluator, max_hilbert_dim)
-    return _evaluate_spec(working, spec, "full")
+    return _evaluate_spec(_target_model(candidate, spec, evaluator, max_hilbert_dim, models), spec)
 
 
-def _evaluate_spec(candidate: Chip, spec: TargetSpec, evaluator: str) -> Any:
-    """Compute the observable this ``spec`` anchors, on the appropriate working chip."""
+def _observed_values(candidate: Chip, specs: tuple[TargetSpec, ...], evaluator: str, max_hilbert_dim: int) -> list[Any]:
+    """Evaluate every target on *candidate*, with one restricted chip for each distinct neighborhood."""
+    models: dict[tuple[str, ...], Chip] = {}
+    return [_evaluate_checked_spec(candidate, spec, evaluator, max_hilbert_dim, models) for spec in specs]
+
+
+def _evaluate_spec(candidate: Chip, spec: TargetSpec) -> Any:
+    """Compute the observable this ``spec`` anchors on *candidate*, the model that was selected for it."""
     match spec.kind:
         case "freq":
-            return _working_chip(candidate, spec.label, evaluator).freq(spec.label)
+            return candidate.freq(spec.label)
         case "anharmonicity":
-            return _working_chip(candidate, spec.label, evaluator).dressed_anharmonicity(spec.label)
+            return candidate.dressed_anharmonicity(spec.label)
         case "cross_kerr":
             if isinstance(spec.label, tuple):
-                working = _working_chip(candidate, spec.label, evaluator)
                 a, b = _pair_labels(spec.label, "cross_kerr")
-                return working.static_zz(a, b)
+                return candidate.static_zz(a, b)
             coupling = candidate.coupling_map[spec.label]
-            working = _working_chip(
-                candidate,
-                (coupling.device_a_label, coupling.device_b_label),
-                evaluator,
-            )
-            return working.static_zz(coupling.device_a_label, coupling.device_b_label)
+            return candidate.static_zz(coupling.device_a_label, coupling.device_b_label)
         case "exchange_rate":
             if not isinstance(spec.label, tuple):
                 coupling = candidate.coupling_map[spec.label]
                 label = (coupling.device_a_label, coupling.device_b_label)
             else:
                 label = spec.label
-            return _static_exchange_rate(_working_chip(candidate, label, evaluator), label)
+            return _static_exchange_rate(candidate, label)
         case "coupling_strength":
             return candidate.coupling_map[spec.label].coupling_strength
         case _:
@@ -392,17 +400,7 @@ def identifiability_receipt(
     names: list[str],
     parameter_scale: np.ndarray,
 ) -> dict[str, Any]:
-    """Analyze the final residual Jacobian in the solver's scaled coordinates.
-
-    Parameters
-    ----------
-    jacobian : array_like
-        Jacobian of the residuals with respect to the fitted parameters.
-    names : list of str
-        Parameter names, in the Jacobian's column order.
-    parameter_scale : numpy.ndarray
-        Scale of each parameter in the solver's coordinates.
-    """
+    """Analyze the final residual Jacobian in the solver's scaled coordinates."""
     matrix = np.asarray(jacobian, dtype=float)
     if matrix.ndim == 1:
         matrix = matrix.reshape(1, -1)
@@ -462,13 +460,13 @@ class _FitStructure:
 
     def __init__(self, chip: Chip) -> None:
         components: tuple[Any, ...] = (*chip.devices, *chip.couplings)
-        self.chip, self.backend, self.key = weakref.ref(chip), selected_algebra(chip), None
+        self.chip, self.key = weakref.ref(chip), None
         self.values = {f"{c.label}.{name}": getattr(c, name) for c in components for name in parameter_fields(type(c))}
         if all(isinstance(component, (DeviceModel, CouplingModel)) for component in components):
             data = serialize_chip(chip)
             for record, component in zip((*data["devices"], *data["couplings"]), components, strict=True):
                 record.update(dict.fromkeys(parameter_fields(type(component))))
-            self.key = (self.backend, repr(data))
+            self.key = repr(data)
 
     def __hash__(self) -> int:
         return hash(self.key)
@@ -483,10 +481,9 @@ def _fit_residuals(values, stored, targets, scales, structure, names, specs, eva
     for component in (*candidate.devices, *candidate.couplings):
         for name in parameter_fields(type(component)):
             object.__setattr__(component, name, stored[f"{component.label}.{name}"])
-    with algebra_context(structure.backend):
-        candidate = candidate.with_params(dict(zip(names, values, strict=True)))
-        observed = jnp.stack([jnp.asarray(_evaluate_checked_spec(candidate, spec, evaluator, max_hilbert_dim))
-                              for spec in specs])
+    candidate = candidate.with_params(dict(zip(names, values, strict=True)))
+    observed = jnp.stack([jnp.asarray(value)
+                          for value in _observed_values(candidate, specs, evaluator, max_hilbert_dim)])
     return (observed - targets) / scales
 
 
@@ -640,8 +637,9 @@ def fit_a_dress(
     constraint_mapping = _coerce_mapping(constraints, "constraints") if constraints is not None else None
     target_specs = build_dressed_target_specs(chip, constraint_mapping)
 
+    checked_models: dict[tuple[str, ...], Chip] = {}
     for spec in target_specs:
-        _target_model(chip, spec, evaluator, max_hilbert_dim)
+        _target_model(chip, spec, evaluator, max_hilbert_dim, checked_models)
 
     if vary is None:
         targeted_labels = {spec.label for spec in target_specs if isinstance(spec.label, str)}
@@ -711,17 +709,14 @@ def fit_a_dress(
 
     def concrete_residuals(x: np.ndarray) -> np.ndarray:
         candidate = chip.with_params(dict(zip(names, x, strict=True)))
-        values = np.asarray([_evaluate_checked_spec(candidate, spec, evaluator, max_hilbert_dim)
-                             for spec in target_specs], dtype=float)
+        values = np.asarray(_observed_values(candidate, target_specs, evaluator, max_hilbert_dim), dtype=float)
         return (values - targets_arr) / scales
 
     jacobian_mode = "finite-difference"
     residuals = concrete_residuals
     jacobian: Any = "2-point"
     # A chip whose backend is on JAX takes JAX derivatives. Any other chip takes finite differences.
-    selected = selected_algebra(chip)
-    # Unlike takes_jax_numbers, this test also counts the array kernel of a kernel scope.
-    if selected is not None and selected.array_module is jnp:
+    if selects_jax_solver(chip):
         structure = _FitStructure(chip)
         specs = tuple(TargetSpec(spec.kind, spec.label, 0.0) for spec in target_specs)
         arguments = (structure.values, targets_arr, scales, structure, tuple(names), specs, evaluator, max_hilbert_dim)
@@ -745,13 +740,16 @@ def fit_a_dress(
 
     def tracked_residuals(x: np.ndarray) -> np.ndarray:
         """Evaluate residuals and retain one record per distinct parameter vector."""
-        values = untracked_residuals(x)
         point = np.asarray(x, dtype=float)
-        if not np.array_equal(point, history_points[-1]):
-            history.append(float(values @ values))
-            history_points.append(point.copy())
-            history_values.append(np.array(values, dtype=float))
+        if np.array_equal(point, history_points[-1]):
+            return history_values[-1].copy()
+        values = untracked_residuals(x)
+        history.append(float(values @ values))
+        history_points.append(point.copy())
+        history_values.append(np.array(values, dtype=float))
         return values
+
+    from scipy.optimize import least_squares
 
     result = least_squares(
         tracked_residuals,
@@ -766,7 +764,7 @@ def fit_a_dress(
         max_nfev=max_nfev,
     )
     final_loss = float(2.0 * result.cost)
-    final_values = untracked_residuals(result.x)
+    final_values = np.asarray(result.fun, dtype=float)  # SciPy returns the residuals at result.x.
     if not np.array_equal(history_points[-1], np.asarray(result.x, dtype=float)):
         history.append(final_loss)
         history_points.append(np.asarray(result.x, dtype=float).copy())

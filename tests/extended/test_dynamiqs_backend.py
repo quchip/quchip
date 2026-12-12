@@ -21,14 +21,13 @@ from quchip.control import ChargeDrive  # noqa: E402
 from quchip.control.sequence import QuantumSequence  # noqa: E402
 from quchip.control.envelopes import Square  # noqa: E402
 from quchip.engine.ir import (  # noqa: E402
-    CanonicalOperator,
-    Constant,
     DynamicTerm,
     EngineResult,
     ResolvedSLH,
-    ScalarModulation,
-    Window,
 )
+from quchip.algebra.canonical import CanonicalOperator  # noqa: E402
+from quchip.algebra.array import array_kernel  # noqa: E402
+from quchip.declarative.signals import Constant, ScalarModulation, Window  # noqa: E402
 
 
 @pytest.fixture
@@ -45,30 +44,45 @@ def test_dynamiqs_backend_enables_float64(backend: DynamiqsBackend) -> None:
 
 
 @pytest.mark.unit
-def test_irregular_csr_uses_dense_when_dia_storage_would_be_larger(
-    backend: DynamiqsBackend,
+def test_dynamiqs_reads_a_traced_kernel_ket(backend: DynamiqsBackend) -> None:
+    """Reading a kernel ket as a JAX array preserves its complex amplitudes and derivatives."""
+    def weight(g):
+        ket = array_kernel().from_array(jnp.array([[1.], [1j * g]]), dims=[[2], [1]])
+        return backend.to_array(ket)[1, 0].imag ** 2
+
+    # The dyadic input and its square are exactly representable.
+    npt.assert_array_equal(jax.jit(jax.value_and_grad(weight))(.125), (.015625, .25))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("full", [False, True])
+def test_csr_conversion_keeps_sparse_support_even_when_diagonal_padding_costs_more(
+    backend: DynamiqsBackend, full: bool,
 ) -> None:
-    """CSR lowering chooses dense storage when its distinct diagonals outgrow the matrix."""
-    canonical = CanonicalOperator.from_csr(
-        values=np.arange(1, 8, dtype=complex),
-        indices=np.array([0, 1, 2, 3, 0, 0, 0]),
-        indptr=np.array([0, 4, 5, 6, 7]),
-        shape=(4, 4),
-        dims=(4,),
-        basis="fock",
-        subsystem_labels=("q",),
-    )
+    """Both inputs span all seven diagonals. Only the second stores every coordinate."""
+    if full:
+        indices = np.tile(np.arange(4), 4)
+        indptr = np.arange(0, 17, 4)
+        expected = np.arange(1, 17).reshape(4, 4)
+    else:
+        indices = np.array([0, 1, 2, 3, 0, 0, 0])
+        indptr = np.array([0, 4, 5, 6, 7])
+        expected = np.array([[1, 2, 3, 4], [5, 0, 0, 0], [6, 0, 0, 0], [7, 0, 0, 0]])
 
-    rebuilt = backend.from_canonical_operator(canonical)
+    def convert(values):
+        canonical = CanonicalOperator.from_csr(
+            values, indices, indptr, shape=(4, 4), dims=(4,), subsystem_labels=("q",),
+        )
+        return backend.from_canonical_operator(canonical)
 
-    assert getattr(rebuilt, "layout", None) == dynamiqs.dense
-    npt.assert_allclose(
-        np.asarray(backend.to_array(rebuilt)),
-        np.array(
-            [[1, 2, 3, 4], [5, 0, 0, 0], [6, 0, 0, 0], [7, 0, 0, 0]],
-            dtype=complex,
-        ),
-    )
+    values = np.arange(1, len(indices) + 1, dtype=complex)
+    for rebuilt in (convert(values), jax.jit(convert)(values)):
+        if full:
+            assert rebuilt.layout == dynamiqs.dense
+        else:
+            assert rebuilt.layout == dynamiqs.dia
+            assert tuple(rebuilt.data.offsets) == tuple(range(-3, 4))
+        npt.assert_array_equal(backend.to_array(rebuilt), expected)
 
 
 @pytest.mark.unit
@@ -78,7 +92,6 @@ def test_prepare_windowed_scalar_modulation_supports_traced_stop_time() -> None:
     op = CanonicalOperator.from_dense(
         np.eye(2, dtype=complex),
         dims=(2,),
-        basis="fock",
         subsystem_labels=("q",),
     )
 
@@ -122,66 +135,6 @@ def test_propagator_passes_the_arrays_of_a_method_to_dynamiqs(backend: DynamiqsB
     sequence.charge(qubit, envelope=Square(duration=20.0, amplitude=0.02), freq=5.0)
     with pytest.raises(TypeError, match="LowRank"):
         sequence.propagator(options={"method": dynamiqs.method.LowRank(2, key=jax.random.PRNGKey(0))})
-
-
-@pytest.mark.validation
-def test_batched_sesolve_handles_heterogeneous_problems_sequentially(backend: DynamiqsBackend) -> None:
-    """The inherited dict-form batched API solves each heterogeneous problem independently."""
-    # The engine's native vmap path lives in solve_batch (typed SolveBatch, structurally
-    # homogeneous by construction); batched_sesolve is the protocol's sequential default.
-    H0 = backend.from_array(np.zeros((2, 2), dtype=complex))
-    H1 = backend.from_array(np.array([[0.0, 1.0], [1.0, 0.0]], dtype=complex))
-    problems = [
-        {"H": H0, "psi0": backend.basis(2, 0), "tlist": jnp.linspace(0.0, 1.0, 5), "e_ops": [backend.number(2)]},
-        {"H": H1, "psi0": backend.basis(2, 1), "tlist": jnp.linspace(0.0, 2.0, 5), "e_ops": [backend.identity(2)]},
-    ]
-
-    batched = backend.batched_sesolve(problems, progress=False)
-    separate = [backend.sesolve(**problem) for problem in problems]
-
-    assert len(batched) == len(separate) == 2
-    for batch_result, single_result in zip(batched, separate):
-        npt.assert_allclose(
-            np.asarray(backend.to_array(batch_result.final_state)),
-            np.asarray(backend.to_array(single_result.final_state)),
-            atol=1e-12,
-        )
-        npt.assert_allclose(np.asarray(batch_result.expect[0]), np.asarray(single_result.expect[0]), atol=1e-12)
-
-
-@pytest.mark.validation
-def test_batched_mesolve_matches_separate_solves(backend: DynamiqsBackend) -> None:
-    """The inherited dict-form batched mesolve matches independent solves."""
-    H = backend.from_array(np.zeros((2, 2), dtype=complex))
-    tlist = jnp.linspace(0.0, 1.0, 4)
-    problems = [
-        {
-            "H": H,
-            "rho0": backend.state_to_dm(backend.basis(2, 0)),
-            "tlist": tlist,
-            "c_ops": [np.sqrt(0.1) * backend.destroy(2)],
-            "e_ops": [backend.number(2)],
-        },
-        {
-            "H": H,
-            "rho0": backend.state_to_dm(backend.basis(2, 1)),
-            "tlist": tlist,
-            "c_ops": [np.sqrt(0.1) * backend.destroy(2)],
-            "e_ops": [backend.number(2)],
-        },
-    ]
-
-    batched = backend.batched_mesolve(problems, progress=False)
-    separate = [backend.mesolve(**problem) for problem in problems]
-
-    assert len(batched) == len(separate) == 2
-    for batch_result, single_result in zip(batched, separate):
-        npt.assert_allclose(
-            np.asarray(backend.to_array(batch_result.final_state)),
-            np.asarray(backend.to_array(single_result.final_state)),
-            atol=1e-12,
-        )
-        npt.assert_allclose(np.asarray(batch_result.expect[0]), np.asarray(single_result.expect[0]), atol=1e-12)
 
 
 # ---------------------------------------------------------------------------

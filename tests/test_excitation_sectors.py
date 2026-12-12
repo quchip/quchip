@@ -7,12 +7,12 @@ import numpy as np
 import pytest
 
 from quchip.chip.effective import EffectiveTerms
-from quchip.chip.sw import _exact_eigensystem
+from quchip.analysis.sw import exact_eigensystem
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.expr import declared_excitation_changes
 from quchip.engine.bands import _decompose_product_canonical_bands
-from quchip.engine.excitation import concrete_excitation_changes, excitation_sectors
-from quchip.engine.ir import CanonicalOperator
+from quchip.declarative.excitation import concrete_excitation_changes, excitation_sectors
+from quchip.algebra.canonical import CanonicalOperator
 
 pytestmark = pytest.mark.unit
 
@@ -29,7 +29,7 @@ def test_sector_eigensystem_matches_full_diagonalization_with_exact_zeros_betwee
     """Sector-wise diagonalization reproduces the full spectrum with eigenvectors confined to one sector."""
     dims = (3, 3, 2)
     h, sectors = _conserving_hamiltonian(dims)
-    values, vectors, _ = _exact_eigensystem(h, dims, sectors)
+    values, vectors, _ = exact_eigensystem(h, dims, sectors)
     values, vectors = np.asarray(values), np.asarray(vectors)
 
     np.testing.assert_allclose(values, np.linalg.eigvalsh(h), atol=1e-12)
@@ -61,7 +61,7 @@ def test_declared_changes_drop_structural_zero_bands_of_traced_payloads():
     lower_b = np.kron(np.eye(3), np.diag([1.0], k=1))
 
     def band_weights(values, changes):
-        canonical = CanonicalOperator.from_dense(values, dims=dims, basis="semantic", subsystem_labels=("a", "b"))
+        canonical = CanonicalOperator.from_dense(values, dims=dims, subsystem_labels=("a", "b"))
         return sorted(_decompose_product_canonical_bands(canonical, dims, total_changes=changes))
 
     traced = {}

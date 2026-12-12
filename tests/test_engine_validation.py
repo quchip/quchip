@@ -32,7 +32,7 @@ class TestTlistValidation:
         """A non-strictly-increasing tlist raises ValueError."""
         from quchip.chip.chip import Chip
         from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.engine.problem import prepare_solve_problem_context
+        from quchip.dynamics.problem import prepare_solve_problem_context
 
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
         chip = Chip([q])
@@ -43,7 +43,7 @@ class TestTlistValidation:
         """A tlist with fewer than two points raises ValueError."""
         from quchip.chip.chip import Chip
         from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.engine.problem import prepare_solve_problem_context
+        from quchip.dynamics.problem import prepare_solve_problem_context
 
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
         chip = Chip([q])
@@ -61,7 +61,7 @@ class TestResolveDrivesValidation:
         from quchip.control.envelopes import Square
         from quchip.control.equipment import ControlEquipment
         from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.engine.ir import DriveOp
+        from quchip.control.ops import DriveOp
         from quchip.engine.assembly import _resolve_drives
 
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
@@ -83,7 +83,7 @@ class TestResolveDrivesValidation:
         from quchip.control.drive import ChargeDrive
         from quchip.control.envelopes import Square
         from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.engine.ir import DriveOp
+        from quchip.control.ops import DriveOp
         from quchip.engine.assembly import _resolve_drives
 
         q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
@@ -117,7 +117,7 @@ class TestResolveDrivesValidation:
         from quchip.control.envelopes import Square
         from quchip.control.equipment import ControlEquipment
         from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.engine.ir import DriveOp
+        from quchip.control.ops import DriveOp
         from quchip.engine.assembly import _resolve_drives
 
         q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
@@ -137,7 +137,7 @@ class TestResolveDrivesValidation:
     def test_definition_target_mismatch_raises(self):
         """A drive definition disagreeing with its resolved target raises ValueError."""
         from quchip.control.envelopes import Square
-        from quchip.engine.ir import DriveOp
+        from quchip.control.ops import DriveOp
         from quchip.engine.assembly import _resolve_drives
 
         # Real Chip namespaces cannot produce this mismatch; doubles isolate inconsistent drive bookkeeping.
@@ -174,7 +174,7 @@ def test_symbolic_drive_channel_reaches_engine_without_custom_dispatch():
     from quchip.control.equipment import ControlEquipment
     from quchip.declarative.ops import LocalOps
     from quchip.devices.transmon.duffing import DuffingTransmon
-    from quchip.engine.ir import DriveOp
+    from quchip.control.ops import DriveOp
     from quchip.engine.frames import resolve_frame
     from quchip.engine.assembly import build_engine_result
 
@@ -230,7 +230,7 @@ class TestRelativeBandPruning:
 
     def test_operator_entirely_below_absolute_floor_still_yields_its_band(self):
         """A DIA operator whose entries are all below the absolute 1e-15 floor still yields its band."""
-        from quchip.engine.ir import CanonicalOperator
+        from quchip.algebra.canonical import CanonicalOperator
         from quchip.engine.bands import decompose_canonical_bands
 
         # Entry extraction must drop only exact zeros; an absolute cutoff erases this operator before band pruning.
@@ -243,7 +243,6 @@ class TestRelativeBandPruning:
             np.array([1], dtype=int),
             shape=(dim, dim),
             dims=(dim,),
-            basis="fock",
             subsystem_labels=("q0",),
         )
         bands = decompose_canonical_bands(canonical, dim)
@@ -254,9 +253,11 @@ class TestSolverHintsMaxStep:
     """_solver_hint_metadata exposes max_step_ns from the narrowest concrete Window."""
 
     def _term_with_window(self, start, stop):
-        from quchip.engine.ir import CanonicalOperator, Constant, DynamicTerm, ScalarModulation, Window
+        from quchip.engine.ir import DynamicTerm
+        from quchip.algebra.canonical import CanonicalOperator
+        from quchip.declarative.signals import Constant, ScalarModulation, Window
 
-        op = CanonicalOperator.from_dense(np.eye(2, dtype=complex), dims=(2,), basis="fock", subsystem_labels=("q0",))
+        op = CanonicalOperator.from_dense(np.eye(2, dtype=complex), dims=(2,), subsystem_labels=("q0",))
         window = Window(child=Constant(1.0 + 0j), start=start, stop=stop)
         return DynamicTerm(operator=op, time_dependence=ScalarModulation(signal=window), origin="drive")
 
@@ -292,7 +293,7 @@ class TestBatchMetadataAggregation:
 
     def test_max_step_ns_aggregates_by_minimum(self):
         """max_step_ns takes the minimum across batch elements."""
-        from quchip.engine.ir import aggregate_batch_metadata
+        from quchip.dynamics.problems import aggregate_batch_metadata
 
         wide = _empty_engine_result(metadata={"max_step_ns": 10.0})
         narrow = _empty_engine_result(metadata={"max_step_ns": 2.5})
@@ -301,7 +302,7 @@ class TestBatchMetadataAggregation:
 
     def test_max_step_ns_omitted_when_any_element_lacks_it(self):
         """A single element missing max_step_ns (e.g. from tracing) omits it for the whole batch."""
-        from quchip.engine.ir import aggregate_batch_metadata
+        from quchip.dynamics.problems import aggregate_batch_metadata
 
         has_hint = _empty_engine_result(metadata={"max_step_ns": 10.0})
         missing_hint = _empty_engine_result(metadata={})
@@ -310,7 +311,7 @@ class TestBatchMetadataAggregation:
 
     def test_carrier_and_spectral_bounds_aggregate_by_maximum(self):
         """max_carrier_freq_ghz and spectral_bound_ghz take the maximum across batch elements."""
-        from quchip.engine.ir import aggregate_batch_metadata
+        from quchip.dynamics.problems import aggregate_batch_metadata
 
         a = _empty_engine_result(
             metadata={"max_carrier_freq_ghz": 5.0, "spectral_bound_ghz": 1.0},
@@ -327,7 +328,7 @@ class TestSolveBatchPointRetention:
     """SolveBatch keeps each point's complete problem snapshot."""
 
     def test_batch_rejects_structural_dimension_changes(self):
-        from quchip.engine.ir import SolveBatch, SolveProblem
+        from quchip.dynamics.problems import SolveBatch, SolveProblem
 
         first = SolveProblem(
             chip=None,
@@ -346,7 +347,8 @@ class TestSolveBatchPointRetention:
 
     def test_element_restores_dropped_terms(self):
         """dropped_terms set on a single-element batch reappear on the reconstructed element."""
-        from quchip.engine.ir import DroppedTerm, SolveBatch, SolveProblem
+        from quchip.engine.ir import DroppedTerm
+        from quchip.dynamics.problems import SolveBatch, SolveProblem
 
         record = DroppedTerm(source="d0", operator="drive band w=+0 on q0", reason="test", band_weights=(0,))
         problem = SolveProblem(
@@ -361,7 +363,8 @@ class TestSolveBatchPointRetention:
 
     def test_element_restores_its_own_frequency_not_another_elements(self):
         """Two elements with different dropped-term frequencies each restore their own, not the reference's."""
-        from quchip.engine.ir import DroppedTerm, SolveBatch, SolveProblem
+        from quchip.engine.ir import DroppedTerm
+        from quchip.dynamics.problems import SolveBatch, SolveProblem
 
         record_a = DroppedTerm(
             source="d0", operator="drive band w=+0 on q0", reason="test", band_weights=(0,),

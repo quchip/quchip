@@ -1,4 +1,4 @@
-"""JAX traceability of :func:`quchip.analysis.analyze_static_zz` (needs the dynamiqs backend)."""
+"""JAX traceability of :func:`quchip.analysis.effective_hamiltonian` (needs the dynamiqs backend)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ pytestmark = pytest.mark.optional_backend
 pytest.importorskip("dynamiqs")
 
 from quchip.analysis import effective_hamiltonian  # noqa: E402
-from quchip.chip.sw import _inverse_sqrt_hermitian  # noqa: E402
+from quchip.analysis.sw import _inverse_sqrt_hermitian  # noqa: E402
 from quchip.backend.dynamiqs import DynamiqsBackend  # noqa: E402
 from quchip.chip.chip import Chip  # noqa: E402
 from quchip.chip.couplings import Capacitive  # noqa: E402
