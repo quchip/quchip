@@ -8,8 +8,6 @@ from scipy.sparse.linalg import splu
 from quchip import VNA, Capacitive, Chip, DuffingTransmon, PortNetwork, Resonator, RWA
 from quchip.utils import memory
 
-pytestmark = pytest.mark.unit
-
 
 def feedline(levels):
     """Two transmon-readout pairs on one cascaded feedline."""
@@ -24,6 +22,7 @@ def feedline(levels):
                 approximation=RWA())
 
 
+@pytest.mark.unit
 def test_available_memory_is_known_and_an_impossible_request_raises():
     """psutil is a dependency, so the checks run on every platform."""
     available = memory.available_memory_bytes()
@@ -34,6 +33,7 @@ def test_available_memory_is_known_and_an_impossible_request_raises():
         memory.require_memory(1e18, task="A 1 EB allocation", remedy="Use less.")
 
 
+@pytest.mark.unit
 def test_a_cgroup_limit_below_system_memory_sets_the_available_memory(tmp_path, monkeypatch):
     """A container limit of 1 GB with 0.25 GB in use leaves 0.75 GB."""
     (tmp_path / "memory.max").write_text("1000000000\n")
@@ -45,6 +45,7 @@ def test_a_cgroup_limit_below_system_memory_sets_the_available_memory(tmp_path, 
     assert memory.available_memory_bytes() > 0
 
 
+@pytest.mark.unit
 def test_sparse_lu_estimate_stays_below_the_factors_that_superlu_stores():
     """The estimate is low but follows the fill, from a tridiagonal matrix to one that fills densely."""
     n = 400
@@ -59,6 +60,7 @@ def test_sparse_lu_estimate_stays_below_the_factors_that_superlu_stores():
         assert stored / 10 <= memory.sparse_lu_bytes(sparse.csr_matrix(matrix)) <= stored
 
 
+@pytest.mark.unit
 def test_qutip_steady_state_refuses_lu_factors_that_cannot_fit(monkeypatch):
     """With 16 MB free, the generator of two driven feedline pairs fits, but its LU factors need about 34 MB."""
     chip = feedline(3)
@@ -69,6 +71,7 @@ def test_qutip_steady_state_refuses_lu_factors_that_cannot_fit(monkeypatch):
         VNA(chip).finite_power(frequency, 3e-2, options={})
 
 
+@pytest.mark.unit
 def test_qutip_resolvent_refuses_lu_factors_that_cannot_fit(monkeypatch):
     """After the operating point, a probe sweep checks the factors of its shifted generator."""
     from quchip.backend.qutip import QuTiPBackend
@@ -89,6 +92,7 @@ def test_qutip_resolvent_refuses_lu_factors_that_cannot_fit(monkeypatch):
         VNA(chip).sweep(frequency, options={"method": "direct"})
 
 
+@pytest.mark.e2e
 @pytest.mark.optional_backend
 def test_dynamiqs_steady_state_counts_its_dense_factorization(monkeypatch):
     """The dense solve keeps six D²×D² arrays: the generator, its constrained copy, LU and SVD workspace."""

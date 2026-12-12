@@ -10,13 +10,13 @@ import functools
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from types import MappingProxyType
 
 import numpy as np
 
 from quchip.approximations import Approximation
-from quchip.algebra.context import on_solver
+from quchip.algebra.array import array_kernel
 from quchip.backend import BatchSolveError
 from quchip.engine.states import (
     CompactState,
@@ -138,7 +138,6 @@ def _validate_tlist(tlist: Any) -> None:
         raise ValueError("tlist must be strictly increasing.")
 
 
-@on_solver("chip")
 def prepare_solve_problem_context(
     chip: Chip,
     tlist: Any,
@@ -192,7 +191,7 @@ def prepare_solve_problem_context(
     from quchip.cutoff import active_cutoff
 
     strategy = chip.approximation if approximation is None else require_approximation(approximation)
-    resolution = resolve_system(chip, backend)
+    resolution = resolve_system(chip, array_kernel())
     policy = active_cutoff(chip)
     deterministic = solver in (None, "sesolve", "mesolve")
     if policy is not None and not deterministic:
@@ -208,18 +207,25 @@ def prepare_solve_problem_context(
         space, reason, boundary = plan_pulse_space(chip, drive_ops or [], initial_states or [None], resolution,
                                                    strategy, dissipation, whole=_product_space)
     # A solve without dissipation leaves the collapse channels out, so they need not fit its frame.
+    check: bool | Literal["fallback"] = dissipation
+    if dissipation and frame is None and chip.frame is None:
+        check = "fallback"
+
     def resolve(frame_spec: Any) -> tuple[Any, Any]:
         if space is None:
-            return resolve_for_operations(
+            result = resolve_for_operations(
                 chip, drive_ops or [], frame=frame_spec, approximation=strategy,
-                solve_window=(tlist_arr[0], tlist_arr[-1]), _check_collapse_frames=dissipation,
-            ), resolution
+                solve_window=(tlist_arr[0], tlist_arr[-1]), _check_collapse_frames=check,
+            )
+            if dissipation and not deterministic:
+                result._require_trajectory_frame()
+            return result, resolution
         spec = plan_for_operations(chip, frame_spec, drive_ops or [], approximation=strategy,
                                    solve_window=(tlist_arr[0], tlist_arr[-1]), _resolution=resolution)
         prepared, resolved_frame = prepare_engine_assembly(chip, spec, strategy, resolution=resolution)
         return build_engine_result(chip, [], resolved_frame=resolved_frame, approximation=strategy,
                                    _local_resolution=replace(prepared, space=space),
-                                   _check_collapse_frames=dissipation), prepared
+                                   _check_collapse_frames=check), prepared
 
     if frame is not None or chip.frame is not None:
         base_result, resolution = resolve(chip.frame if frame is None else frame)
@@ -335,7 +341,6 @@ def _validate_batch_skeleton(engine_results: list[EngineResult]) -> None:
                 )
 
 
-@on_solver("context", lambda context: context.chip)
 def build_solve_batch_from_results(
     context: SolveProblemContext,
     engine_results: list[EngineResult],
@@ -356,6 +361,7 @@ def build_solve_batch_from_results(
 
     _validate_batch_skeleton(engine_results)
     ref = engine_results[0]
+    context.chip.backend.check_model(ref)
     batch_size = len(engine_results)
 
     if initial_states is None:
@@ -410,7 +416,7 @@ def _initial_state(chip, spec, result, start):
         native = backend.from_array(values, dims=[[spec.space.size],
                                     [1] if spec.values.shape[-1] == 1 else [spec.space.size]])
         spec = spec.space.lift(native, backend)
-    return materialize_state_spec(chip, spec, result.bases)
+    return chip.backend.coerce_state(materialize_state_spec(chip, spec, result.bases), dims=result.dims)
 
 
 def _reframe_state(chip, state, result, frame, start):
@@ -449,7 +455,6 @@ def _require_product_state(context, result):
                        remedy="Use a model and initial state with a smaller proven invariant space.")
 
 
-@on_solver("chip")
 def build_solve_problem(
     chip: Chip,
     drive_ops: list[ControlOp],
@@ -500,7 +505,6 @@ def build_solve_problem(
     return _problem_from_context(context, drive_ops, initial_state, state_frame=_initial_state_frame)
 
 
-@on_solver("context", lambda context: context.chip)
 def _problem_from_context(context, drive_ops, initial_state, *, state_frame=None):
     """Instantiate one solve request on a prepared context."""
     engine_result = build_engine_result(
@@ -511,6 +515,7 @@ def _problem_from_context(context, drive_ops, initial_state, *, state_frame=None
         _base_result=context._base_result,
     )
     engine_result = replace(engine_result, dissipation=context.dissipation)
+    context.chip.backend.check_model(engine_result)
     _require_product_state(context, engine_result)
     e_ops_solver, e_ops_meta = _prepare_context_eops(context, engine_result)
     state = _initial_state(context.chip, initial_state, engine_result, context.tlist[0])
@@ -556,7 +561,6 @@ def solve_problem_list(problems: list[SolveProblem], *, progress: bool = True,
     return SimulationBatchResult(ordered)
 
 
-@on_solver("backend")
 def _solve_backend_problems(
     problems: list[SolveProblem],
     backend: Any,

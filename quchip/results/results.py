@@ -18,7 +18,7 @@ import numpy as np
 
 from quchip.backend import Backend, SolverResult
 from quchip.devices.base import BaseDevice
-from quchip.results._batch import BatchResult
+from quchip.results.batch import BatchResult
 from quchip.utils.constants import TWO_PI
 from quchip.utils.labeling import observable_entry, observable_key, resolve_label
 
@@ -229,7 +229,7 @@ class SimulationResult:
         method : {"exact", "nearest", "interpolate"}, default="exact"
             Time-selection rule.
         """
-        from quchip.results._time import observable_at
+        from quchip.results.times import observable_at
 
         return observable_at(self.times, t, values, method, self._backend.array_module)
 
@@ -644,7 +644,7 @@ class SimulationResult:
 
     def _saved_state(self, t: Any, method: str) -> tuple[Any, Any]:
         """Return a kept native state and its time index."""
-        from quchip.results._time import require_valid, time_selection
+        from quchip.results.times import require_valid, time_selection
         from quchip.utils.jax_utils import contains_tracer
 
         if method not in ("exact", "nearest"):
@@ -797,12 +797,27 @@ class SimulationResult:
         backend = self._backend
         if self._excitation_space is not None:
             from math import prod
+            from quchip.utils.jax_utils import squared_magnitude
             from quchip.utils.memory import require_memory
             require_memory((256 + 8 * len(self.dims) + 16 * len(self.times)) * prod(self.dims),
                            task="Full product population dictionary",
                            remedy="Use population(device, level) instead.")
-            states = self._backend.stack_states(self.states)
-            values = backend.array_module.real(backend.populations_over_time(states))
+            space, xp = self._excitation_space, backend.array_module
+            if all(space.bases[label].energy_to_solver() is None for label in space.labels):
+                # The energy labels are the solver labels, so each saved amplitude or diagonal entry belongs to one
+                # label, and no state is lifted.
+                saved = xp.asarray(backend.to_array(self._stacked_states()), dtype=complex)
+                ket = self._is_ket_trajectory()
+                saved = saved[..., 0] if ket else xp.diagonal(saved, axis1=1, axis2=2)
+                columns = np.ravel_multi_index(tuple(space.levels.T), space.dims)
+                lifted = xp.zeros((saved.shape[0], prod(self.dims)), dtype=complex)
+                if xp is np:
+                    lifted[:, columns] = saved
+                else:
+                    lifted = lifted.at[:, columns].set(saved)
+                values = squared_magnitude(lifted) if ket else xp.real(lifted)
+            else:
+                values = xp.real(backend.populations_over_time(backend.stack_states(self.states)))
             return {label: values[:, i] for i, label in enumerate(self._basis_labels)}
         basis_labels = self._basis_labels
 
@@ -864,9 +879,12 @@ class SimulationResult:
             return xp.real(diags @ xp.asarray(selected, dtype=float))
         basis = self._bases.get(label)
         if basis is not None and basis.energy_to_solver() is not None:
+            from quchip.algebra.array import array_kernel
+
             vector = xp.asarray(basis.energy_state(level))
-            projector = backend.from_array(xp.outer(vector, vector.conj()), dims=[[dev_dim], [dev_dim]])
-            embedded = backend.embed(projector, dev_idx, self.dims)
+            kernel = array_kernel()
+            projector = kernel.from_array(xp.outer(vector, vector.conj()), dims=[[dev_dim], [dev_dim]])
+            embedded = backend.native_operator(kernel.embed(projector, dev_idx, self.dims))
             return xp.real(backend.expect_over_time(embedded, stacked))
 
         # Marginalize the other devices without enumerating product-basis labels.
@@ -982,7 +1000,7 @@ class SimulationBatchResult(BatchResult[SimulationResult]):
         return measure_result(self, devices, t=t, basis=basis)
 
     def _require_shared_times(self, values: Any) -> Any:
-        from quchip.results._time import require_valid
+        from quchip.results.times import require_valid
 
         if not self._results:
             raise RuntimeError("Empty batch has no time coordinates.")

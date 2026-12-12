@@ -61,7 +61,7 @@ def resolve_stationary_engine(
     reject_retained_mode_responses(chip)
     plan, resolution = stationary_frame_plan(chip, port_frequencies)
     tail = _STATIONARY_TAIL
-    engine = chip._resolve(frame=plan, _resolution=resolution)
+    engine = chip._resolve(frame=plan, _resolution=resolution, _dense_compact=chip.backend.dense_compact_operators)
     if engine.dynamic_terms:
         raise ValueError(
             f"The selected tones leave dynamic Hamiltonian terms after frame and approximation resolution. {tail}"

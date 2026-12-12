@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
-from functools import partial
+from functools import cached_property, partial
 from typing import Any
 
 import numpy as np
 
-from quchip.algebra.context import on_solver
-from quchip.utils.values import DeferredValue
+from quchip.utils.values import DeferredValue, value_fingerprint
 from quchip.backend.containers import PreparedStationary
 from quchip.dynamics.input_output import (
     add_port_inputs,
@@ -20,11 +19,15 @@ from quchip.dynamics.input_output import (
     same_frequency,
     stationary_frame_plan,
 )
-from quchip.engine.linear_response import response_poles, try_build_weak_probe_problem
+from quchip.engine.linear_response import (
+    plane_references, reference_transfers, response_poles, try_build_weak_probe_problem,
+)
 from quchip.dynamics.conditional_response import build_conditional_response
 from quchip.results.measurement import VNAMeasurement
 from quchip.engine.output_network import output_mixing
+from quchip.chip.chip import operator_cache_value
 from quchip.chip.port_network import ReferenceFilter, ReferenceLoss
+from quchip.declarative.parameters import component_fingerprint
 from quchip.engine.reference import cw_transfer, has_amplifier
 from quchip.engine.ir import EngineResult, LinearResponseProblem
 from quchip.algebra.canonical import CanonicalOperator
@@ -142,14 +145,49 @@ class _ToneAxis(Sweep):
         self.public_name = public_name
 
 
+def _weak_probe_key(chip: Any) -> Any:
+    """Return a key of what a weak-probe model reads from *chip*. A traced or opaque value gives no equal key."""
+    network = chip.port_network
+    try:
+        return (
+            chip.approximation, chip.basis, chip.space,
+            tuple(component_fingerprint(component) for component in (*chip.devices, *chip.couplings)),
+            tuple(terms.fingerprint() for terms in chip.effective_terms),
+            tuple((port.label, tuple(port.resolve_targets(chip)), operator_cache_value(port.operator),
+                   value_fingerprint(port.parameter_values())) for port in chip.ports),
+            None if network is None else network.fingerprint(),
+        )
+    except ValueError:
+        return None
+
+
 @dataclass(frozen=True)
 class PortTransfers:
-    """Reference-plane transfers of the selected ports at given probe frequencies."""
+    """Reference-plane transfers of the selected ports at given probe frequencies.
+
+    ``key`` is the key of the chip whose weak-probe model exists. While the chip keeps that key, its reference
+    planes give the transfers. A chip that was edited since then has another key, and its weak-probe model is built
+    again.
+    """
 
     chip: Any
     labels: tuple[str, ...]
+    key: Any = None
+
+    @classmethod
+    def read(cls, chip: Any, labels: tuple[str, ...]) -> "PortTransfers":
+        """Keep the key of a chip whose weak-probe model exists."""
+        return cls(chip, labels, _weak_probe_key(chip))
+
+    @cached_property
+    def _references(self) -> list[Any]:
+        """The reference planes of the ports, read once while the chip keeps its key."""
+        return plane_references(self.chip, self.labels)
 
     def __call__(self, frequencies: Any) -> tuple[Any, Any]:
+        if self.key is not None and self.key == _weak_probe_key(self.chip):
+            inbound, outbound = reference_transfers(self._references, frequencies)
+            return outbound, inbound
         # The route does not depend on the probe frequencies, so the rebuilt problem exists.
         rebuilt_problem = try_build_weak_probe_problem(self.chip, frequencies, plane_labels=self.labels)
         assert rebuilt_problem is not None
@@ -229,7 +267,6 @@ class VNA:
         """
         return Sweep.zip(*variations)
 
-    @on_solver("self", lambda vna: vna.chip)
     def sweep(
         self,
         frequencies: Any,
@@ -340,7 +377,7 @@ class VNA:
             same_point = previous is not None and previous[0] is tones and previous[1] is chip
             if not same_point and not tones:
                 reject_retained_mode_responses(chip)
-                engine = chip._resolve(frame="lab")
+                engine = chip._resolve(frame="lab", _dense_compact=chip.backend.dense_compact_operators)
                 lab_operating = None if engine.dynamic_terms else _solve_engine(chip, engine, tones, options,
                                                                                 reason=reason)
             if lab_operating is not None:
@@ -356,7 +393,6 @@ class VNA:
 
         return result(diagnostics, *(xp.stack(part) for part in zip(*blocks, strict=True)))
 
-    @on_solver("self", lambda vna: vna.chip)
     def resonances(self) -> ResonanceResult:
         """Return the poles of the weak-probe response between the selected ports.
 
@@ -404,10 +440,9 @@ class VNA:
             route=route,
             _eigensystem=system,
             _problem=problem,
-            _transfers=PortTransfers(self.chip, labels),
+            _transfers=PortTransfers.read(self.chip, labels),
         )
 
-    @on_solver("self", lambda vna: vna.chip)
     def finite_power(
         self,
         frequencies: Any,
@@ -510,7 +545,6 @@ class VNA:
         if duplicates:
             raise ValueError(f"VNA axis names must be unique, got duplicates {duplicates}.")
 
-    @on_solver("self", lambda vna: vna.chip)
     def measure(
         self, frequencies: Any, amplitudes: Any, *variations: Sweep | ZippedSweep,
         input: Any = None, outputs: Sequence[Any] | None = None, noise_frequencies: Any = None,
@@ -562,7 +596,6 @@ class VNA:
         return measure(self, frequencies, amplitudes, variations, input=input, outputs=outputs,
                        noise_frequencies=noise_frequencies, options=options, progress=progress)
 
-    @on_solver("self", lambda vna: vna.chip)
     def output_spectrum(
         self,
         output: Any,
@@ -637,7 +670,6 @@ class VNA:
             diagnostics=operating.diagnostics,
         )
 
-    @on_solver("self", lambda vna: vna.chip)
     def g1(
         self,
         output: Any,
@@ -669,7 +701,6 @@ class VNA:
         """
         return self._correlation(output, delays, input=input, order=1, options=options)
 
-    @on_solver("self", lambda vna: vna.chip)
     def g2(
         self,
         output: Any,
@@ -924,7 +955,7 @@ def resolve_exposure(chip: Any, value: Any) -> str:
 
 def _exposure_reference_frequency(chip: Any, label: str) -> Any:
     """Return the exposure carrier in the chip's natural rotating frame."""
-    resolved = chip._resolve(frame="rotating")
+    resolved = chip._resolve(frame="rotating", _dense_compact=chip.backend.dense_compact_operators)
     for channel in resolved.slh.external_channels:
         if channel.key == label:
             frequency = channel.collapse.frame_frequency

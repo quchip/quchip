@@ -5,6 +5,14 @@ resolved basis, embeds them in the chip Hilbert space, applies frames and RWA,
 and converts the result for the selected backend. Extension code returns
 quchip expressions and need not choose a numerical backend.
 
+In the examples below, `LocalOps` builds symbolic expressions. A callback
+such as `Coupling(interaction=...)` receives two devices and the array
+kernel `bk`. Its concrete operators, including those from device hooks
+such as `lowering_operator()`, are `ArrayOperator` objects on every solver.
+Use `a @ b` for a matrix product, `bk.tensor(a, b)` for a tensor product
+and `a.dag()` for an adjoint. Read the entries with `bk.to_array(a)` or,
+for a concrete value, `numpy.asarray(a)`.
+
 ## Choose an extension type
 
 | Physics | You write | Built in | On this page |
