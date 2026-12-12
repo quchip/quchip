@@ -246,3 +246,38 @@ def test_shared_rate_and_traced_basis_keep_isotropic_noise_stationary():
     remainder = np.exp(-2 * .19 * DT) * (np.kron(unitary.conj(), unitary) - mixed)
     np.testing.assert_allclose(value, mixed + remainder, atol=2e-13, rtol=0)
     np.testing.assert_allclose(tangent, -2 * DT * remainder, atol=2e-13, rtol=0)
+
+
+@pytest.mark.parametrize("operator", [None, X])
+def test_mixed_port_phases_remain_distinct_when_time_is_rescaled(operator):
+    s = 1e-12
+    q = _Atom(label="q", levels=2, freq=.467*s, tilt=.17*s)
+    q.reference_freq = .318*s
+    network = PortNetwork.from_ports([Port(q, label="p", operator=operator, rate=.31*s)])
+    sequence = QuantumSequence(Chip([q], basis="native", port_network=network, approximation=Exact()))
+    with pytest.warns(AutoChoiceWarning, match="lab frame"):
+        result = sequence.propagator(np.asarray(TIMES) / s, options={"method": "dop853", "rtol": 1e-11, "atol": 1e-12})
+    generator = _lindblad(.467*N + .17*X, (A if operator is None else X, .31))
+    np.testing.assert_allclose(result.matrix, expm(DT * generator), atol=2e-11, rtol=0)
+    with pytest.raises(IncompatibleFrameError):
+        sequence.build_problem(np.asarray(TIMES) / s, frame={"q": .318*s})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("cascade", [True, False])
+def test_shared_bath_has_to_rotate_at_one_frequency(cascade):
+    q = _Atom(label="q", levels=2)
+    r = _Atom(label="r", levels=2)
+    if cascade:
+        network = PortNetwork(label="line")
+        a = network.port("a", target=q, rate=.31)
+        b = network.port("b", target=r, rate=.31)
+        network.cascade(a, b)
+        network.expose("feed", input=a.input, output=b.output)
+    else:
+        lower = np.kron(A, np.eye(2)) + np.kron(np.eye(2), A)
+        network = PortNetwork.from_ports([Port([q, r], label="pair", operator=lower, rate=.31)])
+    chip = Chip([q, r], port_network=network)
+    assert chip.resolve(frame=.318).collapse_terms
+    with pytest.raises(IncompatibleFrameError):
+        chip.resolve(frame={"q": .318, "r": .318 + 2e-13})
