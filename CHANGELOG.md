@@ -504,8 +504,11 @@ This file records notable user-visible changes to quchip.
   ([#271](https://github.com/quchip/quchip/pull/271))
 - A native reserves its full duration on each gate qubit. Serial idles
   wait for earlier gates, including on qubits without a drive line. ([#271](https://github.com/quchip/quchip/pull/271))
-- Gate solves follow the delivered field at each placement, including
-  pulses that a switch delays or suppresses at some start times. ([#271](https://github.com/quchip/quchip/pull/271))
+- Gate solves follow the delivered fields when a switch responds to
+  other pulses or to the start time. A binding that moves a field's
+  window raises at the affected placement. ([#271](https://github.com/quchip/quchip/pull/271))
+- A zero-duration native now calibrates with its virtual frame shifts
+  and no solver step. ([#271](https://github.com/quchip/quchip/pull/271))
 - `GateCalibration.channel.times` includes the trailing idle and delayed
   fields in the original coherent fit. ([#271](https://github.com/quchip/quchip/pull/271))
 - An unknown gate raises a `KeyError` that prints its message without

@@ -203,6 +203,10 @@ matrix products. Its `fidelity()` averages over all inputs and gives
 `1 - F_avg = 2.1e-4` here. Gates that overlap in time, gates on a chip
 without the RWA, gates whose pulses depend on absolute time, and gates on a
 drive that overrides `signal()` are solved directly, once per placement.
+If a signal transform does not set `linear_time_invariant`, the gate set
+solves the whole circuit together. Even pulses in different gates can
+affect one another, as when a switch selects a longer path on one line
+while a second line is active.
 Under an automatic excitation cutoff, a circuit with gates that overlap in
 time is solved in one piece (see Large chips).
 
@@ -254,7 +258,10 @@ SX on q0 with spectators q1: 1 - F_avg = 3.008e-05, eigenvalue infidelity = 1.39
 ```
 
 A binding of a pulse's start time or duration, or of a delay in the signal
-chain, raises, since the timing stays as calibrated. The copy evaluates the
+chain, raises, since the timing stays as calibrated. A switch can also
+move a field only in a particular circuit. The gate set checks these
+windows at each placement and raises if a binding moves one. A custom
+transform used under JAX tracing must keep these times concrete. The copy evaluates the
 gate set as it is when `with_params()` runs, so a later change of the gate
 set does not reach it. A composite native, such as the echoed CR, holds its own copy
 of the pulses of its parts, so a binding of a part does not reach it. A
@@ -297,7 +304,8 @@ moves the fields to [12, 22] and [32, 42] ns. The schedule still lasts
 template, including its delays. When a fit adjusts pulse lengths, the gate
 reserves the longer of the fitted program and the declared duration, which
 defaults to the original template length. Recalibrate to use an edited
-template.
+template. A native with only virtual frame shifts can take zero time.
+Its calibration and circuit apply the shifts without a solver step.
 
 A composite native, such as the echoed CR, builds its sequence from other
 calibrated natives, so it follows their calibration.

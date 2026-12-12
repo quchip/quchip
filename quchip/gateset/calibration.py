@@ -228,9 +228,10 @@ class GateCalibration:
     version: int = 0
     cutoff_difference: float | None = None
     block_qubits: tuple[str, ...] = ()
-    _nominal_duration: float = field(init=False, default=0.0, repr=False)
-    _padding: float = field(init=False, default=0.0, repr=False)
-    _fit_duration: float = field(init=False, default=0.0, repr=False)
+    # A dataclass replacement carries the original fit interval along with the block.
+    _nominal_duration: float = field(kw_only=True, default=0.0, repr=False)
+    _padding: float = field(kw_only=True, default=0.0, repr=False)
+    _fit_duration: float = field(kw_only=True, default=0.0, repr=False)
 
     @property
     def infidelity(self) -> float:

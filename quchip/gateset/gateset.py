@@ -17,12 +17,11 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from quchip.gateset.cache import (Delivered, GatePropagator, Idle, Piece, covariance, lower_pulse, model_check,
-                                  signal_check,
-                                  split_pieces)
+                                  program_windows, signal_check, split_pieces)
 from quchip.gateset.calibration import GateCalibration, fit_block, report
 from quchip.gateset.ideals import IDEALS, canonical_name, embed, ideal_unitary, rule_table
 from quchip.gateset.native import NativeGate, bind_pulses
-from quchip.gateset.blocks import computational_states, project_computational, solver_embedding
+from quchip.gateset.blocks import ComputationalBlock, computational_states, project_computational, solver_embedding
 from quchip.results.propagator import average_fidelity, solver_levels
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, outside_trace, squared_magnitude, staging
 from quchip.utils.labeling import resolve_label
@@ -911,16 +910,52 @@ class PulseGateSet:
         self._lab_problem()
         return lower_pulse(self.solver_chip, op)
 
-    def _window(self, key: tuple[str, tuple[str, ...]], placed: Sequence[Any]) -> tuple[float, float, list[Any]]:
+    def _joint_supports(self, sequence: "QuantumSequence", ops: list[Any],
+                        placements: Sequence[tuple[Any, int, int]] = ()) -> list[tuple[float, float] | None] | None:
+        """Resolve all fields together when a signal transform can depend on the rest of the program."""
+        if not ops or not signal_check(self.chip):
+            return None
+
+        def windows(model: "PulseGateSet", pulses: list[Any]) -> list[tuple[tuple[str, float, float], ...]]:
+            lab = model._lab_problem().engine_result
+            if model._traced or contains_tracer([getattr(op, "phase_offset", None) for op in pulses]):
+                return program_windows(model.solver_chip, pulses, lab)
+            return outside_trace(program_windows, model.solver_chip, pulses, lab)
+
+        actual = windows(self, ops)
+        if self._source is not None:
+            # Replay the same placements and virtual frame shifts with unbound pulses. A binding may
+            # leave a window fixed at calibration but move it in the presence of another pulse.
+            from quchip.control.sequence import PulseEntry
+
+            source = self._source
+            original = (entry for key, _, _ in placements for entry in source._calibrations[key].sequence._entries
+                        if isinstance(entry, PulseEntry))
+            reference = copy.copy(sequence)
+            reference._chip = source.solver_chip
+            reference._entries = [next(original) if isinstance(entry, PulseEntry) else entry
+                                  for entry in sequence._entries]
+            expected = windows(source, list(reference.scheduled_ops))
+            for op, before, after in zip(ops, expected, actual, strict=True):
+                if len(before) != len(after) or any(a[0] != b[0] or not np.allclose(a[1:], b[1:], rtol=0, atol=1e-9)
+                                                    for a, b in zip(before, after)):
+                    raise ValueError(f"With the bound values, the time window of the pulse on {op.drive_label!r} "
+                                     "moves. Change the chip and calibrate again.")
+        return [(min(a for _, a, _ in fields), max(b for _, _, b in fields)) if fields else None
+                for fields in actual]
+
+    def _window(self, key: tuple[str, tuple[str, ...]], placed: Sequence[Any],
+                supports: Sequence[tuple[float, float] | None] | None = None) -> tuple[float, float, list[Any]]:
         """Return a placed gate's start and end, with its end at its last delivered field, and its template ops."""
-        self._check_bound(key)
         structure = self._structure
         calibration = structure._calibrations[key]
         template = list(structure._on_solver(calibration.sequence).scheduled_ops)
         start = float(placed[0].start_time) - float(template[0].start_time)
         duration = calibration._nominal_duration
-        if signal_check(structure.chip) or any(structure._delivered_of(op).own_signal for op in template):
-            # Moving a pulse through a switch can move the delivered field by a different interval.
+        if supports is not None:
+            return start, self._span(placed, duration, start, supports), template
+        self._check_bound(key)
+        if any(structure._delivered_of(op).own_signal for op in template):
             if self._traced:
                 placed = [replace(ref, start_time=op.start_time) for ref, op in zip(template, placed)]
             stop = structure._span(placed, duration, start)
@@ -928,11 +963,12 @@ class PulseGateSet:
             stop = start + structure._span(template, duration)
         return start, stop, template
 
-    def _span(self, ops: Sequence[Any], duration: float, start: float = 0.0) -> float:
+    def _span(self, ops: Sequence[Any], duration: float, start: float = 0.0,
+              supports: Sequence[tuple[float, float] | None] | None = None) -> float:
         """Return the end of ``[start, start + duration]`` extended to the last delivered field."""
         stop = start + float(duration)
-        for op in ops:
-            support = self._delivered_of(op).support
+        for index, op in enumerate(ops):
+            support = self._delivered_of(op).support if supports is None else supports[index]
             if support is None:
                 continue
             if support[0] < start - 1e-9:
@@ -966,21 +1002,31 @@ class PulseGateSet:
         """
         columns, energies = self._states(qubits, background, chip)
         _, _, stop = self._block_times(sequence, duration)
-        propagator = self._on_solver(sequence, chip).propagator(
-            tlist=[0.0, stop], columns=columns, frame=self.frame, options=self.options, dissipation=False,
-            backend=self.backend)
-        image = np.asarray(propagator.matrix)
-        block = project_computational(image, columns, energies, 0.0, stop, tuple(qubits))
+        if stop == 0.0:
+            # Instantaneous virtual frame shifts act even when the lab evolution is the identity.
+            size = columns.shape[1]
+            block = ComputationalBlock(np.eye(size, dtype=complex), np.zeros_like(columns), np.zeros(size),
+                                       tuple(qubits))
+            defect = 0.0
+        else:
+            propagator = self._on_solver(sequence, chip).propagator(
+                tlist=[0.0, stop], columns=columns, frame=self.frame, options=self.options, dissipation=False,
+                backend=self.backend)
+            image = np.asarray(propagator.matrix)
+            block = project_computational(image, columns, energies, 0.0, stop, tuple(qubits))
+            defect = _defect(propagator)
         correction = self._frame_correction(tuple(qubits), self._offsets(sequence))
         block = replace(block, matrix=correction[:, None] * np.asarray(block.matrix))
-        return block, _defect(propagator)
+        return block, defect
 
     def _block_times(self, sequence: "QuantumSequence", duration: float) -> tuple[float, float, float]:
         """Return the scheduled duration, trailing idle and end of the calibration solve."""
         # A fitted timing knob can shorten or lengthen the program. The template sets its minimum.
         program = float(sequence.total_duration)
         nominal = max(duration, program)
-        return nominal, nominal - program, self._span(self._on_solver(sequence).scheduled_ops, nominal)
+        solver = self._on_solver(sequence)
+        ops = list(solver.scheduled_ops)
+        return nominal, nominal - program, self._span(ops, nominal, supports=self._joint_supports(solver, ops))
 
     # ------------------------------------------------------------- rebinding
 
@@ -1042,9 +1088,10 @@ class PulseGateSet:
         ValueError
             If a binding moves a pulse's start time or duration, or a delay of
             the signal chain, which set the schedule's timing. If two bindings
-            set the same pulse field. If concrete bound chip values move a
-            pulse's time window or stop the reuse of a gate at other
-            placements, which raises when the gate is first used. If chip
+            set the same pulse field. If bound values move a pulse's time
+            window or stop the reuse of a gate at other placements. The
+            check runs on first use and at every placement for a signal chain
+            without declared linearity and time invariance. If chip
             values are traced and a chip value bound on this copy or an earlier
             one can move the delivered fields in time: a parameter of a signal
             transform other than the factor of a ``Gain`` or the amplitude and
@@ -1301,9 +1348,13 @@ class PulseGateSet:
             return tuple(others)
         # The native's own pulses reach their devices directly, through the signal chain's crosstalk too.
         sources = set(native.qubits)
-        for op in () if native.sequence is None else native.sequence.scheduled_ops:
-            for term in self._delivered_of(op).terms:
-                sources |= term.devices
+        ops = [] if native.sequence is None else list(native.sequence.scheduled_ops)
+        if ops and signal_check(self.chip):
+            program_windows(self.solver_chip, ops, self._lab_problem().engine_result, reached=sources)
+        else:
+            for op in ops:
+                for term in self._delivered_of(op).terms:
+                    sources |= term.devices
         reached = {device for device in sources if device in others}
         reached |= self._reach(device for device in sources if device not in reached)
         return tuple(q for q in others if q in reached)
@@ -1399,6 +1450,9 @@ class PulseGateSet:
         calibration.sequence = sequence
         calibration._nominal_duration, calibration._padding, calibration._fit_duration = self._block_times(
             sequence, duration)
+        if calibration._fit_duration == 0.0:
+            calibration.solves = 0
+            calibration.history = np.empty((0, 2))
         return calibration
 
     def _post_checks(self, native: NativeGate, calibration: GateCalibration) -> None:
@@ -1568,14 +1622,23 @@ class PulseGateSet:
         template = list(structure._on_solver(structure._calibrations[key].sequence).scheduled_ops)
         calibration = self._calibrations[key]
         sequence = self._on_solver(calibration.sequence)
-        duration = structure._span(template, calibration._nominal_duration)
-        delivered = [structure._delivered_of(op) for op in template]
-        self._check_bound(key)
+        joint = self._joint_supports(sequence, list(sequence.scheduled_ops), [(key, 0, len(template))])
+        if joint is None:
+            delivered = [structure._delivered_of(op) for op in template]
+            supports = [item.support for item in delivered]
+            self._check_bound(key)
+        else:
+            delivered = []
+            supports = joint
+        duration = structure._span(template, calibration._nominal_duration, supports=supports)
         pieces = []
         defect = 0.0
         traced = False
-        for start, stop, indices in split_pieces([item.support for item in delivered]):
-            covariant, reason, carrier, frame = covariance(template, delivered, indices, structure._model())
+        for start, stop, indices in split_pieces(supports):
+            if joint is None:
+                covariant, reason, carrier, frame = covariance(template, delivered, indices, structure._model())
+            else:
+                covariant, reason, carrier, frame = False, signal_check(self.chip), None, None
             if key in self._carrier_bound:
                 covariant, reason = False, "a with_params() binding moves the carrier of one of its pulses"
             elif self._traced_chip:
@@ -1592,7 +1655,7 @@ class PulseGateSet:
             pieces.append(Piece(start, stop, carrier, frame, covariant, reason, matrix))
         entry = GatePropagator(duration, pieces, defect)
         # A switch can suppress every field of the template and transmit a later placement.
-        if template and (signal_check(structure.chip) or any(item.own_signal for item in delivered)):
+        if joint is not None or any(item.own_signal for item in delivered):
             entry._can_shift = False
         return entry, traced
 
@@ -1884,11 +1947,13 @@ class PulseGateSet:
 
     def unitary(self, circuit: Iterable[Any], *, qubits: Sequence[Any] | None = None,
                 policy: str = "asap") -> CircuitUnitary:
-        """Compose a circuit's propagator from cached gates.
+        """Compute a circuit's propagator.
 
         Gates whose pieces are covariant reuse their cached propagator at any
         start time and frame. Overlapping gates and non-covariant gates run
-        one solve per placement. Under an automatic cutoff, a circuit with
+        one solve per placement. A signal chain without declared linearity
+        and time invariance requires a whole-circuit solve because a pulse
+        can depend on other gates. Under an automatic cutoff, a circuit with
         ``m`` gates at once is solved in one piece with ``m - 1`` more
         excitations, as in :meth:`run`. Idle intervals use the static
         lab Hamiltonian's eigensystem.
@@ -1929,12 +1994,13 @@ class PulseGateSet:
                 shadow.append(self._on_solver(self._compile(circuit, policy, concrete=True)[0]))
             return shadow[0]
 
+        joint = self._joint_supports(solver_sequence, ops, placements)
         instances = []
         for key, first, count in placements:
             if not count:
                 continue
             placed = ops[first:first + count]
-            start, stop, template = self._window(key, placed)
+            start, stop, template = self._window(key, placed, None if joint is None else joint[first:first + count])
             offsets: dict[str, float] = {}
             for op, reference in zip(placed, template):
                 if op.frame is not None:
@@ -1958,6 +2024,13 @@ class PulseGateSet:
             matrix = concrete_array_module(matrix).asarray(matrix)
             result = embedding.conj().T @ matrix[:, :embedding.shape[1]]
             block = project_computational(matrix[:, embedding.shape[1]:], columns, energies, 0.0, duration, order)
+            solves = 1
+        elif joint is not None:
+            # A later gate can change an earlier field, even with no overlap. No segment key
+            # captures this dependence on the entire circuit.
+            result = solve(solver_sequence, [0.0, duration])
+            columns, energies = self._states(order)
+            block = project_computational(result @ columns, columns, energies, 0.0, duration, order)
             solves = 1
         else:
             result = np.eye(total.size, dtype=complex)
@@ -2179,7 +2252,10 @@ class PulseGateSet:
         solver_sequence = self._on_solver(sequence)
         ops = list(solver_sequence.scheduled_ops)
         # Every pulse belongs to a gate, so the gates' windows reach the last delivered field.
-        windows = [self._window(key, ops[first:first + count])[:2] for key, first, count in placements if count]
+        joint = self._joint_supports(solver_sequence, ops, placements)
+        windows = [self._window(key, ops[first:first + count],
+                                None if joint is None else joint[first:first + count])[:2]
+                   for key, first, count in placements if count]
         duration = max([float(sequence.total_duration), *(stop for _, stop in windows)])
         chip, embedding = self._overlap_space(_most_at_once(windows), stacklevel=4)
         if embedding is not None:

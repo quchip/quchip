@@ -1,8 +1,9 @@
 """Gate propagators that are reused at any start time and virtual-Z frame.
 
-Each pulse of a native is resolved alone on the lab-frame problem, which gives
-its delivered terms after the signal chain (delays and crosstalk included) and
-their time windows. The native splits into time-disjoint pieces where no
+For linear, time-invariant signal chains, each pulse of a native is resolved
+alone in the lab frame to find its delivered terms and their time windows.
+Otherwise a pulse can influence another, so the gate set resolves the whole
+program and solves a circuit in one piece. A native splits into pieces where no
 delivered window is open. A piece is covariant when the conditions below hold,
 and then its propagator at start time ``τ`` and frame offset ``F`` follows
 from the template without a new solve:
@@ -59,6 +60,7 @@ from typing import Any
 import jax.tree_util as jtu
 import numpy as np
 
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.control.drive import BaseDrive
 from quchip.control.ops import DriveOp
 from quchip.declarative import signals
@@ -134,27 +136,39 @@ def model_check(problem: Any) -> str:
     return ""
 
 
-def _reached(matrix: np.ndarray, levels: np.ndarray) -> np.ndarray:
+def _reached(matrix: np.ndarray | CanonicalOperator, levels: np.ndarray) -> np.ndarray:
     """Return a mask of the devices on which a term does not act as the identity.
 
     A term acts as the identity on a device when it keeps the device's level
     and each of its elements is the same for every level of the device that
     the basis holds.
     """
-    magnitude = np.abs(matrix)
+    if isinstance(matrix, CanonicalOperator) and matrix.layout == "dense":
+        matrix = np.asarray(matrix.values)
+    if isinstance(matrix, CanonicalOperator):
+        rows, cols, values = _entries(matrix)
+        stored = dict(zip(zip(rows, cols), values))
+    else:
+        dense = matrix
+        rows, cols, values = _dense_entries(dense)
+        stored = None
+    magnitude = np.abs(values)
     tolerance = _CHARGE_ATOL * max(1.0, float(magnitude.max(initial=0.0)))
-    rows, cols = np.nonzero(magnitude > tolerance)
+    keep = magnitude > tolerance
+    rows, cols, values = rows[keep], cols[keep], values[keep]
     reached = np.any(levels[rows] != levels[cols], axis=0)
     index = {state: i for i, state in enumerate(map(tuple, levels.tolist()))}
     for device in np.flatnonzero(~reached):
-        for row, col in zip(rows, cols):
+        for row, col, value in zip(rows, cols, values):
             row_state, col_state = list(levels[row]), list(levels[col])
             for level in range(int(levels[:, device].max()) + 1):
                 row_state[device] = col_state[device] = level
                 i, j = index.get(tuple(row_state)), index.get(tuple(col_state))
-                if i is not None and j is not None and abs(matrix[i, j] - matrix[row, col]) > tolerance:
-                    reached[device] = True
-                    break
+                if i is not None and j is not None:
+                    other = stored.get((i, j), 0.) if stored is not None else dense[i, j]
+                    if abs(other - value) > tolerance:
+                        reached[device] = True
+                        break
             if reached[device]:
                 break
     return reached
@@ -217,6 +231,35 @@ def _lowered(chip: Any, op: Any) -> Any:
     stop = float(op.start_time) + float(op.envelope.duration)
     return build_solve_problem(chip, [op], np.array([0.0, max(stop, 1.0)]), states="final", frame="lab",
                                dissipation=False, _product_space=True).engine_result
+
+
+def program_windows(chip: Any, ops: list[Any], lab: Any, *, reached: set[str] | None = None
+                    ) -> list[tuple[tuple[str, float, float], ...]]:
+    """Resolve the whole signal map and collect the delivered windows of each scheduled pulse.
+
+    A transform can route one pulse according to the presence of another.
+    Keep the source indices from the same template that builds the fields.
+    """
+    from quchip.engine.assembly import compile_hamiltonian_template, instantiate_engine_result
+
+    template = compile_hamiltonian_template(chip, ops, resolved_frame=lab.resolved_frame, _base_result=lab)
+    result = instantiate_engine_result(template, ops, chip)
+    drives = [i for i, op in enumerate(ops) if isinstance(op, DriveOp)]
+    origins = [(drives[term.delivered_key[1]], term.delivered_key[0]) for term in template.drive_terms]
+    # Each coherent input contributes a lowering and a raising term per output channel.
+    origins.extend((pair.operation_index, pair.exposure) for pair in template.coherent_terms for _ in range(2))
+    windows: list[set[tuple[str, float, float]]] = [set() for _ in ops]
+    if reached is not None:
+        labels = np.array([device.label for device in chip.devices])
+        levels = solver_levels(result)
+    for (index, line), term in zip(origins, result.applied_hamiltonian.dynamic_terms, strict=True):
+        bounds = signal_window_bounds(term.time_dependence.signal)
+        if not bounds or contains_tracer(bounds) or not np.isfinite(bounds).all():
+            raise ValueError(f"The gate set needs a concrete time window for the delivered field on {line!r}.")
+        windows[index].update((line, float(lo), float(hi)) for lo, hi in bounds)
+        if reached is not None:
+            reached.update(labels[_reached(term.operator, levels)].tolist())
+    return [tuple(sorted(fields)) for fields in windows]
 
 
 def _probed(chip: Any, op: Any) -> list[tuple[np.ndarray, Any]]:

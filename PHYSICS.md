@@ -4085,9 +4085,9 @@ U_τ = C U_0 C^†,    C = exp(i(θ - 2π f_c τ) N),
 ```
 
 where `f_c` is the carrier `freq` of the gate's pulses. Detunings are referenced
-to each pulse's start, so they do not enter `C`. The gate set converts each pulse
-alone, after the signal chain, so it knows the delivered terms of every pulse
-and their time windows. Delays and crosstalk move and copy these windows. The
+to each pulse's start, so they do not enter `C`. For a linear, time-invariant
+signal chain, the gate set converts each pulse alone to find the delivered
+terms and their time windows. Delays and crosstalk move and copy these windows. The
 gate splits into pieces where no delivered window is open, and a piece is
 reused when:
 
@@ -4127,9 +4127,9 @@ bands of a term do not settle this. At zero delivered frequency, `f_c + δ =
 its amplitude, not its phase, when the phase turns.
 
 A chip without the RWA fails the first condition. A piece that fails is solved
-again at each new placement, and the report states the reason. A custom signal
-transform that clips or gates signals at fixed times fails the second
-condition, even when its signal nodes are of the standard kinds. A drive that
+again at each new placement, and the report states the reason. If a transform
+does not declare linearity and time invariance, the gate set solves the entire
+circuit together (§17.5). A drive that
 overrides `signal()` fails the last condition, because the gate set cannot
 follow how its field moves with the start time. A drive that only defines its
 own `hamiltonian()` keeps reuse when its terms pass the phase check.
@@ -4282,13 +4282,19 @@ the original template or a longer explicit duration. A native reserves all
 its qubits for `max(D, T)`, where `T` is the length of its fitted program
 including delays. During the fit the same rule applies to each trial program.
 An idle advances a qubit even if it has no drive line. Under serial scheduling,
-a single idle on several qubits advances them together.
+a single idle on several qubits advances them together. At zero duration
+the lab propagator is the identity. The virtual frame shifts still act on
+the computational amplitudes.
 
 The solver window extends to the end of the last delivered field. A line
-delay can extend that window without moving the next scheduled gate. If
-the signal chain lacks time invariance, the gate set checks the fields at
-their actual placement. A switch can even suppress a pulse at time zero
-and transmit it at a later start.
+delay can extend that window without moving the next scheduled gate. A
+switch can suppress a pulse at time zero, transmit it at a later start,
+or select a longer path in the presence of another pulse. When any transform
+lacks a declaration of linearity and time invariance, the gate set finds
+the delivered windows from the complete program at every calibration trial
+and in the placed circuit. It solves the circuit in one piece even for
+disjoint gates. A later pulse can change the field delivered by an earlier
+one, so its propagator in isolation need not apply.
 
 Gates with disjoint windows can reuse their cached propagators when they
 satisfy the placement rule. Idle intervals use the eigensystem of the static
@@ -4349,8 +4355,12 @@ moved by `δ` therefore idles against its calibrated clock, and an idle of lengt
 `T` on one qubit has `1 - F_avg = (2/3) sin²(πδT)`. The pieces of §17.2, their
 time windows, the excitation cutoff and the spectators stay as calibrated.
 Concrete bound values must keep each window and the reuse of each reused piece,
-which the gate set checks when it first uses each gate. A traced value has no
-number to check, so when chip values are traced, every bound chip value must
+which the gate set checks when it first uses each gate. For a signal chain
+without declared linearity and time invariance it compares the original
+and bound windows at every placement, with all the other pulses present.
+A binding that moves a delivered window requires a new calibration. A
+transform that makes a window depend on a traced value cannot supply the
+concrete timing the gate set needs. When chip values are traced, every bound chip value must
 leave the windows fixed by structure: device, coupling and port values, values
 of a drive that does not build its own signal, and the factor of a `Gain` or
 the amplitude and phase of a crosstalk. With traced chip values, and after a
