@@ -13,8 +13,8 @@ module under quchip/ with ast and applies these rules:
 3. A facade module holds the verbs that a user calls on a chip, a sequence, a
    device or a result. It can import an upper package inside a function, which
    is the exception to rules 1, 2 and 5.
-4. No package imports a private name of another package: a name or a module
-   that starts with one underscore.
+4. A package cannot import another package's private names or modules.
+   The old engine imports have one hook in quchip._compat until 0.7.0.
 5. Among the extras, backend, results and dynamics import each other, gateset
    also imports those three, viz also imports results, and the qutip-qip
    adapter also imports gateset and the packages under it.
@@ -47,7 +47,7 @@ CORE_ONLY_FILE = TESTS / "core_only.txt"
 DESCRIPTION = frozenset({"utils", "algebra", "declarative", "devices", "control", "chip"})
 UPPER = frozenset({"engine", "analysis", "transformations", "inverse_design"})
 # The root modules and the adapter base belong to the core, and rule 2 does not name them.
-ROOT_MODULES = frozenset({"root", "sweep", "simulators", "approximations", "cutoff", "observables", "noise"})
+ROOT_MODULES = frozenset({"root", "_compat", "sweep", "simulators", "approximations", "cutoff", "observables", "noise"})
 CORE = DESCRIPTION | UPPER | ROOT_MODULES | {"interop"}
 # Each extras package with the other extras packages that it can import (rule 5).
 EXTRAS: dict[str, frozenset[str]] = {
@@ -192,6 +192,10 @@ def is_extra(target: str) -> bool:
 
 def private_name(found: Import) -> str | None:
     """Return the dotted path of the first private name that an import of quchip reads, or None."""
+    if (found.importer, found.module, found.name, found.kind) == (
+        "quchip.engine.ir", "quchip._compat", "ir_attribute", "module"
+    ):
+        return None
     parts = found.target.split(".")
     for end, part in enumerate(parts[1:], start=2):
         if part.startswith("_") and not part.endswith("__"):
@@ -336,6 +340,14 @@ def test_rules_flag_each_forbidden_import():
         "extra-imports-extra module quchip.viz.chip -> quchip.gateset.gateset"
     }
     assert lines("quchip.gateset.cache", "import quchip.results.results") == set()
+    hook = "from quchip._compat import ir_attribute as __getattr__"
+    assert lines("quchip.engine.ir", hook) == set()
+    assert lines("quchip.engine.ir", "from quchip._compat import _ALIASES") == {
+        "private-name module quchip.engine.ir -> quchip._compat"
+    }
+    assert lines("quchip.engine.bands", hook) == {
+        "private-name module quchip.engine.bands -> quchip._compat"
+    }
     assert lines("quchip.engine.bands", "from quchip.utils.values import _as_float\nfrom ._hidden import x") == {
         "private-name module quchip.engine.bands -> quchip.utils.values._as_float"
     }

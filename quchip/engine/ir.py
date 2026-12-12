@@ -48,6 +48,11 @@ if TYPE_CHECKING:
     from quchip.declarative.expr import PhysicsExpr
     from quchip.devices.base import BaseDevice
     from quchip.declarative.signals import ScalarModulation, SignalProgram
+    from quchip.declarative.signals import Constant as Constant
+    from quchip.control.ops import DriveOp as DriveOp
+    from quchip.dynamics.problems import SolveProblem as SolveProblem
+else:
+    from quchip._compat import ir_attribute as __getattr__  # noqa: F401  Python calls the module hook.
 
 __all__ = [
     "BoundCoherentInput",
