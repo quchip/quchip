@@ -439,9 +439,20 @@ lowering port's frame frequency from `f` to `−f`. When the energy eigenstates
 mix the native levels, the operator can carry several phases. In that case
 use `frame="lab"` (§4).
 
+An earlier operator projection can move a port to another device. Both
+the input tone and the output field use the signed bands of the retained
+operator. For example, swapping `|00⟩` and `|11⟩` on two two-level devices
+changes the lowering operator on a into the raising operator on b.
+Its weight vector is `(0, −1)`, so the port carrier is `−f_frame,b`.
+Starting in `|0⟩ₐ (|0⟩ᵦ + |1⟩ᵦ)/√2` with no drive or other loss, the
+lab field is `√κ exp[(2π i f_b − κ/2)t]/2` at zero port phase. For
+`f_b = 2 GHz` and `κ = 0.25/ns` it is `+0.2461241093 i` at 0.125 ns.
+The phase cancels from the dissipator but remains in this amplitude.
+
 The carrier of a port is independent of the initial state's excitation
-sector. For an isolated port on one device with an excitation cutoff,
-the retained coupling is `P L P`. For a pair that generates a Hamiltonian
+sector. An isolated port under an excitation cutoff uses `P L P`, with
+both endpoints inside the cutoff on the full support of the operator.
+For a pair that generates a Hamiltonian
 the product is `P L₂† L₁ P`. Its intermediate state can lie outside the
 cutoff, so the carrier check uses both local operators before projection.
 For example, two raising ports can couple `|01⟩` and `|10⟩` through `|11⟩`

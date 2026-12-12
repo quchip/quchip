@@ -105,6 +105,7 @@ from quchip.utils.warning_categories import AccuracyWarning
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
+    from quchip.declarative.dissipation import CollapseContribution
     from quchip.engine.dressing import BareProductReference
     from quchip.engine.slh import CompiledNetwork
     from quchip.control.ops import ControlOp
@@ -134,8 +135,8 @@ class _SystemResolution:
             return _embed_product(backend, operator, support, self.dims)
         return self.space.embed(backend, operator, support)
 
-    def port_levels(self, chip, port, label):
-        """Levels that set a local port's carrier, independent of the initial state.
+    def port_cutoff(self, chip, port):
+        """Return the total excitation cutoff for a port's carrier, independent of the initial state.
 
         An isolated coupling uses P L P at the requested excitation cutoff.
         A generated Hamiltonian uses P L₂† L₁ P and can pass through a level
@@ -143,14 +144,13 @@ class _SystemResolution:
         """
         from quchip.engine.network import active_pairs
 
-        levels = self.bases[label].resolved_dim
-        if chip.space is None or levels <= chip.space.max_total + 1:
-            return levels
+        if chip.space is None:
+            return None
         if self.network is not None and any(
             port.label in (first, second) for first, second, _ in active_pairs(self.network.generated_pairs)
         ):
-            return levels
-        return chip.space.max_total + 1
+            return None
+        return chip.space.max_total
 
 
 def support_semantic_transform(labels: Sequence[str], bases: Mapping[str, BasisRecord]) -> Any | None:
@@ -708,9 +708,7 @@ def _collect_collapse_terms(
             terms.projection is not None for terms in chip.effective_terms
         )
         # A static collapse operator is only frame-invariant up to one global
-        # phase; multi-device channels (custom couplings, shared ports) can
-        # beat between unequal device frames, so they get the same check as
-        # retained-coordinate effective channels.
+        # phase. Ports check this when they compute the signed carrier.
         # A support-free channel spans the whole chip.
         check_support = support or tuple(range(len(labels)))
         port = ports_by_id.get(id(owner))
@@ -718,7 +716,7 @@ def _collect_collapse_terms(
                 and not _is_concrete_zero(resolved_rate)
                 and not _is_concrete_zero(resolved_frame.frequencies[labels[check_support[0]]])):
             local_channels.setdefault(check_support[0], []).append((contribution, resolved_rate, local))
-        if (check_frames and (retained_coordinates or len(check_support) > 1)
+        if (check_frames and port is None and (retained_coordinates or len(check_support) > 1)
                 and not _is_concrete_zero(resolved_rate)):
             frequencies = tuple(resolved_frame.frequencies[labels[index]] for index in check_support)
             if not all(maybe_concrete_scalar(frequency) == 0.0 for frequency in frequencies):
@@ -761,7 +759,7 @@ def _collect_collapse_terms(
             parameter_paths=parameter_paths,
             phase=port.phase if port is not None else None,
             frame_frequency=(
-                _port_frame_frequency(chip, port, resolved_frame, backend, resolution)
+                _port_frame_frequency(chip, contribution, resolved_frame, backend, resolution)
                 if port is not None
                 else None
             ),
@@ -850,37 +848,48 @@ def _static_network_terms(
 
 
 def _port_bands(
-    chip: "Chip", port: Any, backend: ArrayAlgebra, resolution: _SystemResolution
+    chip: "Chip", contribution: CollapseContribution, labels: tuple[str, ...], backend: ArrayAlgebra,
+    resolution: _SystemResolution,
 ) -> dict[tuple[int, ...], float | None]:
-    """Charges and strengths of a port in energy order, without Hamiltonian band pruning."""
+    """Signed bands of the retained port, before restriction to the initial state's reachable sectors."""
     from quchip.engine.channel_frames import local_port_bands, port_operator
 
-    labels = port.resolve_targets(chip)
+    port = contribution.owner
+    cutoff = resolution.port_cutoff(chip, port)
     if len(labels) == 1:
-        return {(k,): value for k, value in local_port_bands(chip, port, resolution).items()}
-    support = tuple(chip.device_index(label) for label in labels)
+        bands = local_port_bands(chip, contribution, resolution, cutoff)
+        return {(k,): value for k, value in bands.items()}
     records = resolution.bases
-    authored = port._authored_operator(chip)
+    authored = contribution.operator
     _, identity = port_operator(authored, records)
     if identity is not None:
         return {(0,) * len(labels): identity}
     with jax.ensure_compile_time_eval():
-        operator = project_on_support(chip, authored, support, records, backend)
-        values = energy_operator(operator, labels, records, backend)
+        operator = project_on_support(chip, authored, contribution.support, records, backend)
+        stored = backend.to_canonical_operator(operator)
+        transform = support_semantic_transform(labels, records)
+        if transform is not None:
+            stored = _sandwich_canonical(stored, transform.conj().T, transform)
     dims = tuple(records[label].resolved_dim for label in labels)
-    if contains_tracer(values):
-        changes = declared_excitation_changes(port.operator)
+    if contains_tracer(stored.values):
+        changes = declared_excitation_changes(authored)
         candidates = itertools.product(*(range(1 - d, d) for d in dims))
         return {weights: None for weights in candidates if changes is None or sum(weights) in changes}
-    rows, cols = np.nonzero(values)
+    rows, cols, values = canonical_to_coo(stored)
+    values = np.asarray(values)
+    live = values != 0
+    rows, cols, values = rows[live], cols[live], values[live]
     if not len(rows):
         raise ValueError(f"Port {port.label!r} requires a nonzero coupling operator.")
-    charges = np.stack(np.unravel_index(cols, dims)) - np.stack(np.unravel_index(rows, dims))
-    bands: dict[tuple[int, ...], float] = {}
-    for charge, amplitude in zip(charges.T, np.abs(values[rows, cols])):
+    start, end = (np.stack(np.unravel_index(indices, dims)) for indices in (cols, rows))
+    if cutoff is not None:
+        keep = (start.sum(axis=0) <= cutoff) & (end.sum(axis=0) <= cutoff)
+        start, end, values = start[:, keep], end[:, keep], values[keep]
+    strengths: dict[tuple[int, ...], float] = {}
+    for charge, amplitude in zip((start - end).T, np.abs(values)):
         key = tuple(int(k) for k in charge)
-        bands[key] = max(bands.get(key, 0.), float(amplitude))
-    return dict(sorted(bands.items()))
+        strengths[key] = max(strengths.get(key, 0.), float(amplitude))
+    return dict(sorted(strengths.items()))
 
 
 def _frequency_groups(frequencies: tuple[Any, ...]) -> tuple[tuple[int, ...], ...]:
@@ -919,18 +928,19 @@ def _band_frame_frequency(weights: Sequence[int], frequencies: Sequence[Any]) ->
 
 def _port_frame_frequency(
     chip: "Chip",
-    port: Any,
+    contribution: CollapseContribution,
     resolved_frame: "ResolvedFrame",
     backend: ArrayAlgebra,
     resolution: _SystemResolution,
 ) -> Any:
     """Return the common frame phase of every band in one port."""
-    labels = port.resolve_targets(chip)
+    labels = tuple(chip.devices[i].label for i in contribution.support)
     frequencies = tuple(resolved_frame.frequencies[label] for label in labels)
     if all(maybe_concrete_scalar(frequency) == 0.0 for frequency in frequencies):
         return 0.0
-    bands = _port_bands(chip, port, backend, resolution)
-    return _common_band_frame_frequency(tuple(bands), frequencies, devices=labels, source=f"Port {port.label!r}")
+    bands = _port_bands(chip, contribution, labels, backend, resolution)
+    return _common_band_frame_frequency(tuple(bands), frequencies, devices=labels,
+                                        source=f"Port {contribution.source_label!r}")
 
 
 def _frame_frequency_text(frequency: Any) -> str:
@@ -1224,11 +1234,12 @@ def port_band_records(
     chip: "Chip", port: Any, resolution: _SystemResolution, backend: ArrayAlgebra
 ) -> list[BandRecord]:
     """Return the excitation-change bands of one quantum port's coupling ``sqrt(kappa) A``."""
-    labels = tuple(port.resolve_targets(chip))
-    rate = maybe_concrete_scalar(port.rate_value(chip))
+    contribution, = chip.collapse_records(resolution.bases, (port,))
+    labels = tuple(chip.devices[i].label for i in contribution.support)
+    rate = maybe_concrete_scalar(materialize_expr(contribution.rate, backend))
     scale = None if rate is None else float(np.sqrt(abs(rate)))
     records: list[BandRecord] = []
-    for charges, amplitude in _port_bands(chip, port, backend, resolution).items():
+    for charges, amplitude in _port_bands(chip, contribution, labels, backend, resolution).items():
         scaled = None if scale is None or amplitude is None else scale * amplitude
         records.append(BandRecord(labels, tuple(int(c) for c in charges), scaled, port.label))
     return records

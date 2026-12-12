@@ -179,14 +179,15 @@ def port_operator(operator, bases):
     return stored, None
 
 
-def local_port_bands(chip: Any, port: Any, resolution: Any) -> Mapping[int, float | None]:
+def local_port_bands(chip: Any, contribution: Any, resolution: Any, cutoff: int | None) -> Mapping[int, float | None]:
     """Signed charges and strengths of a local port, including every supplied nonzero entry."""
-    label, = port.resolve_targets(chip)
+    port, operator = contribution.owner, contribution.operator
+    label = chip.devices[contribution.support[0]].label
     device, basis = chip[label], resolution.bases[label]
-    if (port.operator is None and type(device).lowering_operator is BaseDevice.lowering_operator
+    if (port.operator is None and not any(term.projection is not None for term in chip.effective_terms)
+            and type(device).lowering_operator is BaseDevice.lowering_operator
             and _ordered_fock(device, basis)):
         return {1: 1.}
-    operator = port._authored_operator(chip)
     stored, identity = port_operator(operator, resolution.bases)
     if identity is not None:
         return {0: identity}
@@ -201,10 +202,9 @@ def local_port_bands(chip: Any, port: Any, resolution: Any) -> Mapping[int, floa
             f"Port {port.label!r} has no proven frame phase with a traced operator or basis. Use frame='lab'."
         )
     entries, _ = _project(raw, basis, resolution.bases, chip.device_index(label), None)
-    levels = resolution.port_levels(chip, port, label)
     bands: dict[int, float] = {}
     for (i, j), value in entries.items():
-        if i < levels and j < levels:
+        if cutoff is None or max(i, j) <= cutoff:
             bands[j - i] = max(bands.get(j - i, 0.), abs(value))
     return bands
 

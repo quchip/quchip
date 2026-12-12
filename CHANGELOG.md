@@ -209,6 +209,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.StaticZZResult` and `quchip.analysis.StaticZZResult` removed, with `analyze_static_zz()`
 - `quchip.transformations.retarget.lookup_retarget_rule()` to `quchip.transformations.retarget.retarget_rule()`, which takes the line, the eliminated target, the result kind and the source chip ([#268](https://github.com/quchip/quchip/pull/268))
 - `quchip.transformations.plumbing.plan_stranded_lines()` takes the source chip as its first argument ([#268](https://github.com/quchip/quchip/pull/268))
+- `quchip.engine.channel_frames.local_port_bands()` takes the collapse contribution in place of the port and the carrier cutoff as its last argument ([#268](https://github.com/quchip/quchip/pull/268))
 - `quchip.viz.device` removed
 - `quchip.viz.plot_sparameters()` removed: plot `result.s(output, input)` with Matplotlib
 
@@ -504,8 +505,11 @@ This file records notable user-visible changes to quchip.
   and a warm call does not change. ([#264](https://github.com/quchip/quchip/pull/264))
 - After a projection with no excitation-change record, a global
   `eliminate()` now checks the bands of a retained channel when it resolves
-  a frame. A channel with two different phases raises the same frame error
-  as on the source chip. ([#268](https://github.com/quchip/quchip/pull/268))
+  a frame. The lab solve keeps the sectors reached by the projected jump.
+  A channel with two different phases raises the same frame error as on
+  the source chip. ([#268](https://github.com/quchip/quchip/pull/268))
+- Coherent inputs and output fields now use the signed carrier of the
+  projected port, even when it acts on another device. ([#268](https://github.com/quchip/quchip/pull/268))
 - `dJ_domega_c` and the gain of a converted flux line include every
   second-order path through the coupler. On two transmons under `Exact()`,
   the counter-rotating path changes the gain from 0.00145354 to 0.00149767.
