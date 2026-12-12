@@ -478,7 +478,9 @@ class Chip:
         """Return the Hamiltonian after the chip's engine policies.
 
         The result is a :class:`~quchip.declarative.expr.PhysicsExpr`, built
-        from :meth:`resolve`, and its ``.matrix()`` is a dense array in GHz.
+        from :meth:`resolve`. Use ``.matrix()`` for a dense array or
+        ``.to_backend("qutip")`` or ``.to_backend("dynamiqs")`` for a solver
+        operator. All three give the Hamiltonian in GHz.
         """
         return self.resolve().hamiltonian()
 

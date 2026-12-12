@@ -702,13 +702,15 @@ class EngineResult:
         remain opaque, while each dynamic coefficient renders as a named
         function of time.
         """
+        from quchip.algebra.array import array_kernel
         from quchip.declarative.expr import PhysicsExpr
 
+        kernel = array_kernel()
         expressions: list[PhysicsExpr] = []
         for index, static_term in enumerate(self.static_terms):
             tag = static_term.operator.tag or static_term.origin
             operator = PhysicsExpr.from_matrix(
-                static_term.operator.to_dense() / TWO_PI,
+                kernel.from_canonical_operator(static_term.operator) / TWO_PI,
                 labels=static_term.operator.subsystem_labels,
                 dims=static_term.operator.dims,
                 name=r"\hat H_0" if tag == "H0" else rf"\hat H_{{{tag},{index}}}",
@@ -717,7 +719,7 @@ class EngineResult:
         for index, dynamic_term in enumerate(self.dynamic_terms):
             tag = dynamic_term.tag or dynamic_term.operator.tag or dynamic_term.origin
             operator = PhysicsExpr.from_matrix(
-                dynamic_term.operator.to_dense() / TWO_PI,
+                kernel.from_canonical_operator(dynamic_term.operator) / TWO_PI,
                 labels=dynamic_term.operator.subsystem_labels,
                 dims=dynamic_term.operator.dims,
                 name=rf"\hat H_{{{tag},{index}}}",

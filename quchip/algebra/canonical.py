@@ -110,6 +110,26 @@ class CanonicalOperator:
         """True for the ``csr`` / ``dia`` layouts, False for ``dense``."""
         return self.layout in {"csr", "dia"}
 
+    def to_backend(self, backend: str) -> Any:
+        """Convert this term's operator without applying its coefficient or changing its units.
+
+        Parameters
+        ----------
+        backend : {"qutip", "dynamiqs"}
+            Target library. QuTiP requires concrete values. Use dynamiqs
+            for traced values.
+
+        Returns
+        -------
+        qutip.Qobj or dynamiqs.QArray
+            Operator with the same subsystem dimensions. A Hamiltonian term
+            of a resolved model keeps its angular units. For the summed
+            Hamiltonian in GHz, use ``chip.hamiltonian().to_backend(backend)``.
+        """
+        from quchip.algebra.context import _export
+
+        return _export(self, backend)
+
     @classmethod
     def from_dense(
         cls,

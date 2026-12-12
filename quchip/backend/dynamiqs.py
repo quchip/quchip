@@ -1240,6 +1240,8 @@ class DynamiqsBackend(Backend):
     def _coerce_dims(dims: list[list[int]] | None, shape: Sequence[int]) -> tuple[int, ...] | None:
         """Normalize quchip's ``[[row], [col]]`` dims metadata to a flat dynamiqs tuple."""
         if dims is not None:
+            if len(shape) >= 2 and shape[-2] == 1 and len(dims) == 2:
+                return tuple(dims[1])
             return normalize_dims_from_list(dims)
         if len(shape) == 2:
             if shape[1] == 1 or shape[0] == shape[1]:

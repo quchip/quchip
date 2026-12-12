@@ -250,6 +250,25 @@ class ArrayOperator:
         """Return the dense matrix: a NumPy array for numbers, a JAX array for traced values."""
         return _dense(self.data)
 
+    def to_backend(self, backend: str) -> Any:
+        """Convert the operator, ket or bra with its subsystem dimensions.
+
+        Parameters
+        ----------
+        backend : {"qutip", "dynamiqs"}
+            Target library. QuTiP requires concrete values. Use dynamiqs
+            for traced values.
+
+        Returns
+        -------
+        qutip.Qobj or dynamiqs.QArray
+            Same matrix, basis and units. A sparse operator uses CSR in
+            QuTiP and diagonal storage in dynamiqs.
+        """
+        from quchip.algebra.context import _export
+
+        return _export(self, backend)
+
     def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:
         del copy
         return np.asarray(_dense(self.data), dtype=dtype)

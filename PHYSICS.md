@@ -232,6 +232,20 @@ A prepared problem keeps its backend. Its `engine_result.dress()` uses the
 model's frame at the requested time, the eigensolver of §9 and kernel kets.
 The states of a simulation result use the solver's types.
 
+`x.to_backend("qutip")` and `x.to_backend("dynamiqs")` preserve the row
+and column spaces of a kernel operator, ket or bra. For example, the
+first device of the ket √0.7 |00⟩ + i √0.3 |12⟩ has reduced purity
+0.7² + 0.3² = 0.58. Flattening the two devices into one before the
+partial trace gives the full pure state instead. Export preserves sparse
+operator storage and leaves the basis, frame and units unchanged.
+
+`chip.hamiltonian().to_backend("qutip")` gives `H/h` in GHz.
+Multiply by `2π` once to evolve in ns outside quchip. A time-dependent
+expression needs `t` in ns and gives one instantaneous matrix. Export of
+an individual `term.operator` in the resolved Hamiltonian keeps its
+angular units and leaves its coefficient separate. Only dynamiqs accepts
+traced values.
+
 A coupling callback such as `Coupling(interaction=...)` receives the array
 kernel as its third argument `bk`. Device methods such as
 `lowering_operator()` return `ArrayOperator` objects even during a solve.
@@ -2403,8 +2417,8 @@ pair lifts the retained `|1>` to a state with 14.64% of its probability on
 the removed resonator, where the reduction of a QuTiP chip gave zero up to
 v0.5.0. `.matrix()` with no backend argument builds on the kernel too: for
 that pair, `chip.unresolved_hamiltonian().matrix()` gives `<01|H|10>` =
-`1e-15` GHz, where it gave zero, and `.matrix(backend=...)` with the QuTiP
-backend still gives zero.
+`1e-15` GHz, where it gave zero. The same entry survives
+`.matrix(backend=chip.backend)` and `.to_backend("qutip")`.
 
 The static Hamiltonian holds the terms of the devices and the couplings, the
 coherent part of retained `EffectiveTerms`, and the Hamiltonian that a
