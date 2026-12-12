@@ -275,6 +275,7 @@ class VNA:
         when: Mapping[Any, int] | None = None,
         options: dict | None = None,
         progress: bool = False,
+        check_cold: bool = False,
     ) -> SParameterResult:
         """Sweep the selected ports' complete small-signal matrix around fixed pumps.
 
@@ -305,6 +306,12 @@ class VNA:
             Explicit ``when`` requires ``None``.
         progress : bool, default=False
             Show a progress bar for stationary solves.
+        check_cold : bool, default False
+            On the stationary Liouvillian route under ``Exact()``, warn if
+            the undriven, zero-temperature reference has less than 99%
+            population in the dressed ground space. An extra cold solve
+            can be needed once per chip point. Traced states skip the check.
+            This option does not change the response route.
 
         Returns
         -------
@@ -374,7 +381,7 @@ class VNA:
         diagnostics: list[Mapping[str, Any]] = []
         previous: tuple[Any, Any, _OperatingPoint] | None = None
         lab_operating: _OperatingPoint | None = None
-        checked: set[Any] = set()
+        checked: set[Any] | None = set() if check_cold else None
         for index, tones, chip, frequency in iterator:
             same_point = previous is not None and previous[0] is tones and previous[1] is chip
             if not same_point and not tones:
@@ -387,7 +394,7 @@ class VNA:
             else:
                 guess = previous[2].state.state if previous is not None and same_point else None
                 operating = _operating_point(chip, tones, frequency, labels, options, guess=guess, reason=reason)
-            if not same_point and isinstance(chip.approximation, Exact):
+            if checked is not None and not same_point and isinstance(chip.approximation, Exact):
                 # Pump axes and probe frequencies share the same cold reference.
                 params = variation_points[index][1]
                 try:

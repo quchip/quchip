@@ -245,6 +245,23 @@ Inspect `residual`, `trace_error`, and `positivity_error`. By default, dense
 QuTiP nullity and condition-number diagnostics are calculated only up to
 Hilbert dimension 16. Adjust `diagnostic_max_dimension` as needed.
 
+Under `Exact()`, a lowering operator can transfer population out of the
+dressed ground space, even at zero temperature. Ask for a separate check
+when interpreting an equilibrium state or a reflection spectrum.
+
+```python
+stationary = chip.steadystate(check_cold=True)
+response = VNA(chip).sweep(frequencies, check_cold=True)
+```
+
+The check warns below 99% population in the full dressed ground space
+with coherent inputs off and bath occupations zero. It can cost another
+solve for a warm or driven chip. `chip.steadystate_batch` accepts the same
+keyword. The VNA checks only the stationary Liouvillian route and shares
+one check across pump amplitudes and probe frequencies at a chip point.
+The check is off by default and does not run on traced states. It leaves
+the response route and the uniqueness test unchanged.
+
 Before trusting a result, compare the observable at tighter tolerances and
 larger local spaces. The [gradients guide](../guides/gradients-and-fitting.md)
 checks gradients. The [readout guide](../guides/steady-state-and-vna.md) checks

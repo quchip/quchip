@@ -500,10 +500,10 @@ This file records notable user-visible changes to quchip.
   `RWA(keep_bands=...)` when supplied. The warning refers to the explicit
   coupling term. A retained term can still couple the same devices.
   ([#271](https://github.com/quchip/quchip/pull/271))
-- Under `Exact()`, `chip.steadystate()` and the general `VNA.sweep()`
-  route now warn when the undriven cold reference has less than 99% of
-  its population in the dressed ground space.
-  ([#271](https://github.com/quchip/quchip/pull/271))
+- Under `Exact()`, pass `check_cold=True` to `steadystate()`, `steadystate_batch()` or
+  `VNA.sweep()` on the stationary Liouvillian route to warn below 99% dressed ground
+  population in the undriven cold reference. The default skips this work.
+  ([#271](https://github.com/quchip/quchip/pull/271), [#272](https://github.com/quchip/quchip/pull/272))
 - `pickle` can save a `PulseGateSet` with the built-in `drag_sx` and
   `cross_resonance` gates before or after calibration. The gate set
   rebuilds the lab model and free evolution when needed. After a chip

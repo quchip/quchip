@@ -444,8 +444,12 @@ four resonator levels. With no relaxation channel on the fluxonium, the
 stationary population in `|G>` is 0.52092. At `g = 0.025` GHz the rate
 falls by a factor of four and the population is 0.52062.
 
-Under `Exact()`, `chip.steadystate()` and the stationary Liouvillian route of
-`VNA.sweep()` warn when `p_G = Tr(P_G rho_0) < 0.99`. Here `P_G` projects onto
+Under `Exact()`, use `check_cold=True` in `chip.steadystate()`,
+`chip.steadystate_batch()` or the stationary Liouvillian route of
+`VNA.sweep()` to warn when `p_G = Tr(P_G rho_0) < 0.99`. The default skips
+this diagnostic, including the ground energy check on the conserving
+vacuum route. The uniqueness test and the choice of solver are independent
+of this flag. Here `P_G` projects onto
 the entire ground eigenspace of the static lab Hamiltonian in the retained
 space. The reference `rho_0` is the normalized stationary state with coherent
 inputs off and device and input bath occupations set to zero. It keeps the
