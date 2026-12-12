@@ -293,22 +293,30 @@ class TestQuantumSequenceBuildProblem:
                           np.asarray(chip.backend.to_array(virtual_result.final_state)))
         npt.assert_allclose(np.abs(overlap), 1.0, atol=1e-6)
 
-    @pytest.fixture(scope="class")
-    @classmethod
-    def state_batch(cls) -> dict[str, Any]:
-        """Return one pulsed chip with a state axis, a separate run per state and the batch of chip.solve_many()."""
+    @pytest.fixture(scope="class", params=[
+        pytest.param((50.0, 201, True), id="list"),
+        pytest.param((20.0, 81, False), id="batch"),
+    ])
+    def state_batch(self, request: pytest.FixtureRequest) -> dict[str, Any]:
+        """Compare each input form of solve_many and simulate_batch with one run per initial state."""
+        duration, n_points, as_list = request.param
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
         drive = ChargeDrive(target=q)
         chip = Chip([q], frame="rotating")
         chip.connect(ControlEquipment(lines=[drive]))
 
         sequence = QuantumSequence(chip)
-        sequence.schedule(drive, envelope=Square(duration=20.0, amplitude=0.02), freq=5.0)
-        tlist = np.linspace(0.0, 20.0, 81)
+        sequence.schedule(drive, envelope=Square(duration=duration, amplitude=0.02), freq=5.0)
+        tlist = np.linspace(0.0, duration, n_points)
         state_specs = [{"q": 0}, {"q": 1}]
         state_axis = sequence.vary("initial_state", state_specs, name="state")
-        runs = [sequence.simulate(tlist=tlist, initial_state=chip.state(**spec)) for spec in state_specs]
-        manual = chip.solve_many(sequence.build_batch(state_axis, tlist=tlist), progress=False)
+        states = [chip.state(**spec) for spec in state_specs]
+        runs = [sequence.simulate(tlist=tlist, initial_state=state) for state in states]
+        if as_list:
+            problems = [sequence.build_problem(tlist=tlist, initial_state=state) for state in states]
+        else:
+            problems = sequence.build_batch(state_axis, tlist=tlist)
+        manual = chip.solve_many(problems, progress=False)
         return {"sequence": sequence, "tlist": tlist, "specs": state_specs, "axis": state_axis, "runs": runs,
                 "manual": manual}
 
