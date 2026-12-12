@@ -258,16 +258,22 @@ def _trace_product(observable: Qobj, response: Qobj) -> Any:
     return (observable * response).tr()
 
 
-def _operator_parts(operator: Any) -> list[Qobj]:
-    """Return the constant operators of a ``Qobj``, a ``QobjEvo``, or a sequence of them."""
+def _coefficient_term(part: Any) -> bool:
+    """Whether a QuTiP term has a fixed matrix and a scalar coefficient."""
+    return isinstance(part, list) and len(part) == 2 and isinstance(part[0], Qobj) and callable(part[1])
+
+
+def _operator_parts(operator: Any) -> list[Any]:
+    """Use the full shape and dense bound for a function with unknown support."""
     if isinstance(operator, (list, tuple)):
         return [part for item in operator for part in _operator_parts(item)]
     if isinstance(operator, qutip.QobjEvo):
-        return [part[0] if isinstance(part, list) else part for part in operator.to_list()]
+        parts = [part[0] if _coefficient_term(part) else part for part in operator.to_list()]
+        return [part if isinstance(part, Qobj) else operator for part in parts]
     return [operator]
 
 
-def _dense_superoperator_bytes(hamiltonian_parts: Sequence[Qobj]) -> int:
+def _dense_superoperator_bytes(hamiltonian_parts: Sequence[Any]) -> int:
     """Return the peak bytes of a Liouvillian assembly from dense inputs."""
     dimension = int(hamiltonian_parts[0].shape[0])
     copies = _DENSE_SUPEROPERATOR_PEAK_COPIES + _DENSE_SUPEROPERATOR_COPIES_PER_PART * (len(hamiltonian_parts) - 1)
@@ -286,7 +292,7 @@ def _superoperator_peak_bytes(hamiltonian: Any, collapse_ops: Sequence[Any]) -> 
     dimension = int(hamiltonian_parts[0].shape[0])
     dense = _dense_superoperator_bytes(hamiltonian_parts)
     parts = [*hamiltonian_parts, *(part for group in collapse_parts for part in group)]
-    if any(isinstance(part.data, qutip.data.Dense) for part in parts):
+    if any(not isinstance(part, Qobj) or isinstance(part.data, qutip.data.Dense) for part in parts):
         return dense
 
     def pattern(part: Qobj) -> sparse.csr_matrix:
@@ -304,7 +310,11 @@ def _superoperator_peak_bytes(hamiltonian: Any, collapse_ops: Sequence[Any]) -> 
         products = [matrix.T @ matrix for matrix in supports]
         entries += 2 * dimension * sum(products[1:], start=products[0]).nnz
     index_bytes = np.dtype(qutip.core.data.base.idxint_dtype).itemsize
-    pointers = (dimension**2 + 1) * len(hamiltonian_parts)
+    # A drive without paired terms has two lifts per part and a separate static dissipator.
+    matrices = len(hamiltonian_parts)
+    if isinstance(hamiltonian, qutip.QobjEvo) and collapse_ops:
+        matrices = 2 * matrices + 1
+    pointers = (dimension**2 + 1) * matrices
     storage = (16 + index_bytes) * entries + index_bytes * pointers
     return min(dense, _SPARSE_SUPEROPERATOR_PEAK_COPIES * storage)
 
@@ -585,7 +595,7 @@ class _CoefficientHamiltonian(qutip.QobjEvo):
         for part in self.to_list():
             if isinstance(part, Qobj):
                 op, coefficient = part, None
-            elif isinstance(part, list) and len(part) == 2 and isinstance(part[0], Qobj) and callable(part[1]):
+            elif _coefficient_term(part):
                 op, coefficient = part
             else:
                 return None
@@ -836,22 +846,32 @@ def _lindblad_generator(hamiltonian: Any, collapse_ops: Sequence[Any], tlist: An
 
     For a Hermitian H(t), each drive c(t)·A contributes a single part
     −ic(t) (spre(A) − spost(A)). Check the pairing before using this
-    identity. Return None for native QuTiP inputs outside this form.
+    identity. Otherwise keep both actions and lift the jumps separately.
+    Return None for native inputs outside these forms.
     """
     if hamiltonian.issuper or not all(isinstance(op, Qobj) and op.isoper for op in collapse_ops):
         return None
     if isinstance(hamiltonian, Qobj):
         return None, _static_liouvillian(hamiltonian, collapse_ops)
     static, dynamic = [], []
+    callable_operator = False
     for part in hamiltonian.to_list():
         if isinstance(part, Qobj):
             static.append(part)
-        elif isinstance(part, list) and len(part) == 2 and isinstance(part[0], Qobj) and callable(part[1]):
+        elif _coefficient_term(part):
             dynamic.append(part)
         else:
-            return None
-    if not (static or collapse_ops) or (dynamic and not _is_hermitian_sum(dynamic, tlist)):
+            callable_operator = True
+            break
+    if not (static or collapse_ops):
         return None
+    if callable_operator or (dynamic and not _is_hermitian_sum(dynamic, tlist)):
+        if not collapse_ops:
+            return None
+        # Keep −i(Hρ − ρH†) as two actions. QuTiP compresses the sum in
+        # liouvillian(), which can remove the entire static dissipator.
+        generator = -1j * (qutip.spre(hamiltonian) - qutip.spost(hamiltonian.dag()))
+        return generator, _static_liouvillian(None, collapse_ops)
     h0 = None
     for op in static:
         h0 = op if h0 is None else _add_operators(h0, op)
@@ -1558,7 +1578,9 @@ class QuTiPBackend(Backend):
                 # A superoperator collapse term joins the generator as its constant part. MESolver
                 # adds it to a superoperator generator in place, so each runner takes a copy.
                 generator, constant = lifted[0].copy(), lifted[1]
-                packed = _packs_hermitian_state(state, options)
+                packed = _packs_hermitian_state(state, options) and all(
+                    _coefficient_term(part) for part in generator.to_list()
+                )
                 runner = (_HermitianMESolver(generator, constant, options=options) if packed
                           else MESolver(generator, [constant], options=options))
             result = runner.run(state, tlist, e_ops=e_ops)

@@ -213,7 +213,9 @@ This file records notable user-visible changes to quchip.
 #### Changes and migration
 
 - QuTiP now retains small quadratures of static Hamiltonians and jump
-  products. Sparse memory estimates count these products. An open-system
+  products. A slow drive now keeps its static dissipator even when the
+  drive terms require separate left and right multiplication. Sparse
+  memory estimates count these products. An open-system
   propagator with selected columns checks the generator and the requested
   output separately ([#266](https://github.com/quchip/quchip/pull/266))
 - Equal decay rates in a ladder could freeze its population on QuTiP.
