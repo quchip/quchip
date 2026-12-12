@@ -217,7 +217,10 @@ This file records notable user-visible changes to quchip.
   a solve now tries the planned and lab frames if the rotating frame fails.
   For an incompatible explicit frame, choose `frame="lab"`. Trajectories
   check each jump separately. A port with `operator=None` now takes its
-  signed frame frequency from the device's lowering operator in energy order
+  signed frame frequency from the device's lowering operator in energy order.
+  For a dephaser equal to the local Hamiltonian, an explicit rotating
+  frame with traced eigenvectors requires resolved gaps between the retained
+  levels. Use `frame="lab"` for a sweep through a tie
   ([#266](https://github.com/quchip/quchip/pull/266))
 - Distinct carrier frequencies stay distinct when checking a jump or joining
   ports. Small differences can accumulate a large phase over a long solve.

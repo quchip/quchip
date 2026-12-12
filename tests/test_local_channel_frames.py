@@ -354,8 +354,10 @@ def test_orthogonal_jumps_keep_their_cancellation_under_tracing(term):
 
 
 @pytest.mark.validation
-def test_traced_ladder_has_one_known_charge_without_projecting_the_matrix(monkeypatch):
+@pytest.mark.parametrize("frame", [FRAME, "lab"])
+def test_traced_ladder_has_one_known_charge_without_projecting_the_matrix(monkeypatch, frame):
     import jax
+    from quchip.algebra import diagonals
     from quchip.engine import channel_frames
 
     class Scaled(_Mixture):
@@ -366,14 +368,75 @@ def test_traced_ladder_has_one_known_charge_without_projecting_the_matrix(monkey
         pytest.fail("The coefficient cannot change the ladder's excitation band.")
 
     monkeypatch.setattr(channel_frames, "_entries", expanded)
+    monkeypatch.setattr(diagonals, "to_dense", expanded)
 
     def entry(b):
         q = Scaled(label="q", levels=14, b=b)
-        term, = _sequence(q, basis="native").resolve(frame=FRAME).collapse_terms
+        term, = _sequence(q, basis="native").resolve(frame=frame).collapse_terms
         assert term.operator.layout == "dia"
         return term.operator.values[0, 1].real
 
     assert jax.jit(jax.grad(entry))(0.) == 1.
+
+
+@pytest.mark.validation
+@pytest.mark.optional_backend
+@pytest.mark.parametrize("basis", ["native", "eigen"])
+def test_moving_dephaser_uses_the_same_eigenbasis_as_the_hamiltonian(basis):
+    import jax
+    import jax.numpy as jnp
+
+    dq = pytest.importorskip("dynamiqs")
+
+    class Aligned(_Atom):
+        def dissipation(self, op, p):
+            return (CollapseChannel(self.local_hamiltonian(op, p), .34, "dephase"),)
+
+    def channel(x):
+        seq = _sequence(Aligned(label="q", levels=2, tilt=x), backend="dynamiqs", basis=basis)
+        prop = seq.propagator(TIMES, frame=FRAME, options={"method": dq.method.Expm()})
+        vectors = prop._problem.engine_result.bases["q"].vectors
+        lift = jnp.kron(vectors.conj(), vectors)
+        return lift @ prop.matrix @ lift.conj().T
+
+    def generator(x):
+        h = .467 * N + x * X
+        return DT * _lindblad(h, (h, .34))
+
+    x = .13
+    value, tangent = jax.jit(lambda y: jax.jvp(channel, (y,), (1.,)))(x)
+    # A centered difference is exact for this quadratic generator.
+    expected, slope = expm_frechet(generator(x), (generator(x+1) - generator(x-1)) / 2)
+    np.testing.assert_allclose(value, expected, atol=3e-13, rtol=0)
+    np.testing.assert_allclose(tangent, slope, atol=3e-13, rtol=0)
+
+
+@pytest.mark.validation
+@pytest.mark.optional_backend
+def test_moving_dephaser_at_a_tie_cannot_assume_one_phase_for_the_derivative():
+    import jax
+    pytest.importorskip("dynamiqs")
+
+    class Aligned(_Atom):
+        def local_hamiltonian(self, op, p):
+            return op.n @ op.n - op.n + p.tilt * (op.a + op.adag)
+
+        def dissipation(self, op, p):
+            return (CollapseChannel(self.local_hamiltonian(op, p), .34, "dephase"),)
+
+    def rate(x, frame):
+        seq = _sequence(Aligned(label="q", levels=3, tilt=x), backend="dynamiqs")
+        problem = seq.build_problem(TIMES, frame=frame)
+        if frame is None:
+            assert problem.resolved_frame.mode == "lab"
+        return problem.engine_result.collapse_terms[0].rate
+
+    # For H = diag(0,0,2), dH₁₀ = 1, the jump tangent on |0><2|
+    # contains 2 |1><2|, which rotates at another frequency.
+    with pytest.raises(jax.errors.JaxRuntimeError, match="resolved energy gaps"):
+        jax.jit(lambda x: rate(x, FRAME))(0.)
+    with pytest.warns(AutoChoiceWarning, match="lab frame"):
+        assert jax.jit(lambda x: rate(x, None))(0.) == .34
 
 
 @pytest.mark.unit
