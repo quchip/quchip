@@ -17,6 +17,22 @@ class _Oscillator(DeviceModel):
         return p.freq * op.n
 
 
+class _ProjectedOscillator(_Oscillator):
+    structural_setting_names = ("basis",)
+    requires_projection_levels = True
+
+
+def test_a_device_with_structural_basis_still_saves_the_projection():
+    """A custom pytree setting does not supply the device's saved form."""
+    from quchip import Chip
+
+    device = _ProjectedOscillator(freq=5.0, levels=5, label="p")
+    device.projection_levels = 3
+    device.basis = "eigen"
+    saved = Chip([device]).to_dict()
+    assert Chip.from_dict(saved).resolve().dims == (3,)
+
+
 def test_device_model_pytree_round_trip_preserves_declared_noise_and_reference_freq():
     """DeviceModel pytree round-trip preserves declared params, noise params, and a reference-frequency override."""
     device = _Oscillator(freq=5.0, levels=3, T1=30_000.0)

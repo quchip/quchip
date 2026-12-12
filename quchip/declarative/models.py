@@ -418,15 +418,17 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
         )
         return expression.with_bindings(parameter_bindings(self))
 
+    def _saved_device_fields(self) -> dict[str, Any]:
+        """Return the common fields before a device adds its basis and truncation."""
+        return {**super().to_dict(), **saved_fields(self, skip_unbound=True)}
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize common device state, defined parameter values, and a basis choice written on the device."""
-        data = {**super().to_dict(), **saved_fields(self, skip_unbound=True)}
-        # A class that names these structural settings saves them in its own to_dict.
-        if not set(_BASIS_SETTINGS) & set(type(self).structural_setting_names):
-            if self.basis is not None:
-                data["basis"] = self.basis
-            if self.projection_levels is not None:
-                data["projection_levels"] = int(self.projection_levels)
+        data = self._saved_device_fields()
+        if self.basis is not None:
+            data["basis"] = self.basis
+        if self.projection_levels is not None:
+            data["projection_levels"] = int(self.projection_levels)
         return data
 
     @classmethod
@@ -440,9 +442,11 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
         """
         saved = {name: d[name] for name in saved_field_names(cls) if name in d}
         device = cls(levels=d.get("levels", 2), label=d.get("label"), **saved)._restore_reference_freq(d)
-        for name in _BASIS_SETTINGS:
-            if name in d:
-                setattr(device, name, d[name])
+        # A device can require the retained dimension when the basis is set to eigen.
+        if "projection_levels" in d:
+            device.projection_levels = d["projection_levels"]
+        if "basis" in d:
+            device.basis = d["basis"]
         return device
 
     def physics_notes(self) -> list[str]:
