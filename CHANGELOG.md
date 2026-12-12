@@ -505,6 +505,10 @@ This file records notable user-visible changes to quchip.
   phase window stays the same. For a charge-basis transmon at `n_g = 0.5`,
   `E_C = 0.2` and `E_J = 20` GHz, the charge element is −1.3048 at both
   25 and 31 charge states. ([#269](https://github.com/quchip/quchip/pull/269))
+- `fit_a_dress()` can now seed a negative cross-Kerr even when the
+  strong-coupling endpoint gives a positive value. If the endpoints do
+  not bracket the target, the seed searches a logarithmic grid from
+  the weak end for the first interval that does. ([#269](https://github.com/quchip/quchip/pull/269))
 - A chip with numbers that is first resolved inside `jax.jit` kept traced
   values in its caches after the call: the frame of `chip.resolve()` and the
   labeling of `chip.freq()`. Inside `jax.jit`, such a chip now computes its
@@ -606,6 +610,10 @@ This file records notable user-visible changes to quchip.
 
 #### Performance
 
+- After `eliminate(..., local=True)`, `QuantumSequence.resolve()` splits a
+  dense drive operator into bands by grouping its nonzero entries. This
+  avoids one scan of the matrix for each possible level change.
+  ([#269](https://github.com/quchip/quchip/pull/269))
 - A chip with traced parameters builds its model on the array kernel, where
   0.5.0 built it with the solver backend of the chip. The kernel stores the
   traced terms of `chip.resolve()`, `sequence.resolve()` and the statics
