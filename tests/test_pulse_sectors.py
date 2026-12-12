@@ -3,6 +3,8 @@
 import numpy as np
 import pytest
 
+from quchip.algebra.array import array_kernel
+
 from quchip import RWA, Capacitive, Chip, QuantumSequence, Resonator, check_truncation
 
 
@@ -102,13 +104,13 @@ def test_large_ring_never_embeds_full_operators(loss, frame, monkeypatch):
         approximation=RWA(),
         frame=frame,
     )
-    original_embed = chip.backend.embed
+    original_embed = array_kernel().embed
 
     def guarded_embed(operator, target, dims):
-        assert np.prod(dims, dtype=object) < 1000, "Full tensor embedding reached the backend."
+        assert np.prod(dims, dtype=object) < 1000, "Full tensor embedding reached the kernel."
         return original_embed(operator, target, dims)
 
-    monkeypatch.setattr(chip.backend, "embed", guarded_embed)
+    monkeypatch.setattr(array_kernel(), "embed", guarded_embed)
     problem = QuantumSequence(chip).build_problem(
         np.linspace(0, 2, 11), initial_state=chip.compact_state({"r0": 1}, dressed=False), dissipation=loss
     )
@@ -408,7 +410,7 @@ def test_pulse_space_operator_is_the_block_matrix_of_its_sectors():
     q = ChargeBasisTransmon(E_C=0.25, E_J=12, n_g=0.0, num_basis=7, basis="native", label="q")
     r = Resonator(freq=5.3, levels=3, label="r")
     chip = Chip([q, r], [Capacitive(q, r, g=0.03)], approximation=RWA())
-    resolution = resolve_system(chip, chip.backend)
+    resolution = resolve_system(chip, array_kernel())
     totals = (0, 1, 2)
     space = PulseSpace.create(tuple(resolution.dims), ("q", "r"), totals, resolution.bases)
     model = SectorModel(chip, resolution=resolution)
@@ -416,10 +418,10 @@ def test_pulse_space_operator_is_the_block_matrix_of_its_sectors():
     for support, dims in (((0,), [7]), ((0, 1), [7, 3])):
         size = int(np.prod(dims))
         local = rng.normal(size=(size, size)) + 1j * rng.normal(size=(size, size))
-        operator = chip.backend.from_array(local, dims=[dims, dims])
-        pulse = np.asarray(chip.backend.to_array(space.embed(chip.backend, operator, support)))
+        operator = array_kernel().from_array(local, dims=[dims, dims])
+        pulse = np.asarray(space.embed(array_kernel(), operator, support))
         labels = tuple(chip.devices[index].label for index in support)
-        energy = energy_operator(operator, labels, resolution.bases, chip.backend)
+        energy = energy_operator(operator, labels, resolution.bases, array_kernel())
         blocks = np.block([[model.block(energy, support, row, column) for column in totals] for row in totals])
         np.testing.assert_array_equal(pulse, blocks)
 

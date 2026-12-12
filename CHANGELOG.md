@@ -10,6 +10,17 @@ This file records notable user-visible changes to quchip.
 
 #### Breaking changes
 
+- A `Coupling` callback receives the array kernel `bk` in every solve. Replace `a * b` with `a @ b` and `qutip.tensor(a, b)` or `a & b` with `bk.tensor(a, b)`
+- On callback operators replace `.full()` and `.to_jax()` with `bk.to_array(a)`, and `.trans()` with `bk.to_array(a).T`. For concrete entries `numpy.asarray(a)` also works
+- Use array indexing, conjugation and elementwise products on the entries of a callback operator. Compare entries explicitly in place of operator `==`. For powers use repeated `@`, for a scalar shift add a multiple of `bk.identity(n)`, and for a trace, norm, inner product or matrix exponential use the corresponding array function
+- `quchip.algebra.active_algebra()`, `algebra_context()` and `scoped_algebra()` removed. Use `quchip.algebra.ArrayAlgebra()` for operator construction and `backend=` on a solve
+- `quchip.algebra.context` removed with `assembly_algebra()`, `on_solver()`, `scoped_solver()`, `solver_entries()`, `solver_or_kernel()` and `solver_scope()`
+- `quchip.algebra.OperatorAlgebra` and `quchip.algebra.protocol.is_unit()` removed. Import `Operator` and `State` from `quchip.algebra`
+- `Backend`, `QuTiPBackend` and `DynamiqsBackend` no longer provide `basis()`, `coherent()`, `create()`, `destroy()`, `diag()`, `identity()` or `number()`. Use `ArrayAlgebra` and convert with `backend.native_operator()` when needed
+- `Backend.coerce_operator()`, `compact_operator()`, `compact_operators_fit()`, `dag()`, `embed()`, `embed_two_body()`, `linear_combination()`, `matmul()`, `tensor()` and `to_canonical_operator()` and their solver overrides removed. `ArrayAlgebra` provides these operations
+- `Backend.eigenenergies()`, `eigensystem_data()`, `is_native_state()` and `norm()` removed with their solver overrides. `ArrayAlgebra` operates on kernel objects. `eager_operators()` removed from both solvers and the kernel
+- `quchip.engine.assembly.resolution_on()` removed. `quchip.engine.dressing.eigensystem_with_kets()` no longer takes `algebra`
+- `quchip.engine.pulse_space.PulseSpace.embed()` and `authored()` no longer take `solver`. `PulseSpace.create(dense=True)` selects dense storage
 - `pip install quchip` installs the core without QuTiP, loky and Matplotlib. A solve needs `pip install "quchip[dynamics]"`, and a plot needs `pip install "quchip[viz]"`
 - The operators and states that a chip hands out are `quchip.algebra.ArrayOperator` objects on every install and for every backend: the operators of a device such as `q.lowering_operator()`, `chip.observable()`, `chip.state()`, `chip.bare_state()`, the kets of `chip.dress()` and what a reduction map returns. In 0.5.0 they were `Qobj` or dynamiqs objects, so `.full()`, `.norm()`, `.unit()`, `.overlap()`, `.ptrace()`, `qutip.expect()` and `qutip.fidelity()` on them raise. `numpy.asarray(x)` gives the matrix and `qutip.Qobj(x)` a `Qobj`, and a solve accepts them as they are
 - `Chip.freq()`, `Chip.energy()`, `Chip.dispersive_shift()`, the arrays of `Chip.dress()` and `PhysicsExpr.matrix()` with no `backend` argument are NumPy numbers for a chip on every backend, and JAX arrays only for traced values. In 0.5.0 a chip on dynamiqs returned JAX arrays
@@ -17,7 +28,7 @@ This file records notable user-visible changes to quchip.
 - `jax.jit` of a function that returns `chip.state()` returns an `ArrayOperator`, which is a JAX pytree, where it returned a dynamiqs array
 - `quchip.algebra.array.numbers_for()`, `quchip.algebra.array.takes_jax_numbers()`, `quchip.algebra.context.caller_scoped_algebra()`, `quchip.algebra.context.kernel_scope()` and `quchip.algebra.context.selected_default_algebra()` removed
 - `quchip.backend.default_backend_if_installed()`, `quchip.backend.qutip_if_installed()` and `quchip.backend.qutip_installed()` removed
-- `quchip.chip.chip.selected_algebra()`, `selected_algebra_for()`, `unselected_solver()` and `result_algebra()` removed: `quchip.algebra.active_algebra()` is the kernel outside a solve
+- `quchip.chip.chip.selected_algebra()`, `selected_algebra_for()`, `unselected_solver()` and `result_algebra()` removed
 - `quchip.chip.chip.solver_backend()` removed: `chip.backend` is the solver of the chip
 - `quchip.Chip.collapse_contributions()` removed: `Chip.collapse_records()` returns the same channels as records with named fields
 - `quchip.chip.states.set_state_order()` and `quchip.chip.states.superposition()` removed: `Chip.set_state_order()` and `Chip.superposition()` hold their code
@@ -44,7 +55,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.backend.Backend.batched_mesolve()` and `quchip.backend.QuTiPBackend.batched_mesolve()` removed
 - `quchip.backend.Backend.batched_sesolve()` and `quchip.backend.QuTiPBackend.batched_sesolve()` removed
 - `quchip.backend.Backend.coerce_state()`, `quchip.backend.Backend.resolve_solver_options()` and `quchip.backend.Backend.stationary_bytes()` have no default, so a subclass of `Backend` that does not define them fails at construction
-- `quchip.backend.Backend.eigenstates()` to `quchip.backend.Backend.eigensystem_data()`
+- `quchip.backend.Backend.eigenstates()` to `quchip.algebra.ArrayAlgebra.eigensystem_data()`
 - `quchip.backend.Backend.prepare_batch()` and `quchip.backend.Backend.solve_batch()` have no default, so a subclass of `Backend` that does not define them fails at construction
 - `quchip.backend.Backend.ptrace_over_time()` to `quchip.backend.Backend.ptrace()` on each saved state
 - `quchip.backend.Backend.sector_generator()` removed
@@ -201,6 +212,49 @@ This file records notable user-visible changes to quchip.
 
 #### Changes and migration
 
+- QuTiP now retains small quadratures of static Hamiltonians and jump
+  products. A slow drive now keeps its static dissipator even when the
+  drive terms require separate left and right multiplication. Sparse
+  memory estimates count these products. An open-system
+  propagator with selected columns checks the generator and the requested
+  output separately ([#266](https://github.com/quchip/quchip/pull/266))
+- Equal decay rates in a ladder could freeze its population on QuTiP.
+  For an ill-conditioned basis of eigenvectors, automatic diagonalization
+  of a master equation now falls back to `vern9`. An explicit
+  `method="diag"` on that generator raises `ValueError`
+  ([#266](https://github.com/quchip/quchip/pull/266))
+- A local jump such as `X = a + a†` can rotate at two frequencies. Solves
+  previously held it fixed, changing the lab dynamics. With no frame set,
+  a solve now tries the planned and lab frames if the rotating frame fails.
+  For an incompatible explicit frame, choose `frame="lab"`. Trajectories
+  check each jump separately. A port with `operator=None` now takes its
+  signed frame frequency from the device's lowering operator in energy order.
+  For a complete, resolved local spectrum, quchip can verify a single
+  transition in native coordinates even if the rotation introduces roundoff.
+  For a dephaser equal to the local Hamiltonian, an explicit rotating
+  frame with traced eigenvectors requires resolved gaps between the retained
+  levels. Use `frame="lab"` for a sweep through a tie
+  ([#266](https://github.com/quchip/quchip/pull/266))
+- A small scattering phase after a port now rotates the emitted field even
+  when the exposure keeps the port label. The coherent drive is independent
+  of that phase ([#266](https://github.com/quchip/quchip/pull/266))
+- Distinct carrier frequencies stay distinct when checking a jump or joining
+  ports. Small differences can accumulate a large phase over a long solve.
+  Set a common frequency explicitly for a static connection
+  ([#266](https://github.com/quchip/quchip/pull/266))
+- A port with `operator=a + 1e-11 a†` used to pass a rotating-frame check
+  that ignored the second term. The terms rotate in opposite directions.
+  An explicit nonzero frame now raises `IncompatibleFrameError`. Use
+  `frame="lab"` to keep both terms
+  ([#266](https://github.com/quchip/quchip/pull/266))
+- For a cascade with opposite port charges, `frame="auto"` now assigns
+  opposite device frequencies. Reducing a solve to a single excitation
+  sector preserves both port carriers. `series_product()` and `feedback_reduce()`
+  keep nonzero Hamiltonian corrections below 1e-8 rad/ns
+  ([#266](https://github.com/quchip/quchip/pull/266))
+- QuTiP checks the two-million-sample limit before allocating a grid
+  to estimate the curvature of a long pulse window
+  ([#266](https://github.com/quchip/quchip/pull/266))
 - `pip install quchip` installs the core: the chip definition, the resolved
   model, the statics, the reductions and the fits, with NumPy, SciPy, JAX,
   psutil and tqdm. The extras add the rest: `pip install "quchip[dynamics]"`
@@ -222,12 +276,9 @@ This file records notable user-visible changes to quchip.
   and `PartitionedSimulationResult` are removed, as their deprecation in 0.5
   announced. Call `quchip.check_truncation(result)`, which returns the same
   report. ([#256](https://github.com/quchip/quchip/pull/256))
-- For the author of a custom backend: the operator and state methods of
-  `Backend` are now in its base class `quchip.algebra.OperatorAlgebra`, and a
-  `Backend` subclass works unchanged. The new package `quchip.algebra` also
-  holds `ArrayAlgebra`, which implements these methods on NumPy, SciPy and
-  JAX with no solver library, `CanonicalOperator` and `EigensystemData`.
-  ([#258](https://github.com/quchip/quchip/pull/258))
+- The package `quchip.algebra` holds `ArrayAlgebra`, `CanonicalOperator`
+  and `EigensystemData`. `Backend` handles conversions, solves and result
+  states. ([#258](https://github.com/quchip/quchip/pull/258))
 - The dressed statics (`Chip.dress()`, `freq()`, `energy()`,
   `dispersive_shift()`, `kerr_matrix()` and the calculations built on them)
   need no solver library. `ArrayAlgebra` builds and diagonalizes the static
@@ -273,13 +324,9 @@ This file records notable user-visible changes to quchip.
   `chip.resolve()` are now NumPy arrays, with the sparse terms in the CSR
   layout, where v0.5.0 held JAX arrays, with the sparse terms in the DIA
   layout, and `chip.resolve().dress()` gives a
-  tied label to the same state as on QuTiP. A solve still builds its own model
-  with the sparse terms in the layout of its backend, CSR for QuTiP and DIA
-  for dynamiqs, also when it runs inside `algebra_context(array_kernel())`.
-  For a solve that is built from a chip, the backend is the one that the call
-  names, then that of the scope that is open around the call, when that scope
-  selects a solver, then the backend of the chip, then the default. A
-  prepared problem keeps the backend that built it.
+  tied label to the same state as on QuTiP. The solver converts the model
+  from the kernel. A call selects the solver, followed by the chip's
+  backend, then the default. A prepared problem keeps that backend.
   `Chip.resolve()`, `Chip.hamiltonian()`, `QuantumSequence.resolve()` and
   `QuantumSequence.hamiltonian()` also accept JAX-traced parameters on a chip
   with `backend="qutip"` or with no backend, where they raised while QuTiP
@@ -287,19 +334,10 @@ This file records notable user-visible changes to quchip.
   expression from traced parameters, and `.matrix()` of it raised.
   `PhysicsExpr.matrix()` with no
   `backend` argument, as in `chip.hamiltonian().matrix()`, builds on the
-  kernel outside every `algebra_context`, where it read the default backend:
-  it loads no solver library and accepts traced values. A matrix of numbers
-  is a NumPy array under every default. Inside a JAX
-  transformation, this call gives numbers for an expression that already
-  holds numbers, at a time that is a number. In the other cases the matrix
-  can hold numbers or traced values: a chip whose device has
-  `basis="eigen"`, built inside `jax.jit`, gives a traced matrix with the
-  same entries, where v0.5.0 raised while QuTiP was the default backend. The
-  matrix that the
-  kernel builds keeps an element below `1e-14` GHz, which QuTiP removed: for
-  the detuned pair above, `<01|H|10>` of
-  `chip.unresolved_hamiltonian().matrix()` is `1e-15` GHz, where it was zero,
-  and `.matrix(backend=...)` with the QuTiP backend still gives zero. ([#258](https://github.com/quchip/quchip/pull/258))
+  kernel, loads no solver library and accepts traced values. A matrix of
+  numbers is a NumPy array under every default. For the detuned pair
+  above, `<01|H|10>` of `chip.unresolved_hamiltonian().matrix()` is
+  `1e-15` GHz, where it was zero on QuTiP. ([#258](https://github.com/quchip/quchip/pull/258))
 - The reductions build on the array kernel for a chip on every backend:
   `eliminate()`, `eliminate_spectators()`, `active_patch()` and
   `Chip.partition()`. `analyze_dispersive_readout()` does the same, and
@@ -326,16 +364,59 @@ This file records notable user-visible changes to quchip.
   of the chip, then the default. On an install without a solver library it
   raises `ImportError` with the install line, and the first
   `chip.bare_state()` of a new process no longer imports QuTiP. ([#263](https://github.com/quchip/quchip/pull/263))
-- A Python callback that builds operators, such as the `interaction` of a
-  `Coupling`, a custom `interaction_hamiltonian()` or the operator code of a
-  custom device, receives `ArrayAlgebra` and its `ArrayOperator` objects
-  during the statics and during the chip's own `resolve()`, `hamiltonian()`
-  and `describe()`, where it received the operators of the chip's backend.
-  During a solve it receives the solver backend, as before. A callback
-  written with `algebra.tensor`, `algebra.dag`, `+`, a scalar factor
-  and `@` works unchanged. `a * b` of two operators raises `TypeError` on the kernel,
-  because QuTiP reads it as the matrix product and dynamiqs raises for it:
-  write `a @ b`. ([#258](https://github.com/quchip/quchip/pull/258))
+- `Coupling(interaction=...)` receives `ArrayAlgebra` in statics and solves.
+  A traced coupling strength can scale a fixed QuTiP matrix returned by
+  the callback. Concrete device operators and the kets from
+  `problem.engine_result.dress()` are `ArrayOperator` objects on both solvers. ([#266](https://github.com/quchip/quchip/pull/266))
+- A traced pulse parameter under `jax.jit` on QuTiP raises `RuntimeError`
+  with the original `ValueError` as its cause. Trace solves with dynamiqs. ([#266](https://github.com/quchip/quchip/pull/266))
+- QuTiP uses the kernel's entries below `1e-14`. A `1e-15` GHz exchange
+  at references of 5 and 6 GHz now selects (5, 5) GHz in the automatic
+  frame. Scaling a sum of `1e-15` exchange terms by `1e15` recovers a
+  0.02 GHz coupling that used to vanish. The same scaling on a two-level
+  displacement gives energies −0.1925824 and 5.1925824 GHz in place of 0 and 5. ([#266](https://github.com/quchip/quchip/pull/266))
+- Weak rotating interactions retain both quadratures on conversion to
+  QuTiP. Preserving a `1e-13` GHz exchange increased a matrix-form solve
+  from 121 to 196 ms and three trajectories from 194 to 364 ms. Directly
+  sampling a nine-term generator took 525 µs per matrix, up from 8 µs. ([#266](https://github.com/quchip/quchip/pull/266))
+- In a device's eigenbasis the local Hamiltonian uses its eigenvalues.
+  For a 216-state pulse, QuTiP kept 216 static entries and the warm solve
+  took 417.4 ms, previously 417.1 ms. On dynamiqs the static term took
+  one diagonal and the generator 15, down from dense matrices. The warm
+  solve took 568 ms, down from 9998 ms. ([#266](https://github.com/quchip/quchip/pull/266))
+- Sparse product-space operators keep their diagonals on dynamiqs even
+  when padding costs more than dense storage. Seven diagonals of a 4 × 4
+  matrix occupy 28 slots. Compact solves still check memory before building
+  dense operators on dynamiqs and use CSR on QuTiP. ([#266](https://github.com/quchip/quchip/pull/266))
+- A direct resonator port now gives dynamiqs one jump diagonal. A renamed
+  or phase-shifted exposure can still give a dense matrix. A 12-level
+  steady state with port and internal loss took 15.28 ms, up from 12.48 ms.
+  A driven 30-state solve took 13.29 ms, down from 36.73 ms. QuTiP times
+  were 2.85 to 2.86 ms and 47.90 to 47.98 ms. ([#266](https://github.com/quchip/quchip/pull/266))
+- The dynamiqs layout warning disappeared for a direct three-level port
+  in a steady state. A pumped example still warns once when mixing layouts. ([#266](https://github.com/quchip/quchip/pull/266))
+- A warm five-transmon problem build took 31.43 to 11.53 ms on dynamiqs
+  and 17.35 to 10.92 ms on QuTiP. Reusing the prepared problem on dynamiqs
+  took 7.84 ms per solve, up from 7.56 ms. ([#266](https://github.com/quchip/quchip/pull/266))
+- The first jitted gradient through a dynamiqs solve without reference
+  frequencies took 3.64 s, up from 3.08 s at 256 states on Mac, and
+  19.32 s, up from 18.63 s at 4096 states on Colab. ([#266](https://github.com/quchip/quchip/pull/266))
+- At a retained energy degeneracy the derivative of the local Hamiltonian
+  includes the perturbation inside the tied subspace. In a rotating frame
+  an exponential solve can require an extra block of dimension `2d` for
+  kets or `2d²` for density matrices when differentiating. ([#266](https://github.com/quchip/quchip/pull/266))
+- Native-basis propagators apply the frame at both ends in energy
+  coordinates, including for selected inputs and quantum channels. ([#266](https://github.com/quchip/quchip/pull/266))
+- Gate simulations and the qutip-qip processor transform dressed register
+  inputs and coherences into the solver basis. Increasing the excitation
+  cutoff across parallel gates preserves native-basis amplitudes. ([#266](https://github.com/quchip/quchip/pull/266))
+- Tracing only `T1` now applies `collapse_rate_threshold` to concrete
+  transition ratios. In a three-level charge transmon with threshold 0.25,
+  the second excited population after 4 ns changed from 0.87380 to 0.88803.
+  Tracing offset charge still retains every transition. ([#266](https://github.com/quchip/quchip/pull/266))
+- Rounding differences can change a calibration's search. In one QuTiP
+  fit the reported solve count rose from 29 to 32 and beta from 0.245119
+  to 0.245156. Its status stayed `poor_fit`. ([#266](https://github.com/quchip/quchip/pull/266))
 - `Chip.describe()` of a chip with JAX-traced parameters shows the sector
   line on every backend, where a chip on QuTiP showed "not available". ([#258](https://github.com/quchip/quchip/pull/258))
 - With the Hamiltonian as defined held fixed, a static quantity depends on no
@@ -429,21 +510,15 @@ This file records notable user-visible changes to quchip.
 - `get_default_backend()` returns the shared QuTiP backend that
   `backend="qutip"` names. Before, the default was a second instance with its
   own operator cache. ([#258](https://github.com/quchip/quchip/pull/258))
-- The default `Backend.coherent()`, which a custom backend inherits, raised
-  `TypeError` for more than 21 levels. It now builds the state for every
-  truncation. QuTiP and dynamiqs use their own constructors and were not
-  affected. ([#258](https://github.com/quchip/quchip/pull/258))
 - A port network whose channel mixes several ports, or whose ports form a
   cascade, raises `MemoryError` before it builds a dense coupling or cascade
   Hamiltonian that does not fit in memory, as the rest of the resolve does.
   Before, the allocation itself failed or exhausted the machine. ([#260](https://github.com/quchip/quchip/pull/260))
-- The default `Backend.coherent()` now returns the state that QuTiP and
-  dynamiqs return: the displacement `exp(alpha a† - alpha* a)` of the
-  n-level mode on its vacuum, with norm 1. It summed the analytic series, cut
-  at n levels and not normalized, which differs by 0.0217 at 5 levels and by
-  0.235 at 2 levels for alpha = 1. Only a custom backend that inherits
-  `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
-
+- `ArrayAlgebra.coherent()` returns the displacement
+  `exp(alpha a† - alpha* a)` of the n-level vacuum for every truncation.
+  The default coherent state of a custom backend used to sum the analytic
+  series without normalizing and raised above 21 levels.
+  ([#258](https://github.com/quchip/quchip/pull/258))
 - For an operator with traced values, the planner of `frame="auto"` uses
   the candidate bands that the stored entries of the operator and its
   defined excitation changes allow. A dense traced matrix with neither

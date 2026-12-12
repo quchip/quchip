@@ -4,21 +4,18 @@ from __future__ import annotations
 
 from typing import Any, Callable, ClassVar, cast
 
-from quchip.algebra import Operator, OperatorAlgebra, active_algebra
+from quchip.algebra import ArrayAlgebra, ArrayOperator, Operator
+from quchip.algebra.array import array_kernel
 from quchip.chip.coupling_base import BaseCoupling as _BaseCoupling
 from quchip.declarative.expr import PhysicsExpr
 from quchip.declarative.models import CouplingModel
 from quchip.declarative.ops import EndpointOps
 from quchip.declarative.parameters import UNBOUND, Scalar, parameter
 from quchip.devices.base import BaseDevice
+from quchip.utils.jax_utils import contains_tracer
 
 
 __all__ = ["Capacitive", "Coupling", "CrossKerr", "TunableCapacitive"]
-
-
-def _get_backend() -> OperatorAlgebra:
-    """Return the algebra that is active at call time."""
-    return active_algebra()
 
 
 def _full(s: Any, a: EndpointOps, b: EndpointOps) -> PhysicsExpr:
@@ -320,13 +317,17 @@ class Coupling(_BaseCoupling, type_key="quchip.chip.couplings.Coupling"):
             op_a=lambda d: d.number_operator(),
             op_b=lambda d: d.number_operator())
 
-    **Callable form**: ``H_int = g · interaction(device_a, device_b, backend)``::
+    **Callable form**: ``H_int = g · interaction(device_a, device_b, bk)``::
 
         Coupling(q, r, g=0.02,
             interaction=lambda a, b, bk: (
                 bk.tensor(bk.dag(a.lowering_operator()), b.lowering_operator())
                 + bk.tensor(a.lowering_operator(), bk.dag(b.lowering_operator()))
             ))
+
+    The array kernel ``bk`` and its ``ArrayOperator`` objects are the same in
+    a solve as in the statics. Use ``a @ b`` for a matrix product and
+    ``bk.to_array(a)`` for the entries of an operator.
 
     A traced factor stays outside ``from_array``: ``z * bk.from_array(M)``
     keeps the entries of ``M``, and ``bk.from_array(z * M)`` is a traced
@@ -344,7 +345,7 @@ class Coupling(_BaseCoupling, type_key="quchip.chip.couplings.Coupling"):
     op_a, op_b : callable or None, default=None
         Local operator factories for product form.
     interaction : callable or None, default=None
-        Callable receiving both devices and the active backend.
+        Callable receiving both devices and the array kernel.
     label : str or None, default=None
         Coupling label, generated when omitted.
     """
@@ -360,7 +361,7 @@ class Coupling(_BaseCoupling, type_key="quchip.chip.couplings.Coupling"):
         *,
         op_a: Callable[[BaseDevice], Operator] | None = None,
         op_b: Callable[[BaseDevice], Operator] | None = None,
-        interaction: Callable[[BaseDevice, BaseDevice, OperatorAlgebra], Operator] | None = None,
+        interaction: Callable[[BaseDevice, BaseDevice, ArrayAlgebra], Operator] | None = None,
         label: str | None = None,
     ) -> None:
         """Initialize a user-defined product-form or callable interaction."""
@@ -387,16 +388,22 @@ class Coupling(_BaseCoupling, type_key="quchip.chip.couplings.Coupling"):
 
     def interaction_hamiltonian(self) -> Operator:
         """User-defined interaction on ``H_a ⊗ H_b``, scaled by ``g``."""
-        backend = _get_backend()
+        backend = array_kernel()
         # device_a/device_b are typed BaseDevice | str for late label binding, but
         # Chip._resolve_devices() resolves both to concrete BaseDevice instances
         # before interaction_hamiltonian() is ever invoked (see is_resolved).
+        first, second = cast(BaseDevice, self.device_a), cast(BaseDevice, self.device_b)
         if self._interaction is not None:
-            return self.g * self._interaction(cast(BaseDevice, self.device_a), cast(BaseDevice, self.device_b), backend)
+            operator = self._interaction(first, second, backend)
+            if contains_tracer(self.g) and not isinstance(operator, (ArrayOperator, PhysicsExpr)):
+                # A solver object can reject a traced scalar. Scale the known entries in the kernel.
+                dims = [first.local_space().dimension, second.local_space().dimension]
+                operator = backend.from_array(operator, dims=[dims, dims])
+            return self.g * operator
         # op_a / op_b both guaranteed non-None by __init__ validation.
         return self.g * backend.tensor(
-            self._op_a(cast(BaseDevice, self.device_a)),  # type: ignore[misc]
-            self._op_b(cast(BaseDevice, self.device_b)),  # type: ignore[misc]
+            self._op_a(first),  # type: ignore[misc]
+            self._op_b(second),  # type: ignore[misc]
         )
 
     def __repr__(self) -> str:

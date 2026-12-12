@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from quchip import Chip, QuantumSequence
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.declarative import DeviceModel, Scalar, parameter
 
 
@@ -69,7 +69,7 @@ def test_saved_level_expression_keeps_its_hamiltonian_after_source_changes(backe
     np.testing.assert_allclose(resolved.hamiltonian().matrix(backend=chip.backend, t=time), expected, atol=1e-12)
     np.testing.assert_allclose(materialize_array(saved), original, atol=1e-12)
 
-    shifted = materialize_expr(saved, chip.backend, bindings={"q.mixing": 0.6}, local_bases=resolved.bases)
+    shifted = materialize_expr(saved, array_kernel(), bindings={"q.mixing": 0.6}, local_bases=resolved.bases)
     direct = materialize_array(saved, bindings={"q.mixing": 0.6})
     np.testing.assert_allclose(chip.backend.to_array(shifted), direct, atol=1e-12)
 
@@ -114,7 +114,7 @@ def test_local_energy_states_and_default_paulis_agree(basis, backend):
     expected = {"Z": [1, -1, 0, 0, 0, 0], "X": [0, 0, 1, -1, 0, 0], "Y": [0, 0, 0, 0, 1, 0]}
     for name, values in expected.items():
         operator = chip.observable(q, name)
-        actual = [active_algebra().expect(operator, state) for state in states]
+        actual = [array_kernel().expect(operator, state) for state in states]
         np.testing.assert_allclose(actual, values, atol=1e-10)
     record = chip.resolve().bases["q"]
     authored_ground = np.asarray(record.vectors @ chip.backend.to_array(zero).reshape(-1))

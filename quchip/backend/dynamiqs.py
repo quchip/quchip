@@ -11,17 +11,15 @@ References
 
 from __future__ import annotations
 
-import itertools
 import math
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
-from functools import lru_cache, partial, reduce
+from functools import lru_cache, partial
 from typing import Any, Sequence
 
 import dynamiqs as dq
 import equinox as eqx
 import numpy as np
-from dynamiqs.qarrays.layout import get_layout
 from dynamiqs.qarrays.qarray import QArray
 from dynamiqs.time_qarray import SummedTimeQArray
 
@@ -37,12 +35,9 @@ from quchip.backend._response import stationary_condition_number, trace_row
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.values import DeferredValue
 from quchip.algebra import diagonals  # noqa: E402
-from quchip.algebra.diagonals import Diagonals  # noqa: E402
 from quchip.algebra.dims import (  # noqa: E402
-    embed_array,
     default_solver_steps,
     normalize_dims_from_list,
-    validate_two_body_indices,
 )
 from quchip.backend.containers import (  # noqa: E402
     DeferredBatch,
@@ -51,11 +46,9 @@ from quchip.backend.containers import (  # noqa: E402
     SolverResult,
     SteadyStateSolverResult,
 )
-from quchip.algebra.array import ArrayOperator  # noqa: E402
-from quchip.algebra.containers import EigensystemData  # noqa: E402
-from quchip.algebra.protocol import is_unit  # noqa: E402
+from quchip.algebra.array import ArrayOperator, sum_scaled  # noqa: E402
 from quchip.backend.protocol import Backend  # noqa: E402
-from quchip.algebra.protocol import Operator, State  # noqa: E402
+from quchip.algebra import Operator, State  # noqa: E402
 from quchip.dynamics.problems import aggregate_batch_metadata  # noqa: E402
 from quchip.declarative.signals import (  # noqa: E402
     Add,
@@ -152,49 +145,10 @@ def _complex_payload(values: Any) -> Any:
     return jnp.asarray(values if contains_tracer(values) else np.asarray(values, dtype=complex), dtype=jnp.complex128)
 
 
-def _concrete_coefficient(value: Any) -> np.ndarray | None:
-    """A concrete numeric scalar as a 0-d NumPy array (real stays real), else ``None``."""
-    if contains_tracer(value) or np.ndim(value) != 0:
-        return None
-    array = np.asarray(value)
-    return array if array.dtype.kind in "iufc" else None
-
-
-def _dia_parts(op: Any) -> tuple[tuple[int, ...], Any] | None:
-    """Offsets and diagonals, concrete or traced, of an unbatched sparse-DIA qarray, else ``None``."""
-    if isinstance(op, QArray) and op.layout is dq.dia and op.ndim == 2:
-        return tuple(int(offset) for offset in op.data.offsets), op.data.diags
-    return None
-
-
-def _dense_linear_combination(terms: Sequence[tuple[Any, Any]], dims: tuple[int, ...]) -> QArray:
-    """Dense ``Σ cᵢ·Aᵢ`` of unbatched qarrays, summed on the host when every term is concrete."""
-    host_terms = []
-    for raw, op in terms:
-        coefficient, matrix = _concrete_coefficient(raw), _host_matrix(op)
-        if coefficient is None or matrix is None:
-            traced = sum(term.to_jax() if is_unit(scale) else scale * term.to_jax() for scale, term in terms)
-            return dq.asqarray(traced, dims=dims)
-        host_terms.append(matrix if is_unit(raw) else coefficient * matrix)
-    return dq.asqarray(jnp.asarray(sum(host_terms)), dims=dims)
-
-
-def _plain_operators(operators: Sequence[Any]) -> bool:
-    """True when every operator is an unbatched, unvectorized qarray on one Hilbert space shape."""
-    return all(isinstance(op, QArray) and op.ndim == 2 and not op.vectorized for op in operators)
-
-
 def _host_dia(op: Any) -> tuple[tuple[int, ...], np.ndarray] | None:
     """Offsets and host diagonals of a concrete, unbatched sparse-DIA qarray, else ``None``."""
     if isinstance(op, QArray) and op.layout is dq.dia and op.ndim == 2 and not contains_tracer(op.data.diags):
         return tuple(int(offset) for offset in op.data.offsets), np.asarray(op.data.diags)
-    return None
-
-
-def _host_dense(op: Any) -> np.ndarray | None:
-    """Host matrix of a concrete, unbatched dense qarray, else ``None``."""
-    if isinstance(op, QArray) and op.layout is dq.dense and op.ndim == 2 and not contains_tracer(op.data):
-        return np.asarray(op.to_jax())
     return None
 
 
@@ -207,44 +161,6 @@ def _dia_to_dense(offsets: Sequence[int], diags: np.ndarray) -> np.ndarray:
         valid = (cols - offset >= 0) & (cols - offset < n)
         dense[cols[valid] - offset, cols[valid]] += row[valid]
     return dense
-
-
-def _host_matrix(op: Any) -> np.ndarray | None:
-    """Dense host matrix of a concrete, unbatched qarray, else ``None``."""
-    sparse = _host_dia(op)
-    return _dia_to_dense(*sparse) if sparse is not None else _host_dense(op)
-
-
-def _dense_to_dia(matrix: np.ndarray) -> tuple[tuple[int, ...], np.ndarray]:
-    """Offsets and column-aligned diagonals holding a host matrix's nonzero entries."""
-    rows, columns = np.nonzero(matrix)
-    offsets = np.unique(columns - rows) if rows.size else np.zeros(1, dtype=int)
-    n = matrix.shape[-1]
-    cols = np.arange(n)
-    diags = np.zeros((offsets.size, n), dtype=complex)
-    for row, offset in enumerate(offsets):
-        valid = (cols - offset >= 0) & (cols - offset < n)
-        diags[row, valid] = matrix[cols[valid] - offset, cols[valid]]
-    return tuple(int(offset) for offset in offsets), diags
-
-
-def _kron_dia(left: tuple[tuple[int, ...], np.ndarray],
-              right: tuple[tuple[int, ...], np.ndarray]) -> tuple[tuple[int, ...], np.ndarray]:
-    """Kronecker product of two host sparse-DIA operators, adding diagonals that share an offset."""
-    (left_offsets, left_diags), (right_offsets, right_diags) = left, right
-    offsets = (np.asarray(left_offsets)[:, None] * right_diags.shape[-1] + np.asarray(right_offsets)).ravel()
-    unique, inverse = np.unique(offsets, return_inverse=True)
-    diags = np.zeros((unique.size, left_diags.shape[-1] * right_diags.shape[-1]), dtype=complex)
-    np.add.at(diags, inverse, np.kron(left_diags, right_diags))
-    return tuple(int(offset) for offset in unique), diags
-
-
-def _layout_operator(n: int, offset: int, diagonal: np.ndarray) -> QArray:
-    """One-diagonal operator built on the host in the active dynamiqs layout."""
-    diags = np.asarray(diagonal, dtype=complex)[None, :]
-    if get_layout() is dq.dia:
-        return _dia_qarray((n,), (offset,), diags)
-    return dq.asqarray(jnp.asarray(_dia_to_dense((offset,), diags)), dims=(n,))
 
 
 def _signal_discontinuities(signal: Any) -> Any:
@@ -389,8 +305,8 @@ class DynamiqsBackend(Backend):
     -------
     >>> from quchip.backend.dynamiqs import DynamiqsBackend
     >>> backend = DynamiqsBackend()
-    >>> a = backend.destroy(3)
-    >>> n = backend.matmul(backend.dag(a), a)
+    >>> from quchip.algebra import ArrayAlgebra
+    >>> n = backend.native_operator(ArrayAlgebra().number(3))
     >>> float(backend.to_array(n)[2, 2].real)  # doctest: +SKIP
     2.0
     """
@@ -411,68 +327,10 @@ class DynamiqsBackend(Backend):
             return jnp.asarray(op.to_jax(), dtype=jnp.complex128)
         if hasattr(op, "full"):
             return jnp.asarray(op.full(), dtype=jnp.complex128)
+        if isinstance(op, ArrayOperator):
+            # Kernel kets can carry tracers. Their NumPy array protocol is for concrete values.
+            op = op.to_array()
         return jnp.asarray(op, dtype=jnp.complex128)
-
-    def norm(self, state_or_op: State | Operator) -> Any:
-        r"""Return the native dynamiqs norm with its default PSD assumption.
-
-        A ket or bra gets the Euclidean norm and a positive-semidefinite matrix its
-        real trace. A general indefinite operator is outside this matrix convention.
-        Traced inputs keep their gradients.
-        """
-        return dq.norm(state_or_op)
-
-    # ------------------------------------------------------------------
-    # Operator / state factories
-    # ------------------------------------------------------------------
-
-    def eager_operators(self) -> Any:
-        """Temporarily use dense Dynamiqs operators, then restore the global layout."""
-        from contextlib import contextmanager
-
-        from dynamiqs.qarrays.layout import get_layout, set_global_layout
-
-        @contextmanager
-        def dense_layout() -> Any:
-            previous = get_layout()
-            dq.set_layout("dense")
-            try:
-                yield
-            finally:
-                set_global_layout(previous)
-
-        return dense_layout()
-
-    def destroy(self, n: int) -> Operator:
-        return _layout_operator(n, 1, np.sqrt(np.arange(n, dtype=float)))
-
-    def create(self, n: int) -> Operator:
-        return _layout_operator(n, -1, np.append(np.sqrt(np.arange(1, n, dtype=float)), 0.0))
-
-    def number(self, n: int) -> Operator:
-        return _layout_operator(n, 0, np.arange(n, dtype=float))
-
-    def identity(self, n: int) -> Operator:
-        return _layout_operator(n, 0, np.ones(n))
-
-    def diag(self, values: Any, dims: list[list[int]] | None = None) -> Operator:
-        r"""Build a backend-native sparse-DIA diagonal operator from main-diagonal *values*.
-
-        Overrides the protocol default to keep the operator in sparse-DIA
-        layout, even when *values* is a JAX tracer. ``dims`` are the subsystem
-        dimensions as in ``from_array``, and ``None`` gives one subsystem.
-        """
-        # The offsets `(0,)` are concrete, so the sparse-DIA constructor accepts
-        # the traced values directly. Without this override, dynamiqs's
-        # `from_canonical_operator` densifies all traced DIA payloads, which
-        # forces a dense `H₀` for circuit-style devices and triggers the
-        # sparse→dense warning during static-Hamiltonian assembly.
-        v = (jnp if contains_tracer(values) else np).asarray(values, dtype=complex).reshape(-1)
-        n = v.shape[0]
-        dim_tuple = self._coerce_dims(dims, (n, n))
-        if dim_tuple is None:
-            dim_tuple = (n,)
-        return _dia_qarray(dim_tuple, (0,), v[None, :])
 
     def from_array(self, data: Any, dims: list[list[int]] | None = None) -> Operator:
         if isinstance(data, QArray):
@@ -489,32 +347,6 @@ class DynamiqsBackend(Backend):
         if dims_tuple is None:
             return dq.asqarray(array)
         return dq.asqarray(array, dims=dims_tuple)
-
-    def to_canonical_operator(self, op: Operator) -> Any:
-        from quchip.algebra.canonical import CanonicalOperator
-
-        # getattr's default must stay lazy: to_array densifies a SparseDIA
-        # operator (dim² allocation) just to read a shape that is discarded
-        # whenever `.dims` exists — which it does for every dynamiqs qarray.
-        dims_attr = getattr(op, "dims", None)
-        dims = tuple(dims_attr) if dims_attr is not None else (self.to_array(op).shape[0],)
-        labels = tuple(str(i) for i in range(len(dims)))
-        if isinstance(op, QArray) and op.layout is dq.dia:
-            return CanonicalOperator.from_dia(
-                jnp.asarray(op.data.diags, dtype=jnp.complex128),
-                np.asarray(op.data.offsets, dtype=int),
-                shape=op.shape, dims=dims, subsystem_labels=labels,
-            )
-        if isinstance(op, QArray):
-            return CanonicalOperator.from_dense(
-                jnp.asarray(op.to_jax(), dtype=jnp.complex128),
-                dims=dims, subsystem_labels=labels,
-            )
-
-        arr = jnp.asarray(op, dtype=jnp.complex128)
-        return CanonicalOperator.from_dense(
-            arr, dims=(arr.shape[0],), subsystem_labels=("0",),
-        )
 
     def from_canonical_operator(self, canonical: Any) -> Operator:
         dims = tuple(canonical.dims)
@@ -533,33 +365,6 @@ class DynamiqsBackend(Backend):
 
         rows, cols, values = canonical_to_coo(canonical)
         return self._sparse_qarray_from_coo(rows, cols, values, dims)
-
-    def coerce_operator(self, op: Operator) -> Operator:
-        return self.to_array(op)
-
-    def dag(self, op: Operator) -> Operator:
-        return dq.dag(op)
-
-    def eigenenergies(self, op: Operator) -> Any:
-        return jnp.linalg.eigvalsh(self.to_array(op))
-
-    def eigensystem_data(self, op: Operator) -> EigensystemData:
-        dense = self.to_array(op)
-        evals, evecs = jnp.linalg.eigh(dense)
-        dims = getattr(op, "dims", (dense.shape[0],))
-
-        # Defer per-column ket construction: the dressing / sweep hot path reads
-        # only evals + evecs + labeling, so the D backend-ket allocations (a
-        # second O(D**2) densification) are pure waste there. evecs stays a plain
-        # jnp array (never routed through a Python list) so vmap/grad are intact.
-        def build_states() -> list[Any]:
-            return [dq.asqarray(evecs[:, idx:idx + 1], dims=dims) for idx in range(evecs.shape[1])]
-
-        return EigensystemData(
-            eigenvalues=evals,
-            eigenvector_matrix=evecs,
-            _states_builder=build_states,
-        )
 
     def expect(self, op: Operator, state: State) -> complex:
         return dq.expect(op, state)
@@ -590,124 +395,10 @@ class DynamiqsBackend(Backend):
         # ⟨target|ψ⟩ amplitude (dq.overlap would square it and drop the phase).
         return jnp.asarray(dq.expect(op, stacked_states))
 
-    def matmul(self, a: Operator, b: Operator) -> Operator:
-        """Multiply operators, keeping a product of sparse-DIA factors sparse.
-
-        Concrete factors multiply on the host. Traced sparse-DIA factors
-        multiply their diagonals directly.
-        """
-        if not _plain_operators((a, b)) or tuple(a.dims) != tuple(b.dims):
-            return super().matmul(a, b)
-        left, right = _host_matrix(a), _host_matrix(b)
-        if left is None or right is None:
-            left_dia, right_dia = _dia_parts(a), _dia_parts(b)
-            if left_dia is None or right_dia is None:
-                return super().matmul(a, b)
-            product = diagonals.matmul(Diagonals(*left_dia), Diagonals(*right_dia))
-            return _dia_qarray(tuple(a.dims), product.offsets, product.values)
-        product = left @ right
-        if a.layout is dq.dia and b.layout is dq.dia:
-            return _dia_qarray(tuple(a.dims), *_dense_to_dia(product))
-        return dq.asqarray(jnp.asarray(product), dims=tuple(a.dims))
-
-    def linear_combination(self, terms: Sequence[tuple[Any, Operator]]) -> Operator:
-        """Accumulate scalar multiples of operators into one qarray, on the host when every term is concrete.
-
-        Sparse-DIA terms sum their diagonals into a sparse-DIA result. A sum
-        that includes a dense term is dense, as in qarray arithmetic. Batched
-        operators or coefficients use qarray arithmetic. At least one term is needed.
-        """
-        operators = [op for _, op in terms]
-        dims = {tuple(op.dims) for op in operators if isinstance(op, QArray)}
-        if not terms or len(dims) != 1 or not _plain_operators(operators) or any(np.ndim(c) for c, _ in terms):
-            return super().linear_combination(terms)
-        maybe_parts = [_dia_parts(op) for op in operators]
-        parts = [part for part in maybe_parts if part is not None]
-        if len(parts) != len(maybe_parts):
-            return _dense_linear_combination(terms, dims.pop())
-        coefficients = [_concrete_coefficient(coefficient) for coefficient, _ in terms]
-        offsets = sorted({offset for term_offsets, _ in parts for offset in term_offsets})
-        index = {offset: row for row, offset in enumerate(offsets)}
-        shape = (len(offsets), parts[0][1].shape[-1])
-        if all(c is not None for c in coefficients) and not contains_tracer([diags for _, diags in parts]):
-            total = np.zeros(shape, dtype=complex)
-            for (raw, _), coefficient, (term_offsets, term_diags) in zip(terms, coefficients, parts):
-                rows = [index[offset] for offset in term_offsets]
-                total[rows] += np.asarray(term_diags) if is_unit(raw) else coefficient * np.asarray(term_diags)
-        else:
-            positions = np.asarray([index[offset] for term_offsets, _ in parts for offset in term_offsets],
-                                   dtype=np.intp)
-            scaled = [diags if is_unit(raw) else raw * diags for (raw, _), (_, diags) in zip(terms, parts)]
-            total = diagonals.sum_rows(positions, scaled[0] if len(scaled) == 1 else jnp.concatenate(scaled), shape[0])
-        return _dia_qarray(dims.pop(), tuple(offsets), total)
-
-    def tensor(self, *operators: Operator) -> Operator:
-        if len(operators) == 1:
-            return operators[0]
-        sparse = [_host_dia(op) for op in operators]
-        dense = [_host_dense(op) for op in operators]
-        if not all(s is not None or d is not None for s, d in zip(sparse, dense)):
-            traced = [_dia_parts(op) for op in operators]
-            traced_dia = [part for part in traced if part is not None]
-            if len(traced_dia) != len(traced):
-                if traced_dia and _plain_operators(operators):
-                    # A dense factor makes the product dense, as in qarray arithmetic.
-                    return dq.asqarray(reduce(jnp.kron, [op.to_jax() for op in operators]),
-                                       dims=tuple(dim for op in operators for dim in op.dims))
-                return dq.tensor(*operators)
-            product = reduce(diagonals.kron, [Diagonals(*part) for part in traced_dia])
-            return _dia_qarray(tuple(dim for op in operators for dim in op.dims), product.offsets, product.values)
-        # Concrete factors: the same product dynamiqs forms, computed on the host.
-        dims = tuple(dim for op in operators for dim in op.dims)
-        host_dia = [factor for factor in sparse if factor is not None]
-        if len(host_dia) == len(sparse):
-            host_product = host_dia[0]
-            for host_factor in host_dia[1:]:
-                host_product = _kron_dia(host_product, host_factor)
-            return _dia_qarray(dims, *host_product)
-        matrices: list[np.ndarray] = []
-        for host_sparse, host_dense in zip(sparse, dense):
-            if host_dense is not None:
-                matrices.append(host_dense)
-            elif host_sparse is not None:
-                matrices.append(_dia_to_dense(*host_sparse))
-        return dq.asqarray(jnp.asarray(reduce(np.kron, matrices)), dims=dims)
-
-    # ------------------------------------------------------------------
-    # Embedding helpers
-    # ------------------------------------------------------------------
-
-    def embed_two_body(
-        self,
-        op_ab: Operator,
-        index_a: int,
-        index_b: int,
-        dims: Sequence[int],
-    ) -> Operator:
-        canonical = self.to_canonical_operator(op_ab)
-        if canonical.is_sparse:
-            return self._embed_two_body_sparse(canonical, index_a, index_b, dims)
-
-        validate_two_body_indices(index_a, index_b, dims)
-        expected_dim = dims[index_a] * dims[index_b]
-        if canonical.shape != (expected_dim, expected_dim):
-            raise ValueError(
-                f"Two-body operator dimension {canonical.shape[0]} does not match "
-                f"dims[{index_a}]*dims[{index_b}] = {expected_dim}"
-            )
-        embedded = embed_array(self.to_array(op_ab), (index_a, index_b), dims, jnp)
-        return dq.asqarray(embedded, dims=tuple(dims))
-
-    def basis(self, n: int, k: int) -> State:
-        return dq.basis(n, k)
-
     def tensor_states(self, *states: State) -> State:
         if len(states) == 1:
             return states[0]
         return dq.tensor(*states)
-
-    def coherent(self, n: int, alpha: complex) -> State:
-        return dq.coherent(n, alpha)
 
     def state_to_dm(self, state: State) -> State:
         if not self.is_ket(state):
@@ -718,9 +409,6 @@ class DynamiqsBackend(Backend):
     def is_ket(self, state: State) -> bool:
         shape = tuple(state.shape)
         return len(shape) == 1 or (len(shape) == 2 and shape[1] == 1)
-
-    def is_native_state(self, state: Any) -> bool:
-        return isinstance(state, dq.QArray)
 
     # ------------------------------------------------------------------
     # Solver options / heuristics
@@ -836,31 +524,35 @@ class DynamiqsBackend(Backend):
         coeffs = [jnp.asarray(coeff, dtype=jnp.complex128) for coeff in static_coeffs]
         inputs = None if columns is None else jnp.asarray(columns, dtype=jnp.complex128)
         times = jnp.asarray(tlist, dtype=float)
-        return solve(arrays, static_ops, coeffs, dyn_ops, dyn_signals, list(collapse_ops), inputs, times)
+        return solve(arrays, static_ops, coeffs, dyn_ops, dyn_signals, list(collapse_ops), inputs, times,
+                     self._frame_sources(engine_result))
 
     def _native_propagator(self, kind: str, settings: dict[str, Any], arrays: dict[str, Any], static_ops: Any,
                            static_coeffs: Any, dyn_ops: Any, dyn_signals: Any, collapse_ops: list[Any], columns: Any,
-                           times: Any) -> Any:
+                           times: Any, changes: Any = ()) -> Any:
         """Return the final propagator, the final superoperator, or the evolved input kets or density matrices."""
         kwargs = eqx.combine(arrays, settings)
-        hamiltonian = self._assemble_modulated_rhs(static_ops, static_coeffs, dyn_ops, dyn_signals)
+        kwargs["save_propagators" if kind.endswith("propagator") else "save_states"] = False
+        hamiltonian, finish = self._solver_rhs(
+            kind, changes, (static_ops, static_coeffs, dyn_ops, dyn_signals, collapse_ops, columns, times, ()), kwargs
+        )
         if kind == "mepropagator":
-            result = dq.mepropagator(hamiltonian, collapse_ops, times, save_propagators=False, **kwargs)
-            return result.final_propagator.to_jax()
+            result = dq.mepropagator(hamiltonian, collapse_ops, times, **kwargs)
+            return finish(result.final_propagator.to_jax())
         if kind == "sepropagator":
-            return dq.sepropagator(hamiltonian, times, save_propagators=False, **kwargs).final_propagator.to_jax()
+            return finish(dq.sepropagator(hamiltonian, times, **kwargs).final_propagator.to_jax())
         if kind == "mecolumns":
             # Each column-stacked density matrix evolves as one batch element.
             dimension = math.prod(hamiltonian.dims)
             block = jnp.swapaxes(columns.T.reshape(-1, dimension, dimension), -1, -2)
             states = dq.asqarray(block, dims=hamiltonian.dims)
-            result = dq.mesolve(hamiltonian, collapse_ops, states, times, save_states=False, **kwargs)
+            result = dq.mesolve(hamiltonian, collapse_ops, states, times, **kwargs)
             final = result.final_state.to_jax()
-            return jnp.swapaxes(final, -1, -2).reshape(final.shape[0], -1).T
+            return finish(jnp.swapaxes(final, -1, -2).reshape(final.shape[0], -1).T)
         # Each input column evolves as one batch element.
         states = dq.asqarray(columns.T[..., None], dims=hamiltonian.dims)
-        result = dq.sesolve(hamiltonian, states, times, save_states=False, **kwargs)
-        return result.final_state.to_jax()[..., 0].T
+        result = dq.sesolve(hamiltonian, states, times, **kwargs)
+        return finish(result.final_state.to_jax()[..., 0].T)
 
     def sesolve(
         self,
@@ -1090,6 +782,7 @@ class DynamiqsBackend(Backend):
             e_ops_arg if e_ops_arg is not None else [],
             self.coerce_state(problem.initial_state, dims=problem.engine_result.dims),
             tlist_arr,
+            self._frame_sources(engine_result),
         )
         return self._wrap_result(result, solver=solver_name, options=opts)
 
@@ -1230,41 +923,39 @@ class DynamiqsBackend(Backend):
             e_ops,
             state0,
             tarr,
+            changes=(),
         ):
             method, gradient_mode = eqx.combine(method_arrays, (method_static, gradient_static))
             kwargs: dict[str, Any] = {**native_options, "method": method}
             if gradient_mode is not None:
                 kwargs["gradient"] = gradient_mode
 
-            def native_solve(hamiltonian, jumps, observables, state):
+            def solve_point(sops, coeffs, dops, signals, jumps, observables, state, sources):
+                rhs, finish = self._solver_rhs(
+                    solver_name, sources, (sops, coeffs, dops, signals, jumps, state, tarr, observables), kwargs
+                )
+                ops = list(observables) if has_e_ops else None
+                if batched:
+                    from quchip.backend._dynamiqs_status import solve_with_status
+                    raw, status = solve_with_status(rhs, list(jumps), state, tarr, ops, solver=solver_name, **kwargs)
+                    return finish(raw), status
                 if solver_name == "mesolve":
-                    return dq.mesolve(hamiltonian, list(jumps), state, tarr, exp_ops=observables, **kwargs)
-                return dq.sesolve(hamiltonian, state, tarr, exp_ops=observables, **kwargs)
+                    return finish(dq.mesolve(rhs, list(jumps), state, tarr, exp_ops=ops, **kwargs))
+                return finish(dq.sesolve(rhs, state, tarr, exp_ops=ops, **kwargs))
 
             if batched:
-                from quchip.backend._dynamiqs_status import solve_with_status
-
-                # Build single-point callables after mapping their numerical leaves.
-                def solve_point(sops, coeffs, dops, signals, jumps, observables, state):
-                    rhs = self._assemble_modulated_rhs(sops, coeffs, dops, signals)
-                    return solve_with_status(rhs, list(jumps), state, tarr,
-                        list(observables) if has_e_ops else None, solver=solver_name, **kwargs)
-
                 axes = (tuple(0 if op.ndim > 2 else None for op in static_ops),
                         tuple(0 if jnp.ndim(coeff) else None for coeff in static_coeffs),
                         tuple(0 if op.ndim > 2 else None for op in dynamic_ops),
-                        0 if state0.shape[0] > 1 else None, 0, 0 if point_e_ops else None, 0)
+                        0 if state0.shape[0] > 1 else None, 0, 0 if point_e_ops else None, 0, 0)
                 result_type = dq.MESolveResult if solver_name == "mesolve" else dq.SESolveResult
                 if isinstance(method, dq.method.LowRank):
                     # LowRank returns its own result type, and vmap needs out_axes of the same type.
                     result_type = dq.MESolveLowRankResult
                 return jax.vmap(solve_point, in_axes=axes, out_axes=(result_type.out_axes(), 0))(
-                    static_ops, static_coeffs, dynamic_ops, dynamic_payloads, c_ops, e_ops, state0)
-            rhs = self._assemble_modulated_rhs(
-                static_ops, static_coeffs, dynamic_ops,
-                [modulation.signal for modulation in dynamic_payloads],
-            )
-            return native_solve(rhs, c_ops, list(e_ops) if has_e_ops else None, state0)
+                    static_ops, static_coeffs, dynamic_ops, dynamic_payloads, c_ops, e_ops, state0, changes)
+            return solve_point(static_ops, static_coeffs, dynamic_ops,
+                               [modulation.signal for modulation in dynamic_payloads], c_ops, e_ops, state0, changes)
 
         jitted = jax.jit(_solve)
         cache[key] = jitted
@@ -1331,6 +1022,35 @@ class DynamiqsBackend(Backend):
         dyn_signals = [signals[0] if len(signals) == 1 else Add(tuple(signals)) for signals in dyn_signals]
         return static_ops, static_coeffs, dyn_ops, dyn_signals
 
+    def _frame_sources(self, result: Any) -> Any:
+        if not result._rotating_variations:
+            return ()
+        ops, frequencies, active = zip(*result._rotating_variations, strict=True)
+        return (tuple(self.from_canonical_operator(op) for op in ops), frequencies, jnp.any(jnp.stack(active)))
+
+    def _batch_frame_sources(self, batch: Any) -> Any:
+        """Align source bands even when only some points trace the local model or rotate a device."""
+        points = [self._frame_sources(problem.engine_result) for problem in batch.problems]
+        structures: list[Any] = [jtu.tree_structure(point) for point in points]
+        operators, frequencies, active = [], [], []
+        for structure in dict.fromkeys(structures):
+            sample = points[structures.index(structure)]
+            if not sample:
+                continue
+            zero = jtu.tree_map(jnp.zeros_like, sample)
+            aligned = [point if key == structure else zero for point, key in zip(points, structures)]
+            ops, rates, mask = jtu.tree_map(lambda *xs: jnp.stack(xs), *aligned)
+            operators.extend(ops)
+            frequencies.extend(rates)
+            active.append(mask)
+        return (operators, frequencies, jnp.any(jnp.stack(active), axis=0)) if active else ()
+
+    def _solver_rhs(self, kind: str, changes: Any, data: Any, options: dict[str, Any]) -> tuple[Any, Any]:
+        if not changes:
+            return self._assemble_modulated_rhs(*data[:4]), lambda result: result
+        from quchip.backend._rotating import prepare
+        return prepare(self, kind, changes, data, options)
+
     def _assemble_modulated_rhs(
         self,
         static_ops: Sequence[Any],
@@ -1350,7 +1070,7 @@ class DynamiqsBackend(Backend):
         summed = _summed_hamiltonian(static_ops, static_coeffs, dyn_ops, dyn_signals) if dyn_ops else None
         if summed is not None:
             return summed
-        rhs = self.linear_combination(list(zip(static_coeffs, static_ops))) if static_ops else None
+        rhs = sum_scaled(list(zip(static_coeffs, static_ops))) if static_ops else None
         if not dyn_ops:
             return rhs
         dynamic = [
@@ -1496,6 +1216,7 @@ class DynamiqsBackend(Backend):
             e_ops if e_ops is not None else [],
             stacked_state,
             tlist_arr,
+            self._batch_frame_sources(batch),
         )
 
         from quchip.backend._dynamiqs_status import require_success
@@ -1518,68 +1239,6 @@ class DynamiqsBackend(Backend):
                 return (shape[0],)
         return None
 
-    def _embed_two_body_sparse(
-        self,
-        canonical: Any,
-        index_a: int,
-        index_b: int,
-        dims: Sequence[int],
-    ) -> Operator:
-        """Embed a sparse two-body operator without densifying the full matrix.
-
-        Decomposes each nonzero's ``(row, col)`` into subsystem indices
-        ``(row_A, row_B)`` × ``(col_A, col_B)`` via ``divmod``, fans each out
-        across every spectator basis state using the stride array, and
-        reassembles in sparse-DIA layout. Keeps complexity linear
-        in ``nnz × n_spectators`` rather than ``nnz × total_dim``.
-        """
-        from quchip.engine.bands import canonical_to_coo
-
-        n_devices = len(dims)
-        validate_two_body_indices(index_a, index_b, dims)
-
-        d_a = dims[index_a]
-        d_b = dims[index_b]
-        expected_dim = d_a * d_b
-        if canonical.shape != (expected_dim, expected_dim):
-            raise ValueError(
-                f"Two-body operator dimension {canonical.shape[0]} does not match "
-                f"dims[{index_a}]*dims[{index_b}] = {expected_dim}"
-            )
-
-        rows, cols, values = canonical_to_coo(canonical)
-        if len(rows) == 0:
-            return dq.zeros(*dims)
-
-        other_indices = [idx for idx in range(n_devices) if idx not in (index_a, index_b)]
-        strides = np.array(
-            [int(np.prod(dims[idx + 1:], dtype=int)) for idx in range(n_devices)],
-            dtype=int,
-        )
-
-        row_a, row_b = np.divmod(rows, d_b)
-        col_a, col_b = np.divmod(cols, d_b)
-
-        if other_indices:
-            spectator_arr = np.array(
-                list(itertools.product(*(range(dims[idx]) for idx in other_indices))), dtype=int,
-            )
-            spectator_offsets = spectator_arr @ strides[other_indices]
-        else:
-            spectator_offsets = np.zeros(1, dtype=int)
-        n_spectators = spectator_offsets.size
-
-        row_ab_offset = row_a * strides[index_a] + row_b * strides[index_b]
-        col_ab_offset = col_a * strides[index_a] + col_b * strides[index_b]
-
-        full_rows = (row_ab_offset[:, None] + spectator_offsets[None, :]).ravel().astype(int)
-        full_cols = (col_ab_offset[:, None] + spectator_offsets[None, :]).ravel().astype(int)
-        # Each source value fans out over n_spectators row/col pairs.
-        xp = jnp if contains_tracer(values) else np
-        full_values = xp.repeat(xp.asarray(values, dtype=complex), n_spectators)
-
-        return self._sparse_qarray_from_coo(full_rows, full_cols, full_values, tuple(dims))
-
     @staticmethod
     def _sparse_qarray_from_coo(
         rows: np.ndarray,
@@ -1587,29 +1246,18 @@ class DynamiqsBackend(Backend):
         values: Any,
         dims: tuple[int, ...],
     ) -> Operator:
-        """Build the smaller Dynamiqs layout from COO-format indices and values."""
+        """Build a dynamiqs operator from the entries that the kernel packs for the solver."""
         total_dim = int(np.prod(dims, dtype=int))
         if values.size == 0:
             return dq.zeros(*dims)
 
-        rows_np = np.asarray(rows, dtype=int)
-        cols_np = np.asarray(cols, dtype=int)
-        offsets = np.unique(cols_np - rows_np)
-        n_diagonals = len(offsets)
-        # Integer index structure lives on NumPy; traced values stay in JAX, concrete ones on the host.
-        if n_diagonals >= total_dim:
-            shape, index = (total_dim, total_dim), (rows_np, cols_np)
-        else:
-            shape, index = (n_diagonals, total_dim), (np.searchsorted(offsets, cols_np - rows_np), cols_np)
-        data: Any
-        if contains_tracer(values):
-            data = jnp.zeros(shape, dtype=jnp.complex128).at[index].add(jnp.asarray(values, dtype=jnp.complex128))
-        else:
-            data = np.zeros(shape, dtype=complex)
-            np.add.at(data, index, np.asarray(values, dtype=complex))
-        if n_diagonals >= total_dim:
+        offsets, data = diagonals.pack_for_solver(
+            np.asarray(rows, dtype=int), np.asarray(cols, dtype=int),
+            values if contains_tracer(values) else np.asarray(values, dtype=complex), total_dim,
+        )
+        if offsets is None:
             return dq.asqarray(jnp.asarray(data), dims=dims)
-        return _dia_qarray(dims, tuple(int(x) for x in offsets.tolist()), data)
+        return _dia_qarray(dims, offsets, data)
 
     # ------------------------------------------------------------------
     # Internal: options / method builders

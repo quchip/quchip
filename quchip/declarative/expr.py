@@ -6,14 +6,13 @@ import inspect
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from math import prod
-from numbers import Number
 from typing import Any, Mapping
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-from quchip.algebra.array import ArrayAlgebra, ArrayOperator
+from quchip.algebra.array import ArrayAlgebra, ArrayOperator, array_kernel
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.values import copy_value, value_fingerprint
 
@@ -386,37 +385,17 @@ class PhysicsExpr:
         t : scalar or None, keyword-only
             Time for signal evaluation.
         backend : backend or None, keyword-only
-            Algebra that builds the operators. ``None`` selects the algebra of
-            the nearest :func:`~quchip.algebra.algebra_context`. Outside every
-            scope the array kernel builds them, which needs no solver library
-            and accepts JAX-traced values. In that case, the matrix of an
-            expression that already holds numbers, at a ``t`` that is a
-            number, is a NumPy array also inside a JAX transformation. In
-            every other case (an expression that is built inside the
-            transformation, an open scope, a ``backend`` argument) the matrix
-            can hold numbers or traced values, because JAX traces what it
-            computes inside a transformation. A device with ``basis="eigen"`` that is built
-            inside ``jax.jit`` gives a traced matrix, for example.
+            Selects the array type for the result. The kernel always builds
+            the operators. With ``backend=None``, a calculation on numbers
+            returns a NumPy array, including under ``jax.jit``. A traced input,
+            such as a variable time ``t``, keeps the calculation in JAX.
         """
-        if backend is None:
-            from quchip.algebra import scoped_algebra
-
-            backend = scoped_algebra()
-        if backend is None:
-            from quchip.algebra.array import array_kernel
-
-            # The result is a dense array, so the kernel builds it, and numbers stay numbers inside a JAX trace.
-            kernel = array_kernel()
-            with jax.ensure_compile_time_eval():
-                dense = kernel.to_array(materialize_expr(self, kernel, bindings=bindings, t=t))
-            return dense if contains_tracer(dense) else np.asarray(dense)
-        native = materialize_expr(
-            self,
-            backend,
-            bindings=bindings,
-            t=t,
-        )
-        return backend.to_array(native)
+        kernel = backend if isinstance(backend, ArrayAlgebra) else array_kernel()
+        with jax.ensure_compile_time_eval():
+            dense = kernel.to_array(materialize_expr(self, kernel, bindings=bindings, t=t))
+        if backend is not None:
+            return backend.to_array(dense)
+        return dense if contains_tracer(dense) else np.asarray(dense)
 
 
 class ParameterNamespace:
@@ -683,6 +662,17 @@ def walk_expr(expr: PhysicsExpr) -> Iterator[PhysicsExpr]:
             yield from walk_expr(arg)
 
 
+def additive_terms(node: PhysicsExpr) -> list[tuple[int, PhysicsExpr]]:
+    """Return the signed terms of a sum, keeping each product intact."""
+    if node.kind == "add":
+        return additive_terms(node.args[0]) + additive_terms(node.args[1])
+    if node.kind == "sub":
+        return additive_terms(node.args[0]) + [
+            (-sign, term) for sign, term in additive_terms(node.args[1])
+        ]
+    return [(1, node)]
+
+
 def split_dynamic_hamiltonian(expr: PhysicsExpr) -> tuple[tuple[PhysicsExpr, PhysicsExpr], ...]:
     """Split a linear Hamiltonian sum into scalar-signal and operator factors.
 
@@ -693,15 +683,6 @@ def split_dynamic_hamiltonian(expr: PhysicsExpr) -> tuple[tuple[PhysicsExpr, Phy
     """
     if not isinstance(expr, PhysicsExpr) or not expr.labels:
         raise TypeError("A drive Hamiltonian must return an operator-valued PhysicsExpr.")
-    def additive_terms(node: PhysicsExpr) -> list[tuple[int, PhysicsExpr]]:
-        if node.kind == "add":
-            return additive_terms(node.args[0]) + additive_terms(node.args[1])
-        if node.kind == "sub":
-            return additive_terms(node.args[0]) + [
-                (-sign, term) for sign, term in additive_terms(node.args[1])
-            ]
-        return [(1, node)]
-
     terms: list[tuple[PhysicsExpr, PhysicsExpr]] = []
     for sign, term in additive_terms(expr):
         if term.kind != "scale":
@@ -784,18 +765,24 @@ def _same_authored_value(first: Any, second: Any) -> bool:
         return False
 
 
+def same_bound_expression(first: Any, second: Any, bindings: Mapping[str, Any] | None = None) -> bool:
+    """Compare defined expressions and their parameters, requiring identity for traced values."""
+    if not _same_authored_value(first, second):
+        return False
+    if not isinstance(first, PhysicsExpr):
+        return True
+    actual = bound_values(first) if bindings is None else bindings
+    expected = bound_values(second)
+    return all(path in actual and path in expected and _same_authored_value(actual[path], expected[path])
+               for path in first.parameter_paths())
+
+
 def _matching_local_basis(
     level: PhysicsExpr, bases: Mapping[str, Any] | None, bindings: Mapping[str, Any],
 ) -> Any | None:
     record = None if bases is None else bases.get(level.labels[0])
-    if record is None or not _same_authored_value(level.args[0], record.authored_hamiltonian):
+    if record is None or not same_bound_expression(level.args[0], record.authored_hamiltonian, bindings):
         return None
-    hamiltonian = record.authored_hamiltonian
-    if isinstance(hamiltonian, PhysicsExpr):
-        expected = bound_values(hamiltonian)
-        if not all(path in bindings and path in expected and _same_authored_value(bindings[path], expected[path])
-                   for path in hamiltonian.parameter_paths()):
-            return None
     return record
 
 
@@ -890,16 +877,13 @@ def materialize_expr(
     t: Any | None = None,
     local_bases: Mapping[str, Any] | None = None,
 ) -> Any:
-    """Convert symbolic physics to backend operators, and pass an already-native contribution through unchanged."""
+    """Build kernel operators from expressions and pass concrete contributions through."""
     if not isinstance(expr, PhysicsExpr):
         return expr
     values = bound_values(expr, bindings)
     missing = [path for path in expr.parameter_paths() if path not in values]
     if missing:
         raise UnboundParameterError("Missing numerical bindings: " + ", ".join(missing))
-
-    # The array kernel adds and scales on the host already, so its own arithmetic needs no combined form.
-    combine = None if isinstance(backend, ArrayAlgebra) else getattr(backend, "linear_combination", None)
 
     def lower(node: PhysicsExpr) -> Any:
         if node.kind == "literal":
@@ -969,21 +953,15 @@ def materialize_expr(
             raise ValueError(f"Cannot embed a contribution with support {support}.")
         left = lower(node.args[0])
         right = lower(node.args[1])
-        # A backend that combines operators itself can form concrete sums
-        # and scalings without device programs.
-        if node.kind in ("add", "sub"):
-            sign = 1 if node.kind == "add" else -1
-            if combine is not None and not (_is_scalar(left) or _is_scalar(right)):
-                return combine(((1, left), (sign, right)))
-            return left + right if sign == 1 else left - right
+        if node.kind == "add":
+            return left + right
+        if node.kind == "sub":
+            return left - right
         if node.kind == "matmul":
             return backend.matmul(left, right)
         if node.kind == "tensor":
             return backend.tensor(left, right)
         if node.kind in ("scale", "mul"):
-            if combine is not None and _is_scalar(left) != _is_scalar(right):
-                scalar, operator = (left, right) if _is_scalar(left) else (right, left)
-                return combine(((scalar, operator),))
             return left * right
         if node.kind == "pow":
             exponent = node.args[1]
@@ -993,11 +971,6 @@ def materialize_expr(
         raise TypeError(f"Unknown PhysicsExpr kind {node.kind!r}.")
 
     return lower(expr)
-
-
-def _is_scalar(value: Any) -> bool:
-    """Whether a converted value is a number rather than an operator."""
-    return isinstance(value, Number) or getattr(value, "shape", None) == ()
 
 
 # The dense array kernel: every operator stays a dense array, as the projections of the assembly need it.

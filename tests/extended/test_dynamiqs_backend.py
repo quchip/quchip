@@ -26,6 +26,7 @@ from quchip.engine.ir import (  # noqa: E402
     ResolvedSLH,
 )
 from quchip.algebra.canonical import CanonicalOperator  # noqa: E402
+from quchip.algebra.array import array_kernel  # noqa: E402
 from quchip.declarative.signals import Constant, ScalarModulation, Window  # noqa: E402
 
 
@@ -43,29 +44,45 @@ def test_dynamiqs_backend_enables_float64(backend: DynamiqsBackend) -> None:
 
 
 @pytest.mark.unit
-def test_irregular_csr_uses_dense_when_dia_storage_would_be_larger(
-    backend: DynamiqsBackend,
+def test_dynamiqs_reads_a_traced_kernel_ket(backend: DynamiqsBackend) -> None:
+    """Reading a kernel ket as a JAX array preserves its complex amplitudes and derivatives."""
+    def weight(g):
+        ket = array_kernel().from_array(jnp.array([[1.], [1j * g]]), dims=[[2], [1]])
+        return backend.to_array(ket)[1, 0].imag ** 2
+
+    # The dyadic input and its square are exactly representable.
+    npt.assert_array_equal(jax.jit(jax.value_and_grad(weight))(.125), (.015625, .25))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("full", [False, True])
+def test_csr_conversion_keeps_sparse_support_even_when_diagonal_padding_costs_more(
+    backend: DynamiqsBackend, full: bool,
 ) -> None:
-    """CSR lowering chooses dense storage when its distinct diagonals outgrow the matrix."""
-    canonical = CanonicalOperator.from_csr(
-        values=np.arange(1, 8, dtype=complex),
-        indices=np.array([0, 1, 2, 3, 0, 0, 0]),
-        indptr=np.array([0, 4, 5, 6, 7]),
-        shape=(4, 4),
-        dims=(4,),
-        subsystem_labels=("q",),
-    )
+    """Both inputs span all seven diagonals. Only the second stores every coordinate."""
+    if full:
+        indices = np.tile(np.arange(4), 4)
+        indptr = np.arange(0, 17, 4)
+        expected = np.arange(1, 17).reshape(4, 4)
+    else:
+        indices = np.array([0, 1, 2, 3, 0, 0, 0])
+        indptr = np.array([0, 4, 5, 6, 7])
+        expected = np.array([[1, 2, 3, 4], [5, 0, 0, 0], [6, 0, 0, 0], [7, 0, 0, 0]])
 
-    rebuilt = backend.from_canonical_operator(canonical)
+    def convert(values):
+        canonical = CanonicalOperator.from_csr(
+            values, indices, indptr, shape=(4, 4), dims=(4,), subsystem_labels=("q",),
+        )
+        return backend.from_canonical_operator(canonical)
 
-    assert getattr(rebuilt, "layout", None) == dynamiqs.dense
-    npt.assert_allclose(
-        np.asarray(backend.to_array(rebuilt)),
-        np.array(
-            [[1, 2, 3, 4], [5, 0, 0, 0], [6, 0, 0, 0], [7, 0, 0, 0]],
-            dtype=complex,
-        ),
-    )
+    values = np.arange(1, len(indices) + 1, dtype=complex)
+    for rebuilt in (convert(values), jax.jit(convert)(values)):
+        if full:
+            assert rebuilt.layout == dynamiqs.dense
+        else:
+            assert rebuilt.layout == dynamiqs.dia
+            assert tuple(rebuilt.data.offsets) == tuple(range(-3, 4))
+        npt.assert_array_equal(backend.to_array(rebuilt), expected)
 
 
 @pytest.mark.unit

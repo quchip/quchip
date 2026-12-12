@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING, Any
 import jax
 import numpy as np
 
-from quchip.algebra import ArrayOperator, State, active_algebra
+from quchip.algebra import State
+from quchip.algebra.array import array_kernel
 from quchip.engine.basis import product_map
 from quchip.engine.pulse_space import PulseSpace
 from quchip.utils.jax_utils import concrete_array_module, maybe_concrete_scalar
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
 def bare_state_from_bases(chip: "Chip", resolved: Mapping[str, Any], bases: Mapping[str, Any]) -> State:
     """Build a product state from the shared local state preparation."""
     kets = bare_local_kets(chip, resolved, bases)
-    return kets[0] if len(kets) == 1 else active_algebra().tensor_states(*kets)
+    return kets[0] if len(kets) == 1 else array_kernel().tensor_states(*kets)
 
 
 def bare_local_kets(
@@ -40,7 +41,7 @@ def bare_local_kets(
     bases: Mapping[str, Any],
 ) -> list[State]:
     """Resolve each local ket without allocating its tensor product."""
-    backend = active_algebra()
+    backend = array_kernel()
     available = list(chip.device_map.keys())
     prepared = dict(resolved)
 
@@ -158,7 +159,7 @@ def materialize_state_spec(
 
     from quchip.declarative.expr import as_state_expr, materialize_expr
 
-    backend = active_algebra()
+    backend = array_kernel()
     ordered = [bases[device.label] for device in chip.devices]
     authored_dims = tuple(record.native_dim for record in ordered)
     resolved_dims = tuple(record.resolved_dim for record in ordered)
@@ -168,7 +169,7 @@ def materialize_state_spec(
     # solver coordinates whichever backend solves; plain arrays and symbolic
     # specifications are authored.
     resolved_native = (
-        backend.is_native_state(state_spec) or isinstance(state_spec, ArrayOperator)
+        backend.is_native_state(state_spec)
         or hasattr(state_spec, "full") or hasattr(state_spec, "to_jax")
     )
 
@@ -191,11 +192,6 @@ def materialize_state_spec(
             raise ValueError(
                 f"A solver-native initial state must have dimension {resolved_dim}, got {shape}."
             )
-        if isinstance(state, ArrayOperator) and not backend.is_native_state(state):
-            # A solve converts a kernel state to the type of its solver. A fixed ket stays a constant inside jit.
-            columns = [1] * len(resolved_dims) if state.isket else list(resolved_dims)
-            with jax.ensure_compile_time_eval():
-                state = backend.from_array(state.to_array(), dims=[list(resolved_dims), columns])
         return state
     if shape[0] != authored_dim or len(shape) not in (1, 2) or (len(shape) == 2 and shape[1] != 1):
         raise ValueError(
@@ -288,7 +284,7 @@ def compact_state(chip, *components, dressed=True):
     from quchip.engine.sectors import SectorModel
     from quchip.utils.jax_utils import maybe_concrete_scalar
 
-    resolution = resolve_system(chip, active_algebra())
+    resolution = resolve_system(chip, array_kernel())
     labels = tuple(d.label for d in chip.devices)
     policy = active_cutoff(chip)
     entries = []
@@ -324,7 +320,7 @@ def compact_state(chip, *components, dressed=True):
         model = chip.analysis.sector_model() if policy is not None else SectorModel(chip, resolution=resolution)
         totals = {total for n in totals for total in model.class_of(n)}
     space = PulseSpace.create(resolution.dims, labels, totals, resolution.bases)
-    xp = active_algebra().array_module
+    xp = array_kernel().array_module
     vector = xp.zeros(space.size, dtype=complex)
     for amplitude, levels, _ in entries:
         if model is None and all(isinstance(n, int) for n in levels):
@@ -357,7 +353,7 @@ def _bare_factors(chip, prepared, resolution, policy):
     from quchip.engine.pulse_space import _require_inside
     from quchip.utils.jax_utils import contains_tracer
 
-    xp = active_algebra().array_module
+    xp = array_kernel().array_module
     factors, totals, weights = [], {0}, np.ones(1)
     for device, ket, dim in zip(chip.devices, bare_local_kets(chip, prepared, resolution.bases), resolution.dims):
         level = prepared.get(device.label, 0)
@@ -366,7 +362,7 @@ def _bare_factors(chip, prepared, resolution, policy):
             weight = (np.arange(dim) == level).astype(float)
             local, support = xp.asarray(weight, dtype=complex), (level,)
         else:
-            local = xp.asarray(active_algebra().to_array(ket)).reshape(-1)
+            local = xp.asarray(array_kernel().to_array(ket)).reshape(-1)
             transform = resolution.bases[device.label].energy_to_solver()
             if transform is not None:
                 local = xp.conj(xp.asarray(transform).T) @ local
@@ -424,7 +420,7 @@ def sector_label_ket(chip, model, space, levels):
     index = system.labeling.indices[row]
     warn_weak_assignment(chip.analysis, levels, system.labeling.overlaps[row])
     traced = contains_tracer((system.eigenvalues, system.eigenvectors, index))
-    xp = jnp if traced else active_algebra().array_module
+    xp = jnp if traced else chip.backend.array_module
     column = xp.asarray(system.eigenvectors)[:, index]
     if contains_tracer(system.eigenvectors):
         # JAX's eigh derivative can be NaN at an unrelated exact tie.

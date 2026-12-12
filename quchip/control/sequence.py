@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
-from quchip.algebra.context import on_solver
 from quchip.approximations import Approximation, require_approximation
 from quchip.chip.chip import Chip
 from quchip.chip.coupling_base import BaseCoupling
@@ -1134,7 +1133,6 @@ class QuantumSequence:
                         "create the axis from a fresh handle."
                     )
 
-    @on_solver("self", lambda sequence: sequence._chip)
     def build_batch(
         self,
         *axes: BatchAxis | ZippedBatchAxis,
@@ -1226,7 +1224,20 @@ class QuantumSequence:
         """Return only the per-entry (non-shared) overrides of one batch point."""
         return {(index, field): value for (index, field), value in overrides.items() if index is not None}
 
-    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
+    def _for_backend(self, backend: Any | None) -> "QuantumSequence":
+        """Use a per-call solver without changing this schedule or the caller's chip."""
+        if backend is None:
+            return self
+        from quchip.backend import coerce_backend
+
+        selected = coerce_backend(backend)
+        if self._chip._backend is selected:
+            return self
+        sequence = copy.copy(self)
+        sequence._chip = copy.copy(self._chip)
+        sequence._chip._backend = selected
+        return sequence
+
     def simulate(
         self,
         tlist: Any | None = None,
@@ -1325,10 +1336,7 @@ class QuantumSequence:
         ``frame="auto"``.
 
         A per-call ``backend`` outranks the chip and process defaults, and
-        foreign-native initial states are coerced at the solve boundary. Python
-        evaluates an inline ``initial_state=chip.state(...)`` before this scope
-        opens, so a traced state still requires a JAX-capable surrounding
-        backend.
+        the solver converts the supplied initial state at the solve boundary.
 
         Partitioning returns a
         :class:`~quchip.results.partitioned.PartitionedSimulationResult` and
@@ -1337,11 +1345,10 @@ class QuantumSequence:
         """
         from quchip.dynamics.sequence import simulate
 
-        return simulate(self, tlist, duration, dict(
+        return simulate(self._for_backend(backend), tlist, duration, dict(
             solver=solver, options=options, e_ops=e_ops, initial_state=initial_state, partition=partition,
             approximation=approximation, states=states, dissipation=dissipation, run_args=run_args, frame=frame,
         ))
-    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def simulate_batch(
         self,
         *axes: BatchAxis | ZippedBatchAxis,
@@ -1403,10 +1410,9 @@ class QuantumSequence:
 
         return simulate_batch(self, axes, dict(
             tlist=tlist, duration=duration, solver=solver, options=options, e_ops=e_ops, initial_state=initial_state,
-            approximation=approximation, states=states, dissipation=dissipation, run_args=run_args,
+            approximation=approximation, states=states, dissipation=dissipation, run_args=run_args, backend=backend,
         ), dict(progress=progress, max_workers=max_workers))
 
-    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def propagator(
         self,
         tlist: Any | None = None,
@@ -1464,7 +1470,7 @@ class QuantumSequence:
         """
         from quchip.dynamics.sequence import propagator
 
-        return propagator(self, tlist, duration, columns, dict(
+        return propagator(self._for_backend(backend), tlist, duration, columns, dict(
             frame=frame, options=options, approximation=approximation, dissipation=dissipation,
         ))
 
@@ -1509,7 +1515,6 @@ class QuantumSequence:
             self._entries.append(_BarrierEntry(device_labels=tuple(targets)))
         self._entries.extend(other._entries)
 
-    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def subspace_propagator(
         self,
         devices: str | BaseDevice | Sequence[str | BaseDevice],
@@ -1575,11 +1580,10 @@ class QuantumSequence:
         """
         from quchip.dynamics.sequence import subspace_propagator
 
-        return subspace_propagator(self, devices, levels, frame, dissipation, dict(
+        return subspace_propagator(self._for_backend(backend), devices, levels, frame, dissipation, dict(
             tlist=tlist, duration=duration, solver=solver, options=options, approximation=approximation,
         ), dict(progress=progress, max_workers=max_workers))
 
-    @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def subspace_channel(
         self,
         devices: str | BaseDevice | Sequence[str | BaseDevice],
@@ -1646,7 +1650,7 @@ class QuantumSequence:
         """
         from quchip.dynamics.sequence import subspace_channel
 
-        return subspace_channel(self, devices, levels, frame, dict(
+        return subspace_channel(self._for_backend(backend), devices, levels, frame, dict(
             tlist=tlist, duration=duration, solver=solver, options=options, approximation=approximation,
         ), dict(progress=progress, max_workers=max_workers))
 

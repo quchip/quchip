@@ -14,7 +14,7 @@ from typing import Any
 
 import jax.numpy as jnp
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.engine.dressing import BareProductReference, label_eigensystem
 from quchip.chip.effective import EffectiveTerms, OperatorProjection, replace_effective_terms
 from quchip.analysis.sw import bare_hamiltonian
@@ -101,7 +101,7 @@ def retain_coordinate_change(
     resolved = final.resolve(frame="lab", approximation=approximation)
     lift = reduce(jnp.kron, (source.bases[name].energy_vectors for name in labels))
     final_lift = reduce(jnp.kron, (resolved.bases[name].vectors for name in labels))
-    remaining_h = jnp.asarray(resolved.hamiltonian().matrix(backend=active_algebra()))
+    remaining_h = jnp.asarray(resolved.hamiltonian().matrix(backend=array_kernel()))
     correction = lift @ retained_h @ lift.conj().T - final_lift @ remaining_h @ final_lift.conj().T
 
     channels = []
@@ -112,12 +112,12 @@ def retain_coordinate_change(
         if not (isinstance(owner, EffectiveTerms) or any(owner is removed for removed in removed_owners)):
             continue
         support_labels = tuple(labels[index] for index in support) if support else labels
-        local = jnp.asarray(active_algebra().to_array(materialize_expr(operator, active_algebra())))
+        local = jnp.asarray(array_kernel().to_array(materialize_expr(operator, array_kernel())))
         basis = reduce(jnp.kron, (source.bases[support_label].energy_vectors for support_label in support_labels))
-        embedded = embed_on_labels(active_algebra(), labels, dims, basis.conj().T @ local @ basis, support_labels)
+        embedded = embed_on_labels(array_kernel(), labels, dims, basis.conj().T @ local @ basis, support_labels)
         transformed = rotation.conj().T @ embedded @ rotation
         channels.append(CollapseChannel(lift @ transformed @ lift.conj().T,
-                                        materialize_expr(rate, active_algebra()), f"{owner_label}.{name}"))
+                                        materialize_expr(rate, array_kernel()), f"{owner_label}.{name}"))
         if isinstance(owner, EffectiveTerms) and name in owner.omitted_responses:
             responses[f"{owner_label}.{name}"] = owner.omitted_responses[name]
 

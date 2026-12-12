@@ -59,7 +59,6 @@ LINKED_NAMES = (
     "quchip.analysis.chip_analysis.ChipAnalysis",
     "quchip.algebra.array.ArrayAlgebra",
     "quchip.algebra.containers.EigensystemData",
-    "quchip.algebra.protocol.OperatorAlgebra",
     "quchip.analysis.chip_analysis.kerr_entry",
     "quchip.backend.containers.CoherenceResponseSolverResult",
     "quchip.backend.containers.SolverResult",

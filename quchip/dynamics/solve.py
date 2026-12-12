@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from quchip.algebra.context import on_solver
 from quchip.dynamics.problems import SolveBatch, SolveProblem, StateStorage
 
 if TYPE_CHECKING:
@@ -112,7 +111,6 @@ def build_problem(
     )
 
 
-@on_solver("chip")
 def simulate(
     chip: Any,
     drive_ops: list,
@@ -266,7 +264,6 @@ def simulate(
         ) from e
 
 
-@on_solver("problem", lambda problem: problem.backend)
 def solve_problem(
     problem: SolveProblem,
 ) -> "SimulationResult":
@@ -285,7 +282,6 @@ def solve_problem(
     return wrap_solver_result(backend.solve_problem(problem), problem, backend)
 
 
-@on_solver("batch", lambda batch: batch.problems[0].backend if batch.problems else None)
 def solve_batch(
     batch: "SolveBatch", *, progress: bool = True, max_workers: int | None = None,
 ) -> "SimulationBatchResult":
