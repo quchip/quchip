@@ -99,13 +99,23 @@ Eligible deterministic pulses also use exact invariant excitation spaces.
 ## Probe a static model with counter-rotating terms
 
 `VNA(chip).sweep(frequencies)` supports pump-free models that are static in
-the lab frame, including capacitive couplings under `Exact()`. It solves one
-stationary state per chip parameter point, then evaluates the weak response
+the lab frame, including capacitive couplings under `Exact()`. It solves the
+operating state once per chip parameter point, then evaluates the weak response
 at each probe frequency. The model's loss channels and approximation stay
 unchanged. Counter-rotating terms move the stationary state out of the vacuum,
 so this sweep uses the full Liouvillian, of size D² × D² for Hilbert-space
 dimension D. Fixed pumps, `measure()` and `finite_power()` still require a tone
 frame in which the model is stationary.
+
+With `Exact()`, local loss can excite the coupled chip even at zero
+temperature. `chip.steadystate()` and a VNA sweep on the full Liouvillian
+give an `AccuracyWarning` if the undriven cold reference has less than 99%
+of its population in the dressed ground space. A warm or pumped chip needs
+one additional cold solve per chip point. Check the loss model and
+compare with `RWA()` where it applies. If the warning says that uniqueness
+was unchecked, set `options={"diagnostic_max_dimension": D}` to check the
+rank at dimension D. This check needs a dense matrix of size D² × D².
+See [Collapse operators](physics.md#33-collapse-operators).
 
 ## Compare conditional readout responses
 

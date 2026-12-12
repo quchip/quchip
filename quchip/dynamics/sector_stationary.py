@@ -92,8 +92,8 @@ class SectorProbeModel:
     def operators(self, cutoff: int) -> tuple[Any, tuple[Any, ...], tuple[Any, ...]]:
         """Return the Hamiltonian, the channels and the mode operators on ``N <= cutoff``.
 
-        The Hamiltonian is in rad/ns, in the lab frame and relative to the
-        vacuum energy. The channels follow the SLH order. Each mode has its
+        The lab Hamiltonian in rad/ns subtracts the uncoupled devices' vacuum
+        energy. The channels follow the SLH order. Each mode has its
         lowering operator and its number operator.
         """
         if cutoff in self._operators:

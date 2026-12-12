@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from quchip.utils.values import DeferredValue, value_fingerprint
+from quchip.approximations import Exact
 from quchip.backend.containers import PreparedStationary
 from quchip.dynamics.input_output import (
     add_port_inputs,
@@ -36,7 +36,7 @@ from quchip.engine.routes import SolveRoute, array_name, require_workflow, weak_
 from quchip.dynamics.routes import (
     WEAK_PROBE, automatic_cutoff, largest_change, plan_sectors, sector_diagnostics, warn_cutoff,
 )
-from quchip.dynamics.steady_state import solve_steadystate_problem
+from quchip.dynamics.steady_state import _check_cold_reference, solve_steadystate_problem
 from quchip.results.input_output import (
     MeanFieldResponseResult,
     OutputCorrelationResult,
@@ -52,6 +52,7 @@ from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar, squared_magnitude
 from quchip.utils.labeling import bare_label_from_mapping, resolve_label
 from quchip.utils.memory import fits_memory
+from quchip.utils.values import DeferredValue, value_fingerprint
 from quchip.dynamics.field_statistics import canonical as _canonical_matrix, normal_spectrum, propagate_noise
 
 _TONE_PREFIX = "__vna_tone_"
@@ -362,7 +363,7 @@ class VNA:
                 return result(swept[1], matrix, xp.zeros_like(matrix))
             reason = f"{swept} {space}"
 
-        points = [(tones, chip, frequency) for tones, chip in chip_points for frequency in freq_values]
+        points = [(i, tones, chip, f) for i, (tones, chip) in enumerate(chip_points) for f in freq_values]
         iterator: Any = points
         if progress:
             from tqdm import tqdm
@@ -373,7 +374,8 @@ class VNA:
         diagnostics: list[Mapping[str, Any]] = []
         previous: tuple[Any, Any, _OperatingPoint] | None = None
         lab_operating: _OperatingPoint | None = None
-        for tones, chip, frequency in iterator:
+        checked: set[Any] = set()
+        for index, tones, chip, frequency in iterator:
             same_point = previous is not None and previous[0] is tones and previous[1] is chip
             if not same_point and not tones:
                 reject_retained_mode_responses(chip)
@@ -385,6 +387,16 @@ class VNA:
             else:
                 guess = previous[2].state.state if previous is not None and same_point else None
                 operating = _operating_point(chip, tones, frequency, labels, options, guess=guess, reason=reason)
+            if not same_point and isinstance(chip.approximation, Exact):
+                # Pump axes and probe frequencies share the same cold reference.
+                params = variation_points[index][1]
+                try:
+                    key = value_fingerprint({k: v for k, v in params.items() if k not in self._tone_keys()})
+                except ValueError:  # An opaque or traced parameter has no reusable key.
+                    key = index
+                if key not in checked:
+                    _check_cold_reference(chip, operating.engine, operating.state, options)
+                    checked.add(key)
             previous = (tones, chip, operating)
             blocks.append(_small_signal_matrix(
                 operating, labels, frequency, offset=frequency if lab_operating is not None else 0.0,

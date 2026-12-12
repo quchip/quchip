@@ -485,6 +485,8 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- Under `Exact()`, `chip.steadystate()` and the general `VNA.sweep()` route now warn if the undriven cold reference has less than 99% of its population in the dressed ground space.
+  ([#270](https://github.com/quchip/quchip/pull/270))
 - A chip with numbers that is first resolved inside `jax.jit` kept traced
   values in its caches after the call: the frame of `chip.resolve()` and the
   labeling of `chip.freq()`. Inside `jax.jit`, such a chip now computes its

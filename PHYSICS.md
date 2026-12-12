@@ -340,7 +340,8 @@ supplies no omitted charge or flux operator.
 
 ### 3.3 Collapse operators
 
-Sources: [`quchip/devices/base.py`](https://github.com/quchip/quchip/blob/main/quchip/devices/base.py)
+Sources: [`quchip/devices/base.py`](https://github.com/quchip/quchip/blob/main/quchip/devices/base.py),
+[`quchip/dynamics/steady_state.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/steady_state.py)
 
 The Markov master equation uses the [Lindblad dissipator][lindblad]:
 
@@ -409,6 +410,28 @@ with `g = 0.05` GHz to a 5 GHz resonator with `κ = 0.01` 1/ns, the rate is
 `4.5e-8` 1/ns. With no relaxation channel on the fluxonium, the stationary
 state then holds about half of its population in `|G>`, and it holds the same
 share at `g = 0.025` GHz, where the rate is four times smaller.
+
+Under `Exact()`, `chip.steadystate()` and the stationary Liouvillian route of
+`VNA.sweep()` warn when `p_G = Tr(P_G rho_0) < 0.99`. Here `P_G` projects onto
+the entire ground eigenspace of the static lab Hamiltonian in the retained
+space. The reference `rho_0` is the normalized stationary state with coherent
+inputs off and device and input bath occupations set to zero. It keeps the
+defined loss, dephasing and any engineered gain. For a driven or warm chip
+the check uses a separate reference. Pump amplitudes and probe frequencies
+share it at each chip and bath parameter point.
+
+The one-percent threshold applies to population. It gives no error bound on
+reflection or any other observable. The warning leaves the calculated state
+and fields unchanged. Compare with `RWA()` where the discarded terms are
+off resonance. In a conserving model with lowering channels, the vacuum
+is stationary but need not be the dressed ground state. The check does not
+run under `RWA()` or on a traced state.
+
+A known nonunique reference gives no population warning. If the solver
+skipped the rank check, the warning says so. Both backends check the
+Liouvillian nullity through Hilbert dimension 16 by default. For a larger
+retained dimension `D`, pass `options={"diagnostic_max_dimension": D}` to
+request the dense singular values of the `D² × D²` Liouvillian.
 
 ### 3.3.1 Accessible ports
 
