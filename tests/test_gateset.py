@@ -973,6 +973,34 @@ def test_a_calibrated_gate_set_runs_a_circuit_after_pickle():
     assert loaded.calibration("SX", "q0").knobs == gateset.calibration("SX", "q0").knobs
 
 
+@pytest.mark.e2e
+def test_a_stale_echo_keeps_the_calibrated_pulses_until_recalibration():
+    """Changing a line gain uses the previous echo at the new gain, just like a binding of that gain."""
+    from quchip import Gain
+
+    chip = two_transmons()
+    chip.wire(signal_chain=[Gain("xy1", 1.0)])
+    pair = ("q1", "q0")
+    echo = ("ZX90", pair)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        gates = PulseGateSet.standard(chip, pairs=[pair], cr_duration=390.0, rotary=False)
+        gates.calibrate(echo, max_nfev=0, progress=False)
+        loaded = pickle.loads(pickle.dumps(gates))
+        duration = loaded.native(*echo).duration
+        expected = gates.with_params({"control.0.factor": 1.02}).run([echo]).state
+        loaded.chip.control_equipment.signal_chain[0].factor = 1.02
+        with pytest.warns(UserWarning, match="chip changed"):
+            actual = loaded.run([echo]).state
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12)
+        assert loaded.calibration(*echo).status == "stale"
+        assert loaded.native(*echo).duration == duration
+        assert loaded.native(*echo).resolved_knobs()
+        loaded.calibrate(echo, max_nfev=0, progress=False)
+    assert loaded.calibration(*echo).status != "stale"
+    assert loaded.native(*echo).duration == duration
+
+
 def test_auto_cutoff_keeps_the_gate_and_warns():
     """With two readout resonators (225 states), the gate set picks ExcitationCutoff(3) and warns."""
     q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q0")

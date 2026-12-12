@@ -498,7 +498,9 @@ This file records notable user-visible changes to quchip.
   ([#271](https://github.com/quchip/quchip/pull/271))
 - `pickle` can save a `PulseGateSet` with the built-in `drag_sx` and
   `cross_resonance` gates before or after calibration. The gate set
-  rebuilds the lab model and free evolution when needed.
+  rebuilds the lab model and free evolution when needed. After a chip
+  edit, an echoed gate warns and runs its earlier pulses until the next
+  calibration. It used to lose the pulse timing and raise `ValueError`.
   ([#271](https://github.com/quchip/quchip/pull/271))
 - An unknown gate raises a `KeyError` that prints its message without
   extra quotes in both `PulseGateSet.ideal()` and `PulseGateSet.unitary()`.

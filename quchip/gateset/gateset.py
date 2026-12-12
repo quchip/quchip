@@ -1761,9 +1761,16 @@ class PulseGateSet:
             declared = dict(self._natives)
             for key, native in self._natives.items():
                 if native._declare is not None:
-                    declared[key] = native._declare(self.chip)
-                    if not declared[key].is_composite:
-                        self._check_template(declared[key])
+                    updated = native._declare(self.chip)
+                    if native._duration is not None:
+                        updated._duration = native._duration
+                    if updated.is_composite:
+                        # A stale echo still runs its earlier pulses. Keep their timing and knob bindings
+                        # until calibration calls the new builder and replaces both.
+                        updated.sequence, updated.knobs = native.sequence, dict(native.knobs)
+                    else:
+                        self._check_template(updated)
+                    declared[key] = updated
         except BaseException:
             # The gate set keeps the natives and the fingerprint of the old chip, so the next call declares again.
             self._fingerprint = previous
