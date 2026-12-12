@@ -92,6 +92,16 @@ def _padded_dia(values):
     return CanonicalOperator.from_dia(values, np.array([1]), shape=(2, 2), dims=(2,), subsystem_labels=("q",))
 
 
+def _repeated_dia(values):
+    return CanonicalOperator.from_dia(values, np.array([0, 0]), shape=(2, 2), dims=(2,), subsystem_labels=("q",),
+                                      support=np.array([[True, False], [True, True]]))
+
+
+def _masked_dia(values):
+    return CanonicalOperator.from_dia(values, np.array([0]), shape=(2, 2), dims=(2,), subsystem_labels=("q",),
+                                      support=np.array([[True, False]]))
+
+
 @pytest.mark.unit
 def test_canonical_export_adds_repeated_coordinates_and_skips_padding(library):
     """CSR contributions combine at (0,1) and cancel at (1,0). DIA column 0 has no row on offset +1."""
@@ -107,6 +117,43 @@ def test_canonical_export_adds_repeated_coordinates_and_skips_padding(library):
         np.testing.assert_array_equal(_matrix(native), expected)
 
 
+@pytest.mark.unit
+def test_repeated_diagonal_adds_only_the_entries_in_each_row(library):
+    """The first column cancels. Only the second stored diagonal contributes to the second column."""
+    operator = _repeated_dia(np.array([[2., 9.], [-2., 3.]]))
+    expected = np.diag([0., 3.])
+    np.testing.assert_array_equal(operator.to_dense(), expected)
+    np.testing.assert_array_equal(_matrix(operator.to_backend(library.__name__)), expected)
+
+
+@pytest.mark.unit
+def test_canonical_support_is_owned_and_excludes_a_filled_position(library):
+    """A stored 9 lies outside the support. A second diagonal holds only padding and a masked value."""
+    from quchip.algebra.array import array_kernel
+    from quchip.engine.bands import canonical_to_coo, prune_zero_diagonals
+
+    support = np.array([[True, False, True, True], [True, True, False, True]])
+    values = np.array([[2., 9., -1., 3.], [99., 0., 8., 0.]])
+    meta = dict(shape=(4, 4), dims=(2, 2), subsystem_labels=("a", "b"))
+    operator = CanonicalOperator.from_dia(values, np.array([0, 1]), support=support, **meta)
+    key = operator.fingerprint()
+    support[...] = True
+    assert not operator.support.flags.writeable and not operator.support[0, 1]
+    assert operator.fingerprint() == key
+    assert CanonicalOperator.from_dia(values, np.array([0, 1]), support=support, **meta).fingerprint() != key
+    expected = np.diag([2., 0., -1., 3.])
+    np.testing.assert_array_equal(operator.diagonal(), np.diag(expected))
+    np.testing.assert_array_equal(operator.to_dense(), expected)
+    np.testing.assert_array_equal(array_kernel().from_canonical_operator(operator).to_array(), expected)
+    np.testing.assert_array_equal(_matrix(operator.to_backend(library.__name__)), expected)
+    rows, cols, entries = canonical_to_coo(operator)
+    np.testing.assert_array_equal([rows, cols, entries], [[0, 2, 3], [0, 2, 3], [2., -1., 3.]])
+    pruned = prune_zero_diagonals(operator)
+    np.testing.assert_array_equal(pruned.offsets, [0])
+    np.testing.assert_array_equal(pruned.support, [[True, False, True, True]])
+    np.testing.assert_array_equal(pruned.to_dense(), expected)
+
+
 @pytest.mark.optional_backend
 @pytest.mark.validation
 def test_sparse_export_derivative_distinguishes_cancellation_from_padding():
@@ -115,12 +162,18 @@ def test_sparse_export_derivative_distinguishes_cancellation_from_padding():
 
     def sums(values, build):
         op = build(values)
+        if build is _masked_dia:
+            full = CanonicalOperator.from_dia(values, np.array([0]), shape=op.shape, dims=op.dims,
+                                              subsystem_labels=op.subsystem_labels)
+            assert full.fingerprint() != op.fingerprint()
         native = op.to_backend("dynamiqs")
         assert native.layout is dq.dia
         return jnp.real(jnp.stack([op.to_dense().sum(), native.to_jax().sum()]))
 
     for build, values, expected in [(_repeated_csr, [1., 2., -3., 3.], [1., 1., 1., 1.]),
-                                    (_padded_dia, [[99., 2.]], [[0., 1.]])]:
+                                    (_padded_dia, [[99., 2.]], [[0., 1.]]),
+                                    (_masked_dia, [[2., 0.]], [[1., 0.]]),
+                                    (_repeated_dia, [[2., 0.], [-2., 3.]], [[1., 0.], [1., 1.]])]:
         slopes = jax.jit(jax.jacrev(sums), static_argnums=1)(jnp.asarray(values), build)
         np.testing.assert_array_equal(slopes, [expected, expected])
 
@@ -163,10 +216,11 @@ def test_rotating_exchange_export_keeps_the_zero_coupling_derivative():
 
     def exchange(g, t):
         chip = Chip([a, b], [Capacitive(a, b, g=g)], approximation=RWA(), frame={"a": 5., "b": 7.})
-        return chip.hamiltonian().to_backend("dynamiqs", t=t).to_jax()[3, 1].real
+        return chip.hamiltonian().to_backend("dynamiqs", t=t).to_jax()[3, 1]
 
-    slopes = jax.jit(jax.grad(exchange, argnums=(0, 1)))
+    slopes = jax.jit(jax.grad(lambda g, t: exchange(g, t).real, argnums=(0, 1)))
     # The phase at 1/8 ns is −π/2. Allow roundoff in the angular frequencies.
+    np.testing.assert_allclose(exchange(.02, .125), -.02j, rtol=1e-14)
     np.testing.assert_allclose(slopes(0., 0.)[0], 1., rtol=1e-14)
     np.testing.assert_allclose(slopes(.02, .125)[1], -.08 * np.pi, rtol=1e-14)
 

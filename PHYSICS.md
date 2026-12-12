@@ -239,8 +239,11 @@ first device of the ket √0.7 |00⟩ + i √0.3 |12⟩ has reduced purity
 partial trace gives the full pure state instead. Export leaves the basis,
 frame and units unchanged. Sparse matrices use CSR on QuTiP and diagonals
 on dynamiqs. Dynamiqs can store a full set of coordinates as a dense matrix.
-Repeated CSR coordinates contribute their sum. DIA padding outside the
-matrix contributes neither a value nor a derivative.
+For a `CanonicalOperator`, repeated CSR coordinates and repeated DIA
+offsets contribute their sum. DIA padding and positions excluded by
+`support` contribute neither a value nor a derivative. The gate placement
+check sums before testing for a change in excitation number. Two entries
+`+1` and `−1` at `|00⟩⟨01|` therefore cancel. One entry alone has charge −1.
 
 `chip.hamiltonian().to_backend("qutip")` gives `H/h` in GHz.
 Multiply by `2π` once to evolve in ns outside quchip. A time-dependent

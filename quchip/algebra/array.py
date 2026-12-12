@@ -661,7 +661,7 @@ class ArrayAlgebra:
         if canonical.layout == "dense" or not self.sparse or traced:
             dense = canonical.to_dense()
             return ArrayOperator(concrete_array_module(dense).asarray(dense, dtype=complex), dims)
-        values = np.asarray(canonical.values, dtype=complex)
+        values = np.asarray(canonical._entry_values(), dtype=complex)
         if canonical.layout == "csr":
             indices, indptr = np.asarray(canonical.indices, dtype=int), np.asarray(canonical.indptr, dtype=int)
             return ArrayOperator(sparse.csr_array((values, indices, indptr), shape=canonical.shape), dims)

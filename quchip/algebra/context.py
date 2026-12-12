@@ -16,10 +16,6 @@ def _export(operator: ArrayOperator | CanonicalOperator, backend: str) -> Any:
     if not isinstance(backend, str):
         raise TypeError("Choose a backend by name, 'qutip' or 'dynamiqs'.")
     solver = coerce_backend(backend)
-    if isinstance(operator, CanonicalOperator) and operator.is_sparse:
-        # A hand-built term can repeat a CSR coordinate or fill DIA padding.
-        # Apply the kernel's sparse import and export rules to it as well.
-        operator = array_kernel().from_canonical_operator(operator)
     if isinstance(operator, ArrayOperator):
         if operator.isket or operator.isbra or operator.dims != operator.column_dims:
             if backend == "dynamiqs" and not (operator.isket or operator.isbra):

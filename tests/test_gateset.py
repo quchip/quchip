@@ -494,12 +494,15 @@ def test_model_check_reads_the_stored_entries_of_each_term(monkeypatch):
                          CanonicalOperator.from_csr(csr.data, csr.indices, csr.indptr, shape=(4, 4), **meta),
                          CanonicalOperator.from_dia(dia.data, dia.offsets, shape=(4, 4), **meta)):
             assert _charges(*_entries(operator), total) == expected
-    # A repeated coordinate keeps the value that the dense matrix keeps, the last one.
-    repeated = CanonicalOperator.from_csr(np.array([1.0, 1e-20], dtype=complex), np.array([1, 1]),
-                                          np.array([0, 2, 2, 2, 2]), shape=(4, 4), dims=(2, 2),
-                                          subsystem_labels=("a", "b"))
-    dense = np.asarray(repeated.to_dense())
-    assert _charges(*_entries(repeated), total) == frozenset() and np.abs(dense).max() == 1e-20
+    # |00><01| has charge −1. An exact cancellation removes the transition before the charge check.
+    for second, expected in [(1e-20, {-1}), (-1., set())]:
+        repeated = CanonicalOperator.from_csr(np.array([1., second]), np.array([1, 1]),
+                                              np.array([0, 2, 2, 2, 2]), shape=(4, 4), **meta)
+        assert _charges(*_entries(repeated), total) == expected
+        assert repeated.to_dense()[0, 1] == 1. + second
+    absent = CanonicalOperator.from_dia(np.array([[0., 1., 0., 0.]]), np.array([1]), shape=(4, 4),
+                                        support=np.array([[True, False, True, True]]), **meta)
+    assert _charges(*_entries(absent), total) == frozenset()
 
     densified = []
     to_dense = CanonicalOperator.to_dense
