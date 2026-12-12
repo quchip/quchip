@@ -236,7 +236,8 @@ This file records notable user-visible changes to quchip.
   Set a common frequency explicitly for a static connection
   ([#266](https://github.com/quchip/quchip/pull/266))
 - For a cascade with opposite port charges, `frame="auto"` now assigns
-  opposite device frequencies. `series_product()` and `feedback_reduce()`
+  opposite device frequencies. Reducing a solve to a single excitation
+  sector preserves both port carriers. `series_product()` and `feedback_reduce()`
   keep nonzero Hamiltonian corrections below 1e-8 rad/ns
   ([#266](https://github.com/quchip/quchip/pull/266))
 - `pip install quchip` installs the core: the chip definition, the resolved
