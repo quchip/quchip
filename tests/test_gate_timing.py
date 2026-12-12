@@ -255,6 +255,40 @@ def test_binding_a_switch_checks_timing_again_at_each_placement():
     assert gates.with_params({}).unitary(circuit).duration == 7.
 
 
+@pytest.mark.parametrize("original,bound,delay", [(0., 2.25, 0.), (0., .25, .125), (2.25, 0., .125)])
+def test_a_drive_override_must_keep_its_window_at_later_placements(original, bound, delay):
+    class RoutedDrive(ChargeDrive):
+        latency: float = parameter(default=0., kw_only=True)
+
+        def signal(self, pulse, target):
+            signal = super().signal(pulse, target)
+            return signal.shifted(self.latency if pulse.start_time > 0. else 0.)
+
+    q = _qubit()
+    chip = Chip([q])
+    chip.wire(RoutedDrive(q, label="x", latency=original), signal_chain=[Delay("x", delay)] if delay else [])
+    gates = PulseGateSet(chip, ["q"])
+    key = ("P", ("q",))
+    gates.add(NativeGate(*key, _pulse(chip, 2., .125)[0], duration=3., ideal="SX"))
+    assert _calibrate(gates)[key].channel.times == (0., 3.)
+    circuit = [("IDLE", "q", 4.), key]
+    for model in (gates, gates.with_params({"drive.x.latency": original})):
+        unitary = model.unitary(circuit)
+        result = model.run(circuit, dissipation=False)
+        assert unitary.duration == result.result.t1 == max(7., 6. + delay + original)
+        assert unitary.solves == 1 and model.unitary(circuit).solves == 0
+        # A full quarter turn gives sin²(π/4) for any fixed line delay.
+        assert abs(unitary.computational[1, 0]) ** 2 == pytest.approx(.5, abs=2e-7)
+        assert result.probabilities["1"] == pytest.approx(.5, abs=2e-7)
+
+    changed = gates.with_params({"drive.x.latency": bound})
+    assert changed.unitary([key]).duration == 3.
+    for evaluate in (changed.unitary, changed.run):
+        with pytest.raises(ValueError, match="time window.*moves"):
+            evaluate(circuit)
+    assert changed.unitary([key]).duration == 3.
+
+
 def test_a_pulse_binding_must_leave_the_delivery_window_fixed_even_inside_a_longer_gate():
     import jax
 

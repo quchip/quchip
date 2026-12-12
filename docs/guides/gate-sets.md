@@ -258,10 +258,11 @@ SX on q0 with spectators q1: 1 - F_avg = 3.008e-05, eigenvalue infidelity = 1.39
 ```
 
 A binding of a pulse's start time or duration, or of a delay in the signal
-chain, raises, since the timing stays as calibrated. A switch can also
-move a field only in a particular circuit. The gate set checks these
-windows at each placement and raises if a binding moves one. A custom
-transform used under JAX tracing must keep these times concrete. The copy evaluates the
+chain, raises, since the timing stays as calibrated. A switch or a drive
+that overrides `signal()` can move a field only at certain start times.
+The gate set checks the windows at each placement and raises if a
+binding moves one. A custom drive or transform must keep these times
+concrete under JAX tracing. The copy evaluates the
 gate set as it is when `with_params()` runs, so a later change of the gate
 set does not reach it. A composite native, such as the echoed CR, holds its own copy
 of the pulses of its parts, so a binding of a part does not reach it. A

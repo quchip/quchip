@@ -183,6 +183,16 @@ def signal_check(chip: Any) -> str:
     return ""
 
 
+def signal_override(chip: Any, ops: list[Any]) -> str:
+    """Name the first drive class that builds its own signal among the scheduled pulses."""
+    equipment = chip.control_equipment
+    for drive in () if equipment is None else equipment.lines:
+        if type(drive).signal is not BaseDrive.signal and any(
+                isinstance(op, DriveOp) and op.drive_label == drive.label for op in ops):
+            return type(drive).__name__
+    return ""
+
+
 @dataclass(frozen=True)
 class DeliveredTerm:
     """One delivered term of a pulse: N-charges, a foreign signal node, the devices on which it does not act as
@@ -376,12 +386,7 @@ def lower_pulse(chip: Any, op: Any) -> Delivered:
         terms.append(DeliveredTerm(charges, _foreign_node(signal), frozenset(labels[_reached(matrix, levels)].tolist()),
                                    follows))
     support = (min(lo for lo, _ in windows), max(hi for _, hi in windows)) if windows else None
-    own_signal = ""
-    if isinstance(op, DriveOp) and chip.control_equipment is not None:
-        drive = next((line for line in chip.control_equipment.lines if line.label == op.drive_label), None)
-        if drive is not None and type(drive).signal is not BaseDrive.signal:
-            own_signal = type(drive).__name__
-    return Delivered(support, tuple(terms), own_signal)
+    return Delivered(support, tuple(terms), signal_override(chip, [op]))
 
 
 @dataclass(frozen=True)

@@ -4288,7 +4288,9 @@ the computational amplitudes.
 
 The solver window extends to the end of the last delivered field. A line
 delay can extend that window without moving the next scheduled gate. A
-switch can suppress a pulse at time zero, transmit it at a later start,
+drive that overrides `signal()` can vary its delay with the start time.
+The gate set resolves its fields at each placement. A switch in the signal
+chain can suppress a pulse at time zero, transmit it at a later start,
 or select a longer path in the presence of another pulse. When any transform
 lacks a declaration of linearity and time invariance, the gate set finds
 the delivered windows from the complete program at every calibration trial
@@ -4355,12 +4357,14 @@ moved by `δ` therefore idles against its calibrated clock, and an idle of lengt
 `T` on one qubit has `1 - F_avg = (2/3) sin²(πδT)`. The pieces of §17.2, their
 time windows, the excitation cutoff and the spectators stay as calibrated.
 Concrete bound values must keep each window and the reuse of each reused piece,
-which the gate set checks when it first uses each gate. For a signal chain
-without declared linearity and time invariance it compares the original
-and bound windows at every placement, with all the other pulses present.
+which the gate set checks when it first uses each gate. It compares the
+original and bound windows at every placement if a drive overrides
+`signal()` or a signal transform lacks declared linearity and time
+invariance. The check includes the other pulses in the schedule.
 A binding that moves a delivered window requires a new calibration. A
-transform that makes a window depend on a traced value cannot supply the
-concrete timing the gate set needs. When chip values are traced, every bound chip value must
+drive or transform that makes a window depend on a traced value cannot
+supply the concrete timing the gate set needs. When chip values are traced,
+every bound chip value must
 leave the windows fixed by structure: device, coupling and port values, values
 of a drive that does not build its own signal, and the factor of a `Gain` or
 the amplitude and phase of a crosstalk. With traced chip values, and after a
