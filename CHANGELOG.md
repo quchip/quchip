@@ -527,7 +527,9 @@ This file records notable user-visible changes to quchip.
 - A list observable in a partitioned solve keeps its length when the
   same device enters a correlator. For a list of two observables,
   `result.expect(q, index=2)` now raises `IndexError`. It used to return
-  an operand of the correlator. ([#271](https://github.com/quchip/quchip/pull/271))
+  an operand of the correlator. A single local observable now rejects
+  an index even when it shares the device with a correlator. This also
+  applies to `expect_final()`. ([#271](https://github.com/quchip/quchip/pull/271))
 - `chip.energy()`, `chip.freq()`, `chip.transition_frequency()`,
   `chip.static_zz()`, `chip.dispersive_shift()`, `chip.dressed_anharmonicity()`
   and `chip.kerr_matrix()` give an `AccuracyWarning` when a dressed label

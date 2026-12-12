@@ -364,3 +364,25 @@ def test_partitioned_list_observable_keeps_its_length_beside_a_correlator():
     np.testing.assert_allclose(result.expect(q, index=0), [1.0, decay], rtol=1e-6)
     np.testing.assert_allclose(result.expect(q, index=1), [2.0, 2.0 * decay], rtol=1e-6)
     np.testing.assert_allclose(result.expect(("q", "r")), [1.0, decay**2], rtol=1e-6)
+
+
+@pytest.mark.parametrize("with_correlator", [False, True])
+def test_partitioned_single_observable_refuses_an_index(with_correlator):
+    """A hidden correlator factor cannot turn a single local trace into a list."""
+    from quchip import Resonator
+
+    a, b = [Resonator(freq=5.0, levels=2, label=k, T1=50.0) for k in "ab"]
+    chip = Chip([a, b], backend="qutip", frame="rotating")
+    na, nb = a.number_operator(), b.number_operator()
+    ops = {"a": na, "b": [nb, 2 * nb]}
+    if with_correlator:
+        ops[("a", "b")] = (na, nb)
+    result = QuantumSequence(chip).simulate(
+        [0.0, 0.1], initial_state={"a": 1, "b": 1}, states="none", e_ops=ops,
+    )
+    for expect in (result.expect, result.expect_final):
+        with pytest.raises(ValueError, match="single trace"):
+            expect(a, index=0)
+        with pytest.raises(IndexError):
+            expect(b, index=2)
+        np.testing.assert_allclose(expect(b, index=-1), 2 * expect(a), rtol=1e-12)

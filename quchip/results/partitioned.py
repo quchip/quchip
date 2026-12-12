@@ -99,8 +99,11 @@ class PartitionedSimulationResult:
             # Correlator factors follow the user's list in the component entry, so only its own entries are read.
             traces = [result.expect(entry.key, i) for i in range(entry.count)]
             return observable_entry(traces, entry.key, index, "trace")
-        effective = entry.index if entry.index is not None else index
-        return result.expect(entry.key, effective)
+        if entry.index is not None:
+            # A scalar shares storage with correlator factors but still rejects a user index.
+            trace = result.expect(entry.key, entry.index)
+            return observable_entry(trace, entry.key, index, "trace")
+        return result.expect(entry.key, index)
 
     def expect(self, key: Any, index: int | None = None) -> Any:
         """Return one captured expectation trace.
