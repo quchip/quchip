@@ -334,7 +334,9 @@ class _SummedHamiltonian(eqx.Module):
     A sum of dynamiqs modulated terms scales, adds and validates one qarray
     per term at every right-hand-side evaluation. Here the diagonals (or
     dense blocks) of all terms are added into one array whose layout was
-    validated once, when the Hamiltonian was assembled.
+    validated once, when the Hamiltonian was assembled. Dense terms take their
+    signal values through an optimization barrier: fused into the dense sum,
+    XLA can evaluate each signal once per matrix element.
     """
 
     treedef: Any = eqx.field(static=True)
@@ -344,9 +346,12 @@ class _SummedHamiltonian(eqx.Module):
     signals: tuple[Any, ...]
 
     def __call__(self, t: float) -> Any:
+        values = [evaluate_signal_program(signal, t, xp=jnp) for signal in self.signals]
+        if self.rows is None:
+            values = list(jax.lax.optimization_barrier(jnp.stack(values)))
         data = self.base
-        for index, (term, signal) in enumerate(zip(self.terms, self.signals)):
-            scaled = evaluate_signal_program(signal, t, xp=jnp) * term
+        for index, (term, value) in enumerate(zip(self.terms, values)):
+            scaled = value * term
             if self.rows is None:
                 data = data + scaled
             else:

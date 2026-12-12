@@ -219,6 +219,48 @@ def test_prepared_hamiltonian_is_the_engine_hamiltonian(dynamiqs_backend) -> Non
                             2 * np.pi * np.asarray(result.hamiltonian().matrix(backend=chip.backend, t=t)), atol=1e-10)
 
 
+def test_dense_prepared_hamiltonian_and_its_carrier_derivative(dynamiqs_backend) -> None:
+    """On a chip reduced to dense operators, H(t) is the engine's, and its carrier derivative matches differences."""
+    import dynamiqs as dq
+    import jax
+    import jax.numpy as jnp
+
+    from quchip import (RWA, Capacitive, ChargeDrive, ControlEquipment, DuffingTransmon, Gaussian, QuantumSequence,
+                        Resonator, eliminate)
+
+    qubits = [DuffingTransmon(freq=f, anharmonicity=-0.25, levels=3, label=f"q{i}") for i, f in enumerate((5.0, 5.2))]
+    coupler = Resonator(freq=6.4, levels=3, label="k")
+    equipment = ControlEquipment([ChargeDrive(q, label=f"d{i}") for i, q in enumerate(qubits)])
+    equipment.set_crosstalk_matrix([[1.0, 0.1], [0.05, 1.0]], [[0.0, 0.3], [-0.2, 0.0]])
+    chip = Chip([*qubits, coupler], [Capacitive(qubits[0], coupler, g=0.08), Capacitive(coupler, qubits[1], g=0.08)],
+                control_equipment=equipment, frame=5.1, approximation=RWA(), backend="dynamiqs")
+    chip = eliminate(chip, "k", local=True).chip
+
+    def prepared(carriers):
+        sequence = QuantumSequence(chip)
+        sequence.schedule("d0", envelope=Gaussian(duration=20.0, amplitude=0.02), freq=carriers[0], start_time=0.0)
+        sequence.schedule("d1", envelope=Gaussian(duration=20.0, amplitude=0.01), freq=carriers[1], phase=0.4,
+                          start_time=0.0)
+        result = sequence.resolve()
+        return result, chip.backend.prepare_hamiltonian(result).rhs
+
+    carriers = jnp.asarray([5.0, 5.2])
+    result, rhs = prepared(carriers)
+    assert rhs(3.0).layout is dq.dense
+    for t in (3.0, 7.0, 12.5):
+        npt.assert_allclose(np.asarray(rhs(t).to_jax()),
+                            2 * np.pi * np.asarray(result.hamiltonian().matrix(backend=chip.backend, t=t)), atol=1e-10)
+
+    def hamiltonian(carriers):
+        return prepared(carriers)[1](7.0).to_jax()
+
+    direction, step = jnp.asarray([1.0, -0.5]), 1e-6
+    _, tangent = jax.jvp(hamiltonian, (carriers,), (direction,))
+    difference = (hamiltonian(carriers + step * direction) - hamiltonian(carriers - step * direction)) / (2 * step)
+    assert float(jnp.max(jnp.abs(difference))) > 1.0
+    npt.assert_allclose(np.asarray(tangent), np.asarray(difference), rtol=0.0, atol=1e-6)
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize("layout", ["dia", "dense"])
 def test_backend_operator_factories_match_dynamiqs(dynamiqs_backend, layout) -> None:
