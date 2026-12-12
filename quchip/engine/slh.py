@@ -289,7 +289,7 @@ def _dag(matrices: Any, xp: Any) -> Any:
 
 def _correction_term(cross: Any, template: CanonicalOperator, xp: Any, *, tag: str) -> StaticTerm | None:
     values = (cross - _dag(cross, xp)) / 2j
-    if not contains_tracer(values) and np.allclose(np.asarray(values), 0.0):
+    if not contains_tracer(values) and not np.any(np.asarray(values)):
         return None
     operator = CanonicalOperator.from_dense(
         values, dims=template.dims, subsystem_labels=template.subsystem_labels, tag=tag

@@ -35,7 +35,7 @@ from quchip.algebra.array import array_kernel
 from quchip.approximations import require_approximation
 from quchip.engine.basis import apply_local_maps
 from quchip.engine.ir import ResolvedFrame, _is_scalar_like
-from quchip.engine.network import cascade_supports, fed_ports
+from quchip.engine.network import active_pairs, fed_ports
 from quchip.declarative.signals import decompose_carrier_bands, evaluate_signal_program
 from quchip.control.ops import CoherentOp
 from quchip.utils.constants import TWO_PI
@@ -390,7 +390,7 @@ def plan_frame(
 
     A retained static coupling band imposes ``Σ_d k_d ω_d = 0``. Each entry in
     ``tones`` imposes ``Σ_d k_d ω_d = freq``. Cascade-generated network
-    couplings add equality constraints between their device frequencies. The
+    couplings require matching signed port carriers. The
     non-strict planner keeps the consistent subset of tones and exchange bands
     with the largest total integrated strength. Definition order breaks ties.
     Free variables are pinned to device references in definition order.
@@ -407,7 +407,7 @@ def plan_frame(
     device and defaults to the devices' references. ``local_resolution`` reuses
     the local bases that assembly resolved.
     """
-    from quchip.engine.assembly import resolve_system, coupling_band_records
+    from quchip.engine.assembly import resolve_system, coupling_band_records, port_band_records
 
     resolution = local_resolution if local_resolution is not None else resolve_system(chip, array_kernel())
     references = (
@@ -422,10 +422,21 @@ def plan_frame(
     hard: list[_Row] = []
     soft: list[_Row] = []
     after_pins: list[_Row] = []
-    network = chip.port_network
-    for group in () if network is None else cascade_supports(network, chip, _compiled=resolution.network):
-        for first, second in zip(group, group[1:], strict=False):
-            hard.append(_Row({first: Fraction(1), second: Fraction(-1)}, zero, None, "cascade", group, -1, False))
+    # A cascade needs one phase across both couplings. For opposite
+    # single-device charges the device frequencies must have opposite signs.
+    if resolution.network is not None:
+        pairs = active_pairs(resolution.network.generated_pairs)
+        ports = dict.fromkeys(label for d, u, _ in pairs for label in (d, u))
+        bands = {p: port_band_records(chip, chip.port(p), resolution, array_kernel()) for p in ports}
+        for downstream, upstream, _ in pairs:
+            records = bands[downstream] + bands[upstream]
+            for first, second in zip(records, records[1:]):
+                coefficients = _normalized([
+                    *zip(first.devices, first.charges, strict=True),
+                    *((d, -k) for d, k in zip(second.devices, second.charges, strict=True)),
+                ])
+                if coefficients:
+                    hard.append(_Row(coefficients, zero, None, "cascade", tuple(coefficients), -1, False))
     for record in coupling_band_records(chip, resolution, array_kernel()):
         if (not record.retained and not approximation.keeps_operator_band(record.charges)) or not any(record.charges):
             continue
