@@ -175,7 +175,11 @@ def test_backend_override_keeps_batched_chip_states() -> None:
     states = sequence.vary("initial_state", [chip.state({q: level}) for level in range(3)])
     results = sequence.simulate_batch(states, tlist=np.array([0.0, 1.0]), backend="dynamiqs", progress=False)
     for level, result in enumerate(results):
+        assert result._backend is coerce_backend("dynamiqs")
         np.testing.assert_allclose(_initial_populations(result), np.eye(3)[level], rtol=0, atol=_ROUNDOFF)
+    assert chip.backend is coerce_backend("qutip")
+    with pytest.raises(ValueError, match="must belong"):
+        QuantumSequence(chip).simulate_batch(states, tlist=[0.0, 1.0], backend="dynamiqs")
 
 
 @pytest.mark.optional_backend

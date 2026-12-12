@@ -1408,9 +1408,9 @@ class QuantumSequence:
         """
         from quchip.dynamics.sequence import simulate_batch
 
-        return simulate_batch(self._for_backend(backend), axes, dict(
+        return simulate_batch(self, axes, dict(
             tlist=tlist, duration=duration, solver=solver, options=options, e_ops=e_ops, initial_state=initial_state,
-            approximation=approximation, states=states, dissipation=dissipation, run_args=run_args,
+            approximation=approximation, states=states, dissipation=dissipation, run_args=run_args, backend=backend,
         ), dict(progress=progress, max_workers=max_workers))
 
     def propagator(
