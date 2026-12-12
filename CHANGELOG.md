@@ -4,6 +4,63 @@ This file records notable user-visible changes to quchip.
 
 ## Unreleased
 
+## [0.5.1] - 2026-12-12 <a id="quchip-0-5-1"></a>
+
+### 0.5 series highlights
+
+The 0.5 series extends simulations and model reduction to large chips, and adds
+gate and pole analysis of pulses and readout:
+
+- Pulse solves on QuTiP and dynamiqs evolve in an exact excitation space when
+  quchip can prove one, and dressed queries diagonalize only the sectors they
+  need. A ring of 24 three-level transmons with one excitation evolves in 24
+  states instead of 3²⁴.
+- `ExcitationCutoff(max_total=K)` keeps the states with at most `K`
+  excitations. On large conserving chips, finite-power VNA calls, output
+  spectra and correlation functions choose `K` themselves, compare it with
+  `K + 1`, and warn which cutoff they kept.
+- `eliminate_spectators(chip, keep)` reduces a chip to the kept devices, one
+  Schrieffer–Wolff step at a time. With `local=True`, each step works on a
+  patch around the removed device. Removed readouts keep their dressed VNA
+  response on their own port, on a shared feedline, and on a two-way hanger
+  feedline. `pathways()` attributes each retained element to virtual states.
+- `VNA.sweep(..., when={q: 1})` gives the weak-probe response conditioned on a
+  qubit state, with every declared loss channel. `VNA.resonances()` returns the
+  poles of the weak-probe response with their linewidths, mode composition and
+  residues.
+- `subspace_propagator()` reads a pulse sequence as a closed-system gate on
+  dressed qubit states, with the leakage of each input and the average gate
+  fidelity. `chip.rotation_amplitude()` gives a first-guess amplitude from the
+  envelope area. Pulse `detuning=` and `frame=` keep calibrated rotation axes
+  when pulses move or use cross-resonance control.
+- Flux-tunable transmons scale their charge and phase operators with the
+  static bias, in couplings, drives, observables and ports.
+
+A level label such as `{"q0": 1}` now names the dressed state in every
+workflow, also as an initial state. Pulse solves on a chip without a frame
+use the rotating frame, and a pulse without `freq` on a charge, phase or
+two-photon line takes a carrier at its device. Every built-in device uses the
+textbook charge sign `[φ, n] = +i`, so charge-drive matrix elements on Fock
+devices change sign.
+[Changes since 0.4.0](https://docs.quchip.org/release-notes.html#quchip-0-5-0)
+describes these rules and every other change that can need action when you
+upgrade.
+
+### Changes since 0.5.0
+
+[Full comparison: v0.5.0 → v0.5.1](https://github.com/quchip/quchip/compare/v0.5.0...v0.5.1).
+
+#### Performance
+
+- On dynamiqs, forward-mode derivatives of a pulse solve with respect to
+  carrier frequencies (`jax.jvp`) no longer evaluate the control signals once
+  per matrix element of dense operators, such as those of a chip reduced with
+  `eliminate()`. For four 4-level transmons with three eliminated couplers,
+  crosstalk and four tones on each line, the derivative took about 20 min
+  on two x86 CPU cores and now takes 8 s. Its first call compiles longer
+  than before and takes 2.8 min; on three such transmons, the first call
+  takes 37 s instead of 27 s.
+
 ## [0.5.0] - 2026-12-09 <a id="quchip-0-5-0"></a>
 
 ### 0.5 series highlights
