@@ -7,6 +7,7 @@ from typing import Any, Literal, TypeAlias
 
 import numpy as np
 
+from quchip.algebra import diagonals
 from quchip.utils.jax_utils import array_namespace, concrete_array_module, contains_tracer, is_jax_namespace
 from quchip.utils.values import capture_solve_input
 
@@ -71,8 +72,7 @@ class CanonicalOperator:
         else:
             np.add.at(values, rows, entries)
         if self.support is not None:
-            mask = np.zeros(shape, dtype=bool)
-            np.logical_or.at(mask, rows, self.support)
+            mask = diagonals._merged_support(rows, self.support, len(unique))
             mask.flags.writeable = False
             object.__setattr__(self, "support", mask)
         object.__setattr__(self, "offsets", unique)
@@ -83,6 +83,24 @@ class CanonicalOperator:
         if self.support is None:
             return self.values
         return concrete_array_module(self.values).where(self.support, self.values, 0)
+
+    @classmethod
+    def _from_kernel_diagonals(
+        cls, matrix: diagonals.Diagonals, dims: tuple[int, ...], labels: tuple[str, ...],
+    ) -> "CanonicalOperator":
+        """Share the support that a kernel layout owns. A public array can still have a writable alias."""
+        offsets = np.asarray(matrix.offsets, dtype=int)
+        operator = cls.from_dia(diagonals.entry_values(matrix), offsets, shape=matrix.shape, dims=dims,
+                                subsystem_labels=labels)
+        mask = matrix.support
+        if mask is None:
+            return operator
+        if mask.shape != operator.values.shape:
+            # A hand-built layout can repeat offsets. Its masked values have already been summed.
+            rows = np.searchsorted(np.asarray(operator.offsets), offsets)
+            mask = diagonals._merged_support(rows, mask, operator.values.shape[0])
+            mask.flags.writeable = False
+        return operator._sharing(support=mask)
 
     def _validate(self) -> None:
         if self.shape[0] != self.shape[1]:

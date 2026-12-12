@@ -630,10 +630,7 @@ class ArrayAlgebra:
         labels = tuple(str(index) for index in range(len(native.dims)))
         data = native.data
         if isinstance(data, Diagonals):
-            return CanonicalOperator.from_dia(
-                diagonals.entry_values(data), np.asarray(data.offsets, dtype=int), shape=native.shape, dims=native.dims,
-                subsystem_labels=labels, support=data.support,
-            )
+            return CanonicalOperator._from_kernel_diagonals(data, native.dims, labels)
         if sparse.issparse(data):
             csr = sparse.csr_array(data)
             if not csr.has_canonical_format:
