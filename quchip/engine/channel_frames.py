@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping
+from fractions import Fraction
 from math import fsum
 from typing import Any
 
@@ -22,6 +23,7 @@ from quchip.devices.base import BaseDevice
 from quchip.devices.energy_basis import EnergyBasisRelaxation
 from quchip.devices.spaces import FockSpace
 from quchip.engine.bands import canonical_to_coo
+from quchip.engine.basis import _gap_limit
 from quchip.engine.frames import IncompatibleFrameError
 from quchip.utils.jax_utils import contains_tracer, raise_if
 from quchip.utils.memory import dense_bytes, require_memory
@@ -51,7 +53,7 @@ def _entries(stored):
     return {(int(i), int(j)): complex(v) for i, j, v in zip(rows, cols, np.asarray(values)) if v != 0}
 
 
-def _project(entries, basis, index, space):
+def _project(entries, basis, bases, index, space):
     """Keep an entry iff its endpoints share a retained spectator state."""
     levels = range(basis.resolved_dim)
     if not contains_tracer(basis.energy_vectors):
@@ -67,7 +69,8 @@ def _project(entries, basis, index, space):
             coordinates = tuple(zip(*entries))
             native = sparse.coo_array((list(entries.values()), coordinates), shape=(len(vectors),) * 2)
             matrix = vectors.conj().T @ (native @ vectors)
-            entries = {(i, j): matrix[i, j] for i, j in zip(*np.nonzero(matrix))}
+            projected = {(i, j): matrix[i, j] for i, j in zip(*np.nonzero(matrix))}
+            entries = _aligned_jump(entries, projected, basis, bases) if len(_weights(projected)) > 1 else projected
     if space is None:
         return entries, levels
     # The space contains full sectors, so a common spectator total suffices.
@@ -98,7 +101,53 @@ def _exact_scale(values, unit):
     return None
 
 
-def _aligned_port(raw, projected, basis, bases):
+def _single_transition(raw, h, basis):
+    """Prove a rank-one transition by the two actions H L and L H in native coordinates.
+
+    Equal energy differences can span different numbers of levels. Check
+    each endpoint separately on a resolved spectrum. Exact products of
+    the supplied components distinguish a reverse transition from roundoff.
+    """
+    if h is None or basis.native_dim != basis.resolved_dim or contains_tracer(basis.energies):
+        return False
+    if any(h.get((j, i)) != z.conjugate() for (i, j), z in h.items()):
+        return False
+    energies = np.asarray(basis.energies)
+    if np.any(np.diff(energies) <= _gap_limit(energies)):
+        return False
+
+    def parts(z):
+        return Fraction(z.real), Fraction(z.imag)
+
+    def product(x, y):
+        a, b = x
+        c, d = y
+        return a * c - b * d, a * d + b * c
+
+    p, q = next(iter(raw))
+    column = {i: parts(z) for (i, j), z in raw.items() if j == q}
+    row = {j: parts(z) for (i, j), z in raw.items() if i == p}
+    if len(column) * len(row) != len(raw):
+        return False
+    for (i, j), z in raw.items():
+        if i not in column or j not in row or product(parts(z), row[q]) != product(column[i], row[j]):
+            return False
+    # A single column and row now determine the whole jump.
+    for vector, pivot, transpose in ((column, p, False), (row, q, True)):
+        action = defaultdict(lambda: (0, 0))
+        for (i, j), z in h.items():
+            if transpose:
+                i, j = j, i
+            if j in vector:
+                real, imag = product(parts(z), vector[j])
+                action[i] = action[i][0] + real, action[i][1] + imag
+        if any(product(action[i], vector[pivot]) != product(action[pivot], vector.get(i, (0, 0)))
+               for i in action.keys() | vector.keys()):
+            return False
+    return True
+
+
+def _aligned_jump(raw, projected, basis, bases):
     """Recognize a multiple of H or |i><j| in native coordinates before testing roundoff bands."""
     values = np.asarray(list(raw.values()))
     h = _entries(_stored_operator(basis.authored_hamiltonian, bases))
@@ -114,6 +163,8 @@ def _aligned_port(raw, projected, basis, bases):
         factor = _exact_scale(values, left[list(rows)] * right[list(columns)])
         if factor is not None:
             return {(i, j): factor}
+    if _single_transition(raw, h, basis):
+        return {(i, j): projected[i, j]}
     return projected
 
 
@@ -149,9 +200,7 @@ def local_port_bands(chip: Any, port: Any, resolution: Any) -> Mapping[int, floa
         raise IncompatibleFrameError(
             f"Port {port.label!r} has no proven frame phase with a traced operator or basis. Use frame='lab'."
         )
-    entries, _ = _project(raw, basis, chip.device_index(label), None)
-    if len(_weights(entries)) > 1 and np.count_nonzero(basis.energy_vectors) > basis.resolved_dim:
-        entries = _aligned_port(raw, entries, basis, resolution.bases)
+    entries, _ = _project(raw, basis, resolution.bases, chip.device_index(label), None)
     levels = resolution.port_levels(chip, port, label)
     bands: dict[int, float] = {}
     for (i, j), value in entries.items():
@@ -322,7 +371,7 @@ def check_local_channels(chip, resolution, groups, *, fallback):
                     if changes is not None and len(changes) <= 1:
                         continue
             else:
-                matrix, levels = _project(raw, basis, index, resolution.space)
+                matrix, levels = _project(raw, basis, resolution.bases, index, resolution.space)
                 if not moving and len(_weights(matrix)) <= 1:
                     continue
             factor, scale = _rate_factor(contribution.rate, rate)

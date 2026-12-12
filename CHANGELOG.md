@@ -227,6 +227,8 @@ This file records notable user-visible changes to quchip.
   For an incompatible explicit frame, choose `frame="lab"`. Trajectories
   check each jump separately. A port with `operator=None` now takes its
   signed frame frequency from the device's lowering operator in energy order.
+  For a complete, resolved local spectrum, quchip can verify a single
+  transition in native coordinates even if the rotation introduces roundoff.
   For a dephaser equal to the local Hamiltonian, an explicit rotating
   frame with traced eigenvectors requires resolved gaps between the retained
   levels. Use `frame="lab"` for a sweep through a tie

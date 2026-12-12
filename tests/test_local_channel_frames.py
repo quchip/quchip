@@ -548,3 +548,64 @@ def test_joint_port_checks_every_component_and_identity_has_a_single_phase():
     chip = Chip([q, r], port_network=PortNetwork.from_ports([port]))
     with pytest.raises(IncompatibleFrameError, match="different phases"):
         chip.resolve(frame=.4)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("source", ["port", "hook", "local"])
+@pytest.mark.parametrize("phase", [1., 1j])
+def test_exact_transition_has_one_charge_despite_roundoff_in_its_projection(source, phase):
+    """H=|hi><hi|/32, L=|lo><hi| have binary-exact entries and irrational normalized eigenvectors."""
+    high = np.array([3, 2 * phase])
+    low = np.array([-2, 3 * phase])
+    h = np.outer(high, high.conj()) / 32
+    lower = np.outer(low, high.conj())
+
+    def resolved(jump):
+        class Doublet(DeviceModel):
+            def local_hamiltonian(self, op, p):
+                return h
+
+            def lowering_operator(self):
+                return jump
+
+            def dissipation(self, op, p):
+                return (CollapseChannel(jump, .31 / 169, "jump"),) if source == "local" else ()
+
+        q = Doublet(label="q", levels=2)
+        network = None
+        if source != "local":
+            port = Port(q, label="p", rate=.31 / 169, operator=jump if source == "port" else None)
+            network = PortNetwork.from_ports([port])
+        return _sequence(q, port_network=network).resolve(frame=FRAME)
+
+    for sign, op in ((1, lower), (-1, lower.conj().T)):
+        term, = resolved(op).collapse_terms
+        if source != "local":
+            assert term.frame_frequency == sign * FRAME["q"]
+        with pytest.raises(IncompatibleFrameError, match="different phases"):
+            resolved(op + 2.**-43 * op.conj().T)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("tie", [False, True])
+def test_one_bohr_frequency_does_not_prove_a_single_frame_charge(tie):
+    """At a tie, or across equal gaps with different index changes, one frequency can span two charges."""
+    h = np.diag([0., 0., 26., 52.])
+    h[:2, :2] = [[9., 6.], [6., 4.]]
+    jump = np.zeros_like(h)
+    jump[:2, 2] = [-2., 3.]
+    if tie:
+        h[-1, -1] = 26.
+        jump[:, 3] = jump[:, 2]
+    else:
+        jump[2, 3] = 1.
+    np.testing.assert_array_equal(h @ jump - jump @ h, -26 * jump)
+
+    class Ladder(DeviceModel):
+        def local_hamiltonian(self, op, p):
+            return h / 32
+
+    q = Ladder(label="q", levels=4)
+    port = Port(q, label="p", operator=jump, rate=.31 / 169)
+    with pytest.raises(IncompatibleFrameError, match="different phases"):
+        _sequence(q, port_network=PortNetwork.from_ports([port])).resolve(frame=FRAME)
