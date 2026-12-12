@@ -139,6 +139,26 @@ def test_the_check_and_its_shortcut_read_the_stored_overlap(exchange: complex, w
     assert bool(_label_warnings(record)) == expected
 
 
+def test_equal_coefficients_add_their_weights_before_testing_the_limit() -> None:
+    """The outside weight is one minus the group sum, independent of which state owns the label."""
+    a, b, c = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+    for total, warns in [(np.nextafter(.9, 0.), True), (.9, False), (np.nextafter(.9, 1.), False)]:
+        # At total = 0.9, sequential subtraction can put the outside weight just above 0.1.
+        first = .450000000000004
+        second = float(total) - first
+        for x, y in ((first, second), (second, first)):
+            assert x + y == total
+            rows = {a: [x, y, 1. - total], b: [y / total, x / total, 0.]}
+            weights = ca._LabelWeights(
+                lambda label, others: rows[label][1 if label == a else 0],
+                lambda label: (np.array(rows[label]), [a, b, c]),
+            )
+            notes = ca._label_dependence({a: -1, b: -1}, {a: x, b: rows[b][1]}, weights)
+            assert len(notes) == int(warns)
+            if warns:
+                assert notes[0].startswith("label (1, 0, 0) has ")
+
+
 def test_a_mixing_across_excitation_numbers_cancels_in_zz() -> None:
     """With |00> and |11> mixed alone under a cutoff, each energy warns at 0.235001 and ZZ stays zero without one."""
     a = Resonator(freq=0.2, levels=3, label="a")

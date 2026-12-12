@@ -281,7 +281,7 @@ def _label_dependence(
             continue
         # The own state enters through the stored overlap, so the skip above and this sum read one number.
         group = [other for other, value in coefficients.items() if value == coefficient and other != label]
-        outside = 1.0 - overlap - weights.inside(label, group)
+        outside = 1.0 - (overlap + weights.inside(label, group))
         if outside <= LABEL_WEIGHT_LIMIT:
             continue
         row, owners = weights.weights(label)
