@@ -26,7 +26,7 @@ import itertools
 import warnings
 from dataclasses import dataclass, field, replace
 from math import prod
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence, cast
+from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, cast
 
 import jax
 import numpy as np
@@ -655,9 +655,9 @@ def _collect_collapse_terms(
     backend: ArrayAlgebra,
     resolution: _SystemResolution,
     *,
-    check_frames: bool = True,
+    check_frames: bool | Literal["fallback"] = True,
     owners: Sequence[Any] | None = None,
-) -> tuple[tuple[CollapseTerm, ...], tuple[tuple[str, ...], ...]]:
+) -> tuple[tuple[CollapseTerm, ...], tuple[tuple[str, ...], ...], str | None]:
     """Canonicalize every collapse channel and attach accessible-port metadata.
 
     ``check_frames=False`` skips the frame check of channels that a solve
@@ -668,6 +668,9 @@ def _collect_collapse_terms(
     labels = tuple(device.label for device in chip.devices)
     terms: list[CollapseTerm] = []
     supports: list[tuple[str, ...]] = []
+    from quchip.engine.channel_frames import check_local_channels
+
+    local_channels: dict[int, list[Any]] = {}
     ports_by_id = {id(port): port for port in chip.ports}
     port_counts = dict.fromkeys(ports_by_id, 0)
     for contribution in chip.collapse_records(resolution.bases, owners):
@@ -688,6 +691,11 @@ def _collect_collapse_terms(
         # retained-coordinate effective channels.
         # A support-free channel spans the whole chip.
         check_support = support or tuple(range(len(labels)))
+        port = ports_by_id.get(id(owner))
+        if (check_frames and port is None and not retained_coordinates and len(check_support) == 1
+                and not _is_concrete_zero(resolved_rate)
+                and not _is_concrete_zero(resolved_frame.frequencies[labels[check_support[0]]])):
+            local_channels.setdefault(check_support[0], []).append((contribution, resolved_rate, local))
         if (check_frames and (retained_coordinates or len(check_support) > 1)
                 and not _is_concrete_zero(resolved_rate)):
             frequencies = tuple(resolved_frame.frequencies[labels[index]] for index in check_support)
@@ -723,7 +731,6 @@ def _collect_collapse_terms(
             subsystem_labels=labels if resolution.space is None else ("excitation",),
             tag=f"collapse:{source}:{channel}",
         )
-        port = ports_by_id.get(id(owner))
         term = CollapseTerm(
             operator=canonical,
             rate=resolved_rate,
@@ -732,9 +739,7 @@ def _collect_collapse_terms(
             parameter_paths=parameter_paths,
             phase=port.phase if port is not None else None,
             frame_frequency=(
-                resolved_frame.frequencies[port.resolve_targets(chip)[0]]
-                if port is not None and port.operator is None
-                else _port_frame_frequency(chip, port, resolved_frame, backend, resolution)
+                _port_frame_frequency(chip, port, resolved_frame, backend, resolution)
                 if port is not None
                 else None
             ),
@@ -744,7 +749,8 @@ def _collect_collapse_terms(
             port_counts[id(port)] += 1
     wanted = chip.ports if owners is None else [port for port in chip.ports if any(port is owner for owner in owners)]
     assert all(port_counts[id(port)] == 1 for port in wanted), "each port resolves to one collapse term"
-    return tuple(terms), tuple(supports)
+    restriction = check_local_channels(chip, resolution, local_channels, fallback=check_frames == "fallback")
+    return tuple(terms), tuple(supports), restriction
 
 
 def _compact_network_hamiltonian(chip: "Chip", resolution: _SystemResolution, backend: ArrayAlgebra) -> Any | None:
@@ -812,7 +818,7 @@ def _static_network_terms(
     if network is None or not pairs:
         return ()
     wanted = {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}
-    collapse_terms, _ = _collect_collapse_terms(
+    collapse_terms, _, _ = _collect_collapse_terms(
         chip, resolved_frame, backend, resolution, owners=[port for port in chip.ports if port.label in wanted])
     channels = ResolvedSLH.from_terms(static_terms=(), dynamic_terms=(), collapse_terms=collapse_terms).channels
     operators = {channel.collapse.label: channel.coupling for channel in channels}
@@ -929,11 +935,16 @@ def _port_frame_frequency(
     backend: ArrayAlgebra,
     resolution: _SystemResolution,
 ) -> Any:
-    """Return the common frame phase of every band in one explicit port."""
+    """Return the common frame phase of every band in one port."""
     labels = port.resolve_targets(chip)
     frequencies = tuple(resolved_frame.frequencies[label] for label in labels)
     if all(maybe_concrete_scalar(frequency) == 0.0 for frequency in frequencies):
         return 0.0
+    if port.operator is None:
+        from quchip.engine.channel_frames import lowering_bands
+
+        weights = tuple((weight,) for weight in lowering_bands(chip, port, resolution))
+        return _common_band_frame_frequency(weights, frequencies, devices=labels, source=f"Port {port.label!r}")
     bands = _port_bands(chip, port, backend, resolution)
     if not bands:
         raise ValueError(f"Port {port.label!r} requires a nonzero coupling operator.")
@@ -1238,8 +1249,10 @@ def port_band_records(
     rate = maybe_concrete_scalar(port.rate_value(chip))
     scale = None if rate is None else float(np.sqrt(abs(rate)))
     if port.operator is None:
-        # The default lowering operator has weight column minus row = +1.
-        return [BandRecord(labels, (1,), scale, port.label)]
+        from quchip.engine.channel_frames import lowering_bands
+
+        return [BandRecord(labels, (weight,), None if scale is None else scale * amplitude, port.label)
+                for weight, amplitude in lowering_bands(chip, port, resolution).items()]
     records: list[BandRecord] = []
     for charges, band in _port_bands(chip, port, backend, resolution).items():
         amplitude = _concrete_amplitude(band.values)
@@ -2173,7 +2186,7 @@ def compile_hamiltonian_template(
     _local_resolution: _SystemResolution | None = None,
     _base_result: EngineResult | None = None,
     _advisories: list[str] | None = None,
-    _check_collapse_frames: bool = True,
+    _check_collapse_frames: bool | Literal["fallback"] = True,
     _static_only: bool = False,
 ) -> HamiltonianTemplate:
     """Compile the invariant Hamiltonian skeleton (H₀, couplings, pre-embedded drive bands).
@@ -2277,11 +2290,12 @@ def compile_hamiltonian_template(
 
     collapse_terms: tuple[CollapseTerm, ...] = ()
     collapse_supports: tuple[tuple[str, ...], ...] = ()
+    trajectory_error = None
     if _static_only:
         # A static model has no collapse channel. It keeps the term that connected ports generate.
         static_terms = (*static_terms, *_static_network_terms(chip, resolved_frame, backend, resolution))
     else:
-        collapse_terms, collapse_supports = _collect_collapse_terms(
+        collapse_terms, collapse_supports, trajectory_error = _collect_collapse_terms(
             chip,
             resolved_frame,
             backend,
@@ -2313,13 +2327,16 @@ def compile_hamiltonian_template(
     static_spectral_bound_ghz = (
         resolved_static_span / TWO_PI if resolved_static_span is not None else None
     )
+    metadata: dict[str, Any] = {"static_spectral_bound_ghz": static_spectral_bound_ghz}
+    if trajectory_error is not None:
+        metadata["trajectory_frame_error"] = trajectory_error
     base_result = EngineResult(
         resolved_frame=resolved_frame,
         approximation=strategy,
         dims=dims,
         slh=slh,
         dropped_terms=_collect_dropped_terms(chip, resolved_frame) + tuple(coupling_dropped),
-        metadata={"static_spectral_bound_ghz": static_spectral_bound_ghz},
+        metadata=metadata,
         bases=resolution.bases,
         authored=chip.unresolved_hamiltonian(),
         _dressing_reference=_dressing_reference(chip, resolution),
@@ -2433,7 +2450,7 @@ def build_engine_result(
     _local_resolution: _SystemResolution | None = None,
     _base_result: EngineResult | None = None,
     _advisories: list[str] | None = None,
-    _check_collapse_frames: bool = True,
+    _check_collapse_frames: bool | Literal["fallback"] = True,
     _static_only: bool = False,
 ) -> EngineResult:
     """Compile the template and instantiate one engine-result variant.

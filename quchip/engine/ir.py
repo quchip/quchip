@@ -630,6 +630,13 @@ class EngineResult:
             labeling=labeling,
         )
 
+    def _require_trajectory_frame(self) -> None:
+        """A trajectory preserves individual channel labels even when their sum is invariant."""
+        from quchip.engine.frames import IncompatibleFrameError
+
+        if reason := self.metadata.get("trajectory_frame_error"):
+            raise IncompatibleFrameError(reason)
+
     def _contains_tracer(self) -> bool:
         """Return whether any value-bearing field belongs to a JAX trace.
 

@@ -14,6 +14,7 @@ from qutip_qip.compiler import GateCompiler
 from qutip_qip.device import ModelProcessor
 
 from quchip.dynamics.problem import build_solve_problem
+from quchip.engine.frames import IncompatibleFrameError
 from quchip.gateset.blocks import solver_embedding
 from quchip.gateset.gateset import DEFAULT_OPTIONS, _chip_fingerprint
 from quchip.results.propagator import propagator_frame, solver_levels
@@ -228,8 +229,16 @@ class ChipProcessor(ModelProcessor):
         # A circuit of virtual gates takes no time; its Hamiltonian is the static one.
         stop = compiler.duration if compiler.duration > 0 else 1.0
         schedule = schedule._for_backend("qutip")
-        problem = build_solve_problem(schedule._chip, schedule._materialize_drive_ops(), [0.0, stop],
-                                      states="final", frame=self.pulse_gateset.frame, _product_space=True)
+        ops = schedule._materialize_drive_ops()
+        self._noise_error = None
+        try:
+            problem = build_solve_problem(schedule._chip, ops, [0.0, stop], states="final",
+                                          frame=self.pulse_gateset.frame, _product_space=True)
+        except IncompatibleFrameError as error:
+            # The caller chooses noisy or closed evolution after loading the circuit.
+            problem = build_solve_problem(schedule._chip, ops, [0.0, stop], states="final",
+                                          frame=self.pulse_gateset.frame, _product_space=True, dissipation=False)
+            self._noise_error = str(error)
         backend = problem.backend
         prepared = backend.prepare_hamiltonian(problem.engine_result, problem.tlist, rtol=DEFAULT_OPTIONS["rtol"])
         self._hamiltonian = backend._coerce_solver_rhs(prepared.rhs)
@@ -265,6 +274,8 @@ class ChipProcessor(ModelProcessor):
                 for (label, coeff, tlist), (old_label, old_coeff, old_tlist) in zip(pulses, self._pulse_record)):
             raise ValueError("The pulses changed after load_circuit. ChipProcessor solves the gate set's schedule, "
                              "so pulse edits would not take effect; change the natives or recalibrate instead.")
+        if noisy and self._noise_error is not None:
+            raise IncompatibleFrameError(self._noise_error)
         return self._hamiltonian, list(self._collapse) if noisy else []
 
     def run_state(self, init_state: Any = None, analytical: bool = False, qc: Any = None, states: Any = None,

@@ -41,6 +41,15 @@ Leave `solver` unset for this selection, because an explicit `solver="sesolve"`
 rejects collapse channels and density matrices. Use `dissipation=False` for an
 intentional Hamiltonian-only calculation.
 
+Use `frame="lab"` when a jump has terms that rotate at different frequencies.
+For example, a two-level `CollapseChannel(op.sigma_x, rate, "flip")` combines
+raising and lowering in the energy basis of a diagonal Hamiltonian. A solve
+with no frame set tries the rotating, planned and lab frames in order and
+warns about its choice. An incompatible explicit frame raises an error.
+Under differentiation quchip also checks that the cancellation of rotating
+terms holds as the traced parameters vary. A trajectory needs each
+individual jump to have one phase, even when the total dissipator is constant.
+
 Both backends evolve a deterministic solve in an invariant excitation space
 when quchip can prove one from the initial state and the retained operators.
 Results keep the physical dimensions, and `result.stats["excitation_reduction"]`

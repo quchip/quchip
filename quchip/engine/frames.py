@@ -26,7 +26,7 @@ from __future__ import annotations
 import functools
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Literal, Mapping, Sequence
 
 import jax
 import numpy as np
@@ -812,7 +812,7 @@ def resolve_for_operations(
     frame: Any = None,
     approximation: Any = None,
     solve_window: Any = None,
-    _check_collapse_frames: bool = True,
+    _check_collapse_frames: bool | Literal["fallback"] = True,
 ) -> Any:
     """Resolve ``chip`` with an operation-aware ``"auto"`` frame when requested.
 
