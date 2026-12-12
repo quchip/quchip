@@ -447,6 +447,20 @@ cutoff, so the carrier check uses both local operators before projection.
 For example, two raising ports can couple `|01⟩` and `|10⟩` through `|11⟩`
 even when the solver keeps only the one-excitation sector.
 
+The phase check includes every nonzero component of an explicit port.
+For example, `a + 1e-11 a†` used to pass as a pure lowering port. The two
+terms rotate in opposite directions, so a nonzero rotating frame cannot
+hold their sum fixed. Use `frame="lab"`. A small entry can have a finite
+effect. For a real ε, the jump `I + i ε a` at rate γ contributes an angular
+Hamiltonian `−γ ε (a + a†)/2` as well as damping at rate `γ ε²`.
+The Hamiltonian band threshold in §4.4 does not apply to this check.
+
+A scalar identity carries zero frequency in any basis. A matrix proportional
+to the local Hamiltonian also has zero frequency. For these matrices and
+transitions between two isolated eigenstates, quchip can verify a single
+phase by reconstructing every native entry exactly. For matrices with
+extra roundoff bands, use `frame="lab"`.
+
 A scheduled `input` on an external plane uses the envelope, phase, carrier and
 start-time grammar of a classical drive, with
 
@@ -994,7 +1008,7 @@ Hamiltonian. The known cases are:
   traced `z * bk.from_array(M)` plan the frames (5, 6) GHz with 2
   time-dependent terms. The traced `bk.from_array(z * M)` plans (5, 5) GHz
   with 6 terms, of which four are zero.
-- With numbers, a band whose Frobenius norm is at or below 1e-12 of the norm
+- With numbers, a Hamiltonian band whose Frobenius norm is at or below 1e-12 of the norm
   of its operator is no band. A traced operator keeps every band of its
   structure, also one whose value is zero while its derivative is not. For a
   static coupling under `RWA()`, the call with numbers drops the band, so

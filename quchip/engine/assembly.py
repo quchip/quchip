@@ -85,7 +85,6 @@ from quchip.engine.basis import (
     BasisRecord,
     _resolve_local_eigensystem,
     product_map,
-    resolve_local_basis,
 )
 from quchip.engine.solver_hints import _solver_hint_metadata, static_spectral_span
 from quchip.utils.constants import TWO_PI
@@ -853,78 +852,38 @@ def _static_network_terms(
     return () if generated is None else (StaticTerm(operator=generated, origin="network"),)
 
 
-def _concrete_port_resolution(
-    chip: "Chip",
-    port: Any,
-    backend: ArrayAlgebra,
-    resolution: _SystemResolution,
-) -> CanonicalOperator:
-    """Build one explicit port in its semantic product basis."""
-    labels = port.resolve_targets(chip)
-    support = tuple(chip.device_index(label) for label in labels)
-    records = resolution.bases
-    traced = contains_tracer(
-        tuple(value for record in records.values() for value in (record.vectors, record.energy_vectors))
-    )
-    with jax.ensure_compile_time_eval():
-        if traced:
-            concrete_records: dict[str, BasisRecord] = {}
-            for device in chip.devices:
-                authored = device.unresolved_hamiltonian()
-                matrix = materialize_array(authored)
-                policy = chip.resolve_basis(device)
-                levels = device.resolved_dimension(chip.basis) if policy == "eigen" else None
-                concrete_records[device.label] = resolve_local_basis(
-                    matrix,
-                    basis=policy,
-                    levels=levels,
-                    authored_hamiltonian=authored,
-                )
-            records = concrete_records
-        operator = project_on_support(
-            chip,
-            port._authored_operator(chip),
-            support,
-            records,
-            backend,
-        )
-        payload = backend.to_array(operator)
-        transform = support_semantic_transform(labels, records)
-        # A port transformed inside jit or grad keeps a traced payload. Its
-        # band decomposition then keeps every candidate the declared
-        # excitation changes allow, so it is not pruned here.
-        xp = concrete_array_module(payload)
-        values = xp.asarray(payload, dtype=complex)
-        if transform is not None:
-            concrete_transform = np.asarray(transform, dtype=complex)
-            values = concrete_transform.conj().T @ values @ concrete_transform
-    dims = tuple(records[label].resolved_dim for label in labels)
-    if xp is np and not np.any(values):
-        raise ValueError(f"Port {port.label!r} requires a nonzero coupling operator.")
-    if len(labels) == 1:
-        levels = resolution.port_levels(chip, port, labels[0])
-        values = values[:levels, :levels]
-        dims = (levels,)
-    if xp is np:
-        norm = float(np.linalg.norm(values))
-        if norm > 0.0:
-            values = np.where(np.abs(values) > 1e-10 * norm, values, 0.0)
-    return CanonicalOperator.from_dense(
-        values,
-        dims=dims,
-        subsystem_labels=labels,
-        tag=f"port:{port.label}",
-    )
-
-
 def _port_bands(
     chip: "Chip", port: Any, backend: ArrayAlgebra, resolution: _SystemResolution
-) -> dict[tuple[int, ...], CanonicalOperator]:
-    """Excitation-change bands of one explicit port operator in its semantic product basis."""
-    canonical = _concrete_port_resolution(chip, port, backend, resolution)
-    return _decompose_product_canonical_bands(
-        canonical, canonical.dims, total_changes=declared_excitation_changes(port.operator),
-    )
+) -> dict[tuple[int, ...], float | None]:
+    """Charges and strengths of a port in energy order, without Hamiltonian band pruning."""
+    from quchip.engine.channel_frames import local_port_bands, port_operator
+
+    labels = port.resolve_targets(chip)
+    if len(labels) == 1:
+        return {(k,): value for k, value in local_port_bands(chip, port, resolution).items()}
+    support = tuple(chip.device_index(label) for label in labels)
+    records = resolution.bases
+    authored = port._authored_operator(chip)
+    _, identity = port_operator(authored, records)
+    if identity is not None:
+        return {(0,) * len(labels): identity}
+    with jax.ensure_compile_time_eval():
+        operator = project_on_support(chip, authored, support, records, backend)
+        values = energy_operator(operator, labels, records, backend)
+    dims = tuple(records[label].resolved_dim for label in labels)
+    if contains_tracer(values):
+        changes = declared_excitation_changes(port.operator)
+        candidates = itertools.product(*(range(1 - d, d) for d in dims))
+        return {weights: None for weights in candidates if changes is None or sum(weights) in changes}
+    rows, cols = np.nonzero(values)
+    if not len(rows):
+        raise ValueError(f"Port {port.label!r} requires a nonzero coupling operator.")
+    charges = np.stack(np.unravel_index(cols, dims)) - np.stack(np.unravel_index(rows, dims))
+    bands: dict[tuple[int, ...], float] = {}
+    for charge, amplitude in zip(charges.T, np.abs(values[rows, cols])):
+        key = tuple(int(k) for k in charge)
+        bands[key] = max(bands.get(key, 0.), float(amplitude))
+    return dict(sorted(bands.items()))
 
 
 def _frequency_groups(frequencies: tuple[Any, ...]) -> tuple[tuple[int, ...], ...]:
@@ -973,11 +932,6 @@ def _port_frame_frequency(
     frequencies = tuple(resolved_frame.frequencies[label] for label in labels)
     if all(maybe_concrete_scalar(frequency) == 0.0 for frequency in frequencies):
         return 0.0
-    if port.operator is None:
-        from quchip.engine.channel_frames import lowering_bands
-
-        weights = tuple((weight,) for weight in lowering_bands(chip, port, resolution))
-        return _common_band_frame_frequency(weights, frequencies, devices=labels, source=f"Port {port.label!r}")
     bands = _port_bands(chip, port, backend, resolution)
     return _common_band_frame_frequency(tuple(bands), frequencies, devices=labels, source=f"Port {port.label!r}")
 
@@ -1276,14 +1230,8 @@ def port_band_records(
     labels = tuple(port.resolve_targets(chip))
     rate = maybe_concrete_scalar(port.rate_value(chip))
     scale = None if rate is None else float(np.sqrt(abs(rate)))
-    if port.operator is None:
-        from quchip.engine.channel_frames import lowering_bands
-
-        return [BandRecord(labels, (weight,), None if scale is None else scale * amplitude, port.label)
-                for weight, amplitude in lowering_bands(chip, port, resolution).items()]
     records: list[BandRecord] = []
-    for charges, band in _port_bands(chip, port, backend, resolution).items():
-        amplitude = _concrete_amplitude(band.values)
+    for charges, amplitude in _port_bands(chip, port, backend, resolution).items():
         scaled = None if scale is None or amplitude is None else scale * amplitude
         records.append(BandRecord(labels, tuple(int(c) for c in charges), scaled, port.label))
     return records

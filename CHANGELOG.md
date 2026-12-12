@@ -235,6 +235,11 @@ This file records notable user-visible changes to quchip.
   ports. Small differences can accumulate a large phase over a long solve.
   Set a common frequency explicitly for a static connection
   ([#266](https://github.com/quchip/quchip/pull/266))
+- A port with `operator=a + 1e-11 a†` used to pass a rotating-frame check
+  that ignored the second term. The terms rotate in opposite directions.
+  An explicit nonzero frame now raises `IncompatibleFrameError`. Use
+  `frame="lab"` to keep both terms
+  ([#266](https://github.com/quchip/quchip/pull/266))
 - For a cascade with opposite port charges, `frame="auto"` now assigns
   opposite device frequencies. Reducing a solve to a single excitation
   sector preserves both port carriers. `series_product()` and `feedback_reduce()`
