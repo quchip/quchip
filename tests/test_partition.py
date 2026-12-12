@@ -341,3 +341,26 @@ def test_partitioned_final_state_matches_joint_in_interleaved_device_order():
     # (observed ~1e-6) is expected even though there is no global-phase
     # ambiguity to account for here.
     assert np.allclose(joint_arr, split_arr, atol=1e-5)
+
+
+def test_partitioned_list_observable_keeps_its_length_beside_a_correlator():
+    """A list observable keeps its two traces when a correlator's factor shares its device."""
+    from quchip import Resonator
+
+    q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, label="q", T1=50.0)
+    r = Resonator(freq=6.0, levels=2, label="r", T1=50.0)
+    chip = Chip([q, r], backend="qutip", frame="rotating")
+    n = q.number_operator()
+    result = QuantumSequence(chip).simulate(
+        [0.0, 0.1], initial_state={"q": 1, "r": 1}, states="none",
+        e_ops={"q": [n, 2 * n], ("q", "r"): (n, r.number_operator())},
+    )
+
+    with pytest.raises(ValueError, match="contains 2 traces"):
+        result.expect(q)
+    with pytest.raises(IndexError):
+        result.expect(q, index=2)
+    decay = np.exp(-0.1 / 50.0)
+    np.testing.assert_allclose(result.expect(q, index=0), [1.0, decay], rtol=1e-6)
+    np.testing.assert_allclose(result.expect(q, index=1), [2.0, 2.0 * decay], rtol=1e-6)
+    np.testing.assert_allclose(result.expect(("q", "r")), [1.0, decay**2], rtol=1e-6)

@@ -7,7 +7,7 @@ import pytest
 from quchip.chip.chip import Chip
 from quchip.chip.couplings import Capacitive
 from quchip.control.signal import Crosstalk, Delay, Gain
-from quchip.control.drive import ChargeDrive
+from quchip.control.drive import ChargeDrive, ParametricDrive
 from quchip.devices.resonator import Resonator
 from quchip.devices.transmon.duffing import DuffingTransmon
 
@@ -37,6 +37,26 @@ def test_chip_status_prints_dashboard_and_returns_none(capsys: pytest.CaptureFix
     assert "frame" in out.lower()
     assert "dressed" in out.lower()
     assert "control equipment" in out.lower()
+
+
+def test_rejected_wire_leaves_the_earlier_equipment() -> None:
+    """A wire() that a static coupling rejects keeps the earlier lines and connects no new drive."""
+    f = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="f")
+    r = Resonator(freq=6.0, levels=3, label="r")
+    chip = Chip([f, r], [Capacitive("f", "r", g=0.05, label="static_edge")])
+    earlier = chip.wire(ChargeDrive(f, label="d0"))
+
+    for _ in range(2):
+        with pytest.raises(TypeError, match="Capacitive is not modulable"):
+            chip.wire(ChargeDrive("f", label="d1"), ParametricDrive("static_edge"))
+
+    assert chip.control_equipment is earlier
+    assert [line.label for line in chip.control_equipment.lines] == ["d0"]
+    assert [d.label for d in f.connected_drives] == ["d0"]
+    assert r.connected_drives == []
+
+    chip.wire(ChargeDrive("f", label="d1"))
+    assert [line.label for line in chip.control_equipment.lines] == ["d1"]
 
 
 def test_chip_unwire_removes_line_and_chain_references() -> None:

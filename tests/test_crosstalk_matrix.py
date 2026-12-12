@@ -7,7 +7,7 @@ import pytest
 import quchip
 
 from quchip.chip.chip import Chip
-from quchip.control import ChargeDrive, ControlEquipment, Crosstalk
+from quchip.control import ChargeDrive, ControlEquipment, Crosstalk, Gain
 from quchip.control.envelopes import Square
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.dynamics.solve import simulate
@@ -155,3 +155,78 @@ def test_set_crosstalk_matrix_list_with_traced_entry_is_differentiable():
         return jnp.sum(matrix.beta)
 
     assert float(jax.grad(leak)(jnp.asarray(0.14))) == 1.0
+
+
+def _two_line_equipment(chain):
+    a = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="a")
+    b = DuffingTransmon(freq=5.3, anharmonicity=-0.3, levels=3, label="b")
+    chip = Chip([a, b])
+    chip.wire(ChargeDrive(a, label="da"), ChargeDrive(b, label="db"), signal_chain=chain)
+    return chip.control_equipment
+
+
+def test_crosstalk_matrix_adds_repeated_edges_and_rejects_chains() -> None:
+    """Repeated edges on one pair add; chained edges and a transform between crosstalks raise."""
+    repeated = _two_line_equipment([Crosstalk("da", "db", beta=0.1), Crosstalk("da", "db", beta=0.2)])
+    assert repeated.crosstalk_matrix().beta[1, 0] == pytest.approx(0.3)
+    assert complex(repeated.tone_transfer("da", 5.0)["db"]) == pytest.approx(0.3)
+
+    chained = _two_line_equipment([Crosstalk("da", "db", beta=0.1), Crosstalk("db", "da", beta=0.5)])
+    with pytest.raises(ValueError, match="db -> da reads line 'db' after the crosstalk da -> db"):
+        chained.crosstalk_matrix()
+
+    split = _two_line_equipment([Crosstalk("da", "db", beta=0.1), Gain("db", 2.0), Crosstalk("da", "db", beta=0.1)])
+    with pytest.raises(ValueError, match=r"Gain on \['db'\] sits between two crosstalk transforms"):
+        split.crosstalk_matrix()
+
+
+def test_set_crosstalk_matrix_keeps_the_place_of_the_crosstalk() -> None:
+    """Writing back the reported matrix keeps the crosstalk before a later Gain and the transfer."""
+    equipment = _two_line_equipment([Crosstalk("da", "db", beta=0.1), Gain("db", 2.0)])
+    assert complex(equipment.tone_transfer("da", 5.0)["db"]) == pytest.approx(0.2)
+
+    equipment.set_crosstalk_matrix(equipment.crosstalk_matrix().beta)
+
+    assert [type(t).__name__ for t in equipment.signal_chain] == ["CrosstalkMatrix", "Gain"]
+    assert complex(equipment.tone_transfer("da", 5.0)["db"]) == pytest.approx(0.2)
+
+
+def test_crosstalk_matrix_refuses_a_path_back_to_its_own_source() -> None:
+    """A self-edge changes the source transfer, while a crosstalk matrix has unit diagonal."""
+    equipment = _two_line_equipment([Crosstalk("da", "da", 0.26)])
+    with pytest.raises(ValueError, match="da -> da.*unit diagonal"):
+        equipment.crosstalk_matrix()
+    assert complex(equipment.tone_transfer("da", 5.0)["da"]) == pytest.approx(1.26)
+    zero = _two_line_equipment([Crosstalk("da", "da", 0.0)])
+    np.testing.assert_array_equal(zero.crosstalk_matrix().beta, np.eye(2))
+
+
+@pytest.mark.parametrize("matrix", [False, True])
+def test_an_identity_stage_cannot_move_the_leakage_across_a_gain(matrix) -> None:
+    """Only the second stage leaks. It reads the amplified source and writes after the victim gain."""
+    identity = _two_line_equipment([]).crosstalk_matrix() if matrix else Crosstalk("da", "db", 0.0)
+    chain = [identity, Gain("da", 1.5), Gain("db", 2.0), Crosstalk("da", "db", 0.1, 0.37, 0.12)]
+    equipment = _two_line_equipment(chain)
+    m = equipment.crosstalk_matrix()
+    equipment.set_crosstalk_matrix(m.beta, m.theta, m.delay)
+    assert equipment.signal_chain[:2] == chain[1:3]
+    expected = 1.5 * 0.1 * np.exp(1j * (0.37 + TWO_PI * 4.9 * 0.12))
+    assert complex(equipment.tone_transfer("da", 4.9)["db"]) == pytest.approx(expected, rel=1e-12)
+
+
+def test_crosstalk_matrix_follows_a_traced_edge_through_zero() -> None:
+    """The zero edge before the gain is concrete. The one after it carries a nonzero slope."""
+    import jax
+    import jax.numpy as jnp
+
+    def transfer(beta):
+        equipment = _two_line_equipment([
+            Crosstalk("da", "db", 0.0), Gain("db", 2.0),
+            Crosstalk("da", "db", beta, 0.37, 0.12), Crosstalk("da", "db", -0.017, 0.46, 0.12),
+        ])
+        m = equipment.crosstalk_matrix()
+        equipment.set_crosstalk_matrix(m.beta, m.theta, m.delay)
+        return jnp.imag(equipment.tone_transfer("da", 4.9)["db"])
+
+    slope = jax.jit(jax.grad(transfer))(0.0)
+    assert float(slope) == pytest.approx(np.sin(0.37 + TWO_PI * 4.9 * 0.12), rel=1e-12)

@@ -506,6 +506,24 @@ This file records notable user-visible changes to quchip.
 - `PulseGateSet.ideal()` uses the ideal matrix of a native gate even if
   the gate table gives a different matrix under the same name.
   ([#271](https://github.com/quchip/quchip/pull/271))
+- If a coupling rejects a drive, `chip.wire()` keeps the chip's earlier
+  control equipment. A `ParametricDrive` rejected by a static `Capacitive`
+  used to leave a line on the chip. ([#271](https://github.com/quchip/quchip/pull/271))
+- A `basis` or `projection_levels` set on a Fock device such as a
+  `Resonator` now survives saving and loading the chip and a JAX pytree
+  round trip. Devices with neither setting keep their saved form.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- `ControlEquipment.crosstalk_matrix()` adds repeated edges with the same
+  delay as phasors. It raises `ValueError` for a path back to its own
+  source, different delays on a pair, an edge that reads a line an
+  earlier stage wrote or a transform between two active stages.
+  `set_crosstalk_matrix()` keeps the first active stage in place, even
+  when a zero edge or identity matrix comes before a gain.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- A list observable in a partitioned solve keeps its length when the
+  same device enters a correlator. For a list of two observables,
+  `result.expect(q, index=2)` now raises `IndexError`. It used to return
+  an operand of the correlator. ([#271](https://github.com/quchip/quchip/pull/271))
 - `chip.energy()`, `chip.freq()`, `chip.transition_frequency()`,
   `chip.static_zz()`, `chip.dispersive_shift()`, `chip.dressed_anharmonicity()`
   and `chip.kerr_matrix()` give an `AccuracyWarning` when a dressed label

@@ -13,6 +13,7 @@ from quchip.declarative.parameters import parameter, setting
 from quchip.control.signal import Crosstalk, SignalMap, SignalTransform
 from quchip.utils.jax_utils import (
     is_jax_array as _is_traced,
+    maybe_concrete_scalar,
     select_array_module as _select_array_module,
 )
 
@@ -138,6 +139,43 @@ def _leaves(value: Any):
             yield from _leaves(item)
     else:
         yield value
+
+
+def _is_zero(value: Any) -> bool:
+    """Return whether *value* is a concrete zero, so that a traced value always counts as an edge."""
+    concrete = maybe_concrete_scalar(value)
+    return concrete is not None and concrete == 0
+
+
+def _active_edges(transform: Crosstalk | CrosstalkMatrix) -> list[Crosstalk]:
+    """Ignore the same concrete zero paths when extracting and replacing a crosstalk stage."""
+    stage = [transform] if isinstance(transform, Crosstalk) else transform.edges()
+    return [edge for edge in stage if not _is_zero(edge.beta)]
+
+
+def _same(a: Any, b: Any) -> bool:
+    """Return whether two edge values are the same object or equal concrete scalars."""
+    if a is b:
+        return True
+    ca, cb = maybe_concrete_scalar(a), maybe_concrete_scalar(b)
+    return ca is not None and cb is not None and ca == cb
+
+
+def _combined_edge(pair: list[Crosstalk]) -> tuple[Any, Any, Any]:
+    """Return the (beta, theta, delay) of repeated edges on one pair, which add as phasors."""
+    first = pair[0]
+    if len(pair) == 1:
+        return first.beta, first.theta, first.delay
+    if not all(_same(t.delay, first.delay) for t in pair):
+        raise ValueError(
+            f"The crosstalk edges {first.source} -> {first.victim} have different delays, so one "
+            "crosstalk matrix cannot represent them."
+        )
+    if all(_same(t.theta, first.theta) for t in pair):
+        return sum((t.beta for t in pair[1:]), first.beta), first.theta, first.delay
+    xp = _select_array_module(any(_is_traced(v) for t in pair for v in (t.beta, t.theta)))
+    phasor = sum(t.beta * xp.exp(1j * xp.asarray(t.theta)) for t in pair)
+    return xp.abs(phasor), xp.angle(phasor), first.delay
 
 
 def _as_matrix(matrix: Any) -> Any:
@@ -277,8 +315,12 @@ class ControlEquipment:
         :class:`Crosstalk` transform in the signal chain. Lines with no
         corresponding transform contribute zeros.
 
-        Non-:class:`Crosstalk` transforms (``Gain``, ``Delay``) are ignored
-        here, because the matrix holds only the crosstalk edges.
+        Repeated edges on one pair add as phasors when they share a delay.
+        Edges with a known zero amplitude are ignored. A traced amplitude
+        counts as an edge even if it will evaluate to zero.
+        Non-:class:`Crosstalk` transforms (``Gain``, ``Delay``) before or after
+        the crosstalk transforms are ignored here, because the matrix holds only
+        the crosstalk edges.
 
         Returns
         -------
@@ -287,23 +329,51 @@ class ControlEquipment:
             as ``[n, n]`` arrays. Arrays use ``jax.numpy`` when any
             stored entry is a JAX tracer or array, otherwise
             ``numpy``.
+
+        Raises
+        ------
+        ValueError
+            If an edge feeds its own source, reads a line an earlier stage
+            wrote or shares a pair with an edge of different delay. Also if
+            another transform sits between two active crosstalk stages.
+            One matrix has unit diagonal and reads a single input snapshot.
         """
         labels = tuple(line.label for line in self._lines)
         index = {label: i for i, label in enumerate(labels)}
         n = len(labels)
 
-        entries: dict[tuple[int, int], tuple[Any, Any, Any]] = {}
-        any_traced = False
-        for t in self.crosstalks:
-            if t.source not in index or t.victim not in index:
+        edges: dict[tuple[int, int], list[Crosstalk]] = {}
+        written: dict[str, Crosstalk] = {}
+        between: SignalTransform | None = None
+        for transform in self._signal_chain:
+            if not isinstance(transform, (Crosstalk, CrosstalkMatrix)):
+                if written:
+                    between = transform
                 continue
-            i = index[t.victim]
-            j = index[t.source]
-            entries[i, j] = (t.beta, t.theta, t.delay)
-            for val in (t.beta, t.theta, t.delay):
-                if _is_traced(val):
-                    any_traced = True
+            stage = [t for t in _active_edges(transform) if t.source in index and t.victim in index]
+            if stage and between is not None:
+                raise ValueError(
+                    f"{type(between).__name__} on {list(between.referenced_lines())} sits between two "
+                    "crosstalk transforms, so one crosstalk matrix cannot represent the chain."
+                )
+            for t in stage:
+                if t.source == t.victim:
+                    raise ValueError(
+                        f"Crosstalk {t.source} -> {t.victim} feeds its own source, "
+                        "which a crosstalk matrix with unit diagonal cannot represent."
+                    )
+                if t.source in written:
+                    earlier = written[t.source]
+                    raise ValueError(
+                        f"Crosstalk {t.source} -> {t.victim} reads line {t.source!r} after the crosstalk "
+                        f"{earlier.source} -> {earlier.victim} wrote it, so one crosstalk matrix cannot "
+                        "represent the chain."
+                    )
+                edges.setdefault((index[t.victim], index[t.source]), []).append(t)
+            written.update((t.victim, t) for t in stage)
 
+        entries = {key: _combined_edge(pair) for key, pair in edges.items()}
+        any_traced = any(_is_traced(val) for entry in entries.values() for val in entry)
         xp = _select_array_module(any_traced)
 
         grid = [[entries.get((i, j), (float(i == j), 0.0, 0.0)) for j in range(n)] for i in range(n)]
@@ -324,9 +394,11 @@ class ControlEquipment:
         """Rebuild the crosstalk edges from dense matrices.
 
         Removes every crosstalk transform currently in the signal chain and
-        replaces them with one :class:`CrosstalkMatrix`. Other signal-chain
-        transforms (``Gain``, ``Delay``, and user-defined subclasses) stay in
-        their order.
+        puts one :class:`CrosstalkMatrix` at the first stage with a nonzero
+        or traced edge. If all stages are identities, the matrix takes the
+        first stage's place. With no crosstalk it goes at the end. Other
+        transforms (``Gain``, ``Delay``, and user-defined subclasses) stay
+        in their order.
 
         Parameters
         ----------
@@ -374,13 +446,19 @@ class ControlEquipment:
         matrix_theta = xp.where(diagonal, 0.0, matrix_theta)
         matrix_delay = xp.where(diagonal, 0.0, matrix_delay)
 
-        kept = [
-            transform for transform in self._signal_chain
-            if not isinstance(transform, (Crosstalk, CrosstalkMatrix))
-        ]
-        self._signal_chain = kept + [
-            CrosstalkMatrix(order, matrix_beta, matrix_theta, matrix_delay)
-        ]
+        kept = []
+        stages = []
+        for transform in self._signal_chain:
+            if isinstance(transform, (Crosstalk, CrosstalkMatrix)):
+                stages.append((len(kept), transform))
+            else:
+                kept.append(transform)
+        position = stages[0][0] if stages else len(kept)
+        # Only inspect amplitudes when the choice could move a path across a transform.
+        if stages and stages[-1][0] != position:
+            position = next((i for i, stage in stages if _active_edges(stage)), position)
+        kept.insert(position, CrosstalkMatrix(order, matrix_beta, matrix_theta, matrix_delay))
+        self._signal_chain = kept
 
     def copy(self, device_map: dict[str, Any], coupling_map: dict[str, Any] | None = None) -> "ControlEquipment":
         """Return a structural copy with drive lines rebound to target maps.

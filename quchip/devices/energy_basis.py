@@ -195,7 +195,7 @@ class CircuitBasisDevice(EnergyBasisRelaxation, DeviceModel):
                 f"retained levels: {self.projection_levels}")
 
     def to_dict(self) -> dict[str, Any]:
-        data = super().to_dict()
+        data = self._saved_device_fields()
         data.update({name: getattr(self, name) for name in self._grid_fields})
         data.update(basis=self.basis, levels=self.projection_levels,
                     **{name: getattr(self, name) for name in RELAXATION_FIELDS})
