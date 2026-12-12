@@ -175,7 +175,8 @@ def test_label_weights_match_the_overlap_matrix() -> None:
     chip = Chip([q, r], couplings=[Capacitive(q, r, g=0.02)], approximation=Exact())
     result = chip.analysis.engine_result()
     _, vectors, _ = chip.analysis._compute_array_labeled(result)
-    reference = result._dressing_context.reference
+    reference = result._dressing_reference
+    assert reference is not None
     assert any(vectors is not None for vectors in reference.local_vectors)
     overlaps = np.asarray(compute_overlaps(reference, vectors))
     for row in range(overlaps.shape[0]):

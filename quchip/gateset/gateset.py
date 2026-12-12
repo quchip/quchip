@@ -22,7 +22,7 @@ from quchip.gateset.cache import (Delivered, GatePropagator, Idle, Piece, covari
 from quchip.gateset.calibration import GateCalibration, fit_block, report
 from quchip.gateset.ideals import IDEALS, canonical_name, embed, ideal_unitary, rule_table
 from quchip.gateset.native import NativeGate, bind_pulses
-from quchip.gateset.blocks import computational_states, project_computational
+from quchip.gateset.blocks import computational_states, project_computational, solver_embedding
 from quchip.results.propagator import average_fidelity, solver_levels
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, outside_trace, squared_magnitude, staging
 from quchip.utils.labeling import resolve_label
@@ -60,6 +60,17 @@ AUTO_CUTOFF_DIMENSION = 64
 def _defect(propagator: Any) -> float:
     defect = propagator.unitarity_defect
     return 0.0 if defect is None else float(defect)
+
+
+def _cutoff_change(left: Sequence[Any], right: Sequence[Any], ideal: np.ndarray) -> float:
+    """Largest change of the entries, the leakage and the average gate fidelity between two lists of blocks."""
+    change = 0.0
+    for before, after in zip(left, right):
+        change = max(change, float(np.abs(np.asarray(before.matrix) - np.asarray(after.matrix)).max()),
+                     float(np.abs(np.asarray(before.leakage) - np.asarray(after.leakage)).max()),
+                     abs(float(average_fidelity(np.asarray(before.matrix), ideal))
+                         - float(average_fidelity(np.asarray(after.matrix), ideal))))
+    return change
 
 
 def _most_at_once(windows: Sequence[tuple[float, float]]) -> int:
@@ -748,21 +759,19 @@ class PulseGateSet:
         cutoff = min(self.cutoff + count - 1, maximum)
         if cutoff not in self._overlap_spaces:
             chip = self.chip if cutoff == maximum else self.chip.with_space(ExcitationCutoff(max_total=cutoff))
-            if self._source is not None:
-                # The levels of the space are structure, so the calibrated gate set gives them.
+            if self._source is not None and (cutoff < maximum or not self._chip_paths):
+                # Compact levels are fixed. A bound chip can change the native product basis.
                 embedding = self._source._overlap_space(count, stacklevel + 1)[1]
                 assert embedding is not None
                 self._overlap_spaces[cutoff] = (chip, embedding)
                 return self._overlap_spaces[cutoff]
 
-            def embedding_of() -> np.ndarray:
-                outer = {tuple(row): i for i, row in enumerate(solver_levels(_static_problem(chip).engine_result))}
-                inner = solver_levels(self._lab_problem().engine_result)
-                embedding = np.zeros((len(outer), len(inner)))
-                embedding[[outer[tuple(row)] for row in inner], np.arange(len(inner))] = 1.0
-                return embedding
+            def embedding_of() -> Any:
+                problem = self._lab_problem()
+                space = None if cutoff == maximum else _static_problem(chip).engine_result.excitation_space
+                return solver_embedding(problem, solver_levels(problem.engine_result), space)
 
-            self._overlap_spaces[cutoff] = (chip, outside_trace(embedding_of))
+            self._overlap_spaces[cutoff] = (chip, self._eager(embedding_of))
             where = "on the full product space" if cutoff == maximum else f"with ExcitationCutoff(max_total={cutoff})"
             warnings.warn(f"{count} gates at once solve {where}: an automatic cutoff rises by one excitation for "
                           f"each gate after the first.", UserWarning, stacklevel=stacklevel)
@@ -1402,8 +1411,9 @@ class PulseGateSet:
         maximum = sum(int(d) - 1 for d in self.chip.dims)
         cutoff = self.cutoff
         difference = 0.0
+        # The blocks at the larger cutoff of one trial are the blocks at the smaller cutoff of the next.
+        carried: dict[tuple[str, tuple[str, ...]], list[Any]] = {}
         while cutoff < maximum:
-            current = self.chip.with_space(ExcitationCutoff(max_total=cutoff))
             larger = self.chip.with_space(ExcitationCutoff(max_total=cutoff + 1))
             difference = 0.0
             for key in keys:
@@ -1411,8 +1421,13 @@ class PulseGateSet:
                 assert native.sequence is not None
                 spectators = self.spectators_of(native)
                 ideal = np.kron(native.ideal_matrix(), np.eye(2 ** len(spectators)))
-                difference = max(difference, self._cutoff_change(native.sequence, (*native.qubits, *spectators),
-                                                                 native.duration, current, larger, ideal))
+                block_qubits = (*native.qubits, *spectators)
+                if key not in carried:
+                    current = self.chip.with_space(ExcitationCutoff(max_total=cutoff))
+                    carried[key] = self._cutoff_blocks(native.sequence, block_qubits, native.duration, current)
+                right = self._cutoff_blocks(native.sequence, block_qubits, native.duration, larger)
+                difference = max(difference, _cutoff_change(carried[key], right, ideal))
+                carried[key] = right
             if difference <= self.cutoff_tolerance:
                 break
             cutoff += 1
@@ -1444,8 +1459,10 @@ class PulseGateSet:
             native = self._natives[key]
             calibration = self._calibrations[key]
             block_qubits = calibration.block_qubits or native.qubits
-            difference = self._cutoff_change(calibration.sequence, block_qubits, native.duration, None, larger,
-                                             calibration.ideal)
+            sequence, duration = calibration.sequence, native.duration
+            difference = _cutoff_change(self._cutoff_blocks(sequence, block_qubits, duration, None),
+                                        self._cutoff_blocks(sequence, block_qubits, duration, larger),
+                                        calibration.ideal)
             calibration.cutoff_difference = difference
             if difference > self.cutoff_tolerance:
                 failing.append(key)
@@ -1463,24 +1480,16 @@ class PulseGateSet:
                           UserWarning, stacklevel=3)
         return failing
 
-    def _cutoff_change(self, sequence: "QuantumSequence", block_qubits: Sequence[str], duration: float,
-                       current: "Chip | None", larger: "Chip", ideal: np.ndarray) -> float:
-        """Largest change of a block's entries, leakage, and average gate fidelity from ``current`` to ``larger``.
+    def _cutoff_blocks(self, sequence: "QuantumSequence", block_qubits: Sequence[str], duration: float,
+                       chip: "Chip | None") -> list[Any]:
+        """Return the blocks of a sequence on ``chip``, with the other gate-set qubits in level 0 and then in level 1.
 
-        The other gate-set qubits are in level 0 and then all in level 1.
         The second context holds the most excitations of any register
         state, so it comes closest to the cutoff.
         """
         others = [q for q in self.qubits if q not in block_qubits]
-        change = 0.0
-        for background in ({}, dict.fromkeys(others, 1)) if others else ({},):
-            left, _ = self._block(sequence, block_qubits, duration, background=background, chip=current)
-            right, _ = self._block(sequence, block_qubits, duration, background=background, chip=larger)
-            change = max(change, float(np.abs(np.asarray(left.matrix) - np.asarray(right.matrix)).max()),
-                         float(np.abs(np.asarray(left.leakage) - np.asarray(right.leakage)).max()),
-                         abs(float(average_fidelity(np.asarray(left.matrix), ideal))
-                             - float(average_fidelity(np.asarray(right.matrix), ideal))))
-        return change
+        return [self._block(sequence, block_qubits, duration, background=background, chip=chip)[0]
+                for background in (({}, dict.fromkeys(others, 1)) if others else ({},))]
 
     # ------------------------------------------------------------------- cache
 
@@ -1889,9 +1898,10 @@ class PulseGateSet:
             # Gates at once need more excitations than the cached gates. Composed on the K space, each window would
             # drop the population above K at its end, and the dropped amplitudes add up over later windows.
             columns, energies = self._states(order, chip=chip)
-            matrix = solve(self._on_solver(sequence, chip), [0.0, duration], columns=np.hstack([embedding, columns]))
+            xp = concrete_array_module(embedding, columns)
+            matrix = solve(self._on_solver(sequence, chip), [0.0, duration], columns=xp.hstack([embedding, columns]))
             matrix = concrete_array_module(matrix).asarray(matrix)
-            result = embedding.T @ matrix[:, :embedding.shape[1]]
+            result = embedding.conj().T @ matrix[:, :embedding.shape[1]]
             block = project_computational(matrix[:, embedding.shape[1]:], columns, energies, 0.0, duration, order)
             solves = 1
         else:

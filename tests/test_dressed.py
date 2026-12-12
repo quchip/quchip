@@ -26,7 +26,7 @@ import pytest
 import warnings
 
 from quchip import AccuracyWarning
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.chip import Chip
 from quchip.chip.couplings import Capacitive
 from quchip.control import ChargeDrive, ControlEquipment
@@ -41,6 +41,35 @@ ALPHA = -0.25
 G = 0.05
 Q_LEVELS = 4
 R_LEVELS = 10
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize("cutoff", [None, 2])
+def test_label_warning_adds_the_weights_of_distinct_competing_states(cutoff) -> None:
+    """The 0.07 and 0.05 weights of |11> on two other states together trigger one warning, also under a cutoff."""
+    from quchip import EffectiveTerms, Exact, ExcitationCutoff
+
+    a, b = (Resonator(freq=f, levels=3, label=s) for f, s in [(4., "a"), (6., "b")])
+    # In the order |11>, |20>, |02>, rotate |11> into a known linear combination of the other two states.
+    cosine = np.sqrt(.88)
+    v = np.sqrt([.07, .05])
+    rotation = np.eye(3)
+    rotation[0] = [cosine, *v]
+    rotation[1:, 0] = -v
+    rotation[1:, 1:] -= np.outer(v, v) / (1 + cosine)
+    shift = np.zeros((9, 9))
+    block = rotation @ np.diag([10.25, 8., 12.]) @ rotation.T
+    shift[np.ix_([4, 6, 2], [4, 6, 2])] = block - np.diag([10., 8., 12.])
+    # |00> mixes with |22> in the full space only. Its energy is then the lower root of E(E - 20) = 1.
+    shift[0, 8] = shift[8, 0] = 1.
+    chip = Chip([a, b], approximation=Exact(), space=None if cutoff is None else ExcitationCutoff(cutoff),
+                effective_terms=[EffectiveTerms(("a", "b"), (3, 3), shift)])
+    message = r"label \(1, 1\) has 0\.12 outside, the largest single outside weight is in the state of \(2, 0\)"
+    with pytest.warns(AccuracyWarning, match=message) as record:
+        zz = chip.static_zz("a", "b")
+    assert len(record) == 1
+    # The diagonalization and subtraction involve nine levels below 21 GHz.
+    assert float(zz) == pytest.approx(.25 + (10. - np.sqrt(101.) if cutoff is None else 0.), abs=1e-13)
 
 
 @pytest.mark.parametrize("backend", ["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])
@@ -231,7 +260,7 @@ class TestDressedStates:
         chip = Chip([q, r], [Capacitive(q, r, g=0.05)])
         result = chip.dress()
 
-        backend = active_algebra()
+        backend = array_kernel()
         bare_labels = list(result.bare_labels)
         overlaps: dict[tuple[tuple[int, ...], int], float] = {}
         for bare_label in bare_labels:
@@ -517,10 +546,9 @@ def test_converged_or_single_excitation_queries_do_not_warn_about_truncation() -
         Chip([q, r, spectator], [Capacitive(q, r, g=0.105)]).dispersive_shift(q, r)
         # A two-level filter behind the readout misses only states three steps away, at sixth order.
         two_level, q, r = filtered_readout(2)
-        with warnings.catch_warnings():
-            # The label (1, 1, 0) keeps 0.154 of its bare weight outside the value, most in the state of (1, 0, 1).
-            warnings.filterwarnings("ignore", message="A dressed value can depend", category=AccuracyWarning)
+        with pytest.warns(AccuracyWarning, match=r"label \(1, 1, 0\) has 0\.153733 outside") as record:
             truncated = two_level.freq(r, when={q: 1})
+        assert len(record) == 1
         # A diagonal coupling moves no excitation, so the missing level 2 of r never mixes in.
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=3, label="q")
         r = Resonator(freq=7.0, levels=2, label="r")

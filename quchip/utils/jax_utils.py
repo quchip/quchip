@@ -149,17 +149,12 @@ def numbers_of(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     :func:`jax.ensure_compile_time_eval`, an operation whose inputs are all
     numbers gives numbers, and an operation with a traced input is staged as
     usual. ``fn`` runs in the caller's thread, under the caller's JAX
-    configuration.
-
-    Under another algebra than the array kernel, ``fn`` runs in the trace as
-    usual: an equinox check runs its error callback while JAX traces inside the
-    context, so dynamiqs operators cannot be built there.
+    configuration. A cache that stores the result reuses it under the
+    configuration of the call that computed it, so a later call under another
+    one, such as another ``jax.default_prng_impl``, gets the stored value.
     """
-    from quchip.algebra.array import array_kernel
-    from quchip.algebra.context import active_algebra
-
     # Outside jax.jit the context would add nothing, and it would run a jitted function one operation at a time.
-    if not staging() or active_algebra() is not array_kernel():
+    if not staging():
         return fn(*args, **kwargs)
     with jax.ensure_compile_time_eval():
         return fn(*args, **kwargs)
@@ -196,7 +191,6 @@ def outside_trace(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
 
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        # The worker runs in the caller's context, so an open algebra scope holds in it.
         result, caught = pool.submit(copy_context().run, call).result()
     finally:
         pool.shutdown(wait=False)

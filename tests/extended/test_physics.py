@@ -25,7 +25,7 @@ from __future__ import annotations
 import numpy as np
 import numpy.testing as npt
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.backend.protocol import Backend
 from quchip.chip.chip import Chip
 from quchip.chip.couplings import Capacitive
@@ -244,7 +244,7 @@ class TestResultAccessors:
         tlist = np.linspace(0, 50.0, 501)
         result = simulate(chip, [drive_op], tlist)
 
-        target_1 = backend.basis(3, 1)
+        target_1 = q.basis_state(1)
         overlap = result.overlap(target_1)
 
         idx_25 = np.argmin(np.abs(tlist - 25.0))
@@ -271,12 +271,12 @@ class TestResultAccessors:
 
         rho_q0 = result.reduced_state(t_swap, "q0")
 
-        ground_ket = backend.basis(3, 0)
+        ground_ket = q0.basis_state(0)
         overlap_ground = float(
             np.real(
                 complex(
                     backend.expect(
-                        backend.matmul(ground_ket, backend.dag(ground_ket)),
+                        backend.native_operator(ground_ket @ ground_ket.dag()),
                         rho_q0,
                     )
                 )
@@ -302,9 +302,9 @@ class TestCoherentState:
         for n in range(5):
             p_poisson = np.exp(-n_bar) * n_bar**n / math.factorial(n)
 
-            fock_n = active_algebra().basis(20, n)
-            proj = active_algebra().matmul(fock_n, active_algebra().dag(fock_n))
-            p_measured = float(np.real(complex(active_algebra().expect(proj, psi))))
+            fock_n = array_kernel().basis(20, n)
+            proj = array_kernel().matmul(fock_n, array_kernel().dag(fock_n))
+            p_measured = float(np.real(complex(array_kernel().expect(proj, psi))))
 
             npt.assert_allclose(
                 p_measured,
@@ -433,8 +433,7 @@ class TestDemodulation:
         chip.set_frame("rotating")
 
         # Prepare (|0>+|1>)/sqrt(2) which has nonzero <a>
-        backend = chip.backend
-        psi0_local = (backend.basis(4, 0) + backend.basis(4, 1)) * (1.0 / np.sqrt(2))
+        psi0_local = (q.basis_state(0) + q.basis_state(1)) * (1.0 / np.sqrt(2))
         psi0_full = chip.bare_state(q=psi0_local)
 
         tlist = np.linspace(0, 10.0, 1001)  # 10 ns, fine sampling for oscillation
@@ -586,7 +585,7 @@ class TestFluxDrivePhase:
     def test_flux_drive_matrix_element(self) -> None:
         """The number operator is diagonal: ⟨n|n̂|m⟩ = n·δ_{nm}."""
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=5, label="q")
-        backend = active_algebra()
+        backend = array_kernel()
         n_op = q.number_operator()
 
         for n in range(5):

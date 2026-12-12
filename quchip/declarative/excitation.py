@@ -128,7 +128,7 @@ def energy_matrix(node: Any, support: tuple[str, ...], backend: Any, bases: Mapp
     require_memory(dense_bytes(dimension, dimension, copies=ENERGY_MATRIX_COPIES),
                    task="Excitation-number proof on local support",
                    remedy="Use factored operators or set their excitation_changes.")
-    with jax.ensure_compile_time_eval(), backend.eager_operators():
+    with jax.ensure_compile_time_eval():
         matrix = backend.to_array(materialize_expr(node, backend, bindings=bindings, local_bases=bases))
     if contains_tracer(matrix):
         return None
