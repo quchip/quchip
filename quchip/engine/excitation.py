@@ -202,6 +202,23 @@ class ExcitationTerm:
     largest_entry: float | None = None
 
 
+def _retained_pair_ports(
+    chip: Any, bases: Mapping[str, Any], pairs: Sequence[tuple[str, str, Any]],
+) -> dict[str, tuple[tuple[str, ...], frozenset[int] | None]]:
+    """Return the support and changes of each port in a generated Hamiltonian, before the excitation cutoff."""
+    if not pairs:
+        return {}
+    labels = dict.fromkeys(label for downstream, upstream, _ in pairs for label in (downstream, upstream))
+    ports = [port for port in chip.ports if port.label in labels]
+    records = {record.owner.label: record for record in chip.collapse_records(bases, ports)}
+    result = {}
+    for label in labels:
+        record = records[label]
+        support = tuple(chip.devices[i].label for i in record.support)
+        result[label] = support, authored_excitation_changes(record.operator, support, array_kernel(), bases)
+    return result
+
+
 class ExcitationStructure:
     """Excitation-number structure of one resolved chip under one approximation.
 
@@ -251,11 +268,7 @@ class ExcitationStructure:
         self._chip, self._bases = chip, resolution.bases
         self._interactions = tuple(interaction_contributions(chip))
         self._pairs = () if resolution.network is None else tuple(resolution.network.generated_pairs)
-        self._pair_ports = tuple(dict.fromkeys(label for downstream, upstream, _ in self._pairs
-                                               for label in (downstream, upstream)))
         self._interaction_changes: list[frozenset[int] | None] = []
-        self._authored_ports: dict[str, frozenset[int] | None] = {}
-        self._retained_ports: dict[str, frozenset[int] | None] = {}
         self._entries: dict[int, float | None] = {}
 
     @cached_property
@@ -266,21 +279,17 @@ class ExcitationStructure:
             if changes is None:
                 return None
             found.update(changes)
-        weights: dict[str, frozenset[int]] = {}
-        for label in self._pair_ports:
-            changes = self._authored_port(label)
+        for downstream, upstream, _ in self._pairs:
+            changes = self._pair_changes(downstream, upstream)
             if changes is None:
                 return None
-            weights[label] = changes
-        # A generated pair L_d^dagger L_u changes N by u - d.
-        for downstream, upstream, _ in self._pairs:
-            found.update(up - down for up in weights[upstream] for down in weights[downstream])
+            found.update(changes)
         return frozenset(found | {-change for change in found})
 
     @cached_property
     def conserves(self) -> bool:
         """Whether the static model conserves ``N``."""
-        return self.changes == {0} and all(lowers_by_one(self._retained_port(label)) for label in self._pair_ports)
+        return self.changes == {0} and all(lowers_by_one(port.changes) for port in self.ports)
 
     def interaction_changes(self) -> Iterator[frozenset[int] | None]:
         """Yield the changes of ``N`` of each coupling and retained term, in chip order.
@@ -310,16 +319,14 @@ class ExcitationStructure:
             for index, (term, changes) in enumerate(zip(self._interactions, self.interaction_changes()))
         ]
         for downstream, upstream, _ in self._pairs:
-            up, down = self._authored_port(upstream), self._authored_port(downstream)
-            changes = None if up is None or down is None else frozenset(
-                sign * (u - d) for u in up for d in down for sign in (1, -1))
+            changes = self._pair_changes(downstream, upstream)
             found.append((None, f"{upstream} -> {downstream}", "cascade", changes))
         return tuple(found)
 
     @cached_property
     def ports(self) -> tuple[ExcitationTerm, ...]:
         """Changes of ``N`` of each port of a generated pair, in the chip's retained coordinates."""
-        return tuple(ExcitationTerm(label, "port", self._retained_port(label)) for label in self._pair_ports)
+        return tuple(ExcitationTerm(label, "port", changes) for label, changes in self._port_changes.items())
 
     @cached_property
     def breaking(self) -> tuple[ExcitationTerm, ...]:
@@ -396,28 +403,17 @@ class ExcitationStructure:
             return max(self.sector_sizes(max_total))
         return prod(self.dims)
 
-    def _authored_port(self, label: str) -> frozenset[int] | None:
-        if label not in self._authored_ports:
-            port = self._chip.port(label)
-            ((channel, _paths),) = port._collapse_channels_with_paths(self._chip)
-            self._authored_ports[label] = authored_excitation_changes(
-                channel.operator, port.resolve_targets(self._chip), array_kernel(), self._bases)
-        return self._authored_ports[label]
+    @cached_property
+    def _port_changes(self) -> dict[str, frozenset[int] | None]:
+        ports = _retained_pair_ports(self._chip, self._bases, self._pairs)
+        return {label: changes for label, (_, changes) in ports.items()}
 
-    def _retained_port(self, label: str) -> frozenset[int] | None:
-        """Read a port's operator in the chip's retained coordinates, as assembly does."""
-        if label not in self._retained_ports:
-            from quchip.chip.effective import retained_operator
-
-            chip, port = self._chip, self._chip.port(label)
-            ((channel, _paths),) = port._collapse_channels_with_paths(chip)
-            operator, labels = channel.operator, tuple(port.resolve_targets(chip))
-            retained = retained_operator(chip, operator, labels, array_kernel(), f"port:{port.label}",
-                                         bases=self._bases, local_bases=self._bases)
-            if retained is not None:
-                operator, labels = retained, retained.labels
-            self._retained_ports[label] = authored_excitation_changes(operator, labels, array_kernel(), self._bases)
-        return self._retained_ports[label]
+    def _pair_changes(self, downstream: str, upstream: str) -> frozenset[int] | None:
+        """A generated pair L_d† L_u changes N by u − d, and its adjoint by d − u."""
+        up, down = self._port_changes[upstream], self._port_changes[downstream]
+        if up is None or down is None:
+            return None
+        return frozenset(sign * (u - d) for u in up for d in down for sign in (1, -1))
 
     def _largest_entry(self, index: int) -> float | None:
         if index not in self._entries:

@@ -510,6 +510,9 @@ This file records notable user-visible changes to quchip.
   the source chip. ([#268](https://github.com/quchip/quchip/pull/268))
 - Coherent inputs and output fields now use the signed carrier of the
   projected port, even when it acts on another device. ([#268](https://github.com/quchip/quchip/pull/268))
+- After a port projection, dressed frequencies and states under an excitation
+  cutoff keep the sectors that the cascade couples. The truncation warning
+  also uses the projected ports. ([#268](https://github.com/quchip/quchip/pull/268))
 - `dJ_domega_c` and the gain of a converted flux line include every
   second-order path through the coupler. On two transmons under `Exact()`,
   the counter-rotating path changes the gain from 0.00145354 to 0.00149767.

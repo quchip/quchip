@@ -203,6 +203,66 @@ def test_traced_projection_needs_proof_of_the_port_phase():
         jax.make_jaxpr(resolve)(0.)
 
 
+def _cascade(a, b, c, terms, *, raising=False):
+    network = PortNetwork(label="line")
+    upstream = network.port("p", target=a, rate=.25)
+    downstream = network.port("q", target=c, rate=.14, operator=A.T if raising else None)
+    network.cascade(upstream, downstream)
+    network.expose("feed", input=upstream.input, output=downstream.output)
+    return Chip([a, b, c], effective_terms=terms, port_network=network, approximation=Exact(),
+                space=ExcitationCutoff(2))
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("raising", [False, True])
+def test_cascade_uses_the_retained_port_to_connect_excitation_sectors(raising):
+    """The swap moves the first port to b†, giving pair creation with c and exchange with c†."""
+    a, b, c = (Resonator(label=x, freq=f, levels=2) for x, f in zip("abc", [5., 5.5, 7.]))
+    chip = _cascade(a, b, c, (_pair_map(np.eye(4)[[3, 1, 2, 0]]),), raising=raising)
+    structure = chip.excitation_structure()
+    pair, = (term for term in structure.terms if term.kind == "cascade")
+    assert pair.changes == ({0} if raising else {-2, 2})
+    assert structure.changes == ({0} if raising else {-2, 0, 2})
+    assert structure.classes(2) == (((0,), (1,), (2,)) if raising else ((0, 2), (1,)))
+    # The coupled doublet is |010>, |001> for exchange and |000>, |011> for pair creation.
+    gap = 7. - 5.5 if raising else 7. + 5.5
+    twice_element = np.sqrt(.25 * .14) / (2 * np.pi)
+    shift = (np.hypot(gap, twice_element) - gap) / 2
+    if raising:
+        assert chip.freq("b") == pytest.approx(5.5 - shift, abs=1.e-12)
+    else:
+        with pytest.warns(UserWarning, match="Virtual paths through level 2 of 'b'"):
+            assert chip.freq("b") == pytest.approx(5.5 + shift, abs=1.e-12)
+        vacuum = np.asarray(chip.backend.to_array(chip.state({}))).reshape(-1)
+        assert abs(vacuum[3]) == pytest.approx(np.sin(.5 * np.arctan(twice_element / gap)), abs=1.e-13)
+
+
+@pytest.mark.validation
+def test_cascade_after_a_coupling_reduction_matches_the_projected_lab_matrix():
+    """A public SW reduction leaves both signs of the first port in a later cascade."""
+    a, b, c = (Resonator(label=x, freq=f, levels=2) for x, f in zip("abc", [2., 6., 9.5]))
+    g = .25
+    source = Chip([a, b], [Capacitive(a, b, g=g, label="ab")], approximation=Exact())
+    reduced = eliminate(source, "ab").chip
+    chip = _cascade(*reduced.devices, c, reduced.effective_terms)
+    # SW rotates the even and odd doublets of a,b by g/(f_b + f_a) and g/(f_b - f_a).
+    generator = np.zeros((4, 4))
+    generator[3, 0], generator[2, 1] = g / 8., g / 4.
+    rotation = expm(generator - generator.T)
+    left = rotation.T @ np.kron(A, np.eye(2)) @ rotation
+    product = np.kron(left, A.T)
+    levels = np.array([0., 6., 2., 8.]) + g**2 * np.array([-.125, .25, -.25, .125])
+    lab = np.kron(np.diag(levels), np.eye(2)) + np.kron(np.eye(4), 9.5 * N)
+    lab = lab + np.sqrt(.25 * .14) * (product - product.T) / (4j * np.pi)
+    # The cutoff removes only |111>. The lowest state and the state overlapping |010> set the transition.
+    values, vectors = np.linalg.eigh(lab[:7, :7])
+    expected = values[np.argmax(abs(vectors[2]))] - values[0]
+    with pytest.warns(UserWarning, match="Virtual paths through level 2 of 'b'"):
+        assert chip.freq("b") == pytest.approx(expected, abs=1.e-12)
+    vacuum = np.asarray(chip.backend.to_array(chip.state({}))).reshape(-1)
+    np.testing.assert_allclose(abs(vacuum), np.r_[abs(vectors[:, 0]), 0.], rtol=0., atol=1.e-12)
+
+
 @pytest.mark.parametrize("backend", ["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])
 @pytest.mark.parametrize("source", ["flip", "port"])
 def test_local_jump_with_two_phases_uses_the_lab_generator(backend, source):

@@ -1600,6 +1600,17 @@ class is one block of `P H_0 P`. `Exact()` capacitive pairs change `N` by `0`
 and `±2`, so they give the parity classes `{0, 2}` and `{1, 3}` at `K = 3`.
 Unknown changes give one class.
 
+For a cascade the changes come from both ports after all earlier operator
+projections. If the upstream port has weight `u` and the downstream port
+weight `d`, the generated Hamiltonian carries `±(u − d)`. For example, the
+swap in §3.3.1 gives a raising port on b. Cascading it into a lowering port
+on c couples `|000>` to `|011>`, so `K = 2` keeps both totals in one block.
+For two-level devices at 5, 5.5 and 7 GHz and rates 0.25 and 0.14/ns,
+the matrix element has magnitude `J = sqrt(0.25 × 0.14)/(4π)` GHz.
+The vacuum energy drops by `(sqrt(12.5² + 4 J²) − 12.5)/2` GHz and the
+b transition rises from 5.5 to 5.5000177312 GHz. At `K = 1` the pair
+cannot be created. Two raising ports instead give exchange at either cutoff.
+
 Labeled static calculations diagonalize the classes that hold their labels (§9),
 and a label with `N > K` raises. `Chip.dress()` and the methods built on it
 raise, because their results index the full product space. `chip.resolve()`
