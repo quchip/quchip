@@ -10,7 +10,7 @@ from typing import Any
 
 from quchip.control.drive import BaseDrive, CouplingDrive
 from quchip.declarative.parameters import parameter, setting
-from quchip.control.signal import Crosstalk, SignalMap, SignalTransform
+from quchip.control.signal import Crosstalk, Delay, Gain, SignalMap, SignalTransform
 from quchip.utils.jax_utils import (
     is_jax_array as _is_traced,
     maybe_concrete_scalar,
@@ -234,6 +234,32 @@ class ControlEquipment:
                     f"Signal chain references drive '{label}' not in equipment. Available: {sorted(available)}"
                 )
 
+    def _unresolved_lines(self) -> list[str]:
+        """Find intermediate names with no input or no output in the ordered signal chain."""
+        wired = {line.label for line in self._lines}
+        if all(label in wired for transform in self._signal_chain for label in transform.referenced_lines()):
+            return []
+        stages: list[list[tuple[str, str]]] = []
+        for transform in self._signal_chain:
+            if type(transform) is Crosstalk or type(transform) is CrosstalkMatrix:
+                stages.append([(edge.source, edge.victim) for edge in _active_edges(transform)])
+            elif type(transform) is Delay or type(transform) is Gain:
+                stages.append([(transform.line, transform.line)])
+            else:
+                # A custom transform can produce and consume additional signals.
+                return []
+        missing: set[str] = set()
+        reached = set(wired)
+        for edges in stages:
+            missing.update(source for source, _ in edges if source not in reached)
+            # A matrix reads all sources before writing any of its outputs.
+            reached.update({target for source, target in edges if source in reached})
+        needed = set(wired)
+        for edges in reversed(stages):
+            missing.update(target for _, target in edges if target not in needed)
+            needed.update({source for source, target in edges if target in needed})
+        return sorted(missing)
+
     def apply_signal_chain(self, signals: SignalMap) -> SignalMap:
         """Apply every signal-chain transform to *signals*, in order.
 
@@ -349,7 +375,8 @@ class ControlEquipment:
         Raises
         ------
         ValueError
-            If an edge feeds its own source, reads a line an earlier stage
+            If an active edge uses an intermediate name outside the wired
+            axes, feeds its own source, reads a line an earlier stage
             wrote or shares a pair with an edge of different delay. Also if
             another transform sits between two active crosstalk stages.
             One matrix has unit diagonal and reads a single input snapshot.
@@ -366,7 +393,13 @@ class ControlEquipment:
                 if written:
                     between = transform
                 continue
-            stage = [t for t in _active_edges(transform) if t.source in index and t.victim in index]
+            stage = _active_edges(transform)
+            for t in stage:
+                if t.source not in index or t.victim not in index:
+                    raise ValueError(
+                        f"Crosstalk {t.source} -> {t.victim} uses a line outside the wired axes {labels}. "
+                        "Keep the signal chain to preserve this path."
+                    )
             if stage and between is not None:
                 raise ValueError(
                     f"{type(between).__name__} on {list(between.referenced_lines())} sits between two "

@@ -2630,7 +2630,10 @@ therefore rejects a path back to its own source, different delays on one
 pair and a path that reads a line changed by an earlier crosstalk stage.
 It also rejects intervening transforms between active stages. A zero
 path or an identity matrix leaves a later active stage in place when
-writing the matrix back. Traced amplitudes count as active.
+writing the matrix back. Traced amplitudes count as active. A signal
+chain can route a field through an intermediate name before delivering
+it to another drive. Keep such paths in the original chain. An active
+path outside the wired axes prevents extraction of a matrix.
 
 The axes name distinct wired lines. A common phase lets the matrix keep
 the signed sum of amplitudes, including its slope through zero. For

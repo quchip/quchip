@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pytest
 import quchip
@@ -262,6 +264,42 @@ def test_reordered_crosstalk_axes_can_cover_all_lines_or_a_subset(labels):
     assert m.labels == ("da", "db", "dc")
     np.testing.assert_array_equal(m.beta, [[1., 0., .11], [0., 1., 0.], [0., 0., 1.]])
     assert complex(equipment.tone_transfer("dc", 5.)["da"]) == pytest.approx(.11)
+
+
+@pytest.mark.parametrize("dense", [False, True])
+def test_intermediate_signals_survive_connect_clone_and_save_but_require_the_chain(dense):
+    a, b = [quchip.Qubit(freq=f, label=name) for f, name in ((5., "a"), (5.2, "b"))]
+    labels = ("da", "db", "aux")
+
+    def edge(source, victim, beta):
+        if not dense:
+            return Crosstalk(source, victim, beta)
+        gains = np.eye(3)
+        gains[labels.index(victim), labels.index(source)] = beta
+        return quchip.CrosstalkMatrix(labels, gains, np.zeros((3, 3)), np.zeros((3, 3)))
+
+    lines = [ChargeDrive(a, label="da"), ChargeDrive(b, label="db")]
+    first, last = edge("da", "aux", .4), edge("aux", "db", .2)
+    equipment = ControlEquipment(lines, signal_chain=[first, Gain("aux", 2.), last])
+    chip = Chip([a, b], control_equipment=equipment)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", quchip.AccuracyWarning)
+        for model in (chip, chip.clone(), Chip.from_dict(chip.to_dict())):
+            controls = model.control_equipment
+            with pytest.raises(ValueError, match="da -> aux.*wired axes"):
+                controls.crosstalk_matrix()
+            assert complex(controls.tone_transfer("da", 5.)["db"]) == pytest.approx(.16)
+    with pytest.warns(quchip.AccuracyWarning, match="aux.*complete path"):
+        chip.connect(ControlEquipment(lines, signal_chain=[last, first]))
+
+
+def test_an_unwired_victim_cannot_move_the_remaining_path_across_a_gain():
+    lines = [ChargeDrive(label, label="d" + label) for label in "ab"]
+    equipment = ControlEquipment(lines, signal_chain=[Crosstalk("da", "aux", .4),
+                                                      Gain("db", 2.), Crosstalk("da", "db", .2)])
+    with pytest.raises(ValueError, match="da -> aux.*wired axes"):
+        equipment.crosstalk_matrix()
+    assert complex(equipment.tone_transfer("da", 5.)["db"]) == pytest.approx(.2)
 
 
 def test_crosstalk_interference_at_cancellation_and_away_from_it():
