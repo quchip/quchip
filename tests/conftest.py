@@ -55,11 +55,6 @@ def jax_arrays():
 
     class JaxArrays:
         @staticmethod
-        def from_array(value, *, dims):
-            _ = dims
-            return jnp.asarray(value)
-
-        @staticmethod
         def to_array(value):
             return jnp.asarray(value)
 

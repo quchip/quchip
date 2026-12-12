@@ -42,12 +42,12 @@ class TestSolverRouting:
         )
 
 class TestDephasing:
-    """Verify pure dephasing: off-diagonal density-matrix decay at rate 1/T2."""
+    """Verify coherence decay at rate 1/T2 in the presence of relaxation."""
     # L = sqrt(2*gamma_phi) * n_hat gives |rho_01(t)| = |rho_01(0)| * exp(-t/T2), with
     # gamma_phi = 1/T2 - 1/(2*T1); the factor 2 in L makes the input T2 equal the
     # resulting coherence time.
 
-    T1 = 50_000  # ns  (large to isolate dephasing)
+    T1 = 50_000  # ns
     T2 = 10_000  # ns
     FREQ = 5.0
     ALPHA = -0.25
@@ -108,13 +108,16 @@ class TestDephasing:
         )
 
     def test_populations_preserved_under_dephasing(self, trajectory: tuple[np.ndarray, Any]) -> None:
-        """Pure dephasing does not change diagonal populations: P0, P1 stay near 0.5 from |+⟩."""
-        _, result = trajectory
+        """Only relaxation changes the populations of |+⟩, with P1(t) = exp(−t/T1)/2."""
+        tlist, result = trajectory
         p0 = result.population("q", 0)
         p1 = result.population("q", 1)
 
-        # T1 is large relative to duration, so populations stay near 0.5
-        # Allow 10% deviation for T1-induced drift
+        # At 2 T2 the excited population has fallen from 0.5 to 0.335. Check
+        # both curves to the same absolute accuracy as the coherence.
+        expected = 0.5 * np.exp(-tlist / self.T1)
+        npt.assert_allclose(p1, expected, atol=0.02)
+        npt.assert_allclose(p0, 1.0 - expected, atol=0.02)
         assert np.all(p0 > 0.35), (
             f"P0 dropped below 0.35 — dephasing should not cause population transfer. Min P0 = {np.min(p0):.4f}."
         )
