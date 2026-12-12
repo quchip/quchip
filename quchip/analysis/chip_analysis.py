@@ -36,7 +36,7 @@ import jax.numpy as jnp
 import jax.tree_util as jtu
 import numpy as np
 
-from quchip.algebra import Operator, State, active_algebra, algebra_context
+from quchip.algebra import Operator, State
 from quchip.algebra.array import array_kernel
 from quchip.engine.dressing import (
     eigensystem_with_kets,
@@ -48,13 +48,15 @@ from quchip.engine.dressing import (
     labeled_eigensystem,
     materialize_dressed_result,
     ambiguous_assignment,
+    LABEL_WEIGHT_LIMIT,
+    label_weights,
     warn_weak_assignment,
 )
 from quchip.engine.network import active_pairs, compiled_network
 from quchip.chip.states import normalize_device_state_mapping
 from quchip.devices.base import BaseDevice, validate_level_pair
-from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar
-from quchip.utils.values import TracedKey, scoped_entry, scoped_hit
+from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar, numbers_of
+from quchip.utils.values import TracedKey, cache_entry, scoped_entry, scoped_hit
 from quchip.utils.labeling import LabelKeyedDict, bare_label_from_mapping, resolve_label, top_components
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AccuracyWarning
@@ -158,6 +160,26 @@ def kerr_entry(
     return _kerr_coefficient(index_a, index_b, dims, energy)
 
 
+def _kerr_labels(index_a: int, index_b: int, dims: tuple[int, ...]) -> dict[tuple[int, ...], int]:
+    """Return the labels of one self- or cross-Kerr coefficient with their coefficients, or none without a level 2."""
+    n_devices = len(dims)
+    if not 0 <= index_a < n_devices or not 0 <= index_b < n_devices:
+        raise IndexError(f"Kerr matrix indices must be in [0, {n_devices}), got {(index_a, index_b)}.")
+
+    def excited(*excitations: tuple[int, int]) -> tuple[int, ...]:
+        label = [0] * n_devices
+        for index, level in excitations:
+            label[index] = level
+        return tuple(label)
+
+    if index_a == index_b:
+        if dims[index_a] < 3:
+            return {}
+        return {excited((index_a, 2)): 1, excited((index_a, 1)): -2, excited(): 1}
+    return {excited((index_a, 1), (index_b, 1)): 1, excited((index_a, 1)): -1, excited((index_b, 1)): -1,
+            excited(): 1}
+
+
 def _kerr_coefficient(
     index_a: int,
     index_b: int,
@@ -165,22 +187,135 @@ def _kerr_coefficient(
     energy: Callable[[tuple[int, ...]], Any],
 ) -> Any:
     """Read one self- or cross-Kerr coefficient through a labeled dressed-energy lookup."""
-    n_devices = len(dims)
-    if not 0 <= index_a < n_devices or not 0 <= index_b < n_devices:
-        raise IndexError(f"Kerr matrix indices must be in [0, {n_devices}), got {(index_a, index_b)}.")
+    return _kerr_sum(_kerr_labels(index_a, index_b, dims), index_a == index_b, dims, energy)
 
-    def excited(*excitations: tuple[int, int]) -> Any:
-        label = [0] * n_devices
-        for index, level in excitations:
-            label[index] = level
-        return energy(tuple(label))
 
-    e0 = excited()
-    if index_a == index_b:
-        if dims[index_a] < 3:
-            return jnp.asarray(jnp.nan, dtype=jnp.real(jnp.asarray(e0)).dtype)
-        return excited((index_a, 2)) - 2.0 * excited((index_a, 1)) + e0
-    return excited((index_a, 1), (index_b, 1)) - excited((index_a, 1)) - excited((index_b, 1)) + e0
+def _kerr_sum(
+    coefficients: Mapping[tuple[int, ...], int],
+    diagonal: bool,
+    dims: tuple[int, ...],
+    energy: Callable[[tuple[int, ...]], Any],
+) -> Any:
+    """Add the energies of the labels of :func:`_kerr_labels` in a fixed order, or give NaN without labels."""
+    labels = list(coefficients)
+    if not labels:
+        e0 = energy((0,) * len(dims))
+        return jnp.asarray(jnp.nan, dtype=jnp.real(jnp.asarray(e0)).dtype)
+    energies = [energy(label) for label in labels]
+    if diagonal:
+        return energies[0] - 2.0 * energies[1] + energies[2]
+    return energies[0] - energies[1] - energies[2] + energies[3]
+
+
+class _LabelWeights:
+    """Read the bare weights behind the labelled energies of one concrete calculation.
+
+    ``inside(label, others)`` gives the bare weight of the label's product in
+    the dressed states assigned to ``others``, without the state assigned to
+    the label itself, whose weight is the stored assignment overlap, and ``weights(label)`` its squared
+    overlap with each dressed state of the calculation, with the label
+    assigned to each of those states.
+    """
+
+    __slots__ = ("inside", "weights")
+
+    def __init__(
+        self,
+        inside: Callable[[tuple[int, ...], Sequence[tuple[int, ...]]], float],
+        weights: Callable[[tuple[int, ...]], tuple[np.ndarray, list[tuple[int, ...] | None]]],
+    ) -> None:
+        self.inside = inside
+        self.weights = weights
+
+
+def _owners(indices: Any, labels: Sequence[tuple[int, ...]], size: int) -> list[tuple[int, ...] | None]:
+    """Return the label assigned to each of ``size`` dressed states, or None for a state without one."""
+    owners: list[tuple[int, ...] | None] = [None] * size
+    for label, index in zip(labels, np.asarray(indices).tolist()):
+        owners[index] = tuple(label)
+    return owners
+
+
+def _recording(
+    lookup: Callable[[tuple[int, ...]], tuple[Any, Any, Any]],
+) -> tuple[Callable[[tuple[int, ...]], Any], dict[tuple[int, ...], Any]]:
+    """Return an energy lookup that records the assignment overlap of each label that it reads."""
+    overlaps: dict[tuple[int, ...], Any] = {}
+
+    def energy(label: tuple[int, ...]) -> Any:
+        value, overlaps[label], _ = lookup(label)
+        return value
+
+    return energy, overlaps
+
+
+def _formula(coefficients: Mapping[tuple[int, ...], int]) -> str:
+    """Write a sum of labelled energies, such as ``E(1, 1) - E(0, 1)``."""
+    text = ""
+    for label, coefficient in coefficients.items():
+        sign = "-" if coefficient < 0 else "+"
+        size = "" if abs(coefficient) == 1 else f"{abs(coefficient)} "
+        term = f"{size}E{tuple(label)}"
+        text = (f"-{term}" if sign == "-" else term) if not text else f"{text} {sign} {term}"
+    return text
+
+
+def _label_dependence(
+    coefficients: Mapping[tuple[int, ...], int], overlaps: Mapping[tuple[int, ...], Any], weights: _LabelWeights,
+) -> list[str]:
+    """Name each read label whose outside weight is above :data:`~quchip.engine.dressing.LABEL_WEIGHT_LIMIT`.
+
+    A value ``sum_L c_L E(L)`` keeps its number when two labels with the same
+    coefficient exchange their dressed states. The outside weight of a label
+    is the bare weight of its product in the dressed states whose labels
+    enter with another coefficient, or not at all. A traced overlap is not
+    checked. Only a label whose own overlap leaves more than the limit
+    outside reads the other states, and only a label that warns reads all of them.
+    """
+    notes = []
+    for label, coefficient in coefficients.items():
+        overlap = overlaps.get(label)
+        if not isinstance(overlap, float):  # NumPy's float64 is a float
+            overlap = maybe_concrete_scalar(overlap)
+        if overlap is None or 1.0 - overlap <= LABEL_WEIGHT_LIMIT:
+            continue
+        # The own state enters through the stored overlap, so the skip above and this sum read one number.
+        group = [other for other, value in coefficients.items() if value == coefficient and other != label]
+        outside = 1.0 - (overlap + weights.inside(label, group))
+        if outside <= LABEL_WEIGHT_LIMIT:
+            continue
+        row, owners = weights.weights(label)
+        rival = max((index for index, owner in enumerate(owners)
+                     if owner is None or coefficients.get(owner, 0) != coefficient), key=lambda index: row[index])
+        notes.append(f"label {tuple(label)} has {outside:.6g} outside, the largest single outside weight is in the "
+                     f"state of {owners[rival]}")
+    return notes
+
+
+def _warn_label_dependence(
+    entries: Sequence[tuple[str, Mapping[tuple[int, ...], int]]],
+    overlaps: Mapping[tuple[int, ...], Any],
+    weights: _LabelWeights,
+) -> None:
+    """Warn once when a labelled value can depend on which dressed states carry its labels.
+
+    ``entries`` names each value with its coefficients, ``overlaps`` holds the
+    assignment overlaps that the values read.
+    """
+    parts = []
+    for name, coefficients in entries:
+        notes = _label_dependence(coefficients, overlaps, weights)
+        if notes:
+            parts.append(f"{name}{_formula(coefficients)}: {', '.join(notes)}")
+    if not parts:
+        return
+    warnings.warn(
+        f"A dressed value can depend on which dressed states carry its labels ({'; '.join(parts)}). Each named "
+        f"label keeps more than {LABEL_WEIGHT_LIMIT:g} of its bare weight outside the dressed states of the labels "
+        "that enter the value with its coefficient.",
+        AccuracyWarning,
+        stacklevel=user_stacklevel(),
+    )
 
 
 def _reported(entry: tuple[Any, list[str]], advise: bool) -> Any:
@@ -304,7 +439,7 @@ class ChipAnalysis:
         The array kernel builds the result, whatever the backend of the chip.
         A caller that built the signature of the statics in the same call passes it as ``_signature``.
         """
-        from quchip.engine.assembly import build_static_analysis_result, resolution_on
+        from quchip.engine.assembly import build_static_analysis_result
 
         self._require_full_space()
         signature = self._analysis_signature() if _signature is None else _signature
@@ -313,21 +448,23 @@ class ChipAnalysis:
             return _reported(cache[2], _advise)
 
         advisories: list[str] = []
-        kernel = array_kernel()
-        with algebra_context(kernel):
-            result = build_static_analysis_result(
+
+        def build() -> EngineResult:
+            return build_static_analysis_result(
                 self._chip,
                 approximation=self._chip.approximation,
-                _local_resolution=None if _local_resolution is None else resolution_on(_local_resolution, kernel),
+                _local_resolution=_local_resolution,
                 _advisories=advisories,
             )
-        self._engine_result_cache = scoped_entry(signature, (result, advisories), traced=result._contains_tracer())
+
+        result = numbers_of(build)
+        self._engine_result_cache = cache_entry(signature, (result, advisories), traced=result._contains_tracer())
         return _reported((result, advisories), _advise)
 
     def _semantic_amplitudes(self, eigenvectors: Any, engine_result: EngineResult) -> Any:
-        context = engine_result._dressing_context
-        assert context is not None, "a resolved analysis captures its dressing reference"
-        return reference_amplitudes(context.reference, eigenvectors)
+        reference = engine_result._dressing_reference
+        assert reference is not None, "a resolved analysis captures its dressing reference"
+        return reference_amplitudes(reference, eigenvectors)
 
     def canonical_bare_labels(self) -> tuple[tuple[int, ...], ...]:
         """Product energy-level labels in chip order."""
@@ -411,12 +548,12 @@ class ChipAnalysis:
         if engine_result is None:
             engine_result = self.engine_result(_signature=signature)
         elif not scoped_hit(self._engine_result_cache, signature):
-            self._engine_result_cache = scoped_entry(
+            self._engine_result_cache = cache_entry(
                 signature, (engine_result, []), traced=engine_result._contains_tracer())
-        result = labeled_eigensystem(engine_result)
+        result = numbers_of(labeled_eigensystem, engine_result)
         eigenvalues, vectors, labeling = result
         traced = contains_tracer((eigenvalues, vectors, labeling.indices, labeling.overlaps))
-        self._array_cache = scoped_entry(signature, result, traced=traced)
+        self._array_cache = cache_entry(signature, result, traced=traced)
         return result
 
     def _require_full_space(self) -> None:
@@ -431,7 +568,7 @@ class ChipAnalysis:
         self, *, _local_resolution: Any | None = None, _advise: bool = True, _signature: Any = None,
     ) -> SectorModel | None:
         """Return the chip's block model, or ``None`` when it needs the full static eigensystem."""
-        from quchip.engine.assembly import resolution_on, resolve_system
+        from quchip.engine.assembly import resolve_system
         from quchip.engine.excitation import excitation_structure, round_off_advisory
         from quchip.engine.routes import static_route
         from quchip.engine.sectors import SectorModel
@@ -442,16 +579,18 @@ class ChipAnalysis:
         chip = self._chip
         kernel = array_kernel()
         advisories: list[str] = []
-        model = None
-        with algebra_context(kernel):
-            resolution = (resolve_system(chip, kernel) if _local_resolution is None
-                          else resolution_on(_local_resolution, kernel))
+
+        def build() -> SectorModel | None:
+            resolution = resolve_system(chip, kernel) if _local_resolution is None else _local_resolution
             structure = excitation_structure(chip, chip.approximation, resolution=resolution)
             if static_route(chip, structure).name == "sector_eigensystem":
-                model = SectorModel(chip, resolution=resolution, advisories=advisories)
-            elif (advisory := round_off_advisory(structure)) is not None:
+                return SectorModel(chip, resolution=resolution, advisories=advisories)
+            if (advisory := round_off_advisory(structure)) is not None:
                 advisories.append(advisory)
-        self._sector_cache = scoped_entry(signature, (model, advisories), traced=model is not None and model.traced)
+            return None
+
+        model = numbers_of(build)
+        self._sector_cache = cache_entry(signature, (model, advisories), traced=model is not None and model.traced)
         return _reported((model, advisories), _advise)
 
     def _is_bare_label(self, label: tuple[int, ...]) -> bool:
@@ -482,7 +621,13 @@ class ChipAnalysis:
     def _labeled_lookup(
         self, *, _local_resolution: Any | None = None, _advise: bool = True,
     ) -> Callable[[tuple[int, ...]], tuple[Any, Any, Any]]:
-        """Return a map from a bare label to its dressed energy in GHz, assignment overlap and margin.
+        """Return a map from a bare label to its dressed energy in GHz, assignment overlap and margin."""
+        return self._labeled_calculation(_local_resolution=_local_resolution, _advise=_advise)[0]
+
+    def _labeled_calculation(
+        self, *, _local_resolution: Any | None = None, _advise: bool = True,
+    ) -> tuple[Callable[[tuple[int, ...]], tuple[Any, Any, Any]], _LabelWeights]:
+        """Return the map of :meth:`_labeled_lookup` with the bare weights of the same calculation.
 
         A chip that conserves the total energy-level index diagonalizes only the
         sector of each requested label. Other chips diagonalize their complete
@@ -493,6 +638,8 @@ class ChipAnalysis:
         signature = self._analysis_signature()
         model = self.sector_model(_local_resolution=_local_resolution, _advise=_advise, _signature=signature)
         entry: Callable[[tuple[int, ...]], tuple[Any, Any, Any]]
+        inside: Callable[[tuple[int, ...], Sequence[tuple[int, ...]]], float]
+        weights: Callable[[tuple[int, ...]], tuple[np.ndarray, list[tuple[int, ...] | None]]]
         if model is not None:
             bases = model.bases
 
@@ -502,22 +649,50 @@ class ChipAnalysis:
                 row = system.space.row(label)
                 return system.energy(label), system.labeling.overlaps[row], system.labeling.margins[row]
 
-            entry = sector_entry
+            # The vectors of a block are in its product energy basis, so a row holds the amplitudes of a label.
+            def sector_inside(label: tuple[int, ...], others: Sequence[tuple[int, ...]]) -> float:
+                system = model.eigensystem(sum(label))
+                space, indices, vectors = system.space, system.labeling.indices, system.eigenvectors
+                row = space.row(label)
+                columns = {int(indices[space.row(other)]) for other in others if sum(other) in space.totals}
+                columns.discard(int(indices[row]))
+                return sum(abs(complex(vectors[row, column])) ** 2 for column in columns)
+
+            def sector_weights(label: tuple[int, ...]) -> tuple[np.ndarray, list[tuple[int, ...] | None]]:
+                system = model.eigensystem(sum(label))
+                row = np.asarray(system.eigenvectors)[system.space.row(label)]
+                return np.abs(row) ** 2, _owners(system.labeling.indices, system.space.labels, row.size)
+
+            entry, inside, weights = sector_entry, sector_inside, sector_weights
         else:
             engine_result = self.engine_result(
                 _local_resolution=_local_resolution, _advise=_advise, _signature=signature)
             bases = engine_result.bases
-            eigenvalues, _, labeling = self._compute_array_labeled(engine_result, signature)
+            eigenvalues, vectors, labeling = self._compute_array_labeled(engine_result, signature)
 
             def full_entry(label: tuple[int, ...]) -> tuple[Any, Any, Any]:
                 row = self._bare_label_index(label)
                 energy = self._eigenvalue_of_label(label, precomputed=(eigenvalues, labeling))
                 return energy, labeling.overlaps[row], labeling.margins[row]
 
-            entry = full_entry
+            def full_weights(
+                label: tuple[int, ...], others: Sequence[tuple[int, ...]] | None = None,
+            ) -> tuple[np.ndarray, list[tuple[int, ...] | None]]:
+                reference = engine_result._dressing_reference
+                assert reference is not None, "a resolved analysis captures its dressing reference"
+                own = int(labeling.indices[self._bare_label_index(label)])
+                columns = None if others is None else sorted(
+                    {int(labeling.indices[self._bare_label_index(other)]) for other in others} - {own})
+                row = label_weights(reference, vectors, self._bare_label_index(label), columns)
+                return row, [] if others is not None else _owners(labeling.indices, labeling.keys, row.size)
+
+            def full_inside(label: tuple[int, ...], others: Sequence[tuple[int, ...]]) -> float:
+                return float(np.sum(full_weights(label, others)[0]))
+
+            entry, inside, weights = full_entry, full_inside, full_weights
         check = self._truncation_check(bases, signature) if _advise else None
         if check is None:
-            return entry
+            return entry, _LabelWeights(inside, weights)
 
         def checked_entry(label: tuple[int, ...]) -> tuple[Any, Any, Any]:
             nonlocal check
@@ -527,7 +702,7 @@ class ChipAnalysis:
                 warnings.warn(message, AccuracyWarning, stacklevel=user_stacklevel())
             return result
 
-        return checked_entry
+        return checked_entry, _LabelWeights(inside, weights)
 
     def _truncation_check(
         self, bases: Mapping[str, Any], signature: Any,
@@ -578,8 +753,7 @@ class ChipAnalysis:
             nonlocal moves
             if moves is None:
                 if not scoped_hit(self._moves_cache, signature):
-                    with algebra_context(array_kernel()):
-                        found = self._excitation_moves(bases)
+                    found = self._excitation_moves(bases)
                     self._moves_cache = scoped_entry(signature, found, traced=False)
                 moves = self._moves_cache[2]
             return moves
@@ -637,7 +811,7 @@ class ChipAnalysis:
         from quchip.declarative.expr import is_energy_diagonal
         from quchip.engine.assembly import interaction_contributions
         from quchip.declarative.excitation import authored_excitation_changes
-        from quchip.engine.excitation import keeps_zero_total_only
+        from quchip.engine.excitation import keeps_zero_total_only, retained_pair_ports
 
         chip = self._chip
         position = {name: index for index, name in enumerate(self._device_labels())}
@@ -655,21 +829,16 @@ class ChipAnalysis:
         for term in interaction_contributions(chip):
             expression = term.expression()
             if not is_energy_diagonal(expression, bases):
-                add(term.labels, authored_excitation_changes(expression, term.labels, active_algebra(), bases),
+                add(term.labels, authored_excitation_changes(expression, term.labels, array_kernel(), bases),
                     not term.retained and keeps_zero_total_only(chip.approximation))
         network = chip.port_network
         if network is not None:
             pairs = active_pairs(compiled_network(network).generated_pairs)
-            ports = {port.label: port for port in network.ports}
-            port_changes = {}
-            for label in {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}:
-                ((channel, _paths),) = ports[label]._collapse_channels_with_paths(chip)
-                port_changes[label] = authored_excitation_changes(
-                    channel.operator, ports[label].resolve_targets(chip), active_algebra(), bases)
+            ports = retained_pair_ports(chip, bases, pairs)
             for downstream, upstream, _ in pairs:
                 # A generated pair L_down^dagger L_up changes the total by up - down.
-                up, down = port_changes[upstream], port_changes[downstream]
-                add((*ports[downstream].resolve_targets(chip), *ports[upstream].resolve_targets(chip)),
+                (up_labels, up), (down_labels, down) = ports[upstream], ports[downstream]
+                add((*down_labels, *up_labels),
                     None if up is None or down is None else {u - d for u in up for d in down}, False)
         neighbors: list[set[int]] = [set() for _ in position]
         for support in supports:
@@ -707,11 +876,11 @@ class ChipAnalysis:
         The ket uses solver coordinates and has real, nonnegative overlap on the bare product of
         ``label``. A traced ket is differentiated by first-order perturbation theory over the
         same eigensystem, masking gaps at the tolerance of
-        :func:`~quchip.engine.basis._differentiable_eigenpairs`.
+        :func:`~quchip.declarative.basis._differentiable_eigenpairs`.
         """
         from quchip.cutoff import active_cutoff
         from quchip.engine.assembly import analysis_matrix_ghz, build_static_analysis_result
-        from quchip.engine.basis import differentiable_eigenvector
+        from quchip.declarative.basis import differentiable_eigenvector
         from quchip.engine.excitation import excitation_structure
         from quchip.engine.states import block_model
 
@@ -720,31 +889,29 @@ class ChipAnalysis:
             # None stands for the bare product of the all-ground label.
             return self._label_cache[2]
         chip = self._chip
-        kernel = array_kernel()
         # Reuse dressed analysis only when it describes the solve's approximation.
         # The solve's own snapshot reports the advisories of that approximation.
         same_approximation = approximation == chip.approximation
         model = None
-        with algebra_context(kernel):
-            if any(label) or active_cutoff(chip) is not None:
-                model = block_model(chip, approximation)
-            elif (self.sector_model(_advise=False) is not None if same_approximation
-                  else excitation_structure(chip, approximation).conserves):
-                self._label_cache = scoped_entry(key, None, traced=False)
-                return None
-            if model is not None:
-                ket = self._sector_column(model, label)
-                self._label_cache = scoped_entry(key, ket, traced=contains_tracer(ket))
-                return ket
-            static = (
-                self.engine_result(_advise=False) if same_approximation
-                else build_static_analysis_result(chip, approximation=approximation, _advisories=[])
-            )
-            # A residual test cannot prove that a bare product is an eigenstate near a degeneracy, so the label
-            # always takes its assigned eigenvector, as chip.state() does.
-            values, vectors, labeling = (
-                self._compute_array_labeled(static) if same_approximation else labeled_eigensystem(static)
-            )
+        if any(label) or active_cutoff(chip) is not None:
+            model = block_model(chip, approximation)
+        elif (self.sector_model(_advise=False) is not None if same_approximation
+              else excitation_structure(chip, approximation).conserves):
+            self._label_cache = scoped_entry(key, None, traced=False)
+            return None
+        if model is not None:
+            ket = self._sector_column(model, label)
+            self._label_cache = cache_entry(key, ket, traced=contains_tracer(ket))
+            return ket
+        static = (
+            self.engine_result(_advise=False) if same_approximation
+            else build_static_analysis_result(chip, approximation=approximation, _advisories=[])
+        )
+        # A residual test cannot prove that a bare product is an eigenstate near a degeneracy, so the label
+        # always takes its assigned eigenvector, as chip.state() does.
+        values, vectors, labeling = (
+            self._compute_array_labeled(static) if same_approximation else labeled_eigensystem(static)
+        )
         xp = concrete_array_module(vectors, labeling.indices)
         position = self._bare_label_index(label)
         index = labeling.indices[position]
@@ -758,7 +925,7 @@ class ChipAnalysis:
             # Rolling the rows puts the label's own amplitude first, where the gauge anchors.
             amplitudes = jnp.roll(self._semantic_amplitudes(column[:, None], static), -position, axis=0)
             column = column * gauge_phases(amplitudes, jnp.zeros(1, dtype=int))[0]
-        self._label_cache = scoped_entry(key, column, traced=contains_tracer(column))
+        self._label_cache = cache_entry(key, column, traced=contains_tracer(column))
         return column
 
     def label_energy(self, label: tuple[int, ...], approximation: "Approximation") -> Any:
@@ -767,15 +934,14 @@ class ChipAnalysis:
         from quchip.engine.states import block_model
 
         chip = self._chip
-        with algebra_context(array_kernel()):
-            model = block_model(chip, approximation)
-            if model is not None:
-                return model.eigensystem(sum(label)).energy(tuple(label))
-            if approximation == chip.approximation:
-                values, _, labeling = self._compute_array_labeled(self.engine_result(_advise=False))
-            else:
-                static = build_static_analysis_result(chip, approximation=approximation, _advisories=[])
-                values, _, labeling = labeled_eigensystem(static)
+        model = block_model(chip, approximation)
+        if model is not None:
+            return model.eigensystem(sum(label)).energy(tuple(label))
+        if approximation == chip.approximation:
+            values, _, labeling = self._compute_array_labeled(self.engine_result(_advise=False))
+        else:
+            static = build_static_analysis_result(chip, approximation=approximation, _advisories=[])
+            values, _, labeling = labeled_eigensystem(static)
         return self._eigenvalue_of_label(label, precomputed=(values, labeling))
 
     def _bare_label_index(self, label: tuple[int, ...]) -> int:
@@ -859,8 +1025,7 @@ class ChipAnalysis:
 
         eigenvalues, eigenvector_matrix, kernel_labeling = self._compute_array_labeled(signature=signature)
         eigensystem = eigensystem_with_kets(
-            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False, _signature=signature).dims,
-            array_kernel())
+            eigenvalues, eigenvector_matrix, self.engine_result(_advise=False, _signature=signature).dims)
         result = materialize_dressed_result(
             eigensystem.eigenvalues,
             eigensystem.eigenvector_matrix,
@@ -868,7 +1033,6 @@ class ChipAnalysis:
             kernel_labeling,
             overlap_threshold=float(overlap_threshold),
             labeling=labeling,
-            warning_stacklevel=3,
         )
         self._dressed_result = (signature, result)
         return result
@@ -907,7 +1071,10 @@ class ChipAnalysis:
         """
         resolved = normalize_device_state_mapping(self._chip, device_states, device_state_kwargs)
         label_t = self._label_from_plain_mapping(resolved)
-        return self._energy_lookup()(label_t)
+        lookup, weights = self._labeled_calculation()
+        energy, overlap, _ = lookup(label_t)
+        _warn_label_dependence([("", {label_t: 1})], {label_t: overlap}, weights)
+        return energy
 
     def dressed_spectrum(self) -> Any:
         """Raw sorted eigenvalue array of the dressed Hamiltonian (GHz)."""
@@ -929,7 +1096,7 @@ class ChipAnalysis:
             bare_idx = self._bare_label_index(label_t)
             column = jnp.asarray(eigenvector_matrix)[:, kernel_labeling.indices[bare_idx]]
             dims = list(engine.dims)
-            return active_algebra().from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
+            return array_kernel().from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
 
         dressed = self.ensure_dressed()
         try:
@@ -950,7 +1117,7 @@ class ChipAnalysis:
         """
         column = self._sector_column(model, label)
         dims = list(model.dims)
-        return active_algebra().from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
+        return array_kernel().from_array(column.reshape(-1, 1), dims=[dims, [1] * len(dims)])
 
     def _sector_column(self, model: SectorModel, label: tuple[int, ...]) -> Any:
         """Return the amplitudes of the dressed state of ``label`` in solver coordinates, as numbers."""
@@ -963,14 +1130,18 @@ class ChipAnalysis:
 
     def dressed_frequencies(self, *, _local_resolution: Any | None = None, _advise: bool = True) -> dict[str, Any]:
         """Per-device dressed 0 → 1 transition frequencies (GHz)."""
-        lookup = self._labeled_lookup(_local_resolution=_local_resolution, _advise=_advise)
+        lookup, weights = self._labeled_calculation(_local_resolution=_local_resolution, _advise=_advise)
+        energy, overlaps = _recording(lookup)
         ground = (0,) * len(self._chip.devices)
-        ground_energy = lookup(ground)[0]
+        ground_energy = energy(ground)
         frequencies: dict[str, Any] = {}
+        entries = []
         for index, device in enumerate(self._chip.devices):
-            excited = list(ground)
-            excited[index] = 1
-            frequencies[device.label] = lookup(tuple(excited))[0] - ground_energy
+            excited = ground[:index] + (1,) + ground[index + 1:]
+            frequencies[device.label] = energy(excited) - ground_energy
+            entries.append((f"freq[{device.label!r}] = ", {excited: 1, ground: -1}))
+        if _advise:
+            _warn_label_dependence(entries, overlaps, weights)
         return frequencies
 
     def unreliable_references(self, *, _local_resolution: Any | None = None) -> list[tuple[str, str]]:
@@ -1028,7 +1199,7 @@ class ChipAnalysis:
         operator already built in the local solver basis.
         """
         chip = self._chip
-        backend = active_algebra()
+        backend = array_kernel()
         dressed = self.ensure_dressed()
         from quchip.engine.observables import prepare_local_op
         from quchip.declarative.expr import materialize_expr
@@ -1170,38 +1341,37 @@ class ChipAnalysis:
             from quchip.declarative.expr import split_dynamic_hamiltonian
             from quchip.engine.assembly import project_on_support, retained_operator_on_support
 
-            with algebra_context(kernel):
-                authored = drive.hamiltonian(
-                    device,
-                    AnalyticSignal(program=Constant(1.0 + 0.0j)),
+            authored = drive.hamiltonian(
+                device,
+                AnalyticSignal(program=Constant(1.0 + 0.0j)),
+            )
+            channels = split_dynamic_hamiltonian(authored)
+            if len(channels) != 1:
+                raise ValueError(
+                    f"Drive '{drive.label}' must expose exactly one local Hamiltonian channel; "
+                    f"got {len(channels)}."
                 )
-                channels = split_dynamic_hamiltonian(authored)
-                if len(channels) != 1:
-                    raise ValueError(
-                        f"Drive '{drive.label}' must expose exactly one local Hamiltonian channel; "
-                        f"got {len(channels)}."
-                    )
 
-                bases = sectors.bases if sectors is not None else engine.bases
-                authored, support = retained_operator_on_support(
-                    self._chip, channels[0][1], (device_index,), kernel, f"drive:{drive.label}", bases=bases,
-                )
-                if sectors is not None:
-                    operator = sectors.local_operator(authored, support)
-                    block = sectors.block(operator, support, sectors.class_of(sum(final_label)),
-                                          sectors.class_of(sum(initial_label)))
-                    xp = module(block, initial, final)
-                    acted = xp.asarray(block) @ initial
-                else:
-                    local_operator = kernel.to_array(project_on_support(self._chip, authored, support, bases, kernel))
-                    xp = module(local_operator, initial, final)
-                    operator = xp.asarray(local_operator, dtype=complex)
-                    local_dims = tuple(engine.dims[index] for index in support)
-                    operator = operator.reshape(local_dims + local_dims)
-                    rank = len(support)
-                    initial_tensor = initial.reshape(engine.dims)
-                    acted = xp.tensordot(operator, initial_tensor, axes=(tuple(range(rank, 2 * rank)), support))
-                    acted = xp.moveaxis(acted, tuple(range(rank)), support).reshape(-1)
+            bases = sectors.bases if sectors is not None else engine.bases
+            authored, support = retained_operator_on_support(
+                self._chip, channels[0][1], (device_index,), kernel, f"drive:{drive.label}", bases=bases,
+            )
+            if sectors is not None:
+                operator = sectors.local_operator(authored, support)
+                block = sectors.block(operator, support, sectors.class_of(sum(final_label)),
+                                      sectors.class_of(sum(initial_label)))
+                xp = module(block, initial, final)
+                acted = xp.asarray(block) @ initial
+            else:
+                local_operator = kernel.to_array(project_on_support(self._chip, authored, support, bases, kernel))
+                xp = module(local_operator, initial, final)
+                operator = xp.asarray(local_operator, dtype=complex)
+                local_dims = tuple(engine.dims[index] for index in support)
+                operator = operator.reshape(local_dims + local_dims)
+                rank = len(support)
+                initial_tensor = initial.reshape(engine.dims)
+                acted = xp.tensordot(operator, initial_tensor, axes=(tuple(range(rank, 2 * rank)), support))
+                acted = xp.moveaxis(acted, tuple(range(rank)), support).reshape(-1)
             elements[drive.label] = xp.vdot(final, acted)
         return elements
 
@@ -1328,7 +1498,17 @@ class ChipAnalysis:
         """
         index_a, _ = self._chip.resolve_device_index(device_a)
         index_b, _ = self._chip.resolve_device_index(device_b)
-        return _kerr_coefficient(index_a, index_b, self._semantic_dims(), self._energy_lookup())
+        return self._kerr_value(index_a, index_b)
+
+    def _kerr_value(self, index_a: int, index_b: int) -> Any:
+        """Return one self- or cross-Kerr coefficient, and warn when it can depend on the label assignment."""
+        dims = self._semantic_dims()
+        lookup, weights = self._labeled_calculation()
+        energy, overlaps = _recording(lookup)
+        coefficients = _kerr_labels(index_a, index_b, dims)
+        value = _kerr_sum(coefficients, index_a == index_b, dims, energy)
+        _warn_label_dependence([("", coefficients)], overlaps, weights)
+        return value
 
     def excitation_structure(self) -> ExcitationStructure:
         """Return the excitation-number structure of the chip's static model.
@@ -1359,8 +1539,7 @@ class ChipAnalysis:
         """
         from quchip.engine.excitation import excitation_structure
 
-        with algebra_context(array_kernel()):
-            return excitation_structure(self._chip, self._chip.approximation, complete=True)
+        return excitation_structure(self._chip, self._chip.approximation, complete=True)
 
     def kerr_matrix(self) -> KerrMatrix:
         """Return the dressed self-Kerr and cross-Kerr matrix in GHz.
@@ -1370,19 +1549,25 @@ class ChipAnalysis:
         resolved levels. Off-diagonal entries use the full-pull
         ``E11 - E10 - E01 + E00`` convention.
         """
-        energy = self._energy_lookup()
+        lookup, weights = self._labeled_calculation()
+        energy, overlaps = _recording(lookup)
         dims = self._semantic_dims()
+        labels = self._device_labels()
         n_devices = len(self._chip.devices)
         dtype = jnp.real(jnp.asarray(energy((0,) * n_devices))).dtype
         values = jnp.zeros((n_devices, n_devices), dtype=dtype)
+        entries = []
 
         for row in range(n_devices):
             for column in range(row, n_devices):
-                entry = jnp.real(_kerr_coefficient(row, column, dims, energy))
+                coefficients = _kerr_labels(row, column, dims)
+                entry = jnp.real(_kerr_sum(coefficients, row == column, dims, energy))
                 values = values.at[row, column].set(entry)
                 values = values.at[column, row].set(entry)
+                entries.append((f"K[{labels[row]!r}, {labels[column]!r}] = ", coefficients))
 
-        return KerrMatrix(labels=self._device_labels(), values=values)
+        _warn_label_dependence(entries, overlaps, weights)
+        return KerrMatrix(labels=labels, values=values)
 
     def effective_subspace_hamiltonian(
         self,
@@ -1448,7 +1633,7 @@ class ChipAnalysis:
     def dressed_anharmonicity(self, device: str | BaseDevice) -> float:
         """Return the dressed anharmonicity in GHz."""
         index, _ = self._chip.resolve_device_index(device)
-        return _kerr_coefficient(index, index, self._semantic_dims(), self._energy_lookup())
+        return self._kerr_value(index, index)
 
     def transition_frequency(
         self,
@@ -1483,17 +1668,19 @@ class ChipAnalysis:
             dict(zip(self._device_labels(), upper_label))
         )
 
-        lookup = self._labeled_lookup()
+        lookup, weights = self._labeled_calculation()
         energies = []
+        overlaps = {}
         for label in (lower_tuple, upper_tuple):
-            energy, overlap, margin = lookup(label)
-            unreliable = ambiguous_assignment(overlap, margin)
+            energy, overlaps[label], margin = lookup(label)
+            unreliable = ambiguous_assignment(overlaps[label], margin)
             if unreliable is not None:
                 raise ValueError(
                     f"Dressed transition assignment is unreliable for bare label {label}: {unreliable}. "
                     "Inspect chip.dress().assignment_overlaps or choose a better-resolved model."
                 )
             energies.append(energy)
+        _warn_label_dependence([("", {upper_tuple: 1, lower_tuple: -1})], overlaps, weights)
         return energies[1] - energies[0]
 
     def freq(
@@ -1539,7 +1726,9 @@ class ChipAnalysis:
 
         # Collapse and port operators show whether a frame fits them only during assembly.
         def resolve(frame: Any) -> tuple[Any, None]:
-            return resolve_for_operations(self._chip, [], frame=frame, solve_window=(0.0, 1.0)), None
+            return resolve_for_operations(
+                self._chip, [], frame=frame, solve_window=(0.0, 1.0), _check_collapse_frames="fallback",
+            ), None
 
         _, _, (result, _) = choose_default_frame(self._chip, resolve, None)
         return dict(result.resolved_frame.frequencies)

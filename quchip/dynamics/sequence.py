@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from quchip.algebra.array import sum_scaled
 from quchip.control.batch import ZippedBatchAxis
 from quchip.dynamics.problem import (
     build_default_frame_problems,
@@ -49,8 +50,10 @@ def build_batch(
     ``request`` holds the keywords of the solve of each point.
     """
     initial_state, approximation = request["initial_state"], request["approximation"]
-    shared = {key: value for key, value in request.items() if key != "initial_state"}
+    shared = {key: value for key, value in request.items() if key not in ("initial_state", "backend")}
+    # Axes belong to the caller's schedule, including when the solve uses a copy for a per-call backend.
     self._validate_axes(axes)
+    self = self._for_backend(request.get("backend"))
     # A point maps (entry index, field) to a value, with the index None for a value of the whole sequence.
     shape, expanded = expand_axes(axes, lambda member: member.override_key)
     params_store = np.empty(shape if shape else (), dtype=object)
@@ -195,7 +198,10 @@ def simulate_batch(
     ``request`` holds the keywords of :meth:`~quchip.control.sequence.QuantumSequence.build_batch`,
     and ``dispatch`` those of :meth:`~quchip.chip.chip.Chip.solve_many`.
     """
-    return self._chip.solve_many(self.build_batch(*axes, **request), **dispatch)
+    options = request.copy()
+    tlist, duration = options.pop("tlist"), options.pop("duration")
+    batch = build_batch(self, axes, tlist, duration, options)
+    return batch.chip.solve_many(batch, **dispatch)
 
 
 def propagator(
@@ -281,12 +287,11 @@ def subspace_channel(
     if not channels:
         warnings.warn("The chip has no collapse channels; subspace_propagator() gives this gate with "
                       "fewer solves.", QuchipWarning, stacklevel=user_stacklevel())
-    native = problems[0].backend
     half = 2**-0.5
     for i, j in itertools.combinations(range(len(labels)), 2):
         first, second = problems[i].initial_state, problems[j].initial_state
         for phase in (1.0, 1j):
-            state = native.linear_combination([(half, first), (half * phase, second)])
+            state = sum_scaled([(half, first), (half * phase, second)])
             problems.append(replace(problems[i], initial_state=state))
     pure_inputs = SolveBatch(chip=label_batch.chip, problems=tuple(problems), shape=(len(problems),))
     batch = self._chip.solve_many(pure_inputs, **dispatch)

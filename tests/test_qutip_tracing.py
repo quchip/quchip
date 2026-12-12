@@ -121,16 +121,15 @@ def test_qutip_traced_port_scalars_name_supported_backend(parameter, value, tran
 
 
 @pytest.mark.parametrize("parameter,value", [("amplitude", 0.02), ("carrier_frequency", 4.99)])
-@pytest.mark.parametrize("transform,error_type", [(jax.grad, RuntimeError), (jax.jit, ValueError)], ids=["grad", "jit"])
-def test_qutip_traced_pulse_coefficients_name_supported_backend(parameter, value, transform, error_type):
+@pytest.mark.parametrize("transform", [jax.grad, jax.jit], ids=["grad", "jit"])
+def test_qutip_traced_pulse_coefficients_name_supported_backend(parameter, value, transform):
     """Traced pulse signals retain the backend remedy and solver exception cause."""
     chip = _chip("qutip")
-    with pytest.raises(error_type, match="JAX tracing requires backend='dynamiqs'.*'qutip'") as error:
+    with pytest.raises(RuntimeError, match="JAX tracing requires backend='dynamiqs'.*'qutip'") as error:
         transform(lambda bound: _population(chip, **{parameter: bound}))(value)
-    # JIT traces initial-state assembly before the solver; grad reaches native coefficients.
-    if error_type is RuntimeError:
-        assert isinstance(error.value.__cause__, ValueError)
-        assert "backend='dynamiqs'" in str(error.value.__cause__)
+    # The kernel builds the model with numbers, so the traced signal reaches the coefficients of the solver.
+    assert isinstance(error.value.__cause__, ValueError)
+    assert "backend='dynamiqs'" in str(error.value.__cause__)
 
 
 @pytest.mark.optional_backend

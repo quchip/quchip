@@ -9,7 +9,7 @@ from typing import Any, Mapping
 from quchip.utils.values import DeferredValue
 from quchip.backend import Backend, SteadyStateSolverResult
 from quchip.devices.base import BaseDevice
-from quchip.results._batch import BatchResult
+from quchip.results.batch import BatchResult
 from quchip.utils.labeling import observable_entry, observable_key, resolve_label
 
 

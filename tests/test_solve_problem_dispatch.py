@@ -293,63 +293,56 @@ class TestQuantumSequenceBuildProblem:
                           np.asarray(chip.backend.to_array(virtual_result.final_state)))
         npt.assert_allclose(np.abs(overlap), 1.0, atol=1e-6)
 
-    def test_solve_many_matches_separate_runs(self):
-        """chip.solve_many() over a batch of problems matches solving each one separately."""
-        q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-        drive = ChargeDrive(target=q)
-        chip = Chip([q], frame="rotating")
-        chip.connect(ControlEquipment(lines=[drive]))
-
-        tlist = np.linspace(0.0, 50.0, 201)
-        states = [chip.state(q=0), chip.state(q=1)]
-
-        problems = []
-        run_results = []
-        for initial_state in states:
-            sequence = QuantumSequence(chip)
-            sequence.schedule(drive, envelope=Square(duration=50.0, amplitude=0.02), freq=5.0)
-            problems.append(sequence.build_problem(tlist=tlist, initial_state=initial_state))
-            run_results.append(sequence.simulate(tlist=tlist, initial_state=initial_state))
-
-        batch_results = chip.solve_many(problems, progress=False)
-
-        for batch_result, run_result in zip(batch_results, run_results):
-            npt.assert_allclose(
-                batch_result.population("q", 1),
-                run_result.population("q", 1),
-                atol=1e-6,
-            )
-
-
-    def test_simulate_batch_matches_manual_batch(self):
-        """sequence.simulate_batch() matches a manually built batch solved via chip.solve_many()."""
+    @pytest.fixture(scope="class", params=[
+        pytest.param((50.0, 201, True), id="list"),
+        pytest.param((20.0, 81, False), id="batch"),
+    ])
+    def state_batch(self, request: pytest.FixtureRequest) -> dict[str, Any]:
+        """Compare each input form of solve_many and simulate_batch with one run per initial state."""
+        duration, n_points, as_list = request.param
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
         drive = ChargeDrive(target=q)
         chip = Chip([q], frame="rotating")
         chip.connect(ControlEquipment(lines=[drive]))
 
         sequence = QuantumSequence(chip)
-        sequence.schedule(drive, envelope=Square(duration=20.0, amplitude=0.02), freq=5.0)
-        tlist = np.linspace(0.0, 20.0, 81)
+        sequence.schedule(drive, envelope=Square(duration=duration, amplitude=0.02), freq=5.0)
+        tlist = np.linspace(0.0, duration, n_points)
         state_specs = [{"q": 0}, {"q": 1}]
         state_axis = sequence.vary("initial_state", state_specs, name="state")
+        states = [chip.state(**spec) for spec in state_specs]
+        runs = [sequence.simulate(tlist=tlist, initial_state=state) for state in states]
+        if as_list:
+            problems = [sequence.build_problem(tlist=tlist, initial_state=state) for state in states]
+        else:
+            problems = sequence.build_batch(state_axis, tlist=tlist)
+        manual = chip.solve_many(problems, progress=False)
+        return {"sequence": sequence, "tlist": tlist, "specs": state_specs, "axis": state_axis, "runs": runs,
+                "manual": manual}
 
-        manual_results = chip.solve_many(
-            sequence.build_batch(state_axis, tlist=tlist),
-            progress=False,
-        )
-        batched_results = sequence.simulate_batch(state_axis, tlist=tlist, progress=False)
+    def test_solve_many_matches_separate_runs(self, state_batch):
+        """chip.solve_many() over a batch of problems matches solving each one separately."""
+        for batch_result, run_result in zip(state_batch["manual"], state_batch["runs"], strict=True):
+            npt.assert_allclose(
+                batch_result.population("q", 1),
+                run_result.population("q", 1),
+                atol=1e-6,
+            )
+
+    def test_simulate_batch_matches_manual_batch(self, state_batch):
+        """sequence.simulate_batch() matches a manually built batch solved via chip.solve_many()."""
+        sequence, tlist = state_batch["sequence"], state_batch["tlist"]
+        batched_results = sequence.simulate_batch(state_batch["axis"], tlist=tlist, progress=False)
 
         assert batched_results.shape == (2,)
-        assert batched_results.axes == (("state", state_specs),)
+        assert batched_results.axes == (("state", state_batch["specs"]),)
 
-        for manual_result, batched_result in zip(manual_results, batched_results):
+        for manual_result, batched_result in zip(state_batch["manual"], batched_results, strict=True):
             npt.assert_allclose(
                 manual_result.population("q", 1),
                 batched_result.population("q", 1),
                 atol=1e-6,
             )
-
 
     def test_build_batch_uses_the_semantic_ground_state_by_default(self):
         """A construction sweep rebuilds each Hamiltonian and its semantic ground state."""

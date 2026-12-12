@@ -16,7 +16,7 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 
 
 @dataclass(frozen=True)
@@ -124,7 +124,7 @@ def weak_probe_reason(chip: Any, labels: tuple[str, ...]) -> str:
 
 def static_route(chip: Any, structure: Any) -> SolveRoute:
     """Return how static dressed calculations diagonalize a chip."""
-    arrays = array_name(active_algebra())
+    arrays = array_name(array_kernel())
     if structure.cutoff is not None:
         return SolveRoute("sector_eigensystem", f"The excitation cutoff keeps N <= {structure.cutoff}, so a dressed "
                           "calculation diagonalizes the class of totals that holds its label.",

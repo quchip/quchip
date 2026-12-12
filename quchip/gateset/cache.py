@@ -77,9 +77,37 @@ def _dense(term_operator: Any) -> Any:
     return concrete_array_module(dense).asarray(dense)
 
 
-def _charges(matrix: np.ndarray, total: np.ndarray) -> frozenset[int]:
-    rows, cols = np.nonzero(np.abs(matrix) > _CHARGE_ATOL * max(1.0, float(np.abs(matrix).max(initial=0.0))))
-    return frozenset((total[rows] - total[cols]).tolist())
+def _charges(rows: np.ndarray, cols: np.ndarray, values: np.ndarray, total: np.ndarray) -> frozenset[int]:
+    """Return the N-charges, row minus column, of the entries above the amplitude threshold."""
+    magnitude = np.abs(values)
+    kept = magnitude > _CHARGE_ATOL * max(1.0, float(magnitude.max(initial=0.0)))
+    return frozenset((total[rows[kept]] - total[cols[kept]]).tolist())
+
+
+def _dense_entries(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    rows, cols = np.nonzero(matrix)
+    return rows, cols, matrix[rows, cols]
+
+
+def _entries(operator: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the nonzero coordinates and values of a canonical operator without a dense matrix.
+
+    A repeated coordinate keeps its last value, as ``to_dense()`` does.
+    """
+    values = np.asarray(operator.values)
+    if operator.layout == "dense":
+        return _dense_entries(values)
+    size = operator.shape[0]
+    if operator.layout == "csr":
+        rows = np.repeat(np.arange(size), np.diff(np.asarray(operator.indptr)))
+        cols = np.asarray(operator.indices)
+    else:
+        offsets = np.asarray(operator.offsets)
+        grid = np.broadcast_to(np.arange(operator.shape[1]), values.shape)
+        valid = (grid - offsets[:, None] >= 0) & (grid - offsets[:, None] < size)
+        rows, cols, values = (grid - offsets[:, None])[valid], grid[valid], values[valid]
+    last = len(rows) - 1 - np.unique((rows * size + cols)[::-1], return_index=True)[1]
+    return rows[last], cols[last], values[last]
 
 
 def _foreign_node(signal: Any) -> str:
@@ -98,10 +126,10 @@ def model_check(problem: Any) -> str:
     engine_result = problem.engine_result
     total = solver_levels(engine_result).sum(axis=1)
     for term in engine_result.static_terms:
-        if _charges(_dense(term.operator), total) - {0}:
+        if _charges(*_entries(term.operator), total) - {0}:
             return "a static term changes the excitation number (no RWA)"
     for term in engine_result.collapse_terms:
-        if len(_charges(_dense(term.operator), total)) > 1:
+        if len(_charges(*_entries(term.operator), total)) > 1:
             return f"collapse operator {term.source}.{term.channel} mixes excitation numbers"
     return ""
 
@@ -295,7 +323,7 @@ def lower_pulse(chip: Any, op: Any) -> Delivered:
                              "has no time window, so the gate set cannot bound the gate.")
         windows.extend((float(lo), float(hi)) for lo, hi in bounds)
         matrix = _dense(term.operator)
-        charges = _charges(matrix, total)
+        charges = _charges(*_dense_entries(matrix), total)
         follows = True
         if probed is not None:
             harmonics = None

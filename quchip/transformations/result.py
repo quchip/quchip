@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from math import prod
 from typing import TYPE_CHECKING, Any
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.utils.jax_utils import concrete_array_module
 from quchip.utils.values import DeferredValue
 
@@ -65,14 +65,14 @@ class ReductionMap:
         operator : array-like or backend operator
             Full source-space operator.
         """
-        array = active_algebra().to_array(operator)
+        array = array_kernel().to_array(operator)
         array = concrete_array_module(array).asarray(array)
         size = prod(self.source_dims)
         if array.shape != (size, size):
             raise ValueError(f"Source operator must have shape {(size, size)}; got {array.shape}.")
         embedding = self.embedding
         reduced = embedding.conj().T @ array @ embedding
-        return active_algebra().from_array(reduced, dims=[list(self.target_dims), list(self.target_dims)])
+        return array_kernel().from_array(reduced, dims=[list(self.target_dims), list(self.target_dims)])
 
     def project_state(self, state: Any) -> Any:
         """Project a source state without renormalizing it.
@@ -95,7 +95,7 @@ class ReductionMap:
         return self._map_state(state, self.embedding, self.target_dims, self.source_dims)
 
     def _map_state(self, state: Any, transform: Any, source: tuple[int, ...], target: tuple[int, ...]) -> Any:
-        array = active_algebra().to_array(state)
+        array = array_kernel().to_array(state)
         array = concrete_array_module(array).asarray(array)
         size = prod(source)
         if array.shape == (size,):
@@ -106,7 +106,7 @@ class ReductionMap:
             value, columns = transform @ array @ transform.conj().T, list(target)
         else:
             raise ValueError(f"State must have shape {(size,)}, {(size, 1)} or {(size, size)}; got {array.shape}.")
-        return active_algebra().from_array(value, dims=[list(target), columns])
+        return array_kernel().from_array(value, dims=[list(target), columns])
 
 
 @dataclass(frozen=True)
@@ -143,8 +143,15 @@ class EliminationResult:
         the emitted mediated edge. ``j_eff`` and ``dJ_domega_c`` are in the
         units of that edge. Its real strength carries the representable part
         of the mediated exchange, and the retained correction keeps the remainder.
-        The flux-retargeting derivative remains second-order even with exact
-        reduction. ``zz`` is available for the exact route and ``pathways``
+        ``dJ_domega_c`` is the second-order derivative of the exchange when
+        every coupler level ``k`` moves by ``k`` times a frequency shift, at
+        fixed matrix elements and fixed endpoint energies. It is the
+        quasistatic derivative, so it holds for a modulation frequency small
+        compared with the detunings. It includes the counter-rotating paths
+        under ``Exact()``. It stays second order with
+        ``method="exact"``, so it is not the exact derivative of ``j_eff``
+        there. It is NaN where an eliminated state with a nonzero path is
+        degenerate with a survivor. ``zz`` is available for the exact route and ``pathways``
         for SW. ``pathways`` lists ``(occupation, amount)`` pairs: each
         occupation is an intermediate bare product state of the source chip
         in its device order, and the amounts in GHz sum to the second-order

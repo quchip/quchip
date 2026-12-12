@@ -165,15 +165,36 @@ def _decompose_dense_bands(
     ``total_changes`` gives the total level changes that the operator can
     carry, and candidate bands outside it are structurally zero and are
     skipped even when the values are traced.
+
+    A concrete operator groups its nonzero entries by their level-change
+    vector. A traced operator has no concrete nonzero pattern, so it keeps a
+    band for each candidate vector, in the same ascending order.
     """
     if not contains_tracer(matrix):
         matrix = np.asarray(matrix)
     xp = _array_namespace(matrix)
     states = np.stack(np.unravel_index(np.arange(prod(dims)), dims), axis=-1)
-    changes = states[None, :, :] - states[:, None, :]
-    zero = xp.zeros_like(matrix)
     parent_norm = _concrete_parent_norm(matrix)
     bands: dict[tuple[int, ...], Any] = {}
+    if xp is np and parent_norm is not None and not np.isnan(parent_norm):
+        # A NaN norm keeps every candidate band in the scan below, so it stays there.
+        rows, cols = np.nonzero(matrix)
+        vectors, groups = np.unique(states[cols] - states[rows], axis=0, return_inverse=True)
+        order = np.argsort(groups.reshape(-1), kind="stable")
+        ends = np.cumsum(np.bincount(groups.reshape(-1), minlength=len(vectors)))
+        for vector, start, end in zip(vectors, ends - np.diff(ends, prepend=0), ends):
+            weights = tuple(int(change) for change in vector)
+            if total_changes is not None and sum(weights) not in total_changes:
+                continue
+            band_rows, band_cols = rows[order[start:end]], cols[order[start:end]]
+            band = np.zeros_like(matrix)
+            band[band_rows, band_cols] = matrix[band_rows, band_cols]
+            if _frobenius_norm(band) <= _BAND_NORM_RTOL * parent_norm:
+                continue
+            bands[weights] = band
+        return bands
+    changes = states[None, :, :] - states[:, None, :]
+    zero = xp.zeros_like(matrix)
     for weights in product(*(range(-(dim - 1), dim) for dim in dims)):
         if total_changes is not None and sum(weights) not in total_changes:
             continue
@@ -225,7 +246,7 @@ def canonical_to_coo(canonical: CanonicalOperator) -> tuple[Any, Any, Any]:
 
     CSR is already explicitly sparse and keeps its stored ``nnz``. Traced
     operators keep their layout-native sparsity (CSR through indices/indptr, DIA
-    through offsets), so the COO size stays static under jit. The
+    through offsets and the support), so the COO size stays static under jit. The
     fanout-everything fallback fires only when the layout's *structural*
     metadata is traced, or for dense, which has no structural metadata.
     """
@@ -272,6 +293,9 @@ def canonical_to_coo(canonical: CanonicalOperator) -> tuple[Any, Any, Any]:
         col_range = np.arange(n_cols, dtype=int)
         row_range = col_range - offset
         valid = (row_range >= 0) & (row_range < n_rows)
+        if traced and canonical.support is not None:
+            # A position outside the support is no entry, so it joins no band.
+            valid &= canonical.support[diag_idx]
         valid_cols = col_range[valid]
         valid_rows = row_range[valid]
 
@@ -348,8 +372,12 @@ def _canonical_band_from_single_weight(
     # compact representation.
     xp = _array_namespace(values)
     diag_values = xp.zeros((1, shape[1]), dtype=complex)
+    support = None
     if _is_jax_array(values):
         diag_values = diag_values.at[0, cols].set(values)
+        if contains_tracer(values):
+            support = np.zeros((1, shape[1]), dtype=bool)
+            support[0, cols] = True
     else:
         diag_values[0, cols] = values
     return CanonicalOperator.from_dia(
@@ -359,6 +387,7 @@ def _canonical_band_from_single_weight(
         dims=dims,
         subsystem_labels=subsystem_labels,
         tag=tag,
+        support=support,
     )
 
 
@@ -418,6 +447,9 @@ def _decompose_product_canonical_bands(
 
     ``total_changes`` gives the total level changes the operator can carry,
     and bands with any other total weight are skipped as structural zeros.
+    With numbers, a band whose Frobenius norm is at or below 1e-12 of the norm
+    of the operator is dropped. A traced operator keeps every band of its
+    structure, also one whose value is zero while its derivative is not.
     """
     if not dims or any(dim < 1 for dim in dims):
         raise ValueError(f"dims must contain positive subsystem dimensions, got {dims}")
@@ -462,12 +494,18 @@ def _decompose_product_canonical_bands(
     bands: dict[tuple[int, ...], CanonicalOperator] = {}
     metadata: dict[str, Any] = dict(shape=canonical.shape, dims=canonical.dims,
                                     subsystem_labels=canonical.subsystem_labels, tag=canonical.tag)
+    if not changes.shape[0]:
+        return bands
+    # One sort by weight, row and column: each band is then a contiguous run, in the order of its entries.
+    order = np.lexsort((cols, rows, *changes.T[::-1]))
+    sorted_changes = changes[order]
+    starts = np.flatnonzero(np.concatenate(([True], np.any(sorted_changes[1:] != sorted_changes[:-1], axis=1))))
     groups: list[tuple[tuple[int, ...], np.ndarray]] = []
-    for weights in sorted({tuple(int(value) for value in change) for change in changes}):
+    for first, stop in zip(starts.tolist(), [*starts[1:].tolist(), order.size]):
+        weights = tuple(int(value) for value in sorted_changes[first])
         if total_changes is not None and sum(weights) not in total_changes:
             continue
-        positions = np.flatnonzero(np.all(changes == weights, axis=1))
-        groups.append((weights, positions[np.lexsort((cols[positions], rows[positions]))]))
+        groups.append((weights, order[first:stop]))
     if not groups:
         return bands
     # Gather every band's values at once; each band is then a static slice.

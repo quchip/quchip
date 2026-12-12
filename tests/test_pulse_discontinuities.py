@@ -53,7 +53,7 @@ def _problem(backend, amplitude=5.0, width=0.1, start=150.17):
         import dynamiqs as dq
         options = {"method": dq.method.Tsit5(rtol=1e-9, atol=1e-11)}
     return SolveProblem(chip=None, backend=backend, engine_result=engine,
-                        initial_state=backend.basis(2, 0), tlist=np.array([0.0, 308.0]),
+                        initial_state=backend.from_array([[1.], [0.]]), tlist=np.array([0.0, 308.0]),
                         states="final", options=options)
 
 
@@ -118,7 +118,7 @@ def test_qutip_coefficient_of_a_pulse_at_zero_builds_from_negative_time_without_
     assert coefficient(1e-6) == pytest.approx(1.0, abs=1e-12)
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_jax_pulse_signal_matches_numpy_and_its_gradients_match_central_differences():
     """A phased, shifted Gaussian pulse on carriers evaluates in JAX as in NumPy, with gradients from differences."""
     import jax

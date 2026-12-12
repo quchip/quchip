@@ -103,14 +103,17 @@ def _populations_from_states(
     dims: list[int],
 ) -> dict[tuple[int, ...], np.ndarray]:
     """Compute ``Tr(|n><n| rho(t))`` for every basis state across time."""
+    from quchip.algebra.array import array_kernel
+
+    kernel = array_kernel()
     backend = result._backend
     n_times = len(result.times)
     populations: dict[tuple[int, ...], np.ndarray] = {}
 
     for basis_state in _basis_states(dims):
-        kets = [backend.basis(dim, level) for dim, level in zip(dims, basis_state)]
-        ket = kets[0] if len(kets) == 1 else backend.tensor_states(*kets)
-        projector = backend.matmul(ket, backend.dag(ket))
+        kets = [kernel.basis(dim, level) for dim, level in zip(dims, basis_state)]
+        ket = kets[0] if len(kets) == 1 else kernel.tensor_states(*kets)
+        projector = backend.native_operator(ket @ ket.dag())
         values = np.empty(n_times, dtype=float)
         for idx, state in enumerate(states):
             values[idx] = float(np.real(complex(backend.expect(projector, state))))

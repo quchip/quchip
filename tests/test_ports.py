@@ -138,11 +138,14 @@ def test_port_with_mixed_frame_bands_is_rejected_as_dynamic() -> None:
 
     nearly_lowering = Port(resonator, rate=0.02, operator=lowering + 1e-11 * lowering.T, label="p")
     near_chip = Chip([resonator], port_network=PortNetwork.from_ports([nearly_lowering]))
-    near_terms = near_chip.resolve(frame={"r": 6.0}).collapse_terms
-    assert next(term for term in near_terms if term.source == "p").frame_frequency == pytest.approx(6.0)
+    with pytest.raises(ValueError, match="different phases"):
+        near_chip.resolve(frame={"r": 6.0})
+    term = next(term for term in near_chip.resolve(frame="lab").collapse_terms if term.source == "p")
+    np.testing.assert_array_equal(term.operator.to_dense(), nearly_lowering.operator)
 
 
-def test_explicit_port_uses_the_resolved_energy_frame_for_charge_basis_devices() -> None:
+@pytest.mark.parametrize("scale", [1., np.exp(.39j), 3 + 4j])
+def test_explicit_port_uses_the_resolved_energy_frame_for_charge_basis_devices(scale) -> None:
     """An explicit energy-lowering port is stationary in a non-Fock device's energy frame."""
     transmon = ChargeBasisTransmon(
         E_C=0.2,
@@ -154,7 +157,7 @@ def test_explicit_port_uses_the_resolved_energy_frame_for_charge_basis_devices()
         label="q",
     )
     vectors = np.asarray(transmon.eigenvectors())
-    lowering = np.outer(vectors[:, 0], vectors[:, 1].conj())
+    lowering = scale * np.outer(vectors[:, 0], vectors[:, 1].conj())
     port = Port(transmon, rate=0.02, operator=lowering, label="drive")
 
     terms = Chip(
@@ -164,6 +167,11 @@ def test_explicit_port_uses_the_resolved_energy_frame_for_charge_basis_devices()
     term = next(term for term in terms if term.source == "drive")
 
     assert term.frame_frequency == pytest.approx(transmon.freq)
+
+    # A genuine reverse transition rules out the frame even beside the strong one.
+    mixed = Port(transmon, rate=0.02, operator=lowering + 1.e-13 * lowering.conj().T, label="drive")
+    with pytest.raises(ValueError, match="different phases"):
+        Chip([transmon], port_network=PortNetwork.from_ports([mixed])).resolve(frame={"q": transmon.freq})
 
 
 def test_in_place_port_operator_mutation_invalidates_resolution_cache() -> None:

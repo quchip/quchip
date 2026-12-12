@@ -3,6 +3,8 @@
 import numpy as np
 import pytest
 
+from quchip.algebra.array import array_kernel
+
 from quchip import Chip, DuffingTransmon, QuantumSequence
 
 
@@ -20,7 +22,7 @@ def test_automatic_idle_grid_resolves_fast_population_exchange():
     q.reference_freq = 0.0
     chip = Chip([q], frame="lab")
     options = {"rtol": 1e-9, "atol": 1e-11}
-    result = QuantumSequence(chip).simulate(options=options, duration=1.0, initial_state=chip.backend.basis(2, 0),
+    result = QuantumSequence(chip).simulate(options=options, duration=1.0, initial_state=array_kernel().basis(2, 0),
                                            partition=False, e_ops={"q": q.number_operator()})
     times = np.asarray(result.times)
     assert np.max(np.diff(times)) <= 1 / (32 * 2 * q.rate)
@@ -78,7 +80,7 @@ def test_readout_demodulation_is_sampled_even_when_solver_state_is_stationary():
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, label="q")
     q.reference_freq = 0.0
     chip = Chip([q], frame={"q": 5.0})
-    initial = (chip.backend.basis(2, 0) + chip.backend.basis(2, 1)) / np.sqrt(2)
+    initial = (array_kernel().basis(2, 0) + array_kernel().basis(2, 1)) / np.sqrt(2)
     result = QuantumSequence(chip).simulate(duration=1.0, initial_state=initial,
                                            e_ops=chip.e_ops(q="X"))
     assert len(result.times) >= 161
@@ -150,7 +152,7 @@ def test_native_cutoff_reconstruction_is_sampled_in_rotating_frame():
     from quchip.dynamics.sampling import automatic_tlist
 
     problem = with_truncation(QuantumSequence(chip).build_problem(
-        [0.0, 1.0], initial_state=chip.backend.basis(2, 0), states="none"))
+        [0.0, 1.0], initial_state=array_kernel().basis(2, 0), states="none"))
     from dataclasses import replace
     result = solve_problem(replace(problem, tlist=automatic_tlist([problem])))
     assert check_truncation(result, threshold=2.0)["q"] > 0.997
@@ -166,7 +168,7 @@ def test_requested_output_carrier_is_resolved_in_rotating_frame():
     network.port("coupler", target=mode, rate=0.001)
     chip = Chip([mode], port_network=network, frame="rotating")
     plane = network.external_port("coupler")
-    initial = (chip.backend.basis(2, 0) + chip.backend.basis(2, 1)) / np.sqrt(2)
+    initial = (array_kernel().basis(2, 0) + array_kernel().basis(2, 1)) / np.sqrt(2)
     result = QuantumSequence(chip).simulate(duration=1.0, initial_state=initial,
                                            e_ops={plane: plane.output}, states="none")
     assert len(result.times) >= 161
@@ -282,7 +284,7 @@ def test_delayed_initial_emission_preserves_zero_fill_onset():
     network.link(port, cable)
     plane = network.expose("readout", at=cable.port(2))
     chip = Chip([mode], port_network=network, frame="rotating")
-    initial = (chip.backend.basis(2, 0) + chip.backend.basis(2, 1)) / np.sqrt(2)
+    initial = (array_kernel().basis(2, 0) + array_kernel().basis(2, 1)) / np.sqrt(2)
     result = QuantumSequence(chip).simulate(duration=3.0, initial_state=initial,
                                             e_ops={plane: plane.output}, states="none")
     assert 1.0 in result.times
