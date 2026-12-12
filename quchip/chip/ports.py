@@ -166,11 +166,10 @@ class Port:
             return self.operator
         if isinstance(self.operator, str) and len(labels) != 1:
             raise ValueError("A named Port operator requires exactly one target.")
-        from quchip.algebra import active_algebra
 
         # The target's own operator is a constant of its authored space; keep
         # it concrete inside jax.jit so its excitation change stays known.
-        with jax.ensure_compile_time_eval(), active_algebra().eager_operators():
+        with jax.ensure_compile_time_eval():
             if self.operator is None:
                 return chip[labels[0]].lowering_operator()
             return chip[labels[0]].local_operator(self.operator)

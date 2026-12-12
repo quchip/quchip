@@ -18,7 +18,6 @@ import pytest
 from quchip.backend.protocol import Backend
 from quchip.utils.labeling import reset_label_counters
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.declarative.expr import materialize_expr
 from quchip.devices.resonator import Resonator
 from quchip.chip.chip import Chip
 from quchip.chip.couplings import Capacitive
@@ -54,12 +53,8 @@ class TestCapacitive:
         q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3)
         r = Resonator(freq=6.0, levels=5)
         c = Capacitive(q, r, g=g)
-        H_int = materialize_expr(c.interaction_hamiltonian(), backend)
-
-        bra_00 = backend.tensor_states(backend.basis(3, 0), backend.basis(5, 0))
-        ket_11 = backend.tensor_states(backend.basis(3, 1), backend.basis(5, 1))
-
-        element = complex(backend.dag(bra_00) * H_int * ket_11)
+        matrix = c.interaction_hamiltonian().matrix(backend=backend)
+        element = complex(matrix[0, 6])
         assert abs(element) > 1e-15, "Counter-rotating term should be non-zero"
         np.testing.assert_allclose(element.real, -g, atol=1e-10)
 

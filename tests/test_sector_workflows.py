@@ -5,6 +5,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from quchip.algebra.array import array_kernel
+
 from quchip import ChargeDrive, Chip, DuffingTransmon, Exact, fit_a_dress
 from quchip.declarative import CouplingModel, Scalar, parameter
 
@@ -297,7 +299,7 @@ def test_opaque_traced_operator_requires_declared_changes():
     from quchip.engine.assembly import resolve_system
 
     chip = pair()
-    bases = resolve_system(chip, chip.backend).bases
+    bases = resolve_system(chip, array_kernel()).bases
     seen = []
 
     @jax.jit

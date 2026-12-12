@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from quchip.algebra.context import assembly_algebra
+from quchip.algebra.array import array_kernel
 from quchip.dynamics.field_statistics import propagate_noise, proper_spectrum, quadrature_spectrum
 from quchip.engine.routes import WORKFLOWS, SolveRoute, array_name
 from quchip.dynamics.routes import (
@@ -52,7 +52,7 @@ def capture_modes(chip: Any, operating: Any, modes: tuple[str, ...]) -> tuple[An
     from quchip.engine.observables import prepare_local_op
 
     backend = chip.backend
-    algebra = assembly_algebra(backend)
+    algebra = array_kernel()
     xp = backend.array_module
     space = operating.engine.excitation_space
     labels = tuple(device.label for device in chip.devices)

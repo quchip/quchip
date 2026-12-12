@@ -3,6 +3,8 @@
 import numpy as np
 import pytest
 
+from quchip.algebra.array import array_kernel
+
 from quchip import Chip, DuffingTransmon, QuantumSequence
 
 
@@ -93,7 +95,7 @@ def test_batch_final_projections_do_not_require_histories(backend, noisy):
     seq, _ = _sequence(backend)
     batch = seq.simulate_batch(seq.vary("initial_state", [{"q": 1}, {"q": 0}]),
                                tlist=[0.0, 1.0], states="final", dissipation=noisy)
-    target = seq._chip.backend.basis(2, 1)
+    target = array_kernel().basis(2, 1)
     targets = [target, target]
     np.testing.assert_allclose(batch.final_overlap_magnitudes(targets),
                                [np.exp(-0.1) if noisy else 1.0, 0.0], atol=2e-6)

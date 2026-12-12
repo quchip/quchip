@@ -1,13 +1,4 @@
-"""PhysicsExpr.matrix() with no backend argument: kinds of expression, selected defaults and JAX transformations.
-
-The grid of the first three tests builds each expression before the JAX
-transformation and calls ``.matrix()`` outside every scope, apart from the
-traced-parameter test, which builds its chip inside the transformation with a
-traced frequency. The two tests after them cover what the grid does not: a
-chip with fixed parameters that is built inside ``jax.jit``, and an expression
-built before ``jax.jit`` whose ``.matrix()`` runs inside an explicit scope.
-The last test repeats the grid without a selection in a new process.
-"""
+"""PhysicsExpr.matrix() for fixed and traced inputs, with and without an explicit array type."""
 
 from __future__ import annotations
 
@@ -30,7 +21,6 @@ from quchip import (
     QuantumSequence,
     Resonator,
 )
-from quchip.algebra import algebra_context
 from quchip.algebra.array import array_kernel
 from quchip.backend import coerce_backend, reset_default_backend, set_default_backend
 from quchip.control.envelopes import Gaussian
@@ -161,16 +151,15 @@ def test_matrix_of_a_chip_built_inside_jit_has_the_entries_of_the_plain_call() -
 
 
 @pytest.mark.e2e
-@pytest.mark.parametrize("scope", ["kernel", "dynamiqs"])
-def test_matrix_inside_an_explicit_scope_in_jit_has_the_entries_of_the_plain_call(scope: str) -> None:
-    """Inside jit, the algebra of an open scope builds the matrix of a driven expression at a fixed time."""
+@pytest.mark.parametrize("selection", ["kernel", "dynamiqs", "qutip"])
+def test_matrix_with_an_explicit_backend_in_jit_has_the_entries_of_the_plain_call(selection: str) -> None:
+    """Inside jit a driven expression at fixed time gives the same matrix for every converter."""
     expression = _driven()
     plain = np.asarray(expression.matrix(t=T0))
-    algebra = array_kernel() if scope == "kernel" else coerce_backend(scope)
+    algebra = array_kernel() if selection == "kernel" else coerce_backend(selection)
 
     def matrix() -> Any:
-        with algebra_context(algebra):
-            return jnp.asarray(expression.matrix(t=T0))
+        return jnp.asarray(expression.matrix(t=T0, backend=algebra))
 
     assert np.abs(plain[0, 1]) > 1e-4
     np.testing.assert_allclose(np.asarray(jax.jit(matrix)()), plain, rtol=0.0, atol=1e-12)

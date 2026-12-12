@@ -9,7 +9,6 @@ from typing import Any
 
 import numpy as np
 
-from quchip.algebra.context import on_solver
 from quchip.utils.values import DeferredValue, value_fingerprint
 from quchip.backend.containers import PreparedStationary
 from quchip.dynamics.input_output import (
@@ -268,7 +267,6 @@ class VNA:
         """
         return Sweep.zip(*variations)
 
-    @on_solver("self", lambda vna: vna.chip)
     def sweep(
         self,
         frequencies: Any,
@@ -379,7 +377,7 @@ class VNA:
             same_point = previous is not None and previous[0] is tones and previous[1] is chip
             if not same_point and not tones:
                 reject_retained_mode_responses(chip)
-                engine = chip._resolve(frame="lab")
+                engine = chip._resolve(frame="lab", _dense_compact=chip.backend.dense_compact_operators)
                 lab_operating = None if engine.dynamic_terms else _solve_engine(chip, engine, tones, options,
                                                                                 reason=reason)
             if lab_operating is not None:
@@ -395,7 +393,6 @@ class VNA:
 
         return result(diagnostics, *(xp.stack(part) for part in zip(*blocks, strict=True)))
 
-    @on_solver("self", lambda vna: vna.chip)
     def resonances(self) -> ResonanceResult:
         """Return the poles of the weak-probe response between the selected ports.
 
@@ -446,7 +443,6 @@ class VNA:
             _transfers=PortTransfers.read(self.chip, labels),
         )
 
-    @on_solver("self", lambda vna: vna.chip)
     def finite_power(
         self,
         frequencies: Any,
@@ -549,7 +545,6 @@ class VNA:
         if duplicates:
             raise ValueError(f"VNA axis names must be unique, got duplicates {duplicates}.")
 
-    @on_solver("self", lambda vna: vna.chip)
     def measure(
         self, frequencies: Any, amplitudes: Any, *variations: Sweep | ZippedSweep,
         input: Any = None, outputs: Sequence[Any] | None = None, noise_frequencies: Any = None,
@@ -601,7 +596,6 @@ class VNA:
         return measure(self, frequencies, amplitudes, variations, input=input, outputs=outputs,
                        noise_frequencies=noise_frequencies, options=options, progress=progress)
 
-    @on_solver("self", lambda vna: vna.chip)
     def output_spectrum(
         self,
         output: Any,
@@ -676,7 +670,6 @@ class VNA:
             diagnostics=operating.diagnostics,
         )
 
-    @on_solver("self", lambda vna: vna.chip)
     def g1(
         self,
         output: Any,
@@ -708,7 +701,6 @@ class VNA:
         """
         return self._correlation(output, delays, input=input, order=1, options=options)
 
-    @on_solver("self", lambda vna: vna.chip)
     def g2(
         self,
         output: Any,
@@ -963,7 +955,7 @@ def resolve_exposure(chip: Any, value: Any) -> str:
 
 def _exposure_reference_frequency(chip: Any, label: str) -> Any:
     """Return the exposure carrier in the chip's natural rotating frame."""
-    resolved = chip._resolve(frame="rotating")
+    resolved = chip._resolve(frame="rotating", _dense_compact=chip.backend.dense_compact_operators)
     for channel in resolved.slh.external_channels:
         if channel.key == label:
             frequency = channel.collapse.frame_frequency

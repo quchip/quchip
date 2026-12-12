@@ -56,9 +56,9 @@ class _StrengthOnlyCoupling(BaseCoupling):
     def interaction_hamiltonian(self):
         from typing import cast
 
-        from quchip.backend import get_default_backend
+        from quchip.algebra.array import array_kernel
 
-        backend = get_default_backend()
+        backend = array_kernel()
         a = cast(BaseDevice, self.device_a)
         b = cast(BaseDevice, self.device_b)
         return self.strength * backend.tensor(a.number_operator(), b.number_operator())

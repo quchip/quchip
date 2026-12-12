@@ -1,7 +1,7 @@
 """Propagators of scheduled sequences.
 
-A :class:`Propagator` holds ``U(t1, t0)`` on a problem's solver coordinates:
-the product of each device's local energy levels, or the retained labels of an
+A :class:`Propagator` holds ``U(t1, t0)`` on a problem's solver coordinates,
+the product of each device's local solver basis or the retained labels of an
 :class:`~quchip.cutoff.ExcitationCutoff`. The matrix is always stored in the
 lab frame,
 
@@ -10,8 +10,9 @@ lab frame,
     U_\\mathrm{lab}(t_1, t_0) = R(t_1)\\, U_\\mathrm{solver}(t_1, t_0)\\, R(t_0)^\\dagger,
     \\qquad R(t) = e^{-2\\pi i t \\sum_i f_i n_i},
 
-where ``f_i`` are the integration-frame frequencies and ``n_i`` the level
-indices. The integration frame therefore changes only cost and accuracy.
+where ``f_i`` are the integration-frame frequencies and ``n_i`` counts
+energy levels. In native coordinates the rotation acts in each device's
+energy basis. The integration frame therefore changes only cost and accuracy.
 A :class:`SubspacePropagator` holds the propagator on the dressed states of a
 product of levels, from one ket solve per input.
 """
@@ -22,12 +23,15 @@ import itertools
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import contains_tracer, squared_magnitude
+
+if TYPE_CHECKING:
+    from quchip.engine.frames import FrameMap
 
 FRAMES = ("dressed", "lab", "integration")
 
@@ -261,10 +265,32 @@ def solver_levels(engine_result: Any) -> np.ndarray:
     )
 
 
-def _frame_phases(levels: np.ndarray, frequencies: np.ndarray, time: Any, xp: Any) -> Any:
-    """Diagonal of ``R(t) = exp(-2πi t Σ f_i n_i)`` on the solver coordinates."""
-    generator = xp.asarray(levels, dtype=float) @ xp.asarray(frequencies, dtype=float)
-    return xp.exp(-2j * np.pi * time * generator)
+def propagator_frame(problem: Any, labels: tuple[str, ...]) -> FrameMap:
+    """Return the integration frame in the solver coordinates of a prepared problem."""
+    from quchip.engine.frames import FrameMap
+
+    result = problem.engine_result
+    return FrameMap.create(problem.resolved_frame, labels, result.bases, problem.backend.array_module,
+                           space=result.excitation_space)
+
+
+def _map_columns(frame: FrameMap, matrix: Any, time: Any, open_system: bool, *, to_lab: bool) -> Any:
+    """Rotate a batch of kets or column-stacked density matrices without forming a superoperator."""
+    if not open_system:
+        return frame.kets(matrix.T, time, to_lab=to_lab).T
+    d = frame.energies.size
+    densities = matrix.T.reshape(matrix.shape[1], d, d).swapaxes(-1, -2)
+    mapped = frame.operators(densities, time, to_lab=to_lab)
+    return mapped.swapaxes(-1, -2).reshape(matrix.T.shape).T
+
+
+def _map_propagator(frame: FrameMap, matrix: Any, start: Any, stop: Any, open_system: bool, *, to_lab: bool) -> Any:
+    """Map the output and, for a full propagator, the input. Selected inputs already changed frame at the start."""
+    mapped = _map_columns(frame, matrix, stop, open_system, to_lab=to_lab)
+    if start is None:
+        return mapped
+    # A R† = (R A†)†, including when R acts on column-stacked operators.
+    return _map_columns(frame, mapped.conj().T, start, open_system, to_lab=to_lab).conj().T
 
 
 @dataclass(frozen=True, eq=False)
@@ -331,16 +357,10 @@ class Propagator:
         engine_result = problem.engine_result
         levels = solver_levels(engine_result)
         labels = tuple(device.label for device in problem.chip.devices)
-        frame = problem.resolved_frame.frequencies
-        # Frame frequencies can be traced, so they stay arrays of the backend.
-        frequencies = xp.stack([xp.asarray(frame.get(label, 0.0), dtype=float) for label in labels])
+        frame = propagator_frame(problem, labels)
         times = xp.asarray(problem.tlist, dtype=float)
         t0, t1 = times[0], times[-1]
-        start = _frame_phases(levels, frequencies, t0, xp)
-        end = _frame_phases(levels, frequencies, t1, xp)
         open_system = bool(engine_result.collapse_terms)
-        # Column stacking: vec(R rho R†) = (R* ⊗ R) vec(rho), so element (i + d j) carries R_i conj(R_j).
-        lift = lambda phases: (phases[:, None] * xp.conj(phases)[None, :]).T.reshape(-1)  # noqa: E731
         inputs = None
         solver_columns = None
         if columns is not None:
@@ -352,27 +372,20 @@ class Propagator:
                 space = "column-stacked density matrices of the solver space have" if open_system else (
                     "the solver space has")
                 raise ValueError(f"columns have {inputs.shape[0]} rows; {space} {rows}.")
-            solver_columns = xp.conj(lift(start) if open_system else start)[:, None] * inputs
+            solver_columns = _map_columns(frame, inputs, t0, open_system, to_lab=False)
         native = backend.solve_propagator(problem, solver_columns)
-        matrix = xp.asarray(native)
-        if open_system:
-            kind = "superoperator"
-            matrix = lift(end)[:, None] * matrix
-            if columns is None:
-                matrix = matrix * xp.conj(lift(start))[None, :]
-        else:
-            kind = "unitary"
-            matrix = end[:, None] * matrix if columns is not None else end[:, None] * matrix * xp.conj(start)[None, :]
+        matrix = _map_propagator(frame, xp.asarray(native), t0 if inputs is None else None, t1, open_system,
+                                 to_lab=True)
         reduction = engine_result.metadata.get("excitation_reduction") or {}
         return cls(
             matrix=matrix,
-            kind=kind,
+            kind="superoperator" if open_system else "unitary",
             t0=t0,
             t1=t1,
             labels=labels,
             levels=levels,
             dims=tuple(int(d) for d in problem.chip.dims),
-            frame_frequencies=dict(frame),
+            frame_frequencies=dict(problem.resolved_frame.frequencies),
             inputs=inputs,
             options=dict(problem.options),
             cutoff=reduction.get("cutoff"),
@@ -397,16 +410,6 @@ class Propagator:
 
     def solver_frame(self) -> Any:
         """Return the matrix in the problem's integration frame."""
-        xp = self._problem.backend.array_module
-        frequencies = xp.stack([xp.asarray(self.frame_frequencies.get(label, 0.0), dtype=float)
-                                for label in self.labels])
-        start = _frame_phases(self.levels, frequencies, self.t0, xp)
-        end = _frame_phases(self.levels, frequencies, self.t1, xp)
-        if self.kind == "superoperator":
-            lift = lambda phases: (phases[:, None] * xp.conj(phases)[None, :]).T.reshape(-1)  # noqa: E731
-            if self.inputs is not None:
-                return xp.conj(lift(end))[:, None] * self.matrix
-            return xp.conj(lift(end))[:, None] * self.matrix * lift(start)[None, :]
-        if self.inputs is not None:
-            return xp.conj(end)[:, None] * self.matrix
-        return xp.conj(end)[:, None] * self.matrix * start[None, :]
+        frame = propagator_frame(self._problem, self.labels)
+        return _map_propagator(frame, self.matrix, self.t0 if self.inputs is None else None, self.t1,
+                               self.kind == "superoperator", to_lab=False)

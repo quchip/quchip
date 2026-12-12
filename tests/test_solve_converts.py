@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -13,9 +14,12 @@ import qutip
 from quchip import (
     RWA,
     Capacitive,
+    ChargeBasisTransmon,
+    ChargeDrive,
     Chip,
     Coupling,
     DuffingTransmon,
+    Exact,
     ExcitationCutoff,
     FluxDrive,
     FluxTunableTransmon,
@@ -27,6 +31,7 @@ from quchip import (
     eliminate,
     solve_many,
 )
+from quchip.algebra import ArrayAlgebra
 from quchip.backend import coerce_backend
 from quchip.dynamics.steady_state import build_steadystate_problem
 from tests.physics_sentinel.test_refactor_references import assert_matches
@@ -66,7 +71,7 @@ def mixed(backend: str, dims: list[int]) -> Any:
 @pytest.mark.filterwarnings("ignore::quchip.AutoChoiceWarning")
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_callback_coupling_is_called_six_times_with_the_kernel(backend: str) -> None:
-    """build_problem calls a callback coupling 6 times, always with ArrayAlgebra, never with the solver backend."""
+    """The frame needs three kernel calls, the initial state one, and the solve assembly two."""
     names: list[str] = []
 
     def interaction(first, second, algebra):
@@ -79,6 +84,37 @@ def test_callback_coupling_is_called_six_times_with_the_kernel(backend: str) -> 
     problem = QuantumSequence(chip).build_problem(tlist=np.array([0.0, 1.0]))
     assert type(problem.backend) is type(coerce_backend(backend))
     assert names == ["ArrayAlgebra"] * 6
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("kind", ["numpy", "qutip", "dynamiqs", "kernel"])
+def test_traced_prefactor_keeps_the_entry_and_derivative_of_a_callback(kind: str) -> None:
+    """At one ns on resonance, <01|U|10> = −i sin(2πg) for either direction of exchange."""
+    import dynamiqs as dq
+
+    matrix = np.zeros((4, 4), dtype=complex)
+    matrix[1, 2] = matrix[2, 1] = 1
+    operator = {
+        "numpy": matrix,
+        "qutip": qutip.Qobj(matrix, dims=[[2, 2], [2, 2]]),
+        "dynamiqs": dq.asqarray(matrix, dims=(2, 2)),
+        "kernel": ArrayAlgebra().from_array(matrix, dims=[2, 2]),
+    }[kind]
+
+    def amplitudes(g):
+        a, b = (Resonator(freq=1.0, levels=2, label=label) for label in "ab")
+        coupling = Coupling(a, b, g=g, interaction=lambda *_: operator)
+        chip = Chip([a, b], [coupling], backend="dynamiqs", basis="native", frame="lab", approximation=Exact())
+        result = QuantumSequence(chip).propagator(tlist=[0.0, 1.0], options={"method": dq.method.Expm()})
+        return result.matrix[jnp.array([1, 2]), jnp.array([2, 1])]
+
+    evaluate = jax.jit(lambda g: jax.jvp(amplitudes, (g,), (1.0,)))
+    for g in (0.0, 0.125):
+        value, derivative = evaluate(g)
+        expected = -1j * np.sin(TWO_PI * g)
+        np.testing.assert_allclose(amplitudes(g), expected, rtol=0, atol=1e-13)
+        np.testing.assert_allclose(value, expected, rtol=0, atol=1e-13)
+        np.testing.assert_allclose(derivative, -1j * TWO_PI * np.cos(TWO_PI * g), rtol=0, atol=1e-13)
 
 
 def converted(problem: Any) -> dict[str, Any]:
@@ -350,3 +386,99 @@ def test_qutip_receives_csr_qobjs_from_a_concrete_jax_coupling() -> None:
     assert len(model.collapse_terms) == 1
     assert all(isinstance(operator, qutip.Qobj) and type(operator.data).__name__ == "CSR" for operator in operators)
     assert np.array_equal(rhs_at(concrete, 0.0), rhs_at(plain, 0.0))
+
+
+@pytest.mark.e2e
+@pytest.mark.filterwarnings("ignore::quchip.AutoChoiceWarning")
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_eigenbasis_devices_reach_the_solver_as_one_diagonal_of_their_energies(backend: str) -> None:
+    """The lab-frame static term of charge-basis transmons stores only its diagonal, the sum of the device energies."""
+    def energies(E_C: float, E_J: float, n_g: float) -> np.ndarray:
+        charge = np.arange(11) - 5
+        matrix = np.diag(4 * E_C * (charge - n_g) ** 2) - 0.5 * E_J * (np.eye(11, k=1) + np.eye(11, k=-1))
+        return np.linalg.eigvalsh(matrix)[:3]
+
+    a = ChargeBasisTransmon(E_C=0.25, E_J=12.5, n_g=0.25, levels=3, num_basis=11, basis="eigen", label="a")
+    b = ChargeBasisTransmon(E_C=0.22, E_J=13.3, n_g=0.0, levels=3, num_basis=11, basis="eigen", label="b")
+    r = Resonator(freq=7.0, levels=3, label="r")
+    chip = Chip([a, b, r], frame="lab", backend=backend)
+    chip.wire(ChargeDrive(a, label="xy"))
+    sequence = QuantumSequence(chip)
+    sequence.schedule("xy", envelope=Gaussian(duration=10.0, sigmas=3.0, amplitude=0.02))
+    problem = sequence.build_problem(tlist=np.array([0.0, 1.0]))
+    (term,) = problem.engine_result.static_terms
+    received = problem.backend.from_canonical_operator(term.operator)
+    if backend == "qutip":
+        stored = received.data.as_scipy().tocoo()
+        assert stored.nnz == 27 and np.array_equal(stored.row, stored.col)
+    else:
+        assert type(received.data).__name__ == "SparseDIADataArray" and tuple(received.data.offsets) == (0,)
+    expected = np.add.outer(np.add.outer(energies(0.25, 12.5, 0.25), energies(0.22, 13.3, 0.0)), 7.0 * np.arange(3))
+    matrix = dense(problem.backend, term.operator) / (term.coefficient * TWO_PI)
+    assert np.array_equal(matrix, np.diag(np.diag(matrix)))
+    assert np.max(np.abs(np.diag(matrix) - expected.reshape(-1))) < 1e-12
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize(("levels", "arms"), [(2, 1), (6, 4)])
+def test_sparse_transitions_keep_their_diagonals_at_the_solver(
+    monkeypatch: pytest.MonkeyPatch, levels: int, arms: int,
+) -> None:
+    """The solver sees both directions of each transition even when the padded diagonals exceed the dense size."""
+    import dynamiqs as dq
+    import jax
+
+    from quchip import Exact
+    from quchip.backend.dynamiqs import DynamiqsBackend
+    from quchip.declarative import DeviceModel, parameter
+
+    class Star(DeviceModel):
+        rate: float = parameter(default=0.125)
+
+        def local_hamiltonian(self, op: Any, p: Any) -> Any:
+            # a^(d-1) (a†)^(d-1) / (d-1)! projects onto |0>.
+            vacuum = op.a
+            for _ in range(levels - 2):
+                vacuum = vacuum @ op.a
+            for _ in range(levels - 1):
+                vacuum = vacuum @ op.adag
+            up = down = vacuum * (1 / math.factorial(levels - 1))
+            transitions = []
+            for k in range(1, arms + 1):
+                up = (op.adag @ up) * (1 / math.sqrt(k))
+                down = (down @ op.a) * (1 / math.sqrt(k))
+                transitions.append(up + down)
+            return p.rate * sum(transitions[1:], start=transitions[0])
+
+    sesolve = dq.sesolve
+    layouts = []
+
+    def record(hamiltonian: Any, *args: Any, **kwargs: Any) -> Any:
+        layouts.append(tuple(getattr(hamiltonian.data, "offsets", ())))
+        return sesolve(hamiltonian, *args, **kwargs)
+
+    monkeypatch.setattr(dq, "sesolve", record)
+    ket = np.arange(1.0, levels + 1.0) ** 2
+    ket /= np.linalg.norm(ket)
+
+    def amplitude(rate: Any) -> Any:
+        # This ket occupies every energy sector. A fresh solver traces each input layout.
+        backend = DynamiqsBackend()
+        chip = Chip([Star(rate=rate, levels=levels, label="q")], backend=backend, frame="lab")
+        initial = backend.from_array(ket[:, None])
+        result = QuantumSequence(chip).simulate(
+            [0.0, 1.0], initial_state=initial, approximation=Exact(), options={"method": dq.method.Expm()}
+        )
+        return jnp.imag(backend.to_array(result.final_state)[1, 0])
+
+    # Only |0> and the normalized sum of its neighbors mix, at rate sqrt(arms) times the edge rate.
+    offsets = tuple(k for k in range(-arms, arms + 1) if k)
+    angle = TWO_PI * 0.0625 * math.sqrt(arms)
+    expected = -ket[0] * math.sin(angle) / math.sqrt(arms)
+    slope = -TWO_PI * ket[0] * math.cos(angle)
+    assert float(amplitude(0.0625)) == pytest.approx(expected, rel=0, abs=1e-12)
+    assert layouts and set(layouts) == {offsets}
+    layouts.clear()
+    value, derivative = jax.jit(jax.value_and_grad(amplitude))(0.0625)
+    assert layouts and set(layouts) == {offsets}
+    np.testing.assert_allclose([value, derivative], [expected, slope], rtol=0, atol=1e-12)

@@ -121,6 +121,8 @@ class SolveProblem:
         if self.solver not in (None, "sesolve", "mesolve", "mcsolve", "ssesolve", "smesolve",
                                "jssesolve", "dssesolve", "dsmesolve"):
             raise ValueError(f"Unknown solver {self.solver!r}.")
+        if self.stochastic and isinstance(self.engine_result, EngineResult) and self.dissipation:
+            self.engine_result._require_trajectory_frame()
         if self.run_args and not self.stochastic:
             raise ValueError("run_args requires an explicitly selected native trajectory solver.")
         if self.states is None and not self.stochastic:

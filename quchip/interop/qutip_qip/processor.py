@@ -13,11 +13,11 @@ import qutip
 from qutip_qip.compiler import GateCompiler
 from qutip_qip.device import ModelProcessor
 
-from quchip.algebra import algebra_context
-from quchip.backend import coerce_backend
 from quchip.dynamics.problem import build_solve_problem
+from quchip.engine.frames import IncompatibleFrameError
+from quchip.gateset.blocks import solver_embedding
 from quchip.gateset.gateset import DEFAULT_OPTIONS, _chip_fingerprint
-from quchip.results.propagator import _frame_phases, solver_levels
+from quchip.results.propagator import propagator_frame, solver_levels
 
 from . import from_qutip_qip
 
@@ -228,19 +228,26 @@ class ChipProcessor(ModelProcessor):
         schedule = compiler.schedule
         # A circuit of virtual gates takes no time; its Hamiltonian is the static one.
         stop = compiler.duration if compiler.duration > 0 else 1.0
-        with algebra_context(coerce_backend("qutip")):
-            problem = build_solve_problem(schedule._chip, schedule._materialize_drive_ops(), [0.0, stop],
-                                          states="final", frame=self.pulse_gateset.frame, _product_space=True)
+        schedule = schedule._for_backend("qutip")
+        ops = schedule._materialize_drive_ops()
+        self._noise_error = None
+        try:
+            problem = build_solve_problem(schedule._chip, ops, [0.0, stop], states="final",
+                                          frame=self.pulse_gateset.frame, _product_space=True)
+        except IncompatibleFrameError as error:
+            # The caller chooses noisy or closed evolution after loading the circuit.
+            problem = build_solve_problem(schedule._chip, ops, [0.0, stop], states="final",
+                                          frame=self.pulse_gateset.frame, _product_space=True, dissipation=False)
+            self._noise_error = str(error)
         backend = problem.backend
         prepared = backend.prepare_hamiltonian(problem.engine_result, problem.tlist, rtol=DEFAULT_OPTIONS["rtol"])
         self._hamiltonian = backend._coerce_solver_rhs(prepared.rhs)
         self._collapse = backend._collapse_operators(problem.engine_result)
         self._options = backend.resolve_solver_options(dict(DEFAULT_OPTIONS), metadata=prepared.metadata,
                                                        tlist=problem.tlist)
-        frame = problem.resolved_frame.frequencies
-        frequencies = np.array([float(frame.get(device.label, 0.0)) for device in problem.chip.devices])
-        rotation = _frame_phases(solver_levels(problem.engine_result), frequencies, compiler.duration, np)
-        self._chip_to_register = compiler.chip_to_register * rotation[None, :]
+        frame = propagator_frame(problem, tuple(device.label for device in problem.chip.devices))
+        # Each readout row is a bra. Move its ket from the lab to the integration frame.
+        self._chip_to_register = frame.kets(compiler.chip_to_register.conj(), compiler.duration).conj()
         self._compiled = compiler
         self._loaded, self._loaded_state = (qc, schedule_mode, requested), self._gates_state()
         return tlist, coeffs
@@ -267,6 +274,8 @@ class ChipProcessor(ModelProcessor):
                 for (label, coeff, tlist), (old_label, old_coeff, old_tlist) in zip(pulses, self._pulse_record)):
             raise ValueError("The pulses changed after load_circuit. ChipProcessor solves the gate set's schedule, "
                              "so pulse edits would not take effect; change the natives or recalibrate instead.")
+        if noisy and self._noise_error is not None:
+            raise IncompatibleFrameError(self._noise_error)
         return self._hamiltonian, list(self._collapse) if noisy else []
 
     def run_state(self, init_state: Any = None, analytical: bool = False, qc: Any = None, states: Any = None,
@@ -342,20 +351,11 @@ class ChipProcessor(ModelProcessor):
         # A chip state prepared before a calibration raised the excitation cutoff.
         for levels in self._spaces[:-1]:
             if levels.shape[0] == state.shape[0]:
-                return self._lift(state, self._space_embedding(levels), list(self.dims))
+                problem = self.pulse_gateset._lab_problem()
+                embedding = solver_embedding(problem, levels, problem.engine_result.excitation_space)
+                return self._lift(state, embedding, list(self.dims))
         raise ValueError(f"Expected a bit string, a state on {n} register qubits, or a chip state with "
                          f"dimensions {list(self.dims)}; got dimensions {state.dims}.")
-
-    def _space_embedding(self, levels: np.ndarray) -> np.ndarray:
-        """Return the map of an earlier space's coordinates into the current space, by their level labels."""
-        index = {tuple(int(level) for level in row): i for i, row in enumerate(self._spaces[-1])}
-        labels = [tuple(int(level) for level in row) for row in levels]
-        missing = [label for label in labels if label not in index]
-        if missing:
-            raise ValueError(f"The state's space has levels {missing[:3]} that the current space does not keep.")
-        embedding = np.zeros((len(index), len(labels)))
-        embedding[[index[label] for label in labels], np.arange(len(labels))] = 1.0
-        return embedding
 
     def _embed(self, state: Any, embedding: np.ndarray) -> Any:
         """Put a state on the solver coordinates into the larger space of the loaded circuit."""
@@ -369,7 +369,7 @@ class ChipProcessor(ModelProcessor):
         matrix = state.full()
         if state.isket:
             return qutip.Qobj(embedding @ matrix, dims=[dims, [1] * len(dims)])
-        return qutip.Qobj(embedding @ matrix @ embedding.T, dims=[dims, dims])
+        return qutip.Qobj(embedding @ matrix @ embedding.conj().T, dims=[dims, dims])
 
     def run_analytically(self, init_state: Any = None, qc: Any = None) -> Any:
         raise NotImplementedError("ChipProcessor integrates the chip with run_state; it has no "

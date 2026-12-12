@@ -7,10 +7,13 @@ from typing import Any
 import numpy as np
 import numpy.testing as npt
 import pytest
+import qutip
 
 from quchip.chip.chip import Chip
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.dynamics.solve import simulate
+
+
 class TestSolverRouting:
     """Verify that simulate selects the correct solver branch."""
 
@@ -56,9 +59,6 @@ class TestDephasing:
     @classmethod
     def trajectory(cls) -> tuple[np.ndarray, Any]:
         """Return the time grid and one solve from |+⟩ under T1 and T2, which both tests of the class read."""
-        from quchip.backend.qutip import QuTiPBackend
-
-        backend = QuTiPBackend()
         q = DuffingTransmon(
             freq=cls.FREQ,
             anharmonicity=cls.ALPHA,
@@ -71,8 +71,8 @@ class TestDephasing:
         chip.set_frame("rotating")
 
         # Superposition |+⟩ = (|0⟩ + |1⟩) / √2
-        ket0 = backend.basis(cls.LEVELS, 0)
-        ket1 = backend.basis(cls.LEVELS, 1)
+        ket0 = qutip.basis(cls.LEVELS, 0)
+        ket1 = qutip.basis(cls.LEVELS, 1)
         psi_plus = (ket0 + ket1).unit()
 
         tlist = np.linspace(0, cls.DURATION, cls.N_POINTS)

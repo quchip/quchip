@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator, Literal, Mapping, Nam
 import numpy as np
 from jax.core import Tracer
 
-from quchip.algebra import Operator, State, active_algebra, scoped_algebra
-from quchip.algebra.context import scoped_solver
+from quchip.algebra import Operator, State
+from quchip.algebra.array import array_kernel
 from quchip.approximations import Approximation, RWA, require_approximation
 from quchip.cutoff import ExcitationCutoff, active_cutoff, require_space
 from quchip.chip.effective import EffectiveTerms
@@ -34,7 +34,7 @@ from quchip.utils.values import TracedKey, cache_entry, copy_value, scoped_hit
 from quchip.utils.warning_categories import AccuracyWarning
 
 if TYPE_CHECKING:
-    from quchip.algebra import OperatorAlgebra
+    from quchip.algebra import ArrayAlgebra
     from quchip.analysis.chip_analysis import ChipAnalysis, KerrMatrix
     from quchip.engine.dressing import DressedResult
     from quchip.backend.protocol import Backend
@@ -76,7 +76,7 @@ def _same_concrete_value(a: Any, b: Any) -> bool:
 
 def _as_physics_expr(
     authored: Any,
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     *,
     labels: tuple[str, ...],
     dims: tuple[int, ...],
@@ -195,7 +195,7 @@ def selects_jax_solver(chip: "Chip") -> bool:
 
     from quchip.backend import selected_default_backend
 
-    selected = scoped_solver() or scoped_algebra() or chip._backend or selected_default_backend()
+    selected = chip._backend or selected_default_backend()
     return selected is not None and selected.array_module is jnp
 
 
@@ -426,7 +426,7 @@ class Chip:
         # `quchip.engine.assembly._build_static_h0`.
         from quchip.declarative.parameters import component_fingerprint
 
-        backend = active_algebra()
+        backend = array_kernel()
         signature = (
             type(backend).__qualname__,
             tuple(component_fingerprint(d, traced=True) for d in self._devices),
@@ -506,19 +506,18 @@ class Chip:
         -----
         The result holds arrays and no solver object, and the call builds it
         on the array kernel (:class:`~quchip.algebra.ArrayAlgebra`), so it
-        needs no solver library. A solve builds its own resolved model in the
-        storage layout of its backend.
+        needs no solver library. A solver converts these operators to its own
+        storage layout.
         """
         return self._resolve(frame=frame, approximation=approximation)
 
     def _resolve(
         self, *, frame: FrameSpec | None = None, approximation: Approximation | None = None,
-        _resolution: Any = None, _check_collapse_frames: bool = True,
+        _resolution: Any = None, _check_collapse_frames: bool | Literal["fallback"] = True,
+        _dense_compact: bool | None = None,
     ) -> EngineResult:
         """Resolve with optional preparation supplied by frame planning.
 
-        The model is built on the active algebra: the solver backend of a
-        solve, or the array kernel inside :meth:`resolve`.
         ``_check_collapse_frames=False`` serves a solve without dissipation,
         which leaves the collapse channels out.
         """
@@ -537,7 +536,7 @@ class Chip:
             keys = component_keys(self)
             signature = (
                 _check_collapse_frames,
-                id(active_algebra()),
+                _dense_compact if active_cutoff(self) is not None else None,
                 strategy,
                 self.basis,
                 self._space,
@@ -598,7 +597,7 @@ class Chip:
 
                 # The contract of a chip with an active cutoff lives on every label with N <= K.
                 space = PulseSpace.create(local_resolution.dims, tuple(device.label for device in self.devices),
-                                          range(policy.max_total + 1), local_resolution.bases)
+                                          range(policy.max_total + 1), local_resolution.bases, dense=_dense_compact)
                 local_resolution = replace(local_resolution, space=space)
             return build_engine_result(
                 self,
@@ -695,7 +694,7 @@ class Chip:
             Components whose channels the result holds, or ``None`` for every
             component.
         """
-        backend = active_algebra()
+        backend = array_kernel()
         out: list[CollapseContribution] = []
         wanted = None if owners is None else {id(owner) for owner in owners}
 
@@ -860,13 +859,6 @@ class Chip:
             install line of the ``dynamics`` extra.
         """
         from quchip.backend import get_default_backend
-        from quchip.backend.protocol import Backend
-
-        # `quchip.algebra.algebra_context` sets the scope of the per-call backend override.
-        override = scoped_solver() or scoped_algebra()
-        if isinstance(override, Backend):
-            return override
-        # A scope of the array kernel selects no solver.
         return get_default_backend() if self._backend is None else self._backend
 
     @property

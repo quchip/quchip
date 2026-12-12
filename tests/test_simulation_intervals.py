@@ -3,6 +3,8 @@
 import numpy as np
 import pytest
 
+from quchip.algebra.array import array_kernel
+
 from quchip import Chip, ControlEquipment, DuffingTransmon, Exact, FluxDrive, QuantumSequence, Square
 
 
@@ -31,7 +33,7 @@ def test_partial_interval_preserves_initial_time_and_carrier_phase(backend):
                       start_time=2.0, freq=0.13, phase=0.2)
     sequence.schedule(drive, envelope=Square(duration=1.0, amplitude=0.4), start_time=8.0)
     times = np.array([3.0, 3.17, 3.9, 4.2])
-    initial = (chip.backend.basis(2, 0) + chip.backend.basis(2, 1)) / np.sqrt(2)
+    initial = (array_kernel().basis(2, 0) + array_kernel().basis(2, 1)) / np.sqrt(2)
     result = sequence.simulate(times, initial_state=initial, partition=False, options=_options(backend))
     np.testing.assert_array_equal(result.times, times)
     phase = 2 * np.pi * 0.2 * (times - times[0]) + (0.07 / 0.13) * (
@@ -45,7 +47,7 @@ def test_partial_interval_preserves_initial_time_and_carrier_phase(backend):
 def test_pulse_touching_interval_has_no_evolution(start):
     chip, drive, sequence = _sequence("qutip")
     sequence.schedule(drive, envelope=Square(duration=2.0, amplitude=0.4), start_time=start)
-    initial = (chip.backend.basis(2, 0) + chip.backend.basis(2, 1)) / np.sqrt(2)
+    initial = (array_kernel().basis(2, 0) + array_kernel().basis(2, 1)) / np.sqrt(2)
     result = sequence.simulate([2.0, 6.0], initial_state=initial, partition=False, options=_options("qutip"))
     coherence = chip.backend.to_array(chip.backend.state_to_dm(result.final_state))[0, 1]
     np.testing.assert_allclose(coherence, 0.5 * np.exp(2j * np.pi * 0.2 * 4), atol=2e-6)
@@ -60,7 +62,7 @@ def test_invalid_duration_rejected(duration):
 
 def test_unscheduled_duration_includes_idle_dynamics():
     chip, _, sequence = _sequence("qutip")
-    initial = (chip.backend.basis(2, 0) + chip.backend.basis(2, 1)) / np.sqrt(2)
+    initial = (array_kernel().basis(2, 0) + array_kernel().basis(2, 1)) / np.sqrt(2)
     result = sequence.simulate(duration=1.25, initial_state=initial)
     coherence = chip.backend.to_array(chip.backend.state_to_dm(result.final_state))[0, 1]
     np.testing.assert_allclose(coherence, 0.5j, atol=2e-6)

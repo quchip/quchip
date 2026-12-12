@@ -26,7 +26,8 @@ from quchip import (
     eliminate,
     parameter,
 )
-from quchip.algebra import ArrayAlgebra, ArrayOperator, active_algebra
+from quchip.algebra import ArrayAlgebra, ArrayOperator
+from quchip.algebra.array import array_kernel
 from quchip.control.envelopes import Gaussian
 from tests.physics_sentinel.test_refactor_references import assert_matches
 from tools.write_refactor_references import bus_elimination, load_references
@@ -171,7 +172,7 @@ def test_operators_and_kets_are_of_the_kernel_on_every_install() -> None:
                chip.resolve().dress().eigenstates[0],
                eliminate(chip, "r").mapping.project_state(chip.state({q: 1})))
     assert all(isinstance(value, ArrayOperator) for value in helpers)
-    assert isinstance(active_algebra(), ArrayAlgebra)
+    assert isinstance(array_kernel(), ArrayAlgebra)
     if HAS_SOLVER:
         assert type(chip.backend).__name__ == "QuTiPBackend"
     else:

@@ -70,6 +70,30 @@ def test_a_flat_window_keeps_the_base_rate():
     assert qutip_backend._window_interior_samples(envelope, 0.0, 10.0, 1e-10) == 401
 
 
+@pytest.mark.unit
+def test_oversized_base_grid_uses_the_callable_before_probing_curvature(monkeypatch):
+    """The base grid itself can exceed the cap before any curvature estimate is available."""
+    _, sequence = _pi_pulse(10., envelope=Square)
+    grid = np.array([0., 10.])
+    signal = sequence.build_problem(grid).engine_result.dynamic_terms[0].time_dependence.signal
+    envelope = decompose_carrier_bands(signal)[0].envelope
+    expected = qutip_backend._coeff_callable(envelope)(5.)
+    assert expected != 0.
+    monkeypatch.setattr(qutip_backend, "_MAX_WINDOW_SAMPLES", 400)
+
+    def no_probe(*args, **kwargs):
+        pytest.fail("The curvature probe would exceed the window cap.")
+
+    monkeypatch.setattr(np, "linspace", no_probe)
+    assert qutip_backend._oversized_windows([signal], grid, 1.e-6)
+    for envelopes in ([envelope], [envelope, envelope]):
+        oversized = []
+        coefficient = qutip_backend._summed_envelope_coefficient(envelopes, grid, 1.e-6, oversized, None)
+        assert oversized == [True] * len(envelopes)
+        assert coefficient(5.) == pytest.approx(len(envelopes) * expected)
+    assert qutip_backend._window_interior_samples(envelope, 0., np.finfo(float).max, 1.e-6) > 400
+
+
 @pytest.mark.parametrize(("duration", "start", "span"), [(4.0, 0.0, 4.0), (12.0, 0.0, 12.0), (12.0, 5.0, 27.0)])
 @pytest.mark.parametrize(("options", "bound"), [(None, 3e-6), ({"rtol": 1e-8, "atol": 1e-10}, 1e-7)])
 def test_a_pi_pulse_reaches_the_accuracy_of_its_rtol(duration, start, span, options, bound):

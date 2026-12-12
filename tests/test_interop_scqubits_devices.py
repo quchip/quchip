@@ -15,7 +15,6 @@ scq = pytest.importorskip("scqubits")
 
 from quchip import from_scqubits, to_scqubits  # noqa: E402
 from quchip.backend import get_default_backend  # noqa: E402
-from quchip.declarative.expr import materialize_expr  # noqa: E402
 from quchip.devices import DuffingTransmon, Resonator  # noqa: E402
 from quchip.devices.fluxonium import Fluxonium  # noqa: E402
 from quchip.devices.transmon import ChargeBasisTransmon  # noqa: E402
@@ -29,8 +28,7 @@ def _ground_shifted(evals: np.ndarray) -> np.ndarray:
 
 def _device_spectrum(device, count: int) -> np.ndarray:
     """Return the device's lowest ``count`` transition energies (``E_0 = 0``)."""
-    backend = get_default_backend()
-    matrix = np.asarray(backend.to_array(materialize_expr(device.hamiltonian(), backend)))
+    matrix = np.asarray(device.hamiltonian().matrix())
     return _ground_shifted(np.linalg.eigvalsh(matrix)[:count])
 
 

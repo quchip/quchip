@@ -28,6 +28,7 @@ __all__ = [
     "inside",
     "kron",
     "matmul",
+    "pack_for_solver",
     "scaled",
     "sum_rows",
     "to_dense",
@@ -247,6 +248,28 @@ def _merged_support(rows: np.ndarray, support: np.ndarray, count: int) -> np.nda
     return merged
 
 
+def _sum_entries(shape: tuple[int, int], index: tuple[np.ndarray, np.ndarray], values: Any) -> Any:
+    """Sum repeated indices, keeping concrete values on the host and traced values in JAX."""
+    if isinstance(values, np.ndarray):
+        stored = np.zeros(shape, dtype=complex)
+        np.add.at(stored, index, values)
+        return stored
+    return jnp.zeros(shape, dtype=jnp.complex128).at[index].add(values)
+
+
+def pack_for_solver(
+    rows: np.ndarray, columns: np.ndarray, values: Any, size: int,
+) -> tuple[tuple[int, ...] | None, Any]:
+    """Keep the offsets of sparse entries, even when padding costs more than dense storage.
+
+    A full set of coordinates gives a dense matrix and no offsets. Repeated entries count once.
+    """
+    if rows.size >= size**2 and np.unique(rows * size + columns).size == size**2:
+        return None, _sum_entries((size, size), (rows, columns), values)
+    layout = from_entries(rows, columns, values, size)
+    return layout.offsets, layout.values
+
+
 def from_entries(rows: Any, columns: Any, values: Any, size: int) -> Diagonals:
     """Build the layout from the entries of a matrix of ``size`` rows. Repeated entries add.
 
@@ -257,12 +280,7 @@ def from_entries(rows: Any, columns: Any, values: Any, size: int) -> Diagonals:
     index = (diagonal.reshape(-1), columns)
     support = np.zeros((offsets.size, size), dtype=bool)
     support[index] = True
-    if isinstance(values, np.ndarray):
-        stored: Any = np.zeros(support.shape, dtype=complex)
-        np.add.at(stored, index, values)
-    else:
-        stored = jnp.zeros(support.shape, dtype=jnp.complex128).at[index].add(values)
-    return _adopting(offsets, stored, support)
+    return _adopting(offsets, _sum_entries(support.shape, index, values), support)
 
 
 def from_diagonals(offsets: Any, values: Any, support: np.ndarray | None, size: int) -> Diagonals:
