@@ -240,6 +240,9 @@ This file records notable user-visible changes to quchip.
   sector preserves both port carriers. `series_product()` and `feedback_reduce()`
   keep nonzero Hamiltonian corrections below 1e-8 rad/ns
   ([#266](https://github.com/quchip/quchip/pull/266))
+- QuTiP checks the two-million-sample limit before allocating a grid
+  to estimate the curvature of a long pulse window
+  ([#266](https://github.com/quchip/quchip/pull/266))
 - `pip install quchip` installs the core: the chip definition, the resolved
   model, the statics, the reductions and the fits, with NumPy, SciPy, JAX,
   psutil and tqdm. The extras add the rest: `pip install "quchip[dynamics]"`

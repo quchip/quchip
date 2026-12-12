@@ -3530,7 +3530,8 @@ solver's (default `1e-6`) and `max|f''|` estimated from second differences of
 the samples. The rate is never below 40 points/ns. For a Gaussian,
 `max|f''| / max|f| = 1/σ²`, so `h = σ sqrt(8 rtol)`. A window that would need
 more than 2,000,000 samples uses the exact envelope as a Python callable
-instead, and quchip warns. At `rtol = 1e-12`, the step `σ sqrt(8 rtol)` gives
+instead, and quchip warns. The same limit applies to the grid used to
+estimate the curvature. At `rtol = 1e-12`, the step `σ sqrt(8 rtol)` gives
 about 2.1 million samples for a Gaussian that spans ±3σ, and a flat 60 μs
 window needs 2.4 million at the base rate. Under JAX tracing of the times, QuTiP
 also uses the callable.
