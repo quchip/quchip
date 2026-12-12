@@ -3666,8 +3666,13 @@ Sources: [`quchip/results/propagator.py`](https://github.com/quchip/quchip/blob/
 `U(t1, t0)` on solver coordinates from one solve, also when the solve runs in
 the rotating frame: `U_lab = R(t1) U_solver R(t0)^†` with
 `R(t) = exp(-2πi t Σ_i f_frame,i n_i)`, with the integration-frame
-frequencies `f_frame,i` of §4.1. With collapse channels it returns the
-superoperator on column-stacked density matrices. The gate set projects the
+frequencies `f_frame,i` of §4.1. In native coordinates the rotation of
+device i is `V_i diag(exp(-2πi t f_frame,i n)) V_i^†`, where the columns of
+`V_i` are its energy eigenstates. With collapse channels the same endpoint
+rule applies to the superoperator on column-stacked density matrices,
+with `R* ⊗ R` in place of `R`. For selected columns the solver receives
+the lab inputs rotated into the integration frame at `t0`, and the output
+rotates back to the lab at `t1`. The gate set projects the
 propagator on the dressed computational states `W_c` of `chip.state()` and
 removes each device's dressed precession:
 

@@ -12,7 +12,9 @@ from quchip import (
     Capacitive,
     ChargeDrive,
     Chip,
+    CollapseChannel,
     DuffingTransmon,
+    Exact,
     ExcitationCutoff,
     Gaussian,
     GaussianDRAG,
@@ -20,6 +22,7 @@ from quchip import (
     Qubit,
     Resonator,
 )
+from quchip.declarative import DeviceModel
 from quchip.gateset.blocks import computational_states, project_computational
 
 TIGHT = {"atol": 1e-12, "rtol": 1e-10, "nsteps": 10**7}
@@ -77,6 +80,49 @@ def test_columns_give_the_matching_columns_of_the_full_propagator():
     block = seq.propagator(frame="rotating", options=TIGHT, columns=np.asarray(columns))
     assert block.matrix.shape == (9, 4)
     assert np.abs(np.asarray(block.matrix) - np.asarray(full.matrix) @ np.asarray(columns)).max() < 1e-8
+
+
+@pytest.mark.parametrize("backend", ["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])
+@pytest.mark.parametrize("open_system", [False, True])
+def test_native_propagator_rotates_both_endpoints(backend, open_system):
+    """A complex local eigenbasis fixes the signs and conjugations of both endpoint rotations."""
+    class Atom(DeviceModel):
+        def local_hamiltonian(self, op, p):
+            return .134 * op.sigma_x + .18 * op.sigma_y + .23 * op.n
+
+        def dissipation(self, op, p):
+            return (CollapseChannel(op.a, .19, "loss"), CollapseChannel(op.adag, .19, "gain"),
+                    CollapseChannel(op.n, .38, "dephasing"))
+
+    options = dict(TIGHT, method="dop853")
+    if backend == "dynamiqs":
+        dq = pytest.importorskip("dynamiqs")
+        options = {"method": dq.method.Expm()}
+    t0, t1, frequency = .113, .392, -.752
+    chip = Chip([Atom(label="q", levels=2)], basis="native", frame={"q": frequency},
+                backend=backend, approximation=Exact())
+    seq = QuantumSequence(chip)
+    h = np.array([[0., .134 - .18j], [.134 + .18j, .23]])
+    lab = expm(-2j * np.pi * (t1 - t0) * h)
+    upper = np.linalg.eigh(h)[1][:, 1]
+    generator = frequency * np.outer(upper, upper.conj())
+    start, end = (expm(-2j * np.pi * t * generator) for t in (t0, t1))
+    columns = np.array([[1., 0.], [1j, np.sqrt(2)]]) / np.sqrt(2)
+    if open_system:
+        # Isotropic noise contracts the traceless part by exp(−2κ Δt) in every frame.
+        factor = np.exp(-2 * .19 * (t1 - t0))
+        vec = np.eye(2).reshape(-1)
+        lab = factor * np.kron(lab.conj(), lab) + (1 - factor) * np.outer(vec, vec) / 2
+        start, end = (np.kron(u.conj(), u) for u in (start, end))
+        columns = np.stack([np.kron(v.conj(), v) for v in columns.T], axis=1)
+    for inputs in (None, columns):
+        prop = seq.propagator([t0, t1], options=options, columns=inputs, dissipation=open_system)
+        expected = lab if inputs is None else lab @ inputs
+        solver = end.conj().T @ (lab @ start if inputs is None else expected)
+        # The QuTiP integration uses rtol=1e−10. Expm needs only roundoff on these small matrices.
+        atol = 1e-10 if backend == "qutip" else 2e-14
+        np.testing.assert_allclose(prop.matrix, expected, rtol=0, atol=atol)
+        np.testing.assert_allclose(prop.solver_frame(), solver, rtol=0, atol=atol)
 
 
 def test_gate_set_block_matches_the_subspace_propagator():

@@ -17,7 +17,7 @@ from quchip.algebra import algebra_context
 from quchip.backend import coerce_backend
 from quchip.dynamics.problem import build_solve_problem
 from quchip.gateset.gateset import DEFAULT_OPTIONS, _chip_fingerprint
-from quchip.results.propagator import _frame_phases, solver_levels
+from quchip.results.propagator import propagator_frame, solver_levels
 
 from . import from_qutip_qip
 
@@ -237,10 +237,9 @@ class ChipProcessor(ModelProcessor):
         self._collapse = backend._collapse_operators(problem.engine_result)
         self._options = backend.resolve_solver_options(dict(DEFAULT_OPTIONS), metadata=prepared.metadata,
                                                        tlist=problem.tlist)
-        frame = problem.resolved_frame.frequencies
-        frequencies = np.array([float(frame.get(device.label, 0.0)) for device in problem.chip.devices])
-        rotation = _frame_phases(solver_levels(problem.engine_result), frequencies, compiler.duration, np)
-        self._chip_to_register = compiler.chip_to_register * rotation[None, :]
+        frame = propagator_frame(problem, tuple(device.label for device in problem.chip.devices))
+        # Each readout row is a bra. Move its ket from the lab to the integration frame.
+        self._chip_to_register = frame.kets(compiler.chip_to_register.conj(), compiler.duration).conj()
         self._compiled = compiler
         self._loaded, self._loaded_state = (qc, schedule_mode, requested), self._gates_state()
         return tlist, coeffs
