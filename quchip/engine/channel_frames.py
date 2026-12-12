@@ -234,6 +234,17 @@ def check_local_channels(chip, resolution, groups, *, fallback):
                 continue
             if _defined_weight(operator, basis, resolution.bases, ordered) is not None:
                 continue
+            if (moving and not fallback and label in resolution.local_variations
+                    and same_bound_expression(operator, basis.authored_hamiltonian)):
+                # V† H V is diagonal through first order at resolved gaps. At a
+                # tie its tangent can rotate relative to other retained levels,
+                # even when the jump has only one phase at the evaluation point.
+                _, limit = resolution.local_variations[label]
+                raise_if(jnp.any(jnp.diff(basis.energies) <= limit), lambda: IncompatibleFrameError(
+                    "A moving dephasing operator equal to the local Hamiltonian needs resolved energy gaps "
+                    "in a rotating frame. Use frame='lab'."
+                ))
+                continue
             error = IncompatibleFrameError(
                 f"Collapse channel {contribution.source_label!r}/{contribution.channel_name!r} on {label!r} "
                 "has bands with different phases in the selected frame, or a traced value prevents a proof. "

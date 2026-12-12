@@ -792,8 +792,12 @@ The shift must be diagonal. The check forms each pair of matrix entries
 before weighting their product by the rate. It uses exact zeros, so
 roundoff in a change of basis can rule out a frame. Channels defined
 directly between isolated energy levels already have known bands, as do
-the identity and a dephaser equal to the fixed local Hamiltonian. The
-signed terms in a sum allow another proof. If each of `A` and `B` has one
+the identity and a dephaser equal to the fixed local Hamiltonian. For
+`L = H/h` with traced eigenvectors, an explicit rotating frame requires
+resolved gaps between the retained levels. At a tie the derivative of
+`L` can couple two coherences with different phases. Use `frame="lab"`
+for a sweep through a tie. The signed terms in a sum allow another proof.
+If each of `A` and `B` has one
 phase, then `D[A+B] + D[A−B] = 2 D[A] + 2 D[B]` is stationary, even for a
 traced coefficient in `B`. With traced parameters
 the proof has to hold as the operator, basis or rate varies. For example,

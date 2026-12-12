@@ -312,8 +312,15 @@ def _embed_product(
             operator_bytes = 3 * _ENTRY_BYTES * dimension**2
         else:
             local = prod(dims[index] for index in support)
-            matrix = backend.to_array(operator)
-            stored = local**2 if contains_tracer(matrix) else int(np.count_nonzero(np.asarray(matrix)))
+            matrix = backend.coerce_operator(operator).data
+            if isinstance(matrix, diagonals.Diagonals):
+                # Count padded rows. A two-device offset can split into two
+                # offsets when carrying across the second device's stride.
+                stored = len(matrix.offsets) * local * len(support)
+            elif sparse.issparse(matrix):
+                stored = matrix.nnz
+            else:
+                stored = local**2 if contains_tracer(matrix) else int(np.count_nonzero(np.asarray(matrix)))
             operator_bytes = _SPARSE_ENTRY_BYTES * stored * (dimension // local)
         require_memory(
             operator_bytes + _ENTRY_BYTES * dimension,
