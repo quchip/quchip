@@ -420,6 +420,13 @@ For a single resonator, `external_quality_factor` gives
 `kappa_p = 2π * freq / Q_external`. Internal resonator loss and each port are
 separate collapse channels, so `kappa_total` is their sum.
 
+With `operator=None`, a port uses the lowering operator that the device
+defines in its native coordinates. The frame phase follows the signed band
+`column − row` in energy order. Reversing two energy levels changes a
+lowering port's frame frequency from `f` to `−f`. When the energy eigenstates
+mix the native levels, the operator can carry several phases. In that case
+use `frame="lab"` (§4).
+
 A scheduled `input` on an external plane uses the envelope, phase, carrier and
 start-time grammar of a classical drive, with
 
@@ -755,6 +762,34 @@ so they do not need to fit its frame. On a chip with a collective decay
 channel, such a solve and `subspace_propagator()` use the rotating frame. Ports still need
 to fit, because drives through a port and the Hamiltonian that a cascade
 generates (§3.3.2) stay in a solve without dissipation.
+
+Even a jump on one device can have several phases. For a two-level system
+in energy order, the two entries of `X = a + a†` rotate in opposite
+directions. Replacing its rotating jump with a constant `X` changes the
+master equation. At `H/h = 0.467 n` GHz with rate `0.53` per ns in a
+`0.318` GHz frame, this changes an entry of the lab channel by 0.316 over
+the interval from 0.137 to 0.913 ns. An explicit incompatible frame raises
+`IncompatibleFrameError`. Use `frame="lab"` to keep both phases.
+
+For local channels outside the port network, quchip checks the retained
+bands on each device. A single band contributes a constant dissipator.
+Several jumps together can also give a constant dissipator, for example
+`D[X] + D[Y] = 2 D[a] + 2 D[a†]`. To check this, write `L_j = c_j I + B_j`
+where `tr B_j = 0`. The coefficients of the entries of `B_j` in different
+bands must be orthogonal under the weights `γ_j` of the jumps. The identity
+parts also contribute the commutator of the density matrix with a shift,
+
+```text
+[Σ_j γ_j (conj(c_j) B_j − c_j B_j†) / 2, ρ].
+```
+
+The shift must be diagonal. The check uses exact zeros, so roundoff in a
+change of basis can rule out a frame. Channels defined directly between
+isolated energy levels already have known bands. With traced parameters
+the proof has to hold as the operator, basis or rate varies. For example,
+varying just the rate of the `X` jump breaks the cancellation with `Y`,
+even when evaluating the derivative at equal rates. Use the lab frame
+whenever the phases cannot be established under tracing.
 
 The rotating frame also needs a dressed `0 -> 1` frequency for each device.
 Identical coupled devices, such as a resonant pair, have no reliable label
@@ -3616,7 +3651,9 @@ sqrt(1-eta) L, whose dissipators sum to D[L]. dynamiqs receives L and eta throug
 its native SME interface. Pure SSE cannot omit unobserved loss.
 
 Native measurement records describe the selected `L` in the integration frame,
-without the coherent incident `beta` or downstream receiver noise. Native
+without the coherent incident `beta` or downstream receiver noise. Each
+labelled jump must carry one phase. Even at equal rates, a trajectory
+that records `X` and `Y` separately needs the lab frame (§4). Native
 weighted jump averages include deterministic no-click paths. Truncation checks
 are explicit and cover the available samples, and final-only coverage is
 identified separately.

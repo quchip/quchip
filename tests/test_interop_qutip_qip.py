@@ -170,6 +170,32 @@ def test_processor_embeds_a_compact_state_after_calibration_in_native_coordinate
 
 
 @pytest.mark.e2e
+def test_processor_can_run_without_noise_when_a_jump_needs_the_lab_frame():
+    """An idle preserves an excited state without loss, even if its noisy solve needs another frame."""
+    from quchip import CollapseChannel
+    from quchip.engine.frames import IncompatibleFrameError
+
+    class Atom(DeviceModel):
+        def local_hamiltonian(self, op, p):
+            return .467 * op.n
+
+        def dissipation(self, op, p):
+            return (CollapseChannel(op.sigma_x, .53, "flip"),)
+
+    q = Atom(label="q", levels=2)
+    chip = Chip([q])
+    chip.wire(ChargeDrive(q))
+    circuit = QubitCircuit(1)
+    circuit.add_gate(IDLE(.25), targets=0)
+    processor = to_qutip_qip(PulseGateSet(chip, ["q"], frame={"q": .318}))
+    processor.load_circuit(circuit)
+    state = processor.run_state("1", noisy=False).states[-1]
+    assert abs(state.full()[1, 0]) == pytest.approx(1., abs=1e-7)
+    with pytest.raises(IncompatibleFrameError, match="lab"):
+        processor.run_state("1", noisy=True)
+
+
+@pytest.mark.e2e
 def test_processor_takes_noise_from_the_chip():
     """noisy=True adds the chip's T1 and T2 channels; qutip-qip noise objects are refused."""
     from qutip_qip.noise import RelaxationNoise

@@ -1536,7 +1536,9 @@ class ChipAnalysis:
 
         # Collapse and port operators show whether a frame fits them only during assembly.
         def resolve(frame: Any) -> tuple[Any, None]:
-            return resolve_for_operations(self._chip, [], frame=frame, solve_window=(0.0, 1.0)), None
+            return resolve_for_operations(
+                self._chip, [], frame=frame, solve_window=(0.0, 1.0), _check_collapse_frames="fallback",
+            ), None
 
         _, _, (result, _) = choose_default_frame(self._chip, resolve, None)
         return dict(result.resolved_frame.frequencies)

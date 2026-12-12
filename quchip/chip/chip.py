@@ -513,7 +513,8 @@ class Chip:
 
     def _resolve(
         self, *, frame: FrameSpec | None = None, approximation: Approximation | None = None,
-        _resolution: Any = None, _check_collapse_frames: bool = True, _dense_compact: bool | None = None,
+        _resolution: Any = None, _check_collapse_frames: bool | Literal["fallback"] = True,
+        _dense_compact: bool | None = None,
     ) -> EngineResult:
         """Resolve with optional preparation supplied by frame planning.
 

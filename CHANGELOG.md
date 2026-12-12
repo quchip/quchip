@@ -212,6 +212,13 @@ This file records notable user-visible changes to quchip.
 
 #### Changes and migration
 
+- A local jump such as `X = a + a†` can rotate at two frequencies. Solves
+  previously held it fixed, changing the lab dynamics. With no frame set,
+  a solve now tries the planned and lab frames if the rotating frame fails.
+  For an incompatible explicit frame, choose `frame="lab"`. Trajectories
+  check each jump separately. A port with `operator=None` now takes its
+  signed frame frequency from the device's lowering operator in energy order
+  ([#266](https://github.com/quchip/quchip/pull/266))
 - `pip install quchip` installs the core: the chip definition, the resolved
   model, the statics, the reductions and the fits, with NumPy, SciPy, JAX,
   psutil and tqdm. The extras add the rest: `pip install "quchip[dynamics]"`
