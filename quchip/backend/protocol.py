@@ -21,6 +21,7 @@ References
 from __future__ import annotations
 
 import math
+import operator
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
 
@@ -668,12 +669,13 @@ class Backend(ABC):
         return cached
 
     @staticmethod
-    def _sum_terms(terms: Any, to_native: Callable[[Any], Operator]) -> Operator | None:
+    def _sum_terms(terms: Any, to_native: Callable[[Any], Operator],
+                   add: Callable[[Operator, Operator], Operator] = operator.add) -> Operator | None:
         """Sum coefficient-scaled terms into one native operator (``None`` if empty)."""
         rhs: Operator | None = None
         for term in terms:
             scaled = term.coefficient * to_native(term.operator)
-            rhs = scaled if rhs is None else rhs + scaled
+            rhs = scaled if rhs is None else add(rhs, scaled)
         return rhs
 
     @staticmethod

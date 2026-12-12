@@ -231,7 +231,19 @@ on QuTiP used to give (5, 6) GHz. With a coupling of 0.02 GHz,
 gave zero. A two-level device with `H/h = 5 a†a + 1e15 (1e-15 a + 1e-15 a†)`
 in GHz has energies `(5 ± √29)/2`, or −0.1925824 and 5.1925824 GHz, where
 it gave 0 and 5 GHz. The conversion also keeps weak rotating terms when
-forming the time-dependent QuTiP generator. Resolving the resulting small
+forming the time-dependent QuTiP generator. For a static Hamiltonian and
+jumps including their rate factors, the generator on column-stacked
+density matrices is
+
+```text
+K = −i H − Σ_j L_j† L_j / 2,
+G = I ⊗ K + K* ⊗ I + Σ_j L_j* ⊗ L_j.
+```
+
+Here `H` is in rad/ns and a star denotes entrywise conjugation. The
+sparse sums and products preserve both quadratures without an absolute
+cutoff. Multiplying every frequency and rate by `s > 0` and dividing the
+time interval by `s` leaves the evolution unchanged. Resolving small
 amplitudes can require tighter integration tolerances.
 
 These methods return `PhysicsExpr`, the backend-neutral algebra for physics
