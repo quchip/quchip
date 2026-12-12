@@ -446,7 +446,7 @@ class ControlEquipment:
         matrix_theta = xp.where(diagonal, 0.0, matrix_theta)
         matrix_delay = xp.where(diagonal, 0.0, matrix_delay)
 
-        kept = []
+        kept: list[SignalTransform] = []
         stages = []
         for transform in self._signal_chain:
             if isinstance(transform, (Crosstalk, CrosstalkMatrix)):
