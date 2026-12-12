@@ -6,6 +6,7 @@ import pytest
 
 from quchip.chip.chip import Chip
 from quchip.chip.couplings import Capacitive
+from quchip.control.equipment import ControlEquipment
 from quchip.control.signal import Crosstalk, Delay, Gain
 from quchip.control.drive import ChargeDrive, ParametricDrive
 from quchip.devices.resonator import Resonator
@@ -57,6 +58,23 @@ def test_rejected_wire_leaves_the_earlier_equipment() -> None:
 
     chip.wire(ChargeDrive("f", label="d1"))
     assert [line.label for line in chip.control_equipment.lines] == ["d1"]
+
+
+@pytest.mark.parametrize("unknown", ["source", "victim", "gain"])
+def test_connect_and_wire_reject_an_unknown_line_before_replacing_the_equipment(unknown):
+    chip = _two_device_chip()
+    old = chip.wire(ChargeDrive("q", label="x"))
+    replacement = ChargeDrive("r", label="y")
+    transform = {"source": Crosstalk("typo", "y", .3), "victim": Crosstalk("y", "typo", .3),
+                 "gain": Gain("typo", 2.)}[unknown]
+    proposed = ControlEquipment([replacement], signal_chain=[transform])
+    message = r"Signal chain references drive 'typo' not in equipment\. Available: \['y'\]"
+    for attach in (lambda: chip.connect(proposed), lambda: chip.wire(replacement, signal_chain=[transform])):
+        with pytest.raises(ValueError, match=message):
+            attach()
+        assert chip.control_equipment is old
+        assert [line.label for line in chip["q"].connected_drives] == ["x"]
+        assert not chip["r"].connected_drives
 
 
 def test_chip_unwire_removes_line_and_chain_references() -> None:

@@ -2225,17 +2225,6 @@ class Chip:
                 )
             connected_lines = self._control_equipment.lines
 
-        _require_unique_drive_labels(connected_lines)
-        if signal_chain:
-            drive_labels = {d.label for d in connected_lines}
-            for transform in signal_chain:
-                for value in transform.referenced_lines():
-                    if value not in drive_labels:
-                        raise ValueError(
-                            f"Signal chain references drive '{value}' not in equipment. "
-                            f"Available: {sorted(drive_labels)}"
-                        )
-
         equipment = ControlEquipment(lines=connected_lines, signal_chain=list(signal_chain) if signal_chain else None)
         self.connect(equipment)
         return equipment
@@ -2276,9 +2265,10 @@ class Chip:
     def connect(self, control_equipment: ControlEquipment) -> None:
         """Attach control equipment to this chip (low-level API).
 
-        Validates every drive target, rejects duplicate drive labels, and
-        reconnects each drive to this chip's canonical device or coupling
-        instance. User-facing code should use :meth:`wire`.
+        Checks that every drive target exists, drive labels are unique and
+        the signal chain refers only to wired lines. Then reconnects each
+        drive to this chip's canonical device or coupling instance.
+        User-facing code should use :meth:`wire`.
 
         Parameters
         ----------
@@ -2286,6 +2276,9 @@ class Chip:
             Complete classical control wiring to attach.
         """
         _require_unique_drive_labels(control_equipment.lines)
+        control_equipment._require_lines(
+            label for transform in control_equipment.signal_chain for label in transform.referenced_lines()
+        )
         for drive in control_equipment.lines:
             if isinstance(drive, CouplingDrive):
                 target_label = drive.target_label

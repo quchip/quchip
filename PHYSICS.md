@@ -2632,6 +2632,17 @@ It also rejects intervening transforms between active stages. A zero
 path or an identity matrix leaves a later active stage in place when
 writing the matrix back. Traced amplitudes count as active.
 
+The axes name distinct wired lines. A common phase lets the matrix keep
+the signed sum of amplitudes, including its slope through zero. For
+independent phases the sum takes the form `z = β exp(iθ)`. At cancellation
+`β = 0` the phase is undefined. The differential reduces to
+`dz = exp(iθ) dβ`, whereas two paths can vary in two independent
+directions. The matrix reproduces the waveform there, but a gradient through
+extraction and replacement can give NaN even for a smooth final observable.
+For example, `z = (exp(ix) − 1)/4` gives `d|i + z|²/dx = 1/2` at zero.
+Keep the separate paths in `tone_transfer()` or `chip.rotation_amplitude()`
+to differentiate through a cancellation.
+
 The two pieces stay
 separate to distinguish the dressed quantum response from microwave-path
 mixing. This projection follows the effective driven-Hamiltonian treatment of

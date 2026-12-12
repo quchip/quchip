@@ -230,3 +230,68 @@ def test_crosstalk_matrix_follows_a_traced_edge_through_zero() -> None:
 
     slope = jax.jit(jax.grad(transfer))(0.0)
     assert float(slope) == pytest.approx(np.sin(0.37 + TWO_PI * 4.9 * 0.12), rel=1e-12)
+
+
+@pytest.mark.unit
+def test_crosstalk_axes_are_distinct_wired_lines_and_rejection_keeps_the_chain():
+    from quchip import CrosstalkMatrix
+
+    beta = np.array([[1., 0., 0.], [0., 1., 0.], [.31, .11, 1.]])
+    zeros = np.zeros_like(beta)
+    with pytest.raises(ValueError, match="distinct"):
+        CrosstalkMatrix(("da", "da", "db"), beta, zeros, zeros)
+    equipment = _two_line_equipment([Crosstalk("da", "db", .19), Gain("db", 2.)])
+    original = equipment.signal_chain
+    for labels, reason in ((["da", "da", "db"], "distinct"), (["da", "absent", "db"], "absent")):
+        with pytest.raises(ValueError, match=reason):
+            equipment.set_crosstalk_matrix(beta, labels=labels)
+        assert equipment.signal_chain == original
+        assert complex(equipment.tone_transfer("da", 5.)["db"]) == pytest.approx(.38)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("labels", [("dc", "da", "db"), ("dc", "da")])
+def test_reordered_crosstalk_axes_can_cover_all_lines_or_a_subset(labels):
+    lines = [ChargeDrive(DuffingTransmon(freq=5., anharmonicity=-.3, label=name), label="d" + name)
+             for name in "abc"]
+    equipment = ControlEquipment(lines)
+    beta = np.eye(len(labels))
+    beta[1, 0] = .11
+    equipment.set_crosstalk_matrix(beta, labels=labels)
+    m = equipment.crosstalk_matrix()
+    assert m.labels == ("da", "db", "dc")
+    np.testing.assert_array_equal(m.beta, [[1., 0., .11], [0., 1., 0.], [0., 0., 1.]])
+    assert complex(equipment.tone_transfer("dc", 5.)["da"]) == pytest.approx(.11)
+
+
+def test_crosstalk_interference_at_cancellation_and_away_from_it():
+    """Independent phases admit no smooth polar chart at zero. A signed common-phase sum does."""
+    import jax
+    import jax.numpy as jnp
+
+    def strength(x, rebuild, shared):
+        beta, angle, reference = (x, .61, .61) if shared else (.25, x, 0.)
+        equipment = _two_line_equipment([
+            Crosstalk("da", "db", beta, angle), Crosstalk("da", "db", -.25, reference),
+        ])
+        if rebuild:
+            m = equipment.crosstalk_matrix()
+            equipment.set_crosstalk_matrix(m.beta, m.theta, m.delay)
+        z = equipment.tone_transfer("da", 4.9)["db"]
+        return jnp.abs(1j + z) ** 2
+
+    for rebuild in (False, True):
+        phase = jax.jit(lambda x: strength(x, rebuild, False))
+        assert float(phase(0.)) == 1.
+        h = 1e-5
+        assert float((phase(h) - phase(-h)) / (2 * h)) == pytest.approx(.5, abs=1e-10)
+        if not rebuild:
+            # Keep both paths for AD at the zero of z = (exp(ix) - 1)/4.
+            assert float(jax.grad(phase)(0.)) == pytest.approx(.5, abs=1e-14)
+        x = .23
+        z = .25 * (np.exp(1j * x) - 1)
+        slope = 2 * np.real(np.conj(1j + z) * .25j * np.exp(1j * x))
+        assert float(jax.grad(phase)(x)) == pytest.approx(slope, abs=1e-14)
+        common = jax.jit(lambda amp: strength(amp, rebuild, True))
+        assert float(common(.25)) == 1.
+        assert float(jax.grad(common)(.25)) == pytest.approx(2 * np.sin(.61), abs=1e-14)

@@ -5,8 +5,8 @@ This container, not the individual drives, owns the signal transforms.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
-
 
 from quchip.control.drive import BaseDrive, CouplingDrive
 from quchip.declarative.parameters import parameter, setting
@@ -24,9 +24,8 @@ class CrosstalkMatrix(SignalTransform, serializable=True, type_key="quchip.contr
     Attributes
     ----------
     labels : tuple[str, ...]
-        Drive labels in wiring order (the order in which drives appear in
-        :attr:`ControlEquipment.lines`). Row / column ``i`` corresponds to
-        ``labels[i]``.
+        Distinct drive labels in matrix order. Row and column ``i``
+        correspond to ``labels[i]``.
     beta : Any
         ``[n, n]`` amplitude matrix. ``beta[i, j]`` is the leakage amplitude
         from source ``labels[j]`` onto victim ``labels[i]`` (column = source,
@@ -58,6 +57,8 @@ class CrosstalkMatrix(SignalTransform, serializable=True, type_key="quchip.contr
 
     def validate(self) -> None:
         """Check that all crosstalk matrices match the defined line order."""
+        if len(set(self.labels)) != len(self.labels):
+            raise ValueError(f"Crosstalk matrix labels must be distinct, got {self.labels}.")
         shape = (len(self.labels), len(self.labels))
         for name in ("beta", "theta", "delay"):
             matrix = getattr(self, name)
@@ -224,6 +225,15 @@ class ControlEquipment:
         """Signal-chain transforms (defensive copy)."""
         return list(self._signal_chain)
 
+    def _require_lines(self, labels: Iterable[str]) -> None:
+        """Check each referenced line before changing the equipment or attaching it to a chip."""
+        available = {line.label for line in self._lines}
+        for label in labels:
+            if label not in available:
+                raise ValueError(
+                    f"Signal chain references drive '{label}' not in equipment. Available: {sorted(available)}"
+                )
+
     def apply_signal_chain(self, signals: SignalMap) -> SignalMap:
         """Apply every signal-chain transform to *signals*, in order.
 
@@ -316,6 +326,12 @@ class ControlEquipment:
         corresponding transform contribute zeros.
 
         Repeated edges on one pair add as phasors when they share a delay.
+        A common phase allows a signed sum of amplitudes. For different
+        phases, extraction uses the magnitude and angle of the sum. At
+        exact cancellation the waveform is correct but the angle is
+        undefined. Differentiating through extraction and replacement
+        can then give NaN. For gradients there, use :meth:`tone_transfer`
+        on the original edges.
         Edges with a known zero amplitude are ignored. A traced amplitude
         counts as an edge even if it will evaluate to zero.
         Non-:class:`Crosstalk` transforms (``Gain``, ``Delay``) before or after
@@ -412,8 +428,9 @@ class ControlEquipment:
         delay : Any, optional
             ``[n, n]`` delay matrix (ns). Defaults to zeros.
         labels : tuple[str, ...] | list[str] | None, optional
-            Axis ordering. Defaults to wiring order
-            (``self.lines``). Must match ``beta.shape[0]``.
+            Distinct labels of wired lines in axis order. A subset or
+            permutation is allowed. The default is wiring order
+            (``self.lines``). The label count must match ``beta.shape[0]``.
 
         Notes
         -----
@@ -421,6 +438,7 @@ class ControlEquipment:
         therefore into the signal-program IR without concretization.
         """
         order = tuple(line.label for line in self._lines) if labels is None else tuple(labels)
+        self._require_lines(order)
         n = len(order)
         # Plain nested lists/tuples are accepted; arrays and tracers already carry
         # a shape and pass through untouched. A list holding traced leaves is

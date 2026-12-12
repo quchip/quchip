@@ -532,6 +532,8 @@ This file records notable user-visible changes to quchip.
   `set_crosstalk_matrix()` keeps the first active stage in place, even
   when a zero edge or identity matrix comes before a gain.
   ([#271](https://github.com/quchip/quchip/pull/271))
+- `CrosstalkMatrix` rejects duplicate axis labels. `chip.connect()` and
+  `set_crosstalk_matrix()` reject references to unwired lines. ([#271](https://github.com/quchip/quchip/pull/271))
 - A list observable in a partitioned solve keeps its length when the
   same device enters a correlator. For a list of two observables,
   `result.expect(q, index=2)` now raises `IndexError`. It used to return
