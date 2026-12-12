@@ -429,10 +429,11 @@ class GatePropagator:
     duration: float
     pieces: list[Piece]
     defect: float
+    _can_shift: bool = field(init=False, default=True, repr=False)
 
     @property
     def covariant(self) -> bool:
-        return all(piece.covariant for piece in self.pieces)
+        return self._can_shift and all(piece.covariant for piece in self.pieces)
 
     def placed(self, start: float, offsets: dict[str, float], total: np.ndarray, idle: "Idle") -> np.ndarray:
         """Return the lab-frame propagator over ``[start, start + duration]``.

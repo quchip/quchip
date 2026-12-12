@@ -502,6 +502,12 @@ This file records notable user-visible changes to quchip.
   edit, an echoed gate warns and runs its earlier pulses until the next
   calibration. It used to lose the pulse timing and raise `ValueError`.
   ([#271](https://github.com/quchip/quchip/pull/271))
+- A native reserves its full duration on each gate qubit. Serial idles
+  wait for earlier gates, including on qubits without a drive line. ([#271](https://github.com/quchip/quchip/pull/271))
+- Gate solves follow the delivered field at each placement, including
+  pulses that a switch delays or suppresses at some start times. ([#271](https://github.com/quchip/quchip/pull/271))
+- `GateCalibration.channel.times` includes the trailing idle and delayed
+  fields in the original coherent fit. ([#271](https://github.com/quchip/quchip/pull/271))
 - An unknown gate raises a `KeyError` that prints its message without
   extra quotes in both `PulseGateSet.ideal()` and `PulseGateSet.unitary()`.
   ([#271](https://github.com/quchip/quchip/pull/271))

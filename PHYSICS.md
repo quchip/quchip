@@ -4143,6 +4143,12 @@ a fixed step of `1e-4` in the scaled knobs, shortened to the distance to a
 bound when both bounds are closer, and the phase columns are exact.
 The calibrated sequence ends with `vz(q, -φ_q)`.
 
+`GateCalibration.channel` maps `ρ` to `B ρ B†` with `B = Z(φ) V`. The
+calibration solve omits dissipation even on a chip with collapse channels.
+Only leakage out of the computational subspace reduces the trace. The
+channel records the fit interval, including any idle and the last delivered
+field. Later changes to the chip leave that interval on the original report.
+
 The report gives the error after the ideal gate, as cycle benchmarking and
 cycle error reconstruction define it. Its generator is `H = i log U_P`, where
 `U_P` is the polar part of `Z(φ) V (U ⊗ I)^† = (U ⊗ I) M (U ⊗ I)^†`, and its
@@ -4257,13 +4263,24 @@ are not gate-set qubits.
 
 ### 17.5 Circuits
 
-A circuit compiles to one `QuantumSequence`. Each gate occupies its window as
-defined, extended to its last delivered field when a line delays it. Gates whose
-windows do not overlap reuse their cached propagators through the placement
-rule, idle intervals use the eigensystem of the static lab Hamiltonian, and
-overlapping gates are solved together once per placement. With a line delay,
-gates that follow each other on the delayed line overlap and are solved
-together. Under an automatic excitation cutoff, a circuit with overlapping
+A circuit compiles to one `QuantumSequence`. Let `D` be the duration of
+the original template or a longer explicit duration. A native reserves all
+its qubits for `max(D, T)`, where `T` is the length of its fitted program
+including delays. During the fit the same rule applies to each trial program.
+An idle advances a qubit even if it has no drive line. Under serial scheduling,
+a single idle on several qubits advances them together.
+
+The solver window extends to the end of the last delivered field. A line
+delay can extend that window without moving the next scheduled gate. If
+the signal chain lacks time invariance, the gate set checks the fields at
+their actual placement. A switch can even suppress a pulse at time zero
+and transmit it at a later start.
+
+Gates with disjoint windows can reuse their cached propagators when they
+satisfy the placement rule. Idle intervals use the eigensystem of the static
+lab Hamiltonian. The solver handles overlapping windows together once per
+placement. This includes consecutive gates when a line delay exceeds the
+idle between them. Under an automatic excitation cutoff, a circuit with overlapping
 gates is solved in one piece instead (§17.6). The composed unitary matches a
 direct solve of the same schedule to the solver tolerance. With QuTiP, the
 linear interpolation of windowed envelopes adds an error that the solver's

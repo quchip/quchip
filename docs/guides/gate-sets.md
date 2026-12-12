@@ -140,6 +140,13 @@ spectators in `|0>`, with each other qubit in `|1>`, and in the state of the
 other qubits where it is largest. Pass
 `PulseGateSet(..., spectators="none")` to fit with the other qubits in `|0>`.
 
+`calibration.channel` projects the coherent evolution onto these states.
+It omits dissipation even if the chip has collapse channels. A loss of trace
+measures leakage. Use `gateset.run()` to include environmental noise.
+`calibration.channel.times` gives the interval used for the fit in ns,
+including any trailing idle and delayed fields. It stays with the fit
+when the chip changes.
+
 Static ZZ between a CR target and another qubit adds an error during the CR
 tones that the echo does not remove. When the target couples to another
 gate-set qubit, directly or through a bus, `PulseGateSet.standard()` gives the
@@ -156,11 +163,11 @@ apart with `g = 3 MHz`, the ZX90 on the first pair goes from `5.5e-3` to
 `1.6e-4`, with about three times the solves. Pass `rotary=True` or
 `rotary=False` to `PulseGateSet.standard()` or `cross_resonance()` to choose.
 
-The fit places the gate at time 0. A gate with one carrier, such as the
-built-in SX and X, has the same error at every start time. The echoed CR uses
-the target's carrier for its CR pulses and the control's for its echo, so its
-error changes with the start time. The report gives the smallest and largest
-error over start times in [0, 100) ns.
+The fit places the gate at time 0. With the default drives and wiring on
+this chip, the built-in SX and X have the same error at every start time.
+The echoed CR uses the target's carrier for its CR pulses and the
+control's for its echo, so its error changes with the start time. The
+report gives the smallest and largest error over start times in [0, 100) ns.
 
 RZ is virtual: a circuit `RZ(λ)` becomes `vz(q, -λ)` and costs no time. The
 free Z phases of each fit become trailing `vz` entries of the calibrated
@@ -282,6 +289,15 @@ Output:
 ```text
 SX on q0 with spectators q1: 1 - F_avg = 3.008e-05, eigenvalue infidelity = 1.394e-07, leakage = 9.37e-08, status = ok
 ```
+
+A 10 ns pulse in a native with `duration=20` leaves 10 ns of idle time.
+Two copies on the same qubit start at 0 and 20 ns. A 12 ns line delay
+moves the fields to [12, 22] and [32, 42] ns. The schedule still lasts
+40 ns and the solve runs to 42 ns. An explicit duration must cover the
+template, including its delays. When a fit adjusts pulse lengths, the gate
+reserves the longer of the fitted program and the declared duration, which
+defaults to the original template length. Recalibrate to use an edited
+template.
 
 A composite native, such as the echoed CR, builds its sequence from other
 calibrated natives, so it follows their calibration.

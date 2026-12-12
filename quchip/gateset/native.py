@@ -236,7 +236,11 @@ class NativeGate:
     explore : bool, default False
         Run a Nelder-Mead search before the least-squares fits.
     duration : float or None, default None
-        Gate duration in ns. The default is the sequence's total duration.
+        Minimum gate duration in ns, finite and nonnegative. The default
+        is the template's total duration. A shorter duration cannot contain
+        the template and the gate set rejects it. A fitted program that
+        ends earlier leaves an idle on every gate qubit. A fitted program
+        that ends later extends the scheduled gate.
     """
 
     def __init__(
@@ -315,7 +319,7 @@ class NativeGate:
 
     @property
     def duration(self) -> float:
-        """Gate duration in ns."""
+        """Minimum gate duration in ns, set by the template or an explicit duration."""
         if self._duration is not None:
             return float(self._duration)
         if self.sequence is None:

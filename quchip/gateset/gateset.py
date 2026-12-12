@@ -665,15 +665,20 @@ class PulseGateSet:
         if sequence._chip is not self.chip:
             raise ValueError(f"The template of {native.name} uses another chip object than the gate set.")
         native.resolved_knobs()
+        duration = native.duration
+        if not np.isfinite(duration) or duration < 0:
+            raise ValueError(f"The duration of {native.name} must be finite and nonnegative.")
         for op in sequence.scheduled_ops:
             stop = float(op.start_time) + float(op.envelope.duration)
-            if float(op.start_time) < -1e-12 or stop > native.duration + 1e-9:
-                raise ValueError(f"A pulse of {native.name} lies outside [0, {native.duration:g}] ns.")
+            if float(op.start_time) < -1e-12 or stop > duration + 1e-9:
+                raise ValueError(f"A pulse of {native.name} lies outside [0, {duration:g}] ns.")
             if op.freq is not None and op.frame not in native.qubits:
                 raise ValueError(
                     f"A carrier pulse of {native.name} uses frame {op.frame!r}; use one of the gate qubits "
                     f"{list(native.qubits)} so virtual-Z frames follow circuit order."
                 )
+        if sequence.total_duration > duration + 1e-9:
+            raise ValueError(f"The template of {native.name} extends outside [0, {duration:g}] ns.")
 
     @property
     def natives(self) -> dict[tuple[str, tuple[str, ...]], NativeGate]:
@@ -895,7 +900,11 @@ class PulseGateSet:
             if contains_tracer(getattr(op, "phase_offset", None)):
                 # The record holds the pulse's structure, which does not depend on its phase, so zero stands in.
                 op = replace(op, phase_offset=0.0)
-            self._delivered[key] = outside_trace(self._lower, op)
+            delivery = outside_trace(self._lower, op)
+            # A switch can inspect the pulse itself when choosing a delay.
+            if delivery.own_signal or signal_check(self.chip):
+                return delivery
+            self._delivered[key] = delivery
         return self._delivered[key]
 
     def _lower(self, op: Any) -> Delivered:
@@ -906,9 +915,18 @@ class PulseGateSet:
         """Return a placed gate's start and end, with its end at its last delivered field, and its template ops."""
         self._check_bound(key)
         structure = self._structure
-        template = list(structure._on_solver(structure._calibrations[key].sequence).scheduled_ops)
+        calibration = structure._calibrations[key]
+        template = list(structure._on_solver(calibration.sequence).scheduled_ops)
         start = float(placed[0].start_time) - float(template[0].start_time)
-        return start, start + structure._span(template, structure._natives[key].duration), template
+        duration = calibration._nominal_duration
+        if signal_check(structure.chip) or any(structure._delivered_of(op).own_signal for op in template):
+            # Moving a pulse through a switch can move the delivered field by a different interval.
+            if self._traced:
+                placed = [replace(ref, start_time=op.start_time) for ref, op in zip(template, placed)]
+            stop = structure._span(placed, duration, start)
+        else:
+            stop = start + structure._span(template, duration)
+        return start, stop, template
 
     def _span(self, ops: Sequence[Any], duration: float, start: float = 0.0) -> float:
         """Return the end of ``[start, start + duration]`` extended to the last delivered field."""
@@ -947,7 +965,7 @@ class PulseGateSet:
         sequence's own ``vz`` angles, as in a circuit.
         """
         columns, energies = self._states(qubits, background, chip)
-        stop = self._span(list(self._on_solver(sequence).scheduled_ops), duration)
+        _, _, stop = self._block_times(sequence, duration)
         propagator = self._on_solver(sequence, chip).propagator(
             tlist=[0.0, stop], columns=columns, frame=self.frame, options=self.options, dissipation=False,
             backend=self.backend)
@@ -956,6 +974,13 @@ class PulseGateSet:
         correction = self._frame_correction(tuple(qubits), self._offsets(sequence))
         block = replace(block, matrix=correction[:, None] * np.asarray(block.matrix))
         return block, _defect(propagator)
+
+    def _block_times(self, sequence: "QuantumSequence", duration: float) -> tuple[float, float, float]:
+        """Return the scheduled duration, trailing idle and end of the calibration solve."""
+        # A fitted timing knob can shorten or lengthen the program. The template sets its minimum.
+        program = float(sequence.total_duration)
+        nominal = max(duration, program)
+        return nominal, nominal - program, self._span(self._on_solver(sequence).scheduled_ops, nominal)
 
     # ------------------------------------------------------------- rebinding
 
@@ -1224,7 +1249,7 @@ class PulseGateSet:
                     used = self._used.pop()
                 dependencies = {dep: self._versions.get(dep, 0) for dep in used}
                 native.sequence, native.knobs = sequence, dict(knobs)
-                self._check_template(native)
+            self._check_template(native)
             calibration = self._fit(native, max_nfev=max_nfev, explore=native.explore if explore is None else explore,
                                     target=target)
             calibration.dependencies = dependencies
@@ -1372,6 +1397,8 @@ class PulseGateSet:
         for qubit, phase in calibration.free_z.items():
             sequence.vz(qubit, -phase)
         calibration.sequence = sequence
+        calibration._nominal_duration, calibration._padding, calibration._fit_duration = self._block_times(
+            sequence, duration)
         return calibration
 
     def _post_checks(self, native: NativeGate, calibration: GateCalibration) -> None:
@@ -1469,7 +1496,7 @@ class PulseGateSet:
             native = self._natives[key]
             calibration = self._calibrations[key]
             block_qubits = calibration.block_qubits or native.qubits
-            sequence, duration = calibration.sequence, native.duration
+            sequence, duration = calibration.sequence, calibration._nominal_duration
             difference = _cutoff_change(self._cutoff_blocks(sequence, block_qubits, duration, None),
                                         self._cutoff_blocks(sequence, block_qubits, duration, larger),
                                         calibration.ideal)
@@ -1540,9 +1567,8 @@ class PulseGateSet:
         structure = self._structure
         template = list(structure._on_solver(structure._calibrations[key].sequence).scheduled_ops)
         calibration = self._calibrations[key]
-        native = self._natives[key]
         sequence = self._on_solver(calibration.sequence)
-        duration = structure._span(template, native.duration)
+        duration = structure._span(template, calibration._nominal_duration)
         delivered = [structure._delivered_of(op) for op in template]
         self._check_bound(key)
         pieces = []
@@ -1564,7 +1590,11 @@ class PulseGateSet:
                 matrix = np.asarray(matrix)
                 defect = max(defect, _defect(propagator))
             pieces.append(Piece(start, stop, carrier, frame, covariant, reason, matrix))
-        return GatePropagator(duration, pieces, defect), traced
+        entry = GatePropagator(duration, pieces, defect)
+        # A switch can suppress every field of the template and transmit a later placement.
+        if template and (signal_check(structure.chip) or any(item.own_signal for item in delivered)):
+            entry._can_shift = False
+        return entry, traced
 
     def entry(self, name: str, qubits: Any) -> GatePropagator:
         """Return the cached propagator of a calibrated native.
@@ -1629,7 +1659,8 @@ class PulseGateSet:
             elif name == "IDLE":
                 if contains_tracer(params[0]):
                     raise ValueError("An IDLE duration sets the schedule's timing, so it cannot be traced.")
-                out.extend(("IDLE", q, params[0]) for q in qubits)
+                if qubits:
+                    out.append(("IDLE", qubits, params[0]))
             elif name == "GLOBALPHASE":
                 out.append(("GLOBALPHASE", params[0] if params else 0.0))
             elif (name, qubits) in self._natives:
@@ -1672,7 +1703,10 @@ class PulseGateSet:
             ``i`` is the gate set's ``qubits[i]``.
         policy : {"asap", "serial"}, default "asap"
             ``"asap"`` overlaps gates on disjoint qubits, and ``"serial"`` runs
-            one gate at a time.
+            one gate at a time. Each native reserves its qubits for its
+            full duration, including any trailing idle. A delay on a line
+            can carry the field into the next gate. Under ``"serial"``, one
+            IDLE on several qubits advances them together.
         """
         return self._compile(self._circuit(circuit), policy)[0]
 
@@ -1704,7 +1738,10 @@ class PulseGateSet:
                 sequence.vz(item[1], -item[2])
             elif kind == "IDLE":
                 if item[2] != 0:
-                    sequence.delay(item[1], item[2])
+                    if policy == "serial":
+                        sequence.barrier()
+                    for qubit in item[1]:
+                        sequence.delay(qubit, item[2])
             elif kind == "GLOBALPHASE":
                 global_phase += item[1]
             else:
@@ -1712,7 +1749,7 @@ class PulseGateSet:
                 calibration = self._calibrated(key)
                 if policy == "serial":
                     sequence.barrier()
-                sequence.extend(calibration.sequence)
+                sequence._extend(calibration.sequence, qubits=key[1], padding=calibration._padding)
                 pulses = sum(isinstance(entry, PulseEntry) for entry in calibration.sequence._entries)
                 placements.append((key, count, pulses))
                 count += pulses
@@ -2172,7 +2209,7 @@ class PulseGateSet:
                              "uncalibrated")
                 continue
             status = calibration.status
-            lines.append(f"{native.name:>8s} {','.join(native.qubits):>12s} {native.duration:7.1f} "
+            lines.append(f"{native.name:>8s} {','.join(native.qubits):>12s} {calibration._nominal_duration:7.1f} "
                          f"{calibration.infidelity:10.2e} {calibration.leakage:9.1e}  {status}")
         return "\n".join(lines)
 
