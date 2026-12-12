@@ -1,4 +1,4 @@
-"""Check the import layering of quchip against the planned package layout.
+"""Check the dependencies between packages in quchip.
 
 The package splits into a core, which holds the chip description, its
 resolution and the statics, and extras, which hold the solvers, the result
@@ -23,8 +23,8 @@ An import under TYPE_CHECKING loads nothing, so only rule 4 applies to it.
 
 The package of a module is the folder under quchip/ that holds it, or the
 module itself at the root, and the adapters under interop/ are packages of
-their own. layering_known.txt lists the violations that exist today. Run this file as a
-script to print the counts.
+their own. layering_known.txt lists the violations that exist today. Run
+this file as a script to print the counts.
 """
 
 from __future__ import annotations
@@ -175,8 +175,11 @@ def package_of(module: str) -> str | None:
         return None
     if len(parts) == 1:
         return "root"
-    adapter = ".".join(parts[1:3])
-    package = adapter if adapter in EXTRAS else parts[1]
+    package = parts[1]
+    if package == "interop" and len(parts) >= 3:
+        path = quchip_modules().get(".".join(parts[:3]))
+        if path is None or path.name == "__init__.py":
+            package = ".".join(parts[1:3])
     return package if package in CORE or package in EXTRAS else None
 
 
@@ -217,7 +220,7 @@ def violations(imports: tuple[Import, ...] | None = None) -> set[str]:
         in_quchip = found.target.split(".")[0] == "quchip"
         target = package_of(found.target) if in_quchip else None
         if in_quchip and target is None:
-            continue  # "import quchip.missing" fails at run time, and the table test covers a real module.
+            continue  # test_every_module_has_a_package checks every file under quchip/.
         rule = None
         if found.kind != "typing" and not _excused(found):
             if source in CORE and is_extra(found.target):
@@ -241,6 +244,9 @@ def test_every_module_has_a_package():
     assert package_of("quchip.interop.qutip_qip.processor") == "interop.qutip_qip"
     assert package_of("quchip.interop.eigenbasis") == "interop"
     assert package_of("quchip.unplaced") is None
+    assert package_of("quchip.interop.unplaced.processor") is None
+    reserved = {"simulators", "noise", "interop.stim", "interop.qiskit"}
+    assert {package_of(module) for module in quchip_modules()} | reserved == CORE | set(EXTRAS)
     assert FACADES <= set(quchip_modules())
 
 
@@ -310,6 +316,9 @@ def test_rules_flag_each_forbidden_import():
     assert lines("quchip.devices.qubit", upper) == {
         "lower-imports-upper module quchip.devices.qubit -> quchip.analysis.cross_resonance"
     }
+    assert lines("quchip.devices.base", f"def f():\n    {upper}") == {
+        "lower-imports-upper function quchip.devices.base -> quchip.analysis.cross_resonance"
+    }
     assert lines("quchip.engine.bands", upper) == {
         "lower-imports-upper module quchip.engine.bands -> quchip.analysis.cross_resonance"
     }
@@ -320,6 +329,9 @@ def test_rules_flag_each_forbidden_import():
     assert lines("quchip.gateset.cache", "import quchip.results.results") == set()
     assert lines("quchip.engine.bands", "from quchip.utils.values import _as_float\nfrom ._hidden import x") == {
         "private-name module quchip.engine.bands -> quchip.utils.values._as_float"
+    }
+    assert lines("quchip.engine.assembly", "from quchip.declarative.basis import _retained") == {
+        "private-name module quchip.engine.assembly -> quchip.declarative.basis._retained"
     }
     assert lines("quchip.results.channel", "if TYPE_CHECKING:\n    from quchip.backend._dims import Dims") == {
         "private-name typing quchip.results.channel -> quchip.backend._dims"
