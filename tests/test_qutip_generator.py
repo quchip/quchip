@@ -1,4 +1,4 @@
-"""Constant QuTiP generators under near-degeneracy and changes of the time scale."""
+"""QuTiP generators under near-degeneracy and changes of the time scale."""
 
 from dataclasses import replace
 import pickle
@@ -207,3 +207,89 @@ def test_selected_columns_need_the_generator_and_their_own_output(monkeypatch):
         backend.solve_propagator(problem)
     with pytest.raises(MemoryError, match="diagonalized"):
         backend.solve_propagator(replace(problem, options={"method": "diag"}), vacuum)
+
+
+@pytest.mark.parametrize("scale", [1., 1e-12, 1e-16])
+def test_a_slow_drive_retains_the_static_dissipator(monkeypatch, scale):
+    """Time dilation keeps the laboratory map fixed, including all coherences."""
+    import qutip
+    from scipy.integrate import solve_ivp
+
+    from quchip import ChargeDrive, FockDevice, Square
+
+    class Atom(FockDevice):
+        def local_hamiltonian(self, op, p):
+            return scale * (.421 * op.n - .176 * op.sigma_x + .081 * op.sigma_y)
+
+        def dissipation(self, op, p):
+            return (CollapseChannel(op.a + .39j * op.adag - .16 * op.n, .33 * scale, "mixed"),)
+
+    a = np.diag([1.], 1)
+    n, x, y = a.T @ a, a + a.T, 1j * (a.T - a)
+    c = np.sqrt(.33) * (a + .39j * a.T - .16 * n)
+
+    def equation(u, value):
+        drive = .144 * np.cos(2*np.pi*.731*u + .22)
+        h = 2*np.pi * (.421 * n - .176 * x + (.081 + drive) * y)
+        drift = -1j*h - .5*c.conj().T@c
+        generator = np.kron(np.eye(2), drift) + np.kron(drift.conj(), np.eye(2)) + np.kron(c.conj(), c)
+        return (generator @ value.reshape(4, 4)).ravel()
+
+    interval = np.array([.137, .913])
+    ref = solve_ivp(equation, interval, np.eye(4, dtype=complex).ravel(), method="DOP853", rtol=5e-14, atol=5e-15)
+    expected = ref.y[:, -1].reshape(4, 4)
+    linspace = np.linspace
+
+    def bounded(start, stop, num=50, *args, **kwargs):
+        assert num <= 50_000
+        return linspace(start, stop, num, *args, **kwargs)
+
+    monkeypatch.setattr(np, "linspace", bounded)
+    q = Atom(label="q", levels=2)
+    chip = Chip([q], basis="native", frame="lab", approximation=Exact(), backend="qutip")
+    line = ChargeDrive(q, label="drive")
+    chip.wire(line)
+    seq = QuantumSequence(chip)
+    seq.schedule(line, envelope=Square(duration=1.03/scale, amplitude=.144*scale), freq=.731*scale, phase=-.22)
+    times = interval/scale
+    options = dict(method="dop853", atol=1e-13, rtol=1e-11, nsteps=3000, first_step=.001/scale, max_step=.04/scale)
+    for columns in (None, np.eye(4)[:, [1, 3]]):
+        result = seq.propagator(times, columns=columns, options=options)
+        target = expected if columns is None else expected @ columns
+        np.testing.assert_allclose(result.matrix, target, atol=5e-11, rtol=0)
+
+    state = qutip.Qobj(np.array([[.4, .3j], [-.3j, .6]]))
+    for matrix in (False, True):
+        problem = seq.build_problem(times, initial_state=state, options=dict(options, matrix_form=matrix))
+        observed = solve_problem(problem).dm_at(times[-1], frame="lab").full()
+        np.testing.assert_allclose(observed.ravel(order="F"), expected @ state.full().ravel(order="F"),
+                                   atol=5e-11, rtol=0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("callable_operator", [False, True])
+def test_unpaired_hamiltonian_lifts_the_adjoint_on_the_right(monkeypatch, callable_operator):
+    """A native, one-sided drive needs both Hρ and ρH†, and a separate sparse loss term."""
+    import qutip
+
+    from quchip.backend import qutip as backend
+
+    monkeypatch.setattr(backend, "_PACKED_STATE_MIN_DIMENSION", 2)
+    scale = 1e-16
+    h = np.array([[.23, .17-.31j], [0., .35]])
+    c = np.array([[0., 1.], [.26j, .41]]) * np.sqrt(.57)
+    matrix = qutip.Qobj(sparse.csr_matrix(scale*h))
+    jump = qutip.Qobj(sparse.csr_matrix(np.sqrt(scale)*c))
+    terms = (lambda t: matrix) if callable_operator else [matrix, lambda t: 1.]
+    rhs = qutip.QobjEvo(terms, compress=False)
+    if callable_operator:
+        assert backend._superoperator_peak_bytes(rhs, [jump]) == 6 * 16 * 2**4
+    state = qutip.ket2dm(qutip.basis(2, 1))
+    drift = -1j*h - .5*c.conj().T@c
+    generator = np.kron(np.eye(2), drift) + np.kron(drift.conj(), np.eye(2)) + np.kron(c.conj(), c)
+    expected = expm(.68 * generator)[:, -1]
+    options = dict(method="dop853", atol=1e-13, rtol=1e-11, normalize_output=False, first_step=.001/scale)
+    result = backend.QuTiPBackend().mesolve(rhs, state, np.array([.13, .81])/scale, c_ops=[jump], options=options)
+    np.testing.assert_allclose(result.final_state.full().ravel(order="F"), expected, atol=5e-11, rtol=0)
+    np.testing.assert_array_equal(matrix.full(), scale*h)
+    np.testing.assert_array_equal(jump.full(), np.sqrt(scale)*c)
