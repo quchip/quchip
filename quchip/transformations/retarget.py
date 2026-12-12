@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 
+from quchip.algebra.array import array_kernel
 from quchip.analysis.sw import EliminationError
 from quchip.control.drive import FluxDrive
 from quchip.devices.base import BaseDevice
@@ -133,14 +134,13 @@ def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     of *chip* applies it. A device without a flux operator, an operator that
     acts beyond the device, and a traced operator give False.
     """
-    from quchip.algebra import active_algebra
     from quchip.approximations import Exact
     from quchip.engine.assembly import drive_bands, resolve_system
 
     label = device.label
     if not isinstance(device, FluxCoupled):
         return False
-    backend = active_algebra()
+    backend = array_kernel()
     bases = resolve_system(chip, backend).bases
     # Exact() keeps every band, so the sum is the whole operator of the line.
     bands = drive_bands(chip, line, device, bases, (), backend, Exact(), embed=False)

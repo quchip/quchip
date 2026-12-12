@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import jax.numpy as jnp
 import numpy as np
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.analysis.sw import bare_hamiltonian
 from quchip.transformations.coordinate_change import (
     embed_on_labels, isolated_hamiltonian, labeled_eigenvectors, retain_coordinate_change,
@@ -55,7 +55,7 @@ def reduce_effective_terms(chip: "Chip", target: Any, method: str) -> Eliminatio
     group_h, group_e, group_dims = isolated_hamiltonian(chip, group_devices, approximation,
                                                         effective_terms=[selected])
     group_rotation = labeled_eigenvectors(group_h, group_dims)
-    rotation = embed_on_labels(active_algebra(), labels, dims, group_rotation, group_labels)
+    rotation = embed_on_labels(array_kernel(), labels, dims, group_rotation, group_labels)
     group_after = group_rotation.conj().T @ group_h @ group_rotation
 
     notes = [

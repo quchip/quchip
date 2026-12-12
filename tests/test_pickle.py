@@ -20,6 +20,7 @@ from quchip import (
     ControlEquipment,
     DuffingTransmon,
     EliminationResult,
+    ExcitationCutoff,
     Gaussian,
     IQReceiver,
     Knob,
@@ -38,6 +39,7 @@ from quchip import (
     fit_a_dress,
     solve_many,
 )
+from quchip.algebra import ArrayOperator
 from quchip.utils.values import DeferredValue
 
 
@@ -170,15 +172,19 @@ def test_dressed_result_pickles_and_builds_its_kets_after_loading() -> None:
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
     r = Resonator(freq=7.0, levels=4, label="r")
     result = Chip([q, r], [Capacitive(q, r, g=0.07)]).dress()
+    assert result._eigensystem._states_cache is None
     saved = pickle.dumps(result)
     for loaded in (pickle.loads(saved), copy.deepcopy(result)):
+        assert loaded._eigensystem._states_cache is None
         np.testing.assert_array_equal(loaded.eigenvalues, result.eigenvalues)
         np.testing.assert_array_equal(loaded.eigenvector_matrix, result.eigenvector_matrix)
         assert loaded.state_map == result.state_map and loaded.bare_labels == result.bare_labels
         assert loaded.assignment_overlaps == result.assignment_overlaps
         index = result.state_map[(1, 0)]
+        assert isinstance(loaded.eigenstates[index], ArrayOperator)
         np.testing.assert_array_equal(np.asarray(loaded.eigenstates[index]), np.asarray(result.eigenstates[index]))
     assert pickle.dumps(result) == saved
+    assert _round_trip(result)._eigensystem._states_cache is None
 
 
 @pytest.mark.unit
@@ -269,6 +275,7 @@ def _gateset(calibrate: bool):
 RESULTS = {
     "resolve": lambda: _driven_chip().resolve(),
     "dress": lambda: _driven_chip().dress(),
+    "compact dress": lambda: _direct_pair().with_space(ExcitationCutoff(1)).resolve(frame="lab").dress(),
     "eliminate sw": lambda: eliminate(_bus_pair(), "bus"),
     "eliminate sw local": lambda: eliminate(_bus_pair(), "bus", local=True),
     "eliminate exact": lambda: eliminate(_bus_pair(), "bus", method="exact"),

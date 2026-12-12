@@ -721,8 +721,8 @@ def _common_frame_frequency(
         raise IncompatibleFrameError(
             f"PortNetwork cannot statically compose {boundary} from ports {list(sources)} on devices "
             f"{devices}. In the selected frame, {reason} Use frame=\"lab\". When the ports change the "
-            "total excitation number by the same amount, as lowering ports do, a common frame for these "
-            "devices also works, and frame=\"auto\" gives one to devices on one cascade. Time-dependent "
+            "total excitation number by the same amount, a common frame for these devices also works. "
+            "Use frame=\"auto\" to match the signed port carriers on a cascade. Time-dependent "
             "collapse channels are not supported."
         )
     return reference
@@ -837,10 +837,12 @@ def _validate_unitary(matrix: Any) -> None:
 
 
 def _is_concrete(value: Any, number: float) -> bool:
-    """Return if *value* is known to equal *number*. A traced or unreadable value is not."""
+    """Apply the routing tolerance only at zero. Reusing a port requires a gain of exactly 1 + 0j."""
     if contains_tracer(value):
         return False
     try:
-        return bool(np.allclose(np.asarray(value), number))
+        if number == 0.0:
+            return bool(np.allclose(np.asarray(value), 0.0))
+        return bool(np.array_equal(value, number))
     except Exception:
         return False

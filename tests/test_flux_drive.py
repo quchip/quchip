@@ -6,6 +6,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from quchip.algebra.array import array_kernel
+
 from quchip import Chip, ControlEquipment, DuffingTransmon, Square
 from quchip.control.drive import FluxDrive
 from quchip.control.signal import AnalyticSignal, Crosstalk, Delay, Gain
@@ -161,7 +163,7 @@ def test_longitudinal_phase_matches_integrated_frequency():
     sequence = QuantumSequence(chip)
     amplitude, frequency, duration = 0.02, 0.1, 3.0
     sequence.schedule(drive, envelope=Square(duration=duration, amplitude=amplitude), freq=frequency)
-    initial = (chip.backend.basis(2, 0) + chip.backend.basis(2, 1)) / np.sqrt(2)
+    initial = (array_kernel().basis(2, 0) + array_kernel().basis(2, 1)) / np.sqrt(2)
     options = {"atol": 1e-10, "rtol": 1e-9}
     result = sequence.simulate(tlist=[0.0, duration], initial_state=initial, states="final", options=options)
     state = np.asarray(chip.backend.to_array(result.final_state)).ravel()

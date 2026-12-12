@@ -25,7 +25,7 @@ import numpy as np
 import pytest
 import warnings
 
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 from quchip.chip import Chip
 from quchip.chip.couplings import Capacitive
 from quchip.control import ChargeDrive, ControlEquipment
@@ -220,7 +220,7 @@ class TestDressedStates:
         chip = Chip([q, r], [Capacitive(q, r, g=0.05)])
         result = chip.dress()
 
-        backend = active_algebra()
+        backend = array_kernel()
         bare_labels = list(result.bare_labels)
         overlaps: dict[tuple[tuple[int, ...], int], float] = {}
         for bare_label in bare_labels:

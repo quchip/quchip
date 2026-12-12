@@ -506,21 +506,6 @@ class BoundCoherentInput:
 
 
 @dataclass(frozen=True)
-class _ResolvedDressingContext:
-    """Frozen basis/backend data needed to analyze one resolved snapshot.
-
-    This is deliberately private engine metadata: backends still consume the
-    canonical operators in :class:`EngineResult`, while ``dress()`` uses the
-    backend that created the snapshot to preserve native eigenstate objects.
-    Local reference factors come from captured basis resolution, so later
-    mutation of the source chip cannot change their meaning.
-    """
-
-    backend: Any = field(repr=False, compare=False)
-    reference: BareProductReference = field(repr=False, compare=False)
-
-
-@dataclass(frozen=True)
 class EngineResult:
     """Backend-neutral resolved physics passed to backends.
 
@@ -580,7 +565,10 @@ class EngineResult:
     dynamical_supports: tuple[tuple[str, ...], ...] = ()
     dissipation: bool = True
     excitation_space: Any = field(default=None, repr=False, compare=False)
-    _dressing_context: _ResolvedDressingContext | None = field(
+    _rotating_variations: tuple[tuple[CanonicalOperator, Any, Any], ...] = field(
+        default=(), repr=False, compare=False, kw_only=True,
+    )
+    _dressing_reference: BareProductReference | None = field(
         default=None,
         repr=False,
         compare=False,
@@ -642,6 +630,13 @@ class EngineResult:
             labeling=labeling,
         )
 
+    def _require_trajectory_frame(self) -> None:
+        """A trajectory preserves individual channel labels even when their sum is invariant."""
+        from quchip.engine.frames import IncompatibleFrameError
+
+        if reason := self.metadata.get("trajectory_frame_error"):
+            raise IncompatibleFrameError(reason)
+
     def _contains_tracer(self) -> bool:
         """Return whether any value-bearing field belongs to a JAX trace.
 
@@ -653,6 +648,7 @@ class EngineResult:
             tuple(term.operator for term in self.static_terms)
             + tuple(term.operator for term in self.dynamic_terms)
             + tuple(term.operator for term in collapse_terms)
+            + tuple(op for op, _, _ in self._rotating_variations)
         )
         operator_payloads = tuple(
             (
@@ -677,6 +673,7 @@ class EngineResult:
         return contains_tracer(
             (
                 operator_payloads,
+                tuple((frequency, active) for _, frequency, active in self._rotating_variations),
                 tuple(term.coefficient for term in self.static_terms),
                 tuple(term.time_dependence for term in self.dynamic_terms),
                 tuple(

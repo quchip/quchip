@@ -16,12 +16,11 @@ from quchip.results import SimulationResult
 
 
 def _density_matrix_from_weights(weights: dict[tuple[int, ...], float], dims: list[int]) -> object:
-    backend = get_default_backend()
+    import qutip
+
     density_matrix = None
     for basis_state, weight in weights.items():
-        kets = [backend.basis(dim, level) for dim, level in zip(dims, basis_state)]
-        ket = kets[0] if len(kets) == 1 else backend.tensor_states(*kets)
-        projector = backend.matmul(ket, backend.dag(ket))
+        projector = qutip.ket2dm(qutip.basis(dims, list(basis_state)))
         term = weight * projector
         density_matrix = term if density_matrix is None else density_matrix + term
     return density_matrix

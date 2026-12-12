@@ -26,7 +26,8 @@ from quchip import (
     eliminate,
     parameter,
 )
-from quchip.algebra import ArrayAlgebra, ArrayOperator, active_algebra
+from quchip.algebra import ArrayAlgebra, ArrayOperator
+from quchip.algebra.array import array_kernel
 from quchip.control.envelopes import Gaussian
 from tests.physics_sentinel.test_refactor_references import assert_matches
 from tools.write_refactor_references import bus_elimination, load_references
@@ -171,7 +172,7 @@ def test_operators_and_kets_are_of_the_kernel_on_every_install() -> None:
                chip.resolve().dress().eigenstates[0],
                eliminate(chip, "r").mapping.project_state(chip.state({q: 1})))
     assert all(isinstance(value, ArrayOperator) for value in helpers)
-    assert isinstance(active_algebra(), ArrayAlgebra)
+    assert isinstance(array_kernel(), ArrayAlgebra)
     if HAS_SOLVER:
         assert type(chip.backend).__name__ == "QuTiPBackend"
     else:
@@ -302,7 +303,7 @@ def test_resolved_cascade_holds_the_exchange_with_its_sign() -> None:
     assert total[3, 1] == pytest.approx(np.conj(total[1, 3]), abs=1e-15)
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_dress_at_a_time_keeps_the_frame_and_the_time_of_the_resolved_model() -> None:
     """dress(at_time=t) of a driven model equals the eigenvalues of its Hamiltonian in its frame at that time."""
     chip, q, r = _pair()
