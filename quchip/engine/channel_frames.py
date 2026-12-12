@@ -14,6 +14,7 @@ import numpy as np
 from scipy import sparse
 
 from quchip.algebra.array import array_kernel
+from quchip.declarative.basis import eigenvalue_gap_limit
 from quchip.declarative.excitation import authored_excitation_changes
 from quchip.declarative.expr import (
     PhysicsExpr, additive_terms, bound_values, declared_excitation_changes, is_energy_diagonal,
@@ -23,7 +24,6 @@ from quchip.devices.base import BaseDevice
 from quchip.devices.energy_basis import EnergyBasisRelaxation
 from quchip.devices.spaces import FockSpace
 from quchip.engine.bands import canonical_to_coo
-from quchip.engine.basis import _gap_limit
 from quchip.engine.frames import IncompatibleFrameError
 from quchip.utils.jax_utils import contains_tracer, raise_if
 from quchip.utils.memory import dense_bytes, require_memory
@@ -113,7 +113,7 @@ def _single_transition(raw, h, basis):
     if any(h.get((j, i)) != z.conjugate() for (i, j), z in h.items()):
         return False
     energies = np.asarray(basis.energies)
-    if np.any(np.diff(energies) <= _gap_limit(energies)):
+    if np.any(np.diff(energies) <= eigenvalue_gap_limit(energies)):
         return False
 
     def parts(z):

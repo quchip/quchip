@@ -8,7 +8,7 @@ import pytest
 from quchip import ChargeSpace, CustomSpace, FockSpace, LocalOps, PhaseGridSpace
 from quchip.devices.fluxonium import Fluxonium
 from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
-from quchip.engine.basis import resolve_local_basis
+from quchip.declarative.basis import resolve_local_basis
 
 
 @pytest.mark.unit
@@ -62,8 +62,9 @@ def test_space_device_frequency_gradients_match_central_differences(device, valu
 
 
 @pytest.mark.unit
-def test_custom_space_accepts_named_matrices_and_pure_jax_callables() -> None:
-    def loss(scale):
+def test_custom_space_accepts_named_matrices_and_pure_jax_callables(jax_arrays) -> None:
+    """Both the kernel and an extension adapter retain a custom space's differentiable matrices."""
+    def loss(scale, backend=None):
         space = CustomSpace(
             dimension=2,
             operators={
@@ -72,11 +73,12 @@ def test_custom_space_accepts_named_matrices_and_pure_jax_callables() -> None:
             },
         )
         op = LocalOps(label="spin", space=space)
-        return op["energy"].matrix()[1, 1] + 0.0 * op["x"].matrix()[0, 1]
+        return op["energy"].matrix(backend=backend)[1, 1] + 0.0 * op["x"].matrix(backend=backend)[0, 1]
 
     assert loss(2.0) == 2.0
     assert jax.grad(lambda scale: loss(scale).real)(2.0) == 1.0
     assert jax.grad(lambda scale: loss(scale).imag)(2.0) == 0.0
+    assert jax.grad(lambda scale: loss(scale, jax_arrays).real)(2.0) == 1.0
 
 
 @pytest.mark.unit

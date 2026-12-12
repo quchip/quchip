@@ -49,6 +49,19 @@ def backend() -> QuTiPBackend:
 
 
 @pytest.fixture
+def jax_arrays():
+    """Return a minimal backend that hands each matrix over as a JAX array, for extensions under jax.grad."""
+    import jax.numpy as jnp
+
+    class JaxArrays:
+        @staticmethod
+        def to_array(value):
+            return jnp.asarray(value)
+
+    return JaxArrays()
+
+
+@pytest.fixture
 def scqubits_mhz():
     """Set scqubits' global energy unit to MHz for one test and restore the previous unit."""
     scqubits = pytest.importorskip("scqubits")

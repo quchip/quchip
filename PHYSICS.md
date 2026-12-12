@@ -694,7 +694,7 @@ at any rate. For `L₁ = L₂ = √γ a` and `S₂ = i`, the series product adds
 
 ### 3.4 Device local spaces and solver bases
 
-Sources: [`quchip/devices/spaces.py`](https://github.com/quchip/quchip/blob/main/quchip/devices/spaces.py), [`quchip/engine/basis.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/basis.py)
+Sources: [`quchip/devices/spaces.py`](https://github.com/quchip/quchip/blob/main/quchip/devices/spaces.py), [`quchip/declarative/basis.py`](https://github.com/quchip/quchip/blob/main/quchip/declarative/basis.py)
 
 Each device defines its Hamiltonian and named operators in a `LocalSpace`,
 whose built-in realizations are `FockSpace`, `ChargeSpace`, `PhaseGridSpace`

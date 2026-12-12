@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import numpy.testing as npt
+import pytest
 import qutip
 
 from quchip.chip.chip import Chip
@@ -39,12 +42,12 @@ class TestSolverRouting:
         )
 
 class TestDephasing:
-    """Verify pure dephasing: off-diagonal density-matrix decay at rate 1/T2."""
+    """Verify coherence decay at rate 1/T2 in the presence of relaxation."""
     # L = sqrt(2*gamma_phi) * n_hat gives |rho_01(t)| = |rho_01(0)| * exp(-t/T2), with
     # gamma_phi = 1/T2 - 1/(2*T1); the factor 2 in L makes the input T2 equal the
     # resulting coherence time.
 
-    T1 = 50_000  # ns  (large to isolate dephasing)
+    T1 = 50_000  # ns
     T2 = 10_000  # ns
     FREQ = 5.0
     ALPHA = -0.25
@@ -52,25 +55,27 @@ class TestDephasing:
     DURATION = 20_000  # 2 × T2
     N_POINTS = 51
 
-    def test_offdiag_decay_rate(self) -> None:
-        """Off-diagonal |rho_01| decays at analytically predicted rate."""
+    @pytest.fixture(scope="class")
+    @classmethod
+    def trajectory(cls) -> tuple[np.ndarray, Any]:
+        """Return the time grid and one solve from |+⟩ under T1 and T2, which both tests of the class read."""
         q = DuffingTransmon(
-            freq=self.FREQ,
-            anharmonicity=self.ALPHA,
-            levels=self.LEVELS,
+            freq=cls.FREQ,
+            anharmonicity=cls.ALPHA,
+            levels=cls.LEVELS,
             label="q",
-            T1=self.T1,
-            T2=self.T2,
+            T1=cls.T1,
+            T2=cls.T2,
         )
         chip = Chip([q])
         chip.set_frame("rotating")
 
         # Superposition |+⟩ = (|0⟩ + |1⟩) / √2
-        ket0 = qutip.basis(self.LEVELS, 0)
-        ket1 = qutip.basis(self.LEVELS, 1)
+        ket0 = qutip.basis(cls.LEVELS, 0)
+        ket1 = qutip.basis(cls.LEVELS, 1)
         psi_plus = (ket0 + ket1).unit()
 
-        tlist = np.linspace(0, self.DURATION, self.N_POINTS)
+        tlist = np.linspace(0, cls.DURATION, cls.N_POINTS)
         result = simulate(
             chip,
             [],
@@ -78,7 +83,11 @@ class TestDephasing:
             initial_state=psi_plus,
             options={"nsteps": 5000},
         )
+        return tlist, result
 
+    def test_offdiag_decay_rate(self, trajectory: tuple[np.ndarray, Any]) -> None:
+        """Off-diagonal |rho_01| decays at analytically predicted rate."""
+        tlist, result = trajectory
         offdiag = np.array([abs(complex(result.dm_at(t)[0, 1])) for t in tlist])
 
         # Analytical decay rate for n̂-based dephasing with the sqrt(2*gamma_phi)
@@ -98,37 +107,17 @@ class TestDephasing:
             ),
         )
 
-    def test_populations_preserved_under_dephasing(self) -> None:
-        """Pure dephasing does not change diagonal populations: P0, P1 stay near 0.5 from |+⟩."""
-        q = DuffingTransmon(
-            freq=self.FREQ,
-            anharmonicity=self.ALPHA,
-            levels=self.LEVELS,
-            label="q",
-            T1=self.T1,
-            T2=self.T2,
-        )
-        chip = Chip([q])
-        chip.set_frame("rotating")
-
-        ket0 = qutip.basis(self.LEVELS, 0)
-        ket1 = qutip.basis(self.LEVELS, 1)
-        psi_plus = (ket0 + ket1).unit()
-
-        tlist = np.linspace(0, self.DURATION, self.N_POINTS)
-        result = simulate(
-            chip,
-            [],
-            tlist,
-            initial_state=psi_plus,
-            options={"nsteps": 5000},
-        )
-
+    def test_populations_preserved_under_dephasing(self, trajectory: tuple[np.ndarray, Any]) -> None:
+        """Only relaxation changes the populations of |+⟩, with P1(t) = exp(−t/T1)/2."""
+        tlist, result = trajectory
         p0 = result.population("q", 0)
         p1 = result.population("q", 1)
 
-        # T1 is large relative to duration, so populations stay near 0.5
-        # Allow 10% deviation for T1-induced drift
+        # At 2 T2 the excited population has fallen from 0.5 to 0.335. Check
+        # both curves to the same absolute accuracy as the coherence.
+        expected = 0.5 * np.exp(-tlist / self.T1)
+        npt.assert_allclose(p1, expected, atol=0.02)
+        npt.assert_allclose(p0, 1.0 - expected, atol=0.02)
         assert np.all(p0 > 0.35), (
             f"P0 dropped below 0.35 — dephasing should not cause population transfer. Min P0 = {np.min(p0):.4f}."
         )

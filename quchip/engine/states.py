@@ -255,7 +255,7 @@ class CompactState:
         leaves : tuple
             State values and numerical basis arrays.
         """
-        from quchip.engine.basis import BasisRecord
+        from quchip.declarative.basis import BasisRecord
         from quchip.engine.excitation import sector_levels
 
         dims, labels, totals, records = metadata
@@ -411,7 +411,7 @@ def sector_label_ket(chip, model, space, levels):
     """
     import jax.numpy as jnp
 
-    from quchip.engine.basis import differentiable_eigenvector
+    from quchip.declarative.basis import differentiable_eigenvector
     from quchip.engine.dressing import gauge_phases, warn_weak_assignment
     from quchip.utils.jax_utils import contains_tracer
 

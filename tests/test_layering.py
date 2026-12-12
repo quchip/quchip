@@ -1,4 +1,4 @@
-"""Check the import layering of quchip against the planned package layout.
+"""Check the dependencies between packages in quchip.
 
 The package splits into a core, which holds the chip description, its
 resolution and the statics, and extras, which hold the solvers, the result
@@ -21,11 +21,10 @@ module under quchip/ with ast and applies these rules:
 
 An import under TYPE_CHECKING loads nothing, so only rule 4 applies to it.
 
-PACKAGE_OF_TREE and PACKAGE_OF_MODULE give the package that each module
-belongs to in the planned layout, so the rules hold before the files move. A
-module that splits counts for the package where its file stays.
-layering_known.txt lists the violations that exist today. Run this file as a
-script to print the counts.
+The package of a module is the folder under quchip/ that holds it, or the
+module itself at the root, and the adapters under interop/ are packages of
+their own. layering_known.txt lists the violations that exist today. Run
+this file as a script to print the counts.
 """
 
 from __future__ import annotations
@@ -39,8 +38,6 @@ from functools import lru_cache
 from pathlib import Path
 
 import pytest
-
-pytestmark = pytest.mark.unit
 
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
@@ -73,76 +70,10 @@ FACADES = frozenset(
         "quchip.chip.chip",
         "quchip.chip.describe",
         "quchip.control.sequence",
-        "quchip.devices.base",
         "quchip.results.results",
         "quchip.gateset.gateset",
     }
 )
-
-# A package whose modules all belong to one package of the planned layout.
-PACKAGE_OF_TREE = {
-    "quchip.utils": "utils",
-    "quchip.algebra": "algebra",
-    "quchip.declarative": "declarative",
-    "quchip.devices": "devices",
-    "quchip.control": "control",
-    "quchip.transformations": "transformations",
-    "quchip.inverse_design": "inverse_design",
-    "quchip.backend": "backend",
-    "quchip.results": "results",
-    "quchip.dynamics": "dynamics",
-    "quchip.gateset": "gateset",
-    "quchip.viz": "viz",
-    "quchip.interop.scqubits": "interop.scqubits",
-    "quchip.interop.qutip_qip": "interop.qutip_qip",
-    "quchip.interop.stim": "interop.stim",
-    "quchip.interop.qiskit": "interop.qiskit",
-}
-
-
-def _rows(prefix: str, package: str, names: str) -> dict[str, str]:
-    """Return one table row per module name, all in one package."""
-    return {f"{prefix}.{name}" if name != "__init__" else prefix: package for name in names.split()}
-
-
-# The modules of chip/, engine/, analysis/ and interop/ are placed one by one,
-# because these packages split. A new module there needs a row. The rows also
-# hold the modules that later work adds.
-PACKAGE_OF_MODULE = {
-    "quchip": "root",
-    "quchip.sweep": "sweep",
-    "quchip.simulators": "simulators",
-    "quchip.approximations": "approximations",
-    "quchip.cutoff": "cutoff",
-    "quchip.observables": "observables",
-    "quchip.noise": "noise",
-    **_rows(
-        "quchip.chip",
-        "chip",
-        "__init__ chip coupling_base couplings describe effective partition port_network ports serialization states"
-        " layouts gates noise gate_level gate_table",
-    ),
-    **_rows(
-        "quchip.engine",
-        "engine",
-        "__init__ approximations assembly bands basis channel_frames dressing excitation field_noise frames"
-        " output_network pulse_space reference sectors slh solver_hints ir linear_response routes states observables"
-        " network local chip_observables bare_states",
-    ),
-    **_rows(
-        "quchip.engine",
-        "dynamics",
-        "problem sampling monitoring truncation partitioned steady_state sector_stationary conditional_response"
-        " field_statistics input_output",
-    ),
-    **_rows(
-        "quchip.analysis",
-        "analysis",
-        "__init__ cross_resonance effective_hamiltonian chip_analysis sw",
-    ),
-    **_rows("quchip.analysis", "dynamics", "vna measurement"),
-    **_rows("quchip.interop", "interop", "__init__ base eigenbasis"),
-}
 
 KINDS = ("module", "function", "typing")
 RULES = ("core-imports-extra", "lower-imports-upper", "extra-imports-extra", "private-name")
@@ -238,14 +169,18 @@ def quchip_imports() -> tuple[Import, ...]:
 
 
 def package_of(module: str) -> str | None:
-    """Return the package of the planned layout that holds a quchip module, or None when no row places it."""
-    if module in PACKAGE_OF_MODULE:
-        return PACKAGE_OF_MODULE[module]
+    """Return the package that holds a quchip module, read from its path, or None outside the layout."""
     parts = module.split(".")
-    for end in range(len(parts), 1, -1):
-        if (package := PACKAGE_OF_TREE.get(".".join(parts[:end]))) is not None:
-            return package
-    return None
+    if parts[0] != "quchip":
+        return None
+    if len(parts) == 1:
+        return "root"
+    package = parts[1]
+    if package == "interop" and len(parts) >= 3:
+        path = quchip_modules().get(".".join(parts[:3]))
+        if path is None or path.name == "__init__.py":
+            package = ".".join(parts[1:3])
+    return package if package in CORE or package in EXTRAS else None
 
 
 def is_extra(target: str) -> bool:
@@ -285,7 +220,7 @@ def violations(imports: tuple[Import, ...] | None = None) -> set[str]:
         in_quchip = found.target.split(".")[0] == "quchip"
         target = package_of(found.target) if in_quchip else None
         if in_quchip and target is None:
-            continue  # "import quchip.missing" fails at run time, and the table test covers a real module.
+            continue  # test_every_module_has_a_package checks every file under quchip/.
         rule = None
         if found.kind != "typing" and not _excused(found):
             if source in CORE and is_extra(found.target):
@@ -301,17 +236,21 @@ def violations(imports: tuple[Import, ...] | None = None) -> set[str]:
     return lines
 
 
+@pytest.mark.unit
 def test_every_module_has_a_package():
-    """Every module under quchip/ has a row in the package table, so a new file is placed on purpose."""
+    """Every module under quchip/ sits in a package of the layout, so a new package is placed on purpose."""
     unplaced = [module for module in quchip_modules() if package_of(module) is None]
-    assert not unplaced, f"add a row to PACKAGE_OF_MODULE for: {unplaced}"
-    split_packages = ("chip", "engine", "analysis", "interop")
-    assert all(package_of(f"quchip.{package}.unplaced") is None for package in split_packages)
-    packages = set(PACKAGE_OF_TREE.values()) | set(PACKAGE_OF_MODULE.values())
-    assert packages == CORE | set(EXTRAS)
+    assert not unplaced, f"add the package to CORE or EXTRAS for: {unplaced}"
+    assert package_of("quchip.interop.qutip_qip.processor") == "interop.qutip_qip"
+    assert package_of("quchip.interop.eigenbasis") == "interop"
+    assert package_of("quchip.unplaced") is None
+    assert package_of("quchip.interop.unplaced.processor") is None
+    reserved = {"simulators", "noise", "interop.stim", "interop.qiskit"}
+    assert {package_of(module) for module in quchip_modules()} | reserved == CORE | set(EXTRAS)
     assert FACADES <= set(quchip_modules())
 
 
+@pytest.mark.e2e
 def test_imports_follow_the_layering_rules():
     """The forbidden imports under quchip/ are exactly the lines of layering_known.txt."""
     known = _data_lines(KNOWN_FILE)
@@ -326,6 +265,7 @@ def test_imports_follow_the_layering_rules():
     assert not message, "\n".join(message)
 
 
+@pytest.mark.unit
 def test_scanner_tells_the_three_kinds_of_import():
     """The scanner resolves relative imports and separates module-level, function-level and typing imports."""
     source = """
@@ -357,6 +297,7 @@ class Model:
     assert [(i.module, i.name) for i in in_package] == [("quchip.chip.chip", "Chip")]
 
 
+@pytest.mark.unit
 def test_rules_flag_each_forbidden_import():
     """Each rule flags its import, and only a facade function can import an upper package."""
 
@@ -375,6 +316,9 @@ def test_rules_flag_each_forbidden_import():
     assert lines("quchip.devices.qubit", upper) == {
         "lower-imports-upper module quchip.devices.qubit -> quchip.analysis.cross_resonance"
     }
+    assert lines("quchip.devices.base", f"def f():\n    {upper}") == {
+        "lower-imports-upper function quchip.devices.base -> quchip.analysis.cross_resonance"
+    }
     assert lines("quchip.engine.bands", upper) == {
         "lower-imports-upper module quchip.engine.bands -> quchip.analysis.cross_resonance"
     }
@@ -386,11 +330,15 @@ def test_rules_flag_each_forbidden_import():
     assert lines("quchip.engine.bands", "from quchip.utils.values import _as_float\nfrom ._hidden import x") == {
         "private-name module quchip.engine.bands -> quchip.utils.values._as_float"
     }
+    assert lines("quchip.engine.assembly", "from quchip.declarative.basis import _retained") == {
+        "private-name module quchip.engine.assembly -> quchip.declarative.basis._retained"
+    }
     assert lines("quchip.results.channel", "if TYPE_CHECKING:\n    from quchip.backend._dims import Dims") == {
         "private-name typing quchip.results.channel -> quchip.backend._dims"
     }
 
 
+@pytest.mark.unit
 def test_core_only_lane_imports_no_extras():
     """Each test module of the core-only lane exists and imports no extras package and no optional library."""
     listed = _data_lines(CORE_ONLY_FILE)
@@ -406,11 +354,7 @@ def test_core_only_lane_imports_no_extras():
 
 
 def report() -> str:
-    """Return the counts of the known violations and of the import graph between the packages of today."""
-
-    def today(module: str) -> str:
-        return (module.split(".") + ["quchip"])[1]
-
+    """Return the counts of the known violations and of the import graph between the packages."""
     out = ["known violations by rule and kind:"]
     counts = Counter(tuple(line.split()[:2]) for line in violations())
     for rule in sorted({rule for rule, _ in counts}):
@@ -419,7 +363,7 @@ def report() -> str:
     internal = [i for i in quchip_imports() if i.target in quchip_modules() and i.target != i.importer]
     levels = (("module level", KINDS[:1]), ("module and function level", KINDS[:2]), ("all three kinds", KINDS))
     for label, kinds in levels:
-        edges = {(today(i.importer), today(i.target)) for i in internal if i.kind in kinds}
+        edges = {(package_of(i.importer), package_of(i.target)) for i in internal if i.kind in kinds}
         pairs = sorted({tuple(sorted(edge)) for edge in edges if edge[0] != edge[1] and edge[::-1] in edges})
         out.append(f"pairs of packages that import each other, {label}: {len(pairs)}")
         out.extend(f"  {a} <-> {b}" for a, b in pairs)
@@ -428,9 +372,9 @@ def report() -> str:
         if i.kind == "module":
             graph[i.importer].add(i.target)
     out.append(f"modules in an import cycle at module level: {len(_in_cycles(graph))}")
-    private = [i for i in internal if today(i.importer) != today(i.target) and private_name(i) is not None]
+    private = [i for i in internal if package_of(i.importer) != package_of(i.target) and private_name(i) is not None]
     by_kind = Counter(i.kind for i in private)
-    out.append(f"imports of a private name across the packages of today: {len(private)} " + str(dict(by_kind)))
+    out.append(f"imports of a private name across the packages: {len(private)} " + str(dict(by_kind)))
     return "\n".join(out)
 
 

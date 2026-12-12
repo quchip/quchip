@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 def compatible_values(state, labels, dims, bases, backend):
     """Validate captured coordinates before interpreting a saved energy state."""
-    from quchip.results._time import require_valid
+    from quchip.results.times import require_valid
 
     if state.space.labels != tuple(labels) or state.space.dims != tuple(dims):
         raise ValueError("Compact state coordinates do not match this calculation.")

@@ -18,7 +18,7 @@ import numpy as np
 
 from quchip.backend import Backend, SolverResult
 from quchip.devices.base import BaseDevice
-from quchip.results._batch import BatchResult
+from quchip.results.batch import BatchResult
 from quchip.utils.constants import TWO_PI
 from quchip.utils.labeling import observable_entry, observable_key, resolve_label
 
@@ -229,7 +229,7 @@ class SimulationResult:
         method : {"exact", "nearest", "interpolate"}, default="exact"
             Time-selection rule.
         """
-        from quchip.results._time import observable_at
+        from quchip.results.times import observable_at
 
         return observable_at(self.times, t, values, method, self._backend.array_module)
 
@@ -644,7 +644,7 @@ class SimulationResult:
 
     def _saved_state(self, t: Any, method: str) -> tuple[Any, Any]:
         """Return a kept native state and its time index."""
-        from quchip.results._time import require_valid, time_selection
+        from quchip.results.times import require_valid, time_selection
         from quchip.utils.jax_utils import contains_tracer
 
         if method not in ("exact", "nearest"):
@@ -1000,7 +1000,7 @@ class SimulationBatchResult(BatchResult[SimulationResult]):
         return measure_result(self, devices, t=t, basis=basis)
 
     def _require_shared_times(self, values: Any) -> Any:
-        from quchip.results._time import require_valid
+        from quchip.results.times import require_valid
 
         if not self._results:
             raise RuntimeError("Empty batch has no time coordinates.")

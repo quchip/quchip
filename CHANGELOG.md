@@ -34,6 +34,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.chip.states.set_state_order()` and `quchip.chip.states.superposition()` removed: `Chip.set_state_order()` and `Chip.superposition()` hold their code
 - `quchip.control.batch.axis_metadata()` and `quchip.sweep.axis_metadata()` to `quchip.utils.batching.axis_metadata()`, which takes all axes in one call
 - `quchip.control.batch.expand_axis_overrides()` and `quchip.utils.batching.expand_axis_groups()` to `quchip.utils.batching.expand_axes()`
+- `quchip.engine.basis.BasisRecord`, `resolve_local_basis()`, `resolve_device_basis()`, `lowest_eigenpairs()` and `differentiable_eigenvector()` to `quchip.declarative.basis`. `quchip.engine.BasisRecord` stays
 - `quchip.engine.dressing.native_eigensystem()` to `quchip.engine.dressing.eigensystem_with_kets()`
 - `quchip.engine.network.active_generated_pairs()` to `quchip.engine.network.active_pairs()` on the generated pairs of `compiled_network()`
 - `quchip.SpectrumSweepResult.state_components_at()` removed: `dressed_index()` gives the dressed state of a bare label at each point, and `eigenvector_matrices` its components when the sweep ran with `store_eigenstates=True`
