@@ -259,6 +259,21 @@ def test_fit_a_dress_fits_a_negative_cross_kerr_that_the_bounds_do_not_bracket()
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("g", [0.044, 0.068])
+def test_estimate_bare_g_finds_a_negative_cross_kerr_near_the_strong_end(g: float) -> None:
+    """A three-level pair reaches both targets above the last sample of the old logarithmic grid."""
+    a, b = (DuffingTransmon(freq=f, anharmonicity=-.3, levels=3, label=s) for f, s in [(5., "a"), (5.4, "b")])
+    edge = Capacitive(a, b, g=.006, label="ab")
+    chip = Chip([a, b], [edge], approximation=RWA())
+    # The one-excitation trace is 10.4 GHz. Relative to it, |11> connects to the middle eigenvalue
+    # in the order |20>, |11>, |02>, with a matrix element sqrt(2) g to each neighbour.
+    t = np.sqrt(2.) * g
+    target = np.linalg.eigvalsh([[-.7, t, 0.], [t, 0., t], [0., t, .1]])[1]
+    seed = _estimate_bare_g(chip, edge, TargetSpec("cross_kerr", edge.label, target))
+    assert seed == pytest.approx(g, abs=2e-12)  # scipy.optimize.brentq has a 2e-12 GHz absolute tolerance
+
+
+@pytest.mark.unit
 def test_estimate_bare_g_keeps_the_seed_of_a_bracketed_target(monkeypatch: pytest.MonkeyPatch) -> None:
     """A target that the bounds bracket gets the seed of 0.5.0 from the same 15 evaluations."""
     chip, coupling = _negative_zz_pair(5.2)

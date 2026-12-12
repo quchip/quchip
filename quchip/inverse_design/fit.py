@@ -96,14 +96,11 @@ def _estimate_bare_g(
 
     When the observable at the two ends of seed_strength_bounds brackets the
     target, brentq solves on the whole interval. Monotonicity is unnecessary for
-    brentq. Otherwise the observable can reach the target twice, as a negative
-    cross-Kerr that turns positive before the strong end does. Then the seed
-    steps from the weak end over a logarithmic grid with at most a factor of 10
-    between neighbouring points, and solves on the first interval where the
-    observable crosses the target: that root connects to zero coupling. Preserve
-    the coupling copy/rebind path, including constructor-only state. Trials are
-    concrete and need no solver backend, because the statics run on the array
-    kernel. A target that no grid interval brackets raises, never saturates."""
+    brentq. Otherwise, for increasing positive bounds, sample a logarithmic
+    grid with at most a factor of two between neighbours and at least one
+    interior point. Solve on the first bracket from the weak end. A narrow
+    crossing between samples can be missed.
+    """
     target_val = float(spec.target)
     if target_val == 0.0:
         return 0.0
@@ -136,14 +133,14 @@ def _estimate_bare_g(
     obs_lo, obs_hi = obs_at_strength(lo), obs_at_strength(hi)
     if min(obs_lo, obs_hi) <= target_val <= max(obs_lo, obs_hi):
         return solve(lo, hi)
-    # A logarithmic grid needs positive bounds. Without them only the two ends are tried.
-    grid = np.geomspace(lo, hi, math.ceil(math.log10(hi / lo)) + 1)[1:-1] if 0.0 < lo < hi else ()
-    left, residual_left = lo, obs_lo - target_val
-    for right in grid:
-        residual_right = residual(float(right))
-        if residual_left * residual_right <= 0.0:
-            return solve(left, float(right))
-        left, residual_left = float(right), residual_right
+    if 0.0 < lo < hi:
+        intervals = max(2, math.ceil(math.log2(hi) - math.log2(lo)))
+        left, obs_left = lo, obs_lo
+        for right in np.geomspace(lo, hi, intervals + 1)[1:-1]:
+            obs_right = obs_at_strength(float(right))
+            if min(obs_left, obs_right) <= target_val <= max(obs_left, obs_right):
+                return solve(left, float(right))
+            left, obs_left = float(right), obs_right
     message = (
         f"Cannot seed a bare coupling strength for {coupling.label!r}'s target "
         f"{spec.kind}={target_val!r}: not bracketed by the observable at "
@@ -591,10 +588,10 @@ def fit_a_dress(
     seed_strength_bounds
         ``(lo, hi)`` magnitude bounds for the seed root solve of the bare coupling
         strength (:func:`_estimate_bare_g`). This solve serves ``cross_kerr`` coupling
-        targets. When the values at the two endpoints do not bracket the target, the
-        solve looks for the first crossing of the target from ``lo`` on a logarithmic
-        grid. If no crossing is found, seeding raises :class:`ValueError` rather than
-        silently returning a saturated endpoint.
+        targets. If the endpoints do not bracket the target and ``0 < lo < hi``,
+        the search uses the first bracket from ``lo`` on a logarithmic grid with
+        a factor of at most two between neighbours. The grid can miss a narrow
+        crossing. Without a bracket the seed raises :class:`ValueError`.
     max_nfev
         Maximum number of residual evaluations for the SciPy
         Trust-Region Reflective solver.
