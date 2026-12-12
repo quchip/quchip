@@ -319,7 +319,6 @@ class TestPhysicsMatch:
         from quchip.chip.couplings import Capacitive
         from quchip.chip.chip import Chip
         from quchip.dynamics.solve import simulate
-        backend = self._get_backend()
         tlist = np.linspace(0, 200, 501)
 
         # Lab frame
@@ -332,7 +331,7 @@ class TestPhysicsMatch:
         )
         psi_lab = chip_lab.bare_state(
             q=0,
-            r=backend.coherent(r_lab.levels, 0.2),
+            r=r_lab.coherent_state(0.2),
         )
         result_lab = simulate(
             chip_lab,
@@ -353,7 +352,7 @@ class TestPhysicsMatch:
         )
         psi_rot = chip_rot.bare_state(
             q=0,
-            r=backend.coherent(r_rot.levels, 0.2),
+            r=r_rot.coherent_state(0.2),
         )
         result_rot = simulate(
             chip_rot,

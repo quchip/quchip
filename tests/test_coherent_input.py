@@ -176,6 +176,35 @@ def test_complex_scattering_phase_enters_c_equals_s_beta_with_correct_conjugatio
     np.testing.assert_allclose(_dynamic_matrix(engine, 0.5), expected)
 
 
+@pytest.mark.parametrize("theta", [0., 1e-6, -2.**-43, .31])
+def test_boundary_phase_applies_to_both_outgoing_fields_under_either_label(theta: float) -> None:
+    """A phase after the port multiplies the output and cancels from the drive S†L."""
+    from quchip import Port
+
+    gain = np.exp(1j * theta)
+    a = np.diag([1.], 1)
+    for label in ("p", "renamed"):
+        resonator = Resonator(freq=.6, levels=2, label="r")
+        if label == "p":
+            port = Port(resonator, rate=.25, label="p")
+            network = PortNetwork.from_ports([port], scattering=[[gain]])
+        else:
+            network = PortNetwork(scattering=[[gain]])
+            network.expose(label, at=network.port("p", target=resonator, rate=.25))
+        plane = network.external_port(label)
+        chip = Chip([resonator], port_network=network, frame="lab", backend="qutip")
+        sequence = QuantumSequence(chip)
+        sequence.schedule(plane.input, envelope=Square(duration=1., amplitude=.2), freq=0.)
+        model = sequence.resolve()
+        np.testing.assert_array_equal(model.slh.S, [[gain]])
+        np.testing.assert_array_equal(model.slh.L[0].to_dense(), .5 * gain * a)
+        np.testing.assert_allclose(_dynamic_matrix(model, .5), .1j * (a - a.T), atol=1e-16, rtol=0)
+
+        initial = chip.backend.from_array(np.array([[1.], [1j]]) / np.sqrt(2))
+        result = sequence.simulate([.1, .2], initial_state=initial, e_ops={plane: plane.output}, partition=False)
+        np.testing.assert_allclose(result.output(plane).amplitude[0], gain * (.2 + .25j), atol=5e-16, rtol=0)
+
+
 def test_resonant_coherent_input_is_static_in_the_matching_rotating_frame() -> None:
     """A resonant coherent field is static in its matching rotating frame."""
     resonator = Resonator(freq=5.0, levels=2, label="r")

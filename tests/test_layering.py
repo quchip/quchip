@@ -71,7 +71,6 @@ FACADES = frozenset(
         "quchip.chip.describe",
         "quchip.control.sequence",
         "quchip.results.results",
-        "quchip.algebra.context",
         "quchip.gateset.gateset",
     }
 )
@@ -242,7 +241,7 @@ def test_every_module_has_a_package():
     assert package_of("quchip.interop.qutip_qip.processor") == "interop.qutip_qip"
     assert package_of("quchip.interop.eigenbasis") == "interop"
     assert package_of("quchip.unplaced") is None
-    assert FACADES - {"quchip.algebra.context"} <= set(quchip_modules())
+    assert FACADES <= set(quchip_modules())
 
 
 @pytest.mark.e2e

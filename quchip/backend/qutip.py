@@ -25,12 +25,15 @@ import os
 import warnings
 from concurrent.futures import BrokenExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
-from functools import partial
+from enum import Enum
+from functools import partial, reduce
 from typing import Any, Callable, Sequence
 
 import numpy as np
 import qutip
 from qutip import Qobj
+from qutip.solver.integrator import IntegratorDiag
+from qutip.solver.mcsolve import MCSolver
 from qutip.solver.mesolve import MESolver
 from qutip.solver.sesolve import SESolver
 from scipy import sparse
@@ -38,10 +41,7 @@ from scipy import sparse
 from quchip.utils.memory import dense_bytes, fits_memory, require_memory, sparse_lu_bytes
 from quchip.backend._response import stationary_condition_number
 from quchip.utils.values import DeferredValue
-from quchip.algebra.dims import (
-    default_solver_steps,
-    validate_two_body_indices,
-)
+from quchip.algebra.dims import default_solver_steps
 from quchip.backend.containers import (
     BatchSolveError,
     _DEFAULT_SOLVE_OPTIONS,
@@ -51,9 +51,8 @@ from quchip.backend.containers import (
     SolverResult,
     SteadyStateSolverResult,
 )
-from quchip.algebra.containers import EigensystemData
 from quchip.backend.protocol import Backend
-from quchip.algebra.protocol import Operator, State
+from quchip.algebra import Operator, State
 from quchip.declarative.signals import decompose_carrier_bands, evaluate_signal_program, signal_window_bounds
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar
 from quchip.utils.stack import user_stacklevel
@@ -132,8 +131,14 @@ def _window_interior_samples(envelope: Any, start: float, stop: float, rtol: flo
     leaving out the stencils that straddle an envelope feature, such as a step.
     The base rate of 40 points/ns, with at least 41 points, is the minimum.
     """
-    width = stop - start
-    base = max(int(np.ceil(width * _WINDOW_SUBGRID_POINTS_PER_NS)) + 1, _MIN_WINDOW_INTERIOR_SAMPLES)
+    width = float(stop) - float(start)
+    intervals = width * _WINDOW_SUBGRID_POINTS_PER_NS
+    # The curvature probe itself must fit. A long window can overflow
+    # the floating-point count before it can be converted to an integer.
+    if (not math.isfinite(intervals) or intervals > _MAX_WINDOW_SAMPLES - 1
+            or _MIN_WINDOW_INTERIOR_SAMPLES > _MAX_WINDOW_SAMPLES):
+        return _MAX_WINDOW_SAMPLES + 1
+    base = max(math.ceil(intervals) + 1, _MIN_WINDOW_INTERIOR_SAMPLES)
     # The window edges are left out: the envelope can jump there.
     probe = np.linspace(start, stop, base)[1:-1]
     values = _sample_coeff_array(envelope, probe)
@@ -253,26 +258,22 @@ def _trace_product(observable: Qobj, response: Qobj) -> Any:
     return (observable * response).tr()
 
 
-def _operator_parts(operator: Any) -> list[Qobj]:
-    """Return the constant operators of a ``Qobj``, a ``QobjEvo``, or a sequence of them."""
+def _coefficient_term(part: Any) -> bool:
+    """Whether a QuTiP term has a fixed matrix and a scalar coefficient."""
+    return isinstance(part, list) and len(part) == 2 and isinstance(part[0], Qobj) and callable(part[1])
+
+
+def _operator_parts(operator: Any) -> list[Any]:
+    """Use the full shape and dense bound for a function with unknown support."""
     if isinstance(operator, (list, tuple)):
         return [part for item in operator for part in _operator_parts(item)]
     if isinstance(operator, qutip.QobjEvo):
-        return [part[0] if isinstance(part, list) else part for part in operator.to_list()]
+        parts = [part[0] if _coefficient_term(part) else part for part in operator.to_list()]
+        return [part if isinstance(part, Qobj) else operator for part in parts]
     return [operator]
 
 
-def _pairs_reaching(magnitudes: np.ndarray, atol: float) -> int:
-    """Count ordered pairs of stored magnitudes whose product reaches ``atol``."""
-    ordered = np.sort(magnitudes)
-    if atol <= 0.0:
-        return int(ordered.size**2)
-    with np.errstate(divide="ignore"):
-        partners = np.searchsorted(ordered, atol / ordered)
-    return int(ordered.size**2 - partners.sum())
-
-
-def _dense_superoperator_bytes(hamiltonian_parts: Sequence[Qobj]) -> int:
+def _dense_superoperator_bytes(hamiltonian_parts: Sequence[Any]) -> int:
     """Return the peak bytes of a Liouvillian assembly from dense inputs."""
     dimension = int(hamiltonian_parts[0].shape[0])
     copies = _DENSE_SUPEROPERATOR_PEAK_COPIES + _DENSE_SUPEROPERATOR_COPIES_PER_PART * (len(hamiltonian_parts) - 1)
@@ -282,46 +283,40 @@ def _dense_superoperator_bytes(hamiltonian_parts: Sequence[Qobj]) -> int:
 def _superoperator_peak_bytes(hamiltonian: Any, collapse_ops: Sequence[Any]) -> int:
     """Estimate QuTiP's peak memory while assembling a Lindblad superoperator.
 
-    The sparse estimate counts the entries QuTiP keeps. spre(H) and spost(H)
-    store nnz(H)·D entries each. A jump term c ⊗ c* keeps only pairs of entries
-    whose product reaches QuTiP's tidy-up tolerance, and the jump terms of all
-    operators share positions in the running sum, so their union is bounded by
-    the pairs of the elementwise largest magnitude. Each c†c keeps the entries
-    where |c|ᵀ|c| reaches the tolerance, and its two lifts store D copies.
+    Each lift of H or c†c copies its support D times. Every pair of
+    jump entries can contribute to c* ⊗ c, even if the product is tiny.
+    Multiple static jumps share coordinates in the final sum.
     """
     hamiltonian_parts = _operator_parts(hamiltonian)
     collapse_parts = [_operator_parts(op) for op in collapse_ops]
     dimension = int(hamiltonian_parts[0].shape[0])
     dense = _dense_superoperator_bytes(hamiltonian_parts)
     parts = [*hamiltonian_parts, *(part for group in collapse_parts for part in group)]
-    if any(isinstance(part.data, qutip.data.Dense) for part in parts):
+    if any(not isinstance(part, Qobj) or isinstance(part.data, qutip.data.Dense) for part in parts):
         return dense
 
-    def magnitude(group: list[Qobj]) -> Any:
-        matrix = abs(group[0].to("CSR").data_as("csr_matrix"))
-        for part in group[1:]:
-            matrix = matrix + abs(part.to("CSR").data_as("csr_matrix"))
-        return matrix.tocsr()
+    def pattern(part: Qobj) -> sparse.csr_matrix:
+        return part.data_as(copy=False).tocsr().astype(bool)
 
-    atol = float(qutip.settings.core["auto_tidyup_atol"]) if qutip.settings.core["auto_tidyup"] else 0.0
-    entries = 2 * dimension * sum(part.to("CSR").data_as("csr_matrix").nnz for part in hamiltonian_parts)
+    entries = 2 * dimension * sum(pattern(part).nnz for part in hamiltonian_parts)
     if collapse_parts:
-        magnitudes = [magnitude(group) for group in collapse_parts]
-        # Every part pair of a time-dependent jump keeps its own coefficient.
-        separate = sum(len(group) ** 2 * _pairs_reaching(matrix.data, atol)
-                       for group, matrix in zip(collapse_parts, magnitudes))
-        envelope = magnitudes[0]
-        for matrix in magnitudes[1:]:
-            envelope = envelope.maximum(matrix)
-        shared = _pairs_reaching(envelope.data, atol)
-        entries += separate if any(len(group) > 1 for group in collapse_parts) else min(separate, shared)
-        products = [(matrix.T @ matrix).tocsr() for matrix in magnitudes]
-        for product in products:
-            product.data[product.data < atol] = 0.0
-            product.eliminate_zeros()
+        supports = [sum((pattern(part) for part in group[1:]), start=pattern(group[0])) for group in collapse_parts]
+        separate = sum(len(group) ** 2 * matrix.nnz**2 for group, matrix in zip(collapse_parts, supports))
+        if any(len(group) > 1 for group in collapse_parts):
+            entries += separate
+        else:
+            union = sum(supports[1:], start=supports[0])
+            entries += min(separate, union.nnz**2)
+        products = [matrix.T @ matrix for matrix in supports]
         entries += 2 * dimension * sum(products[1:], start=products[0]).nnz
-    entry_bytes = 16 + np.dtype(qutip.core.data.base.idxint_dtype).itemsize
-    return min(dense, _SPARSE_SUPEROPERATOR_PEAK_COPIES * entry_bytes * entries)
+    index_bytes = np.dtype(qutip.core.data.base.idxint_dtype).itemsize
+    # A drive without paired terms has two lifts per part and a separate static dissipator.
+    matrices = len(hamiltonian_parts)
+    if isinstance(hamiltonian, qutip.QobjEvo) and collapse_ops:
+        matrices = 2 * matrices + 1
+    pointers = (dimension**2 + 1) * matrices
+    storage = (16 + index_bytes) * entries + index_bytes * pointers
+    return min(dense, _SPARSE_SUPEROPERATOR_PEAK_COPIES * storage)
 
 
 def _superoperator_fits(hamiltonian: Any, collapse_ops: Sequence[Any]) -> bool:
@@ -354,10 +349,103 @@ _CSR_MAX_FILL = 0.25
 # The mesolve setup scales roughly as D⁶ in time and D⁴ in memory.
 _MAX_STATIC_HILBERT_DIM = 64
 _MAX_STATIC_LIOUVILLIAN_DIM = 1024
+_ADAPTIVE_OPTIONS = {"atol", "rtol", "nsteps", "max_step"}
+
+
+class _PendingMethod(Enum):
+    """Keep adaptive controls until a constant open generator passes the condition check."""
+
+    DIAG = "diag"
+
+
+class _CheckedDiag(IntegratorDiag):
+    """Check the basis QuTiP inverts for a constant Lindblad or no-jump generator."""
+
+    def __init__(self, system: Any, options: Any) -> None:
+        # MCSolver passes −iH and each −c†c/2 separately. Diagonalization
+        # needs their matrix sum, which QobjEvo(t) can trim on sparse data.
+        if system.isconstant and system.num_elements > 1:
+            system = qutip.QobjEvo(reduce(_add_operators, system.to_list()), compress=False)
+        super().__init__(system, options)
+        # QuTiP 5.3 exposes its eigenvectors and inverse. If the integrator
+        # no longer exposes them, check the basis of the same eigensolver.
+        vectors, inverse = getattr(self, "U", None), getattr(self, "Uinv", None)
+        if isinstance(vectors, qutip.data.Data) and isinstance(inverse, qutip.data.Data):
+            norm = qutip.data.norm.one
+            condition = norm(vectors) * norm(inverse)
+        else:
+            data = system(0).to(options.get("eigensolver_dtype", "dense")).data
+            _, vectors = qutip.data.eigs(data, False)
+            condition = np.linalg.cond(vectors.to_array(), p=1).real
+        # Each change of coordinates can amplify roundoff by κ₁(V).
+        # Require that at least half of double precision survives.
+        if not np.isfinite(condition) or condition >= 1 / math.sqrt(np.finfo(float).eps):
+            raise np.linalg.LinAlgError("Ill-conditioned generator eigenbasis.")
+
+
+class _CheckedMESolver(MESolver):
+    """Select the checked integrator locally without changing QuTiP's registry."""
+
+    @classmethod
+    def avail_integrators(cls) -> dict[str, Any]:
+        return {**super().avail_integrators(), "diag": _CheckedDiag}
+
+
+class _CheckedMCSolver(MCSolver):
+    """Apply the same check to an explicitly diagonalized no-jump evolution."""
+
+    @classmethod
+    def avail_integrators(cls) -> dict[str, Any]:
+        return {**super().avail_integrators(), "diag": _CheckedDiag}
+
+
+def _constant_solver(generator: Qobj, options: dict[str, Any]) -> MESolver:
+    """Fall back to adaptive integration only for an automatic diagonalization."""
+    method = options.get("method")
+    automatic = method is _PendingMethod.DIAG
+    if not automatic and method != "diag":
+        return MESolver(generator, options=options)
+    # Even for a sparse generator, diag keeps dense eigenvectors and their
+    # inverse in addition to the matrix and diagonalization workspace.
+    peak = dense_bytes(*generator.shape, copies=6)
+    if not automatic:
+        require_memory(peak, task="QuTiP's diagonalized Liouvillian", remedy="Use an adaptive integrator.")
+    if not automatic or fits_memory(peak):
+        trial = {key: value for key, value in options.items() if not automatic or key not in _ADAPTIVE_OPTIONS}
+        trial["method"] = "diag"
+        try:
+            return _CheckedMESolver(generator, options=trial)
+        except np.linalg.LinAlgError as error:
+            if not automatic:
+                raise ValueError(
+                    "QuTiP method='diag' requires a well-conditioned Liouvillian eigenbasis. "
+                    "Use an adaptive integrator such as method='dop853'."
+                ) from error
+    return MESolver(generator, options={**options, "method": "vern9", "rtol": 1e-10, "atol": 1e-12})
+
+
+_Interpolants = list[tuple[list[tuple[float, float]], np.ndarray, np.ndarray, Any]]
+
+
+def _interpolant(grid: np.ndarray, values: np.ndarray, bounds: list[tuple[float, float]],
+                 shared: _Interpolants | None) -> Any:
+    """Reuse a sampled coefficient only for identical windows, knots and values.
+
+    The windows also select the interpolation order. QuTiP's coefficient equality uses a tolerance.
+    """
+    if shared is not None:
+        for edges, times, samples, coefficient in shared:
+            if edges == bounds and np.array_equal(times, grid) and np.array_equal(samples, values):
+                return coefficient
+    coefficient = (qutip.coefficient(values, tlist=grid, order=_WINDOWED_COEFFICIENT_ORDER)
+                   if bounds else qutip.coefficient(values, tlist=grid))
+    if shared is not None:
+        shared.append((bounds, grid, values, coefficient))
+    return coefficient
 
 
 def _envelope_coefficient(envelope: Any, sample_tlist: Any, rtol: float = _QUTIP_DEFAULT_RTOL,
-                          oversized: list[bool] | None = None) -> Any:
+                          oversized: list[bool] | None = None, shared: _Interpolants | None = None) -> Any:
     """Sample windowed envelopes locally with linear interpolation to avoid edge ringing.
     Use the base grid otherwise, or an exact callable when no concrete grid is available
     or a window needs too many samples. Such a window appends to ``oversized``."""
@@ -370,14 +458,7 @@ def _envelope_coefficient(envelope: Any, sample_tlist: Any, rtol: float = _QUTIP
         if oversized is not None and isinstance(error, _OversizedWindow):
             oversized.append(True)
         return qutip.coefficient(_coeff_callable(envelope))
-    arr = _sample_coeff_array(envelope, grid)
-    if bounds:
-        return qutip.coefficient(
-            np.asarray(arr, dtype=complex),
-            tlist=np.asarray(grid, dtype=float),
-            order=_WINDOWED_COEFFICIENT_ORDER,
-        )
-    return qutip.coefficient(np.asarray(arr, dtype=complex), tlist=np.asarray(grid, dtype=float))
+    return _interpolant(grid, _sample_coeff_array(envelope, grid), bounds, shared)
 
 
 def _task_rtol(task: Any) -> float:
@@ -414,19 +495,18 @@ def _warn_callable_windows() -> None:
     )
 
 
+def _carrier(rate: complex, t: float, *args: Any, **kwargs: Any) -> complex:
+    """Evaluate a carrier at a concrete time, with a module-level callable for trajectory workers."""
+    return cmath.exp(rate * t)
+
+
 def _carrier_coefficient(freq: Any) -> Any:
-    """Keep exp(i·freq·t) analytic, with angular freq in rad/ns.
-    QuTiP evaluates the closure only at concrete times. This is not a JAX-traced path."""
-    rate = 1j * complex(freq)
-
-    def _carrier(t: float, *args: Any, **kwargs: Any) -> complex:
-        return cmath.exp(rate * t)
-
-    return qutip.coefficient(_carrier)
+    """Keep exp(i·freq·t) analytic, with angular freq in rad/ns."""
+    return qutip.coefficient(partial(_carrier, 1j * complex(freq)))
 
 
 def _summed_envelope_coefficient(envelopes: Sequence[Any], sample_tlist: Any,
-                                 rtol: float = _QUTIP_DEFAULT_RTOL, oversized: list[bool] | None = None) -> Any:
+                                 rtol: float, oversized: list[bool] | None, shared: _Interpolants | None) -> Any:
     """Return one coefficient equal to the sum of the envelopes' own coefficients.
 
     Linear interpolants of windowed envelopes add exactly on the union of
@@ -435,11 +515,12 @@ def _summed_envelope_coefficient(envelopes: Sequence[Any], sample_tlist: Any,
     grid keep their exact callables.
     """
     if sample_tlist is None or len(envelopes) == 1:
-        parts = [_envelope_coefficient(envelope, sample_tlist, rtol, oversized) for envelope in envelopes]
+        parts = [_envelope_coefficient(envelope, sample_tlist, rtol, oversized, shared) for envelope in envelopes]
     else:
         parts = []
         linear: list[tuple[np.ndarray, np.ndarray]] = []
         cubic: list[tuple[np.ndarray, np.ndarray]] = []
+        bounds: list[tuple[float, float]] = []
         for envelope in envelopes:
             try:
                 grid = np.asarray(_augmented_sample_grid(envelope, sample_tlist, rtol), dtype=float)
@@ -449,9 +530,12 @@ def _summed_envelope_coefficient(envelopes: Sequence[Any], sample_tlist: Any,
                 parts.append(qutip.coefficient(_coeff_callable(envelope)))
                 continue
             samples = _sample_coeff_array(envelope, grid)
-            (linear if _collect_window_bounds(envelope) else cubic).append((grid, samples))
+            edges = _collect_window_bounds(envelope)
+            bounds.extend(edges)
+            (linear if edges else cubic).append((grid, samples))
         if cubic and all(np.array_equal(grid, cubic[0][0]) for grid, _ in cubic):
-            parts.append(qutip.coefficient(sum(samples for _, samples in cubic), tlist=cubic[0][0]))
+            total = np.asarray(sum(samples for _, samples in cubic))
+            parts.append(_interpolant(cubic[0][0], total, [], shared))
         else:
             parts.extend(qutip.coefficient(samples, tlist=grid) for grid, samples in cubic)
         if linear:
@@ -466,11 +550,76 @@ def _summed_envelope_coefficient(envelopes: Sequence[Any], sample_tlist: Any,
                 hi = np.searchsorted(union, grid[min(nonzero[-1] + 1, grid.size - 1)], side="right")
                 nodes = union[lo:hi]
                 total[lo:hi] += np.interp(nodes, grid, samples.real) + 1j * np.interp(nodes, grid, samples.imag)
-            parts.append(qutip.coefficient(total, tlist=union, order=_WINDOWED_COEFFICIENT_ORDER))
+            parts.append(_interpolant(union, total, bounds, shared))
     total = parts[0]
     for part in parts[1:]:
         total = total + part
     return total
+
+
+def _sparse_snapshot(pattern: Qobj, weights: sparse.csr_matrix, coefficients: tuple, tail: tuple, t: float) -> Qobj:
+    """Evaluate one sparse linear combination in fresh storage, including its own row and column indices."""
+    factors = np.array([c(t) if c is not None else 1.0 for c in coefficients], dtype=complex)
+    result = pattern.copy()
+    result.data_as(copy=False).data[:] = weights @ factors
+    # At the first dense operator the sum is dense already and QuTiP preserves both quadratures.
+    for op, coefficient in tail:
+        result += op if coefficient is None else coefficient(t) * op
+    return result
+
+
+class _CoefficientHamiltonian(qutip.QobjEvo):
+    """Keep QuTiP's coefficient terms for matmul and their full phases when requesting H(t).
+
+    QuTiP tidies real and imaginary components separately on every sparse
+    addition. A rotating exchange can lose a quadrature near a phase axis
+    even when both terms survived compression. At a snapshot, each stored
+    coordinate gets the dot product of its operator entries and coefficients.
+    """
+
+    def copy(self) -> _CoefficientHamiltonian:
+        return type(self)(self, compress=False)
+
+    def __call__(self, t: float, _args: dict | None = None, **kwargs: Any) -> Qobj:
+        if _args is not None or kwargs:
+            # The positional mapping takes precedence in QobjEvo. Its default copy would compress the terms.
+            kwargs.update(_args or {})
+            return type(self)(self, args=kwargs, compress=False)(t)
+        snapshot = self._snapshot()
+        return super().__call__(t) if snapshot is None else snapshot(t)
+
+    def _snapshot(self) -> Callable[[float], Qobj] | None:
+        """Capture the current sparse terms. A solver can keep this map for its integration."""
+        matrices, coefficients = [], []
+        tail: list[tuple[Qobj, Any]] = []
+        for part in self.to_list():
+            if isinstance(part, Qobj):
+                op, coefficient = part, None
+            elif _coefficient_term(part):
+                op, coefficient = part
+            else:
+                return None
+            if tail or isinstance(op.data, qutip.data.Dense):
+                tail.append((op, coefficient))
+            elif isinstance(op.data, (qutip.data.CSR, qutip.data.Dia)):
+                matrices.append(op.data_as(copy=False))
+                coefficients.append(coefficient)
+            else:
+                return None
+        if len(matrices) < 2:
+            return None
+        # A row in the stack identifies both an operator and its local row. Only the union of
+        # their stored coordinates needs a row in the sparse map from coefficients to entries.
+        height, width = self.shape
+        entries = sparse.vstack(matrices, format="coo")
+        term, row = np.divmod(entries.row, height)
+        coordinates, index = np.unique(row.astype(np.int64) * width + entries.col, return_inverse=True)
+        weights = sparse.csr_matrix((entries.data, (index, term)), shape=(len(coordinates), len(matrices)))
+        pattern = sparse.csr_matrix(
+            (np.zeros(len(coordinates), complex), np.divmod(coordinates, width)), shape=self.shape,
+        )
+        template = Qobj(pattern, dims=self.dims, dtype="CSR", copy=False)
+        return partial(_sparse_snapshot, template, weights, tuple(coefficients), tuple(tail))
 
 
 def _assemble_qobjevo(static_rhs: Qobj | None, op_signal_pairs: Any, sample_tlist: Any,
@@ -483,7 +632,6 @@ def _assemble_qobjevo(static_rhs: Qobj | None, op_signal_pairs: Any, sample_tlis
     pulses and crosstalk paths drive it. ``rtol`` sets the sample rate of
     windowed envelopes, and a window over the sample cap appends to ``oversized``.
     """
-    terms: list[Any] = [] if static_rhs is None else [static_rhs]
     groups: dict[tuple, tuple[Qobj, Any, list[Any]]] = {}
     for op, signal in op_signal_pairs:
         QuTiPBackend._validate_input(signal)
@@ -491,12 +639,174 @@ def _assemble_qobjevo(static_rhs: Qobj | None, op_signal_pairs: Any, sample_tlis
         for band in decompose_carrier_bands(signal):
             freq = maybe_concrete_scalar(band.freq)
             groups.setdefault((key, id(band) if freq is None else freq), (op, band.freq, []))[2].append(band.envelope)
-    for op, freq, envelopes in groups.values():
-        coefficient = _summed_envelope_coefficient(envelopes, sample_tlist, rtol, oversized)
-        if maybe_concrete_scalar(freq) != 0.0:
+    # QuTiP's compression can drop a weak operator or merge two that differ by a small transition.
+    # Sum the coefficients of identical operators, retaining analytic carriers.
+    shared: _Interpolants = []
+    parts: dict[tuple, list[Any]] = {}
+    for (key, _), (op, freq, envelopes) in groups.items():
+        carrier = maybe_concrete_scalar(freq) != 0.0
+        coefficient = _summed_envelope_coefficient(envelopes, sample_tlist, rtol, oversized,
+                                                   None if carrier else shared)
+        if carrier:
             coefficient = coefficient * _carrier_coefficient(freq)
-        terms.append([op, coefficient])
-    return qutip.QobjEvo(terms)
+        if key in parts:
+            parts[key][1] = parts[key][1] + coefficient
+        else:
+            parts[key] = [op, coefficient]
+    # Apply a common interpolant once so the integrator sees both directions as one drive.
+    # Add the underlying matrices directly because Qobj addition can tidy away a small CSR entry.
+    drives: dict[tuple[int, str], list[Any]] = {}
+    for op, coefficient in parts.values():
+        identity = id(coefficient), repr(op.dims)
+        if identity in drives:
+            pair = drives[identity]
+            pair[0] = _add_operators(pair[0], op)
+        else:
+            drives[identity] = [op, coefficient]
+    terms: list[Any] = list(drives.values())
+    if static_rhs is not None:
+        terms.append(static_rhs)
+    return _CoefficientHamiltonian(terms, compress=False)
+
+
+def _operator_at_time(operator: qutip.QobjEvo, t: float) -> Qobj:
+    """Evaluate a QobjEvo through a Python signature that QuTiP can inspect and pickle."""
+    return operator(t)
+
+
+def _for_compressing_solver(rhs: Any) -> Any:
+    """Protect an operator that QuTiP compresses in a Liouvillian, matrix form or trajectory solver.
+
+    A copy of a time-dependent operator can lose parts, even its last varying part. In that case pass the
+    assembled operator as one function of time. Copies then retain its exact grouping.
+    """
+    if isinstance(rhs, qutip.QobjEvo):
+        copied = qutip.QobjEvo(rhs)
+        if copied.num_elements != rhs.num_elements or copied.isconstant != rhs.isconstant:
+            if isinstance(rhs, _CoefficientHamiltonian):
+                snapshot = rhs._snapshot()
+                if snapshot is not None:
+                    return qutip.QobjEvo(snapshot)
+            return qutip.QobjEvo(partial(_operator_at_time, rhs))
+    return rhs
+
+
+def _add_operators(left: Qobj, right: Qobj) -> Qobj:
+    """Keep both quadratures of a sparse sum, including entries below QuTiP's tidy-up tolerance."""
+    if (isinstance(left.data, qutip.data.Dense) or isinstance(right.data, qutip.data.Dense)
+            or left.dims != right.dims):
+        return left + right
+    data = left.data_as(copy=False) + right.data_as(copy=False)
+    return Qobj(data.tocsr(), dims=left.dims, superrep=left.superrep, copy=False)
+
+
+def _jump_product(left: Qobj, right: Qobj) -> Qobj:
+    """Compute c†c without an absolute cutoff on a rate or one of its quadratures."""
+    if isinstance(right.data, qutip.data.Dense):
+        return left @ right
+    product = left.data_as(copy=False) @ right.data_as(copy=False)
+    return Qobj(product.tocsr(), dims=[left.dims[0], right.dims[1]], copy=False)
+
+
+class _SparseJump(Qobj):
+    """A QuTiP trajectory jump whose squared norm retains weak transitions.
+
+    The Monte Carlo solver copies each jump and forms c† @ c to select
+    the channel at a click. An ordinary sparse product can set its rate
+    to zero even when c acts correctly on the state.
+    """
+
+    def copy(self) -> Qobj:
+        return _SparseJump(self.data, dims=self.dims)
+
+    def __rmatmul__(self, left: Any) -> Any:
+        if isinstance(left, Qobj) and left.dims == self.dims and not isinstance(left.data, qutip.data.Dense):
+            return _jump_product(left, self)
+        return NotImplemented
+
+
+def _trajectory_jump(operator: Any) -> Any:
+    """Keep the jump product exact for trajectory weights and off-diagonal matrix inputs."""
+    if isinstance(operator, Qobj) and not isinstance(operator.data, qutip.data.Dense):
+        return _SparseJump(operator.data, dims=operator.dims)
+    return operator
+
+
+def _constant_operator(operator: Qobj, t: float) -> Qobj:
+    """Expose an operator as a separate factor in QuTiP's matrix form."""
+    return operator
+
+
+def _matrix_operator(operator: Any) -> Any:
+    """Apply constant factors directly to the density matrix.
+
+    Compressing H − i Σ c†c/2 into a single sparse matrix would apply
+    QuTiP's tidy-up to the products and sums. A callable keeps the factors
+    separate and preserves the D×D storage of the matrix formulation.
+    """
+    if isinstance(operator, qutip.QobjEvo) and operator.isconstant:
+        operator = reduce(_add_operators, operator.to_list())
+    if isinstance(operator, Qobj):
+        return qutip.QobjEvo(partial(_constant_operator, operator))
+    return _for_compressing_solver(operator)
+
+
+def _diffusive_factors(hamiltonian: Any, jumps: list[Qobj]) -> tuple[Any, list[Any]]:
+    """Keep the constant sparse products of the stochastic solver above QuTiP's absolute cutoff.
+
+    A binary64 component with exponent e is a multiple of 2**(e−53).
+    If every jump component lies on a grid of step 2**b, their products
+    and sums lie on the grid of step 2**(2b). Move a common power of two
+    into the jumps and its square into H, with the inverse factors as
+    constant coefficients. QuTiP now forms the lifts just once. The
+    measurement operators and drift include the inverse factors.
+    """
+    settings = qutip.settings.core
+    tol = max(settings["atol"], settings["auto_tidyup_atol"] if settings["auto_tidyup"] else 0.)
+    if not tol:
+        return hamiltonian, jumps
+    cutoff = math.frexp(tol)[1]
+    shift, highest = 0, 0
+    for index, operator in enumerate([*jumps, hamiltonian]):
+        if not isinstance(operator, Qobj):
+            continue
+        data = operator.data_as(copy=False)
+        entries = data.data if sparse.issparse(data) else data
+        parts = np.abs(np.ravel(entries, order="K").view(float))
+        peak = parts.max(initial=0.)
+        if not peak:
+            continue
+        high = math.frexp(peak)[1]
+        low = math.frexp(parts.min(initial=np.inf, where=parts > 0))[1] - 53
+        if index == len(jumps):
+            highest = max(highest, high)
+            shift = max(shift, (cutoff - low + 1) // 2)
+        else:
+            # Reserve a bit for heterodyne splitting by √2 and one for the half rate.
+            highest = max(highest, 2 * high)
+            shift = max(shift, (cutoff + 2) // 2 + 1 - low)
+    # Bound the real and imaginary sums over all jump products and both lifts.
+    margin = (8 * len(jumps) * hamiltonian.shape[0] + 2).bit_length()
+    if highest + 2 * shift + margin >= np.finfo(float).maxexp:
+        raise ValueError("The range of rates in the diffusive generator would overflow QuTiP's sparse lift.")
+    scale = math.ldexp(1., shift)
+    if isinstance(hamiltonian, Qobj):
+        hamiltonian = qutip.QobjEvo([hamiltonian * (scale * scale), qutip.coefficient(1 / (scale * scale))])
+    coefficient = qutip.coefficient(1 / scale)
+    return hamiltonian, [qutip.QobjEvo([op * scale, coefficient]) for op in jumps]
+
+
+def _static_liouvillian(hamiltonian: Qobj | None, collapse_ops: Sequence[Qobj]) -> Qobj:
+    """Lift Kρ + ρK† + Σ cρc† with K = −iH − Σ c†c/2, retaining small sparse entries."""
+    drift = None if hamiltonian is None else -1j * hamiltonian
+    for op in collapse_ops:
+        decay = -.5 * _jump_product(op.dag(), op)
+        drift = decay if drift is None else _add_operators(drift, decay)
+    assert drift is not None
+    result = _add_operators(qutip.spre(drift), qutip.spost(drift.dag()))
+    for op in collapse_ops:
+        result = _add_operators(result, qutip.sprepost(op, op.dag()))
+    return result
 
 
 def _canonical_key(op: Qobj) -> tuple:
@@ -532,34 +842,46 @@ def _is_hermitian_sum(terms: Sequence[list], tlist: Any) -> bool:
 
 
 def _lindblad_generator(hamiltonian: Any, collapse_ops: Sequence[Any], tlist: Any) -> tuple[Any, Qobj] | None:
-    """Lift a Hermitian time-dependent Hamiltonian and its dissipators with one part per coefficient.
+    """Lift a Hamiltonian with static jumps, returning its varying and constant parts.
 
-    QuTiP lifts ``ρH†`` separately, so a term ``c(t)·A`` becomes ``spre(A)``
-    with ``c`` and ``spost(A†)`` with ``c̄``, and the dissipators join as a
-    second constant part. For a Hermitian ``H(t)``, ``ρH† = ρH``: each term
-    lifts to the single part ``-i(spre(A) - spost(A))`` and the static
-    Hamiltonian shares one constant part with every dissipator, halving the
-    time-dependent sparse products per step. A quchip Hamiltonian is
-    Hermitian because every drive band carries its Hermitian partner, and the
-    pairing is checked on the operators and their coefficients.
-
-    Returns the time-dependent generator and the constant part, or ``None``
-    to leave the input to QuTiP's construction.
+    For a Hermitian H(t), each drive c(t)·A contributes a single part
+    −ic(t) (spre(A) − spost(A)). Check the pairing before using this
+    identity. Otherwise keep both actions and lift the jumps separately.
+    Return None for native inputs outside these forms.
     """
-    if not isinstance(hamiltonian, qutip.QobjEvo) or not all(isinstance(op, Qobj) for op in collapse_ops):
+    if hamiltonian.issuper or not all(isinstance(op, Qobj) and op.isoper for op in collapse_ops):
         return None
+    if isinstance(hamiltonian, Qobj):
+        return None, _static_liouvillian(hamiltonian, collapse_ops)
     static, dynamic = [], []
+    callable_operator = False
     for part in hamiltonian.to_list():
         if isinstance(part, Qobj):
             static.append(part)
-        elif isinstance(part, list) and len(part) == 2 and isinstance(part[0], Qobj) and callable(part[1]):
+        elif _coefficient_term(part):
             dynamic.append(part)
         else:
-            return None
-    if not dynamic or not (static or collapse_ops) or not _is_hermitian_sum(dynamic, tlist):
+            callable_operator = True
+            break
+    if not (static or collapse_ops):
         return None
-    constant = qutip.liouvillian(sum(static[1:], start=static[0]) if static else None, list(collapse_ops))
-    generator = qutip.QobjEvo([[-1j * (qutip.spre(op) - qutip.spost(op)), coefficient] for op, coefficient in dynamic])
+    if callable_operator or (dynamic and not _is_hermitian_sum(dynamic, tlist)):
+        if not collapse_ops:
+            return None
+        # Keep −i(Hρ − ρH†) as two actions. QuTiP compresses the sum in
+        # liouvillian(), which can remove the entire static dissipator.
+        generator = -1j * (qutip.spre(hamiltonian) - qutip.spost(hamiltonian.dag()))
+        return generator, _static_liouvillian(None, collapse_ops)
+    h0 = None
+    for op in static:
+        h0 = op if h0 is None else _add_operators(h0, op)
+    constant = _static_liouvillian(h0, collapse_ops)
+    if not dynamic:
+        return None, constant
+    generator = qutip.QobjEvo(
+        [[-1j * _add_operators(qutip.spre(op), -qutip.spost(op)), coefficient] for op, coefficient in dynamic],
+        compress=False,
+    )
     return generator, constant
 
 
@@ -868,7 +1190,8 @@ class QuTiPBackend(Backend):
     -------
     >>> from quchip.backend.qutip import QuTiPBackend
     >>> backend = QuTiPBackend()
-    >>> a = backend.destroy(3)
+    >>> from quchip.algebra import ArrayAlgebra
+    >>> a = backend.native_operator(ArrayAlgebra().destroy(3))
     >>> float((a.dag() * a).diag()[2].real)  # doctest: +SKIP
     2.0
     """
@@ -878,16 +1201,6 @@ class QuTiPBackend(Backend):
     _PARALLEL_MIN_BATCH = 8
     # Worker count of the reusable loky pool that this process started, or zero.
     _pool_workers = 0
-
-    def __init__(self) -> None:
-        # Per-(kind, dim) memo of the Fock-space operator factories. These are
-        # rebuilt many times during Hamiltonian assembly yet depend only on the
-        # truncation ``n`` (always a concrete int). Kept strictly QuTiP-local:
-        # a *shared* operator cache would leak ``DynamicJaxprTracer`` operators
-        # when poisoned inside a ``jax.jit`` trace and break a later
-        # ``grad``/``vmap`` — QuTiP factories always return pure ``Qobj``, so
-        # this cache is provably tracer-free.
-        self._op_cache: dict[tuple[str, int], Operator] = {}
 
     # ------------------------------------------------------------------
     # Array / scalar surface — QuTiP natively returns Qobj-flavoured answers
@@ -910,38 +1223,6 @@ class QuTiPBackend(Backend):
             return np.asarray(op.to_jax(), dtype=complex)
         return np.asarray(op, dtype=complex)
 
-    def norm(self, state_or_op: State | Operator) -> float:
-        r"""Return the native QuTiP norm.
-
-        ``Qobj.norm()`` keeps its default selection: the Euclidean norm for a ket
-        or bra, and the trace norm for a matrix.
-        """
-        return float(state_or_op.norm())
-
-    # ------------------------------------------------------------------
-    # Operator / state factories — defer to QuTiP's own constructors
-    # ------------------------------------------------------------------
-
-    def _cached_op(self, kind: str, n: int, factory: Callable[[int], Operator]) -> Operator:
-        key = (kind, n)
-        cached = self._op_cache.get(key)
-        if cached is None:
-            cached = factory(n)
-            self._op_cache[key] = cached
-        return cached
-
-    def destroy(self, n: int) -> Operator:
-        return self._cached_op("destroy", n, qutip.destroy)
-
-    def create(self, n: int) -> Operator:
-        return self._cached_op("create", n, qutip.create)
-
-    def number(self, n: int) -> Operator:
-        return self._cached_op("number", n, qutip.num)
-
-    def identity(self, n: int) -> Operator:
-        return self._cached_op("identity", n, qutip.qeye)
-
     def from_array(self, data: Any, dims: list[list[int]] | None = None) -> Operator:
         self._validate_input(data)
         if isinstance(data, Qobj):
@@ -950,25 +1231,7 @@ class QuTiPBackend(Backend):
             data = np.asarray(data.to_jax(), dtype=complex)
         return Qobj(data, dims=dims)
 
-    def compact_operator(self, rows: Any, columns: Any, values: Any, size: int) -> Operator:
-        from quchip.algebra.canonical import CanonicalOperator
-
-        matrix = sparse.csr_matrix((np.asarray(values, dtype=complex), (rows, columns)), shape=(size, size))
-        matrix.eliminate_zeros()
-        return self.from_canonical_operator(CanonicalOperator.from_csr(
-            matrix.data, matrix.indices, matrix.indptr, shape=matrix.shape, dims=(size,),
-            subsystem_labels=("0",),
-        ))
-
     dense_compact_operators = False
-
-    def compact_operators_fit(self, size: int, count: int) -> bool:
-        # CSR operators keep only their entries, which the generator's entries bound.
-        return True
-
-    def linear_combination(self, terms: Sequence[tuple[Any, Operator]]) -> Operator:
-        self._validate_input(terms)
-        return super().linear_combination(terms)
 
     def check_model(self, engine_result: Any) -> None:
         terms = (*engine_result.static_terms, *engine_result.dynamic_terms, *engine_result.collapse_terms)
@@ -979,61 +1242,8 @@ class QuTiPBackend(Backend):
         self._validate_input([term.rate for term in engine_result.collapse_terms])
         return super()._collapse_operators(engine_result)
 
-    def to_canonical_operator(self, op: Operator) -> Any:
-        from quchip.algebra.canonical import CanonicalOperator
-
-        if isinstance(op, Qobj):
-            dims = tuple(op.dims[0])
-            labels = tuple(str(i) for i in range(len(dims)))
-            if type(op.data).__name__ != "Dense":
-                csr = op.to("CSR").data_as("csr_matrix")
-                return CanonicalOperator.from_csr(
-                    csr.data, csr.indices, csr.indptr,
-                    shape=op.shape, dims=dims, subsystem_labels=labels,
-                )
-            return CanonicalOperator.from_dense(
-                np.asarray(op.full(), dtype=complex),
-                dims=dims, subsystem_labels=labels,
-            )
-
-        arr = np.asarray(op, dtype=complex)
-        return CanonicalOperator.from_dense(
-            arr, dims=(arr.shape[0],), subsystem_labels=("0",),
-        )
-
     def from_canonical_operator(self, canonical: Any) -> Operator:
         return self._canonical_to_qobj(canonical)
-
-    def coerce_operator(self, op: Operator) -> Operator:
-        if isinstance(op, Qobj):
-            return op
-        return self.from_array(np.asarray(op, dtype=complex))
-
-    def dag(self, op: Operator) -> Operator:
-        return self.coerce_operator(op).dag()
-
-    def eigenenergies(self, op: Operator) -> Any:
-        return op.eigenenergies()
-
-    def eigensystem_data(self, op: Operator) -> EigensystemData:
-        if isinstance(op, Qobj):
-            # ``Qobj.eigenstates()`` returns the kets, so they prime the cache. The statics
-            # do not call this method: the array kernel diagonalizes for every backend.
-            evals, states = op.eigenstates()
-            states = list(states)
-            evecs = np.column_stack(
-                [np.asarray(state.full(), dtype=complex).reshape(-1) for state in states]
-            )
-            return EigensystemData(
-                eigenvalues=evals,
-                eigenvector_matrix=evecs,
-                _states_cache=states,
-            )
-
-        # Dense (non-Qobj) inputs use the protocol default verbatim: it densifies
-        # via this backend's ``to_array``/``from_array``, so the kets are the same
-        # ``Qobj`` columns (dims inferred to ``[[n], [1]]``) as a hand-rolled branch.
-        return super().eigensystem_data(op)
 
     def expect(self, op: Operator, state: State) -> complex:
         return qutip.expect(op, state)
@@ -1068,47 +1278,8 @@ class QuTiPBackend(Backend):
             state = Qobj(state.data, dims=new_dims)
         return state.permute(list(order))
 
-    def tensor(self, *operators: Operator) -> Operator:
-        return qutip.tensor([self.coerce_operator(op) for op in operators])
-
-    # ------------------------------------------------------------------
-    # Embedding helpers
-    # ------------------------------------------------------------------
-
-    def embed_two_body(
-        self,
-        op_ab: Operator,
-        index_a: int,
-        index_b: int,
-        dims: Sequence[int],
-    ) -> Operator:
-        validate_two_body_indices(index_a, index_b, dims)
-        local_dims = [dims[index_a], dims[index_b]]
-        expected_dim = local_dims[0] * local_dims[1]
-        if op_ab.shape[0] != expected_dim:
-            raise ValueError(
-                f"Two-body operator dimension {op_ab.shape[0]} does not match "
-                f"dims[{index_a}]*dims[{index_b}] = {expected_dim}"
-            )
-        local = op_ab if op_ab.dims == [local_dims, local_dims] else Qobj(op_ab.data, dims=[local_dims, local_dims])
-        if index_b == index_a + 1:
-            # Keep native tensor layout selection for adjacent, ordered targets.
-            return qutip.tensor([local if index == index_a else qutip.qeye(dim)
-                                 for index, dim in enumerate(dims) if index != index_b])
-        return qutip.expand_operator(local.to("CSR"), list(dims), targets=[int(index_a), int(index_b)])
-
-    # ------------------------------------------------------------------
-    # State factories
-    # ------------------------------------------------------------------
-
-    def basis(self, n: int, k: int) -> State:
-        return qutip.basis(n, k)
-
     def tensor_states(self, *states: State) -> State:
         return qutip.tensor(list(states))
-
-    def coherent(self, n: int, alpha: complex) -> State:
-        return qutip.coherent(n, alpha)
 
     def state_to_dm(self, state: State) -> State:
         state = self.coerce_state(state)
@@ -1116,9 +1287,6 @@ class QuTiPBackend(Backend):
 
     def is_ket(self, state: State) -> bool:
         return state.isket if isinstance(state, Qobj) else super().is_ket(state)
-
-    def is_native_state(self, state: Any) -> bool:
-        return isinstance(state, Qobj)
 
     # ------------------------------------------------------------------
     # Solver options / heuristics
@@ -1170,13 +1338,12 @@ class QuTiPBackend(Backend):
         _ = tlist
         resolved = dict(options)
 
-        adaptive_options = {"atol", "rtol", "nsteps", "max_step"}
         explicit_method = user_options.get("method")
         if explicit_method == "diag":
-            incompatible = adaptive_options & user_options.keys()
+            incompatible = _ADAPTIVE_OPTIONS & user_options.keys()
             if incompatible:
                 raise ValueError(f"QuTiP method='diag' does not support options {sorted(incompatible)}.")
-            for key in adaptive_options:
+            for key in _ADAPTIVE_OPTIONS:
                 resolved.pop(key, None)
             return resolved
 
@@ -1184,7 +1351,8 @@ class QuTiPBackend(Backend):
         # so this reads slh.H (the resolved model), not the drive-augmented static terms.
         if (
             explicit_method is not None
-            or bool(adaptive_options & user_options.keys())
+            or bool(_ADAPTIVE_OPTIONS & user_options.keys())
+            or options.get("matrix_form")
             or engine_result.dynamic_terms
             or engine_result.slh.has_network_hamiltonian
         ):
@@ -1196,7 +1364,11 @@ class QuTiPBackend(Backend):
         if generator_dim > limit:
             return resolved
 
-        for key in adaptive_options:
+        if solver_name == "mesolve" and engine_result.collapse_terms:
+            resolved["method"] = _PendingMethod.DIAG
+            return resolved
+
+        for key in _ADAPTIVE_OPTIONS:
             resolved.pop(key, None)
 
         resolved["method"] = "diag"
@@ -1240,7 +1412,7 @@ class QuTiPBackend(Backend):
                 raise ValueError(
                     "mcsolve requires a defined jump channel; use a deterministic solver for closed evolution."
                 )
-            kwargs["c_ops"] = operators
+            kwargs["c_ops"] = [_trajectory_jump(op) for op in operators]
         else:
             from quchip.dynamics.monitoring import monitored_operators
 
@@ -1252,8 +1424,21 @@ class QuTiPBackend(Backend):
                     rhs, [*kwargs["c_ops"], *kwargs["sc_ops"]], task="QuTiP smesolve's D²×D² Liouvillian",
                     remedy="Reduce the device cutoffs.",
                 )
-        native = getattr(qutip, problem.solver)(
-            rhs, self.coerce_state(problem.initial_state, dims=problem.engine_result.dims), problem.tlist, **kwargs)
+            measured = len(kwargs["sc_ops"])
+            rhs, factors = _diffusive_factors(rhs, kwargs["sc_ops"] + kwargs.get("c_ops", []))
+            kwargs["sc_ops"] = factors[:measured]
+            if "c_ops" in kwargs:
+                kwargs["c_ops"] = factors[measured:]
+        state = self.coerce_state(problem.initial_state, dims=problem.engine_result.dims)
+        if problem.solver == "mcsolve" and options.get("method") == "diag":
+            try:
+                runner = _CheckedMCSolver(rhs, kwargs.pop("c_ops"), options=kwargs.pop("options"))
+            except np.linalg.LinAlgError as error:
+                raise ValueError("QuTiP method='diag' requires a well-conditioned no-jump eigenbasis.") from error
+            kwargs.setdefault("ntraj", 500)
+            native = runner.run(state, problem.tlist, **kwargs)
+        else:
+            native = getattr(qutip, problem.solver)(_for_compressing_solver(rhs), state, problem.tlist, **kwargs)
         return SolverResult(times=problem.tlist, solver=problem.solver, native=native)
 
     def solve_propagator(self, problem: Any, columns: Any = None) -> Any:
@@ -1264,13 +1449,23 @@ class QuTiPBackend(Backend):
         rhs = self._coerce_solver_rhs(prepared.rhs)
         options = {**self._runner_options(options), "store_states": False, "store_final_state": True}
         if collapse_ops:
-            if columns is None:
-                _require_superoperator_memory(
-                    rhs, collapse_ops, task="QuTiP's D²×D² propagator superoperator",
-                    remedy="Reduce the device cutoffs, or set an excitation cutoff.",
-                )
-            generator = qutip.liouvillian(rhs, collapse_ops)
-            solver = MESolver(generator, options=options)
+            _require_superoperator_memory(
+                rhs, collapse_ops, task="QuTiP's D²×D² propagator generator",
+                remedy="Reduce the device cutoffs, or set an excitation cutoff.",
+            )
+            size = rhs.shape[0]**2
+            require_memory(
+                dense_bytes(size, size if columns is None else np.shape(columns)[1]),
+                task="The open-system propagator output", remedy="Select fewer input columns.",
+            )
+            lifted = _lindblad_generator(rhs, collapse_ops, tlist)
+            if lifted is None:
+                generator = qutip.liouvillian(_for_compressing_solver(rhs), collapse_ops)
+                solver = MESolver(generator, options=options)
+            else:
+                dynamic, generator = lifted
+                solver = (_constant_solver(generator, options) if dynamic is None else
+                          MESolver(dynamic, [generator], options=options))
             if columns is None:
                 return solver.run(qutip.qeye_like(generator), tlist).final_state.full()
             # Each column-stacked density matrix evolves on its own, so the solve holds d² numbers for each column
@@ -1361,23 +1556,38 @@ class QuTiPBackend(Backend):
                 stacklevel=user_stacklevel(),
             )
             options["matrix_form"] = True
+            if options.get("method") is _PendingMethod.DIAG:
+                options.pop("method")
         lifted = (None if solver == "sesolve" or options.get("matrix_form")
                   else _lindblad_generator(rhs, c_ops or [], tlist))
+        if solver == "mesolve" and lifted is None:
+            if options.get("matrix_form") and c_ops:
+                rhs = _matrix_operator(rhs)
+                c_ops = [_matrix_operator(_trajectory_jump(op)) for op in c_ops]
+            else:
+                rhs = _for_compressing_solver(rhs)
 
         def solve(state: State, e_ops: list[Operator] | None) -> SolverResult:
             if solver == "sesolve":
                 runner = SESolver(rhs, options=options)
             elif lifted is None:
                 runner = MESolver(rhs, c_ops, options=options)
+            elif lifted[0] is None:
+                runner = (_constant_solver(lifted[1], options) if c_ops else MESolver(lifted[1], options=options))
             else:
                 # A superoperator collapse term joins the generator as its constant part. MESolver
                 # adds it to a superoperator generator in place, so each runner takes a copy.
                 generator, constant = lifted[0].copy(), lifted[1]
-                packed = _packs_hermitian_state(state, options)
+                packed = _packs_hermitian_state(state, options) and all(
+                    _coefficient_term(part) for part in generator.to_list()
+                )
                 runner = (_HermitianMESolver(generator, constant, options=options) if packed
                           else MESolver(generator, [constant], options=options))
             result = runner.run(state, tlist, e_ops=e_ops)
-            return self._wrap_result(result, solver=solver, extra_stats=self._solver_stats(runner))
+            stats = self._solver_stats(runner)
+            if lifted is not None:
+                stats["num_collapse"] = len(c_ops or [])
+            return self._wrap_result(result, solver=solver, extra_stats=stats)
 
         return solve
 
@@ -1391,7 +1601,7 @@ class QuTiPBackend(Backend):
             hamiltonian, collapse_ops, task="The D²×D² stationary Liouvillian",
             remedy="Reduce the device cutoffs.",
         )
-        return qutip.liouvillian(hamiltonian, collapse_ops)
+        return _static_liouvillian(hamiltonian, collapse_ops)
 
     @staticmethod
     def _scipy_liouvillian(liouvillian: Qobj) -> Any:
@@ -1581,7 +1791,7 @@ class QuTiPBackend(Backend):
         """
         # The envelope sampling and edge densification are implemented in
         # `_assemble_qobjevo` / `_augmented_sample_grid`.
-        static_rhs = self._sum_terms(description.static_terms, self._canonical_to_qobj)
+        static_rhs = self._sum_terms(description.static_terms, self._canonical_to_qobj, _add_operators)
         metadata = dict(description.metadata)
 
         if not description.dynamic_terms:
@@ -1611,7 +1821,7 @@ class QuTiPBackend(Backend):
         for result in engine_results:
             key = result._static_term_ids
             if key not in static_cache:
-                static_cache[key] = self._sum_terms(result.static_terms, cached_qobj)
+                static_cache[key] = self._sum_terms(result.static_terms, cached_qobj, _add_operators)
             static_rhs.append(static_cache[key])
         dynamic_qobjs = tuple(
             tuple(cached_qobj(term.operator) for term in result.dynamic_terms)
@@ -1891,7 +2101,7 @@ class QuTiPBackend(Backend):
         """Ensure *H* is a ``Qobj`` or ``QobjEvo`` accepted by QuTiP solvers."""
         if isinstance(H, (Qobj, qutip.QobjEvo)):
             return H
-        return qutip.QobjEvo(H)
+        return qutip.QobjEvo(H, compress=False)
 
     @staticmethod
     def _canonical_to_qobj(canonical: Any) -> Qobj:

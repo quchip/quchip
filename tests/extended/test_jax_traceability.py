@@ -10,7 +10,6 @@ import numpy as np
 import pytest
 
 from quchip import Capacitive, analyze_cr_susceptibility
-from quchip.algebra import algebra_context
 from quchip.chip.chip import Chip
 from quchip.control import ChargeDrive, ControlEquipment
 from quchip.control.signal import AnalyticSignal
@@ -83,44 +82,20 @@ def test_gaussian_ramsey_delay_gradient_matches_finite_difference() -> None:
     np.testing.assert_allclose(autodiff, finite_difference, rtol=1e-3, atol=1e-6)
 
 
-class _JaxCollapseBackend:
-    """Minimal backend stub for local collapse-operator traceability checks."""
-
-    array_module = jnp
-
-    @staticmethod
-    def destroy(n: int) -> jax.Array:
-        return jnp.diag(jnp.sqrt(jnp.arange(1, n, dtype=jnp.float32)), k=1).astype(jnp.complex64)
-
-    @staticmethod
-    def create(n: int) -> jax.Array:
-        return _JaxCollapseBackend.dag(_JaxCollapseBackend.destroy(n))
-
-    @staticmethod
-    def dag(op: jax.Array) -> jax.Array:
-        return jnp.conjugate(jnp.swapaxes(op, -1, -2))
-
-    @staticmethod
-    def number(n: int) -> jax.Array:
-        return jnp.diag(jnp.arange(n, dtype=jnp.complex64))
-
-
 def test_base_device_collapse_operators_accept_traced_noise_params() -> None:
     """Base T1/T2/thermal channels should not branch on traced noise values."""
-    backend = _JaxCollapseBackend()
 
     @jax.jit
     def collapse_metric(T1: jax.Array, T2: jax.Array, n_bar: jax.Array) -> jax.Array:
-        with algebra_context(backend):
-            q = DuffingTransmon(
-                freq=5.0,
-                anharmonicity=-0.25,
-                levels=3,
-                T1=T1,
-                T2=T2,
-                thermal_occupation=n_bar,
-            )
-            c_ops = q.collapse_operators()
+        q = DuffingTransmon(
+            freq=5.0,
+            anharmonicity=-0.25,
+            levels=3,
+            T1=T1,
+            T2=T2,
+            thermal_occupation=n_bar,
+        )
+        c_ops = [op.to_array() for op in q.collapse_operators()]
         return jnp.real(c_ops[0][0, 1] + c_ops[1][1, 0] + c_ops[2][1, 1])
 
     value = collapse_metric(
@@ -134,13 +109,11 @@ def test_base_device_collapse_operators_accept_traced_noise_params() -> None:
 
 def test_resonator_internal_quality_factor_collapse_accepts_traced_frequency() -> None:
     """Q-factor photon loss should preserve traced resonator frequency."""
-    backend = _JaxCollapseBackend()
 
     @jax.jit
     def q_loss_coeff(freq: jax.Array) -> jax.Array:
-        with algebra_context(backend):
-            resonator = Resonator(freq=freq, internal_quality_factor=10_000.0, levels=3)
-            c_ops = resonator.collapse_operators()
+        resonator = Resonator(freq=freq, internal_quality_factor=10_000.0, levels=3)
+        c_ops = [op.to_array() for op in resonator.collapse_operators()]
         return jnp.real(c_ops[0][0, 1])
 
     value = q_loss_coeff(jnp.asarray(6.0))

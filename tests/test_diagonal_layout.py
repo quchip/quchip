@@ -383,6 +383,18 @@ def test_operator_of_numbers_in_a_sparse_layout_acts_on_a_traced_ket_and_bra() -
 
 
 @pytest.mark.unit
+def test_solver_storage_depends_on_the_positions_of_entries() -> None:
+    """Repeated entries add, and even four entries need not fill a two-by-two operator."""
+    rows, columns = np.array([0, 0, 1, 1]), np.array([1, 1, 0, 0])
+    offsets, data = diagonals.pack_for_solver(rows, columns, np.arange(4), 2)
+    assert offsets == (-1, 1)
+    np.testing.assert_array_equal(data, [[5, 0], [0, 1]])
+    offsets, data = diagonals.pack_for_solver(rows, np.array([0, 1, 0, 1]), np.arange(4), 2)
+    assert offsets is None
+    np.testing.assert_array_equal(data, [[0, 1], [2, 3]])
+
+
+@pytest.mark.unit
 def test_layout_with_numpy_values_takes_the_dagger_the_embedding_and_the_action() -> None:
     """The dagger, the embedding and the action on a ket of a layout from NumPy entries equal the dense ones."""
     matrix = _ends(4) + np.diag([1.0, 0.0, 2.0j, 0.0])

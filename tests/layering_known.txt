@@ -11,4 +11,3 @@
 # The kind is module (runs at import), function (runs on a call) or typing (under
 # TYPE_CHECKING). The package of a module is read from its path, as the test says.
 private-name module quchip.interop.qutip_qip.processor -> quchip.gateset.gateset._chip_fingerprint
-private-name module quchip.interop.qutip_qip.processor -> quchip.results.propagator._frame_phases

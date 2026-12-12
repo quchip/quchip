@@ -14,7 +14,7 @@ import pytest
 # Establishes the quchip module import graph before quchip.results/quchip.chip.partition
 # are imported directly — importing those first hits a circular-import ordering issue.
 from quchip.chip.chip import Chip  # noqa: F401
-from quchip.algebra import active_algebra
+from quchip.algebra.array import array_kernel
 
 
 pytestmark = pytest.mark.optional_backend
@@ -30,20 +30,7 @@ def dynamiqs_backend():
 
 
 class TestDynamiqsNormTraceability:
-    """DynamiqsBackend.norm returns a native scalar; states.superposition stays tracer-safe."""
-
-    def test_norm_returns_native_array_not_python_float(self, dynamiqs_backend) -> None:
-        """norm() returns a native scalar inside a ``jax.jit`` trace."""
-        import jax
-        import jax.numpy as jnp
-
-        @jax.jit
-        def traced_norm(amp):
-            psi = amp * dynamiqs_backend.basis(2, 0) + dynamiqs_backend.basis(2, 1)
-            return dynamiqs_backend.norm(psi)
-
-        value = traced_norm(jnp.asarray(0.6))
-        npt.assert_allclose(value, np.sqrt(0.6**2 + 1.0), atol=1e-6)
+    """The kernel norm of an input state is differentiable on a dynamiqs chip."""
 
     def test_superposition_traced_amplitude_jit_and_grad_through_norm(self, dynamiqs_backend) -> None:
         """A traced superposition amplitude raises no TracerBoolConversionError under jit/grad."""
@@ -58,7 +45,7 @@ class TestDynamiqsNormTraceability:
         @jax.jit
         def normalized_norm(amp):
             psi = chip.superposition((amp, {"q": 0}), (1.0, {"q": 1}))
-            return jnp.real(active_algebra().norm(psi))
+            return jnp.real(array_kernel().norm(psi))
 
         value = normalized_norm(jnp.asarray(0.6))
         npt.assert_allclose(value, 1.0, atol=1e-6)
@@ -107,11 +94,13 @@ class TestPermuteStateTraceability:
         from quchip.results.partitioned import PartitionedSimulationResult
         from quchip.results.results import SimulationResult
 
+        import dynamiqs as dq
+
         backend = dynamiqs_backend
-        q0_ket = jnp.cos(amp) * backend.basis(2, 0) + jnp.sin(amp) * backend.basis(2, 1)
-        q2_ket = backend.basis(2, 1)
+        q0_ket = jnp.cos(amp) * dq.basis(2, 0) + jnp.sin(amp) * dq.basis(2, 1)
+        q2_ket = dq.basis(2, 1)
         joint_a = backend.tensor_states(q0_ket, q2_ket)
-        q1_state = backend.basis(2, 0)
+        q1_state = dq.basis(2, 0)
         if as_density_matrix:
             q1_state = backend.state_to_dm(q1_state)
 
@@ -192,46 +181,6 @@ def test_prepared_hamiltonian_is_the_engine_hamiltonian(dynamiqs_backend) -> Non
     for t in (3.0, 7.0, 12.5, 20.0, 26.5, 33.3):
         npt.assert_allclose(np.asarray(rhs(t).to_jax()),
                             2 * np.pi * np.asarray(result.hamiltonian().matrix(backend=chip.backend, t=t)), atol=1e-10)
-
-
-@pytest.mark.parametrize(
-    "layout", [pytest.param("dia", marks=pytest.mark.e2e), pytest.param("dense", marks=pytest.mark.unit)]
-)
-def test_backend_operator_factories_match_dynamiqs(dynamiqs_backend, layout) -> None:
-    """Ladder, number, identity and tensor products agree with dynamiqs in value, layout, dims and structure."""
-    import dynamiqs as dq
-    import jax
-    import jax.tree_util as jtu
-    from dynamiqs.qarrays.layout import get_layout, set_global_layout
-
-    previous = get_layout()
-    dq.set_layout(layout)
-    try:
-        pairs = [(factory(n), reference(n)) for n in (1, 2, 4) for factory, reference in (
-            (dynamiqs_backend.destroy, dq.destroy), (dynamiqs_backend.create, dq.create),
-            (dynamiqs_backend.number, dq.number), (dynamiqs_backend.identity, dq.eye))]
-        factors = (dynamiqs_backend.destroy(3), dynamiqs_backend.identity(2),
-                   dynamiqs_backend.create(4) + 0.5 * dynamiqs_backend.number(4))
-        pairs.append((dynamiqs_backend.tensor(*factors), dq.tensor(*factors)))
-        mixed = (dynamiqs_backend.create(3), dq.asqarray(np.arange(4.0).reshape(2, 2) + 1j))
-        pairs.append((dynamiqs_backend.tensor(*mixed), dq.tensor(*mixed)))
-        for ours, reference in pairs:
-            assert ours.layout is reference.layout
-            assert ours.dims == reference.dims
-            assert jtu.tree_structure(ours) == jtu.tree_structure(reference)
-            npt.assert_allclose(np.asarray(ours.to_jax()), np.asarray(reference.to_jax()), rtol=0.0, atol=1e-15)
-
-        def traced(scale):
-            factors = (scale * dynamiqs_backend.create(3), mixed[1], dynamiqs_backend.identity(2))
-            ours, reference = dynamiqs_backend.tensor(*factors), dq.tensor(*factors)
-            assert ours.layout is reference.layout
-            assert ours.dims == reference.dims
-            return ours.to_jax(), reference.to_jax()
-
-        ours, reference = jax.jit(traced)(0.7)
-        npt.assert_allclose(np.asarray(ours), np.asarray(reference), rtol=0.0, atol=1e-15)
-    finally:
-        set_global_layout(previous)
 
 
 @pytest.mark.parametrize(
@@ -320,59 +269,37 @@ def test_dressed_frequency_gradient_matches_one_excitation_spectrum(dynamiqs_bac
 
 
 @pytest.mark.unit
-def test_linear_combination_matches_operator_arithmetic(dynamiqs_backend) -> None:
+def test_static_hamiltonian_matches_operator_arithmetic(dynamiqs_backend) -> None:
     """Sparse-DIA, dense and traced-coefficient combinations equal the same sum formed with qarray arithmetic."""
     import jax
     import dynamiqs as dq
 
-    a = dynamiqs_backend.tensor(dynamiqs_backend.destroy(3), dynamiqs_backend.identity(2))
-    n = dynamiqs_backend.tensor(dynamiqs_backend.number(3), dynamiqs_backend.identity(2))
-    x = dynamiqs_backend.tensor(dynamiqs_backend.identity(3), dynamiqs_backend.create(2))
+    a = dq.tensor(dq.destroy(3), dq.eye(2))
+    n = dq.tensor(dq.number(3), dq.eye(2))
+    x = dq.tensor(dq.eye(3), dq.create(2))
+
+    def combine(terms):
+        coefficients, operators = zip(*terms)
+        return dynamiqs_backend._assemble_modulated_rhs(operators, coefficients, [], [])
+
     dense = dq.asqarray(np.arange(36.0).reshape(6, 6) + 0.5j, dims=(3, 2))
     cases = [[(1, a), (2.5, n), (-1j, x)], [(1, n), (0.3, dense)], [(np.float64(2.0), a.dag()), (1, a)]]
     for terms in cases:
         expected = sum((c * op for c, op in terms[1:]), start=terms[0][0] * terms[0][1])
-        combined = dynamiqs_backend.linear_combination(terms)
+        combined = combine(terms)
         npt.assert_allclose(np.asarray(combined.to_jax()), np.asarray(expected.to_jax()), rtol=0, atol=1e-14)
 
-    assert dynamiqs_backend.linear_combination(cases[0]).layout is dq.dia
-    assert dynamiqs_backend.linear_combination(cases[1]).layout is dq.dense
+    assert combine(cases[0]).layout is dq.dia
+    assert combine(cases[1]).layout is dq.dense
 
     for other in (n, dense):
         def traced(scale, other=other):
-            combined = dynamiqs_backend.linear_combination([(scale, a), (1, other)])
+            combined = combine([(scale, a), (1, other)])
             assert combined.layout is other.layout
             return combined.to_jax()
 
         expected = (0.7 * a + other).to_jax()
         npt.assert_allclose(np.asarray(jax.jit(traced)(0.7)), np.asarray(expected), atol=1e-14)
-
-
-def test_matmul_matches_operator_arithmetic(dynamiqs_backend) -> None:
-    """Sparse-DIA and dense products equal qarray products, and two sparse-DIA factors stay sparse."""
-    import jax
-    import jax.tree_util as jtu
-    import dynamiqs as dq
-
-    a = dynamiqs_backend.tensor(dynamiqs_backend.destroy(3), dynamiqs_backend.identity(2))
-    x = dynamiqs_backend.tensor(dynamiqs_backend.identity(3), dynamiqs_backend.create(2))
-    dense = dq.asqarray(np.arange(36.0).reshape(6, 6) + 0.5j, dims=(3, 2))
-    for left, right in [(a.dag(), a), (a, x), (a, dense), (dense, dense)]:
-        product = dynamiqs_backend.matmul(left, right)
-        expected = (left @ right).to_jax()
-        npt.assert_allclose(np.asarray(product.to_jax()), np.asarray(expected), rtol=0, atol=1e-12)
-    assert dynamiqs_backend.matmul(a.dag(), a).layout is dq.dia
-
-    lowered = dynamiqs_backend.destroy(2)
-    for left, right in [(a.dag(), a), (a, x.dag() @ a), (lowered, lowered)]:
-        def traced(scale, left=left, right=right):
-            ours, reference = dynamiqs_backend.matmul(scale * left, right), (scale * left) @ right
-            assert ours.layout is dq.dia
-            assert jtu.tree_structure(ours) == jtu.tree_structure(reference)
-            return ours.to_jax(), reference.to_jax()
-
-        ours, reference = jax.jit(traced)(0.7)
-        npt.assert_allclose(np.asarray(ours), np.asarray(reference), rtol=0, atol=1e-14)
 
 
 @pytest.mark.validation

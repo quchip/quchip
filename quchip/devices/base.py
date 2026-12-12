@@ -29,7 +29,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Mapping, Self, TypeVar
 
 import jax.numpy as jnp
 
-from quchip.algebra import Operator, State, active_algebra
+from quchip.algebra import Operator, State
+from quchip.algebra.array import array_kernel
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.parameters import parameter
 from quchip.utils.jax_utils import maybe_concrete_scalar
@@ -470,7 +471,11 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     @abstractmethod
     def unresolved_hamiltonian(self) -> Operator:
-        """Return the local Hamiltonian as the device defines it, before engine policies."""
+        """Return the local Hamiltonian as the device defines it, before engine policies.
+
+        Concrete device operators are :class:`~quchip.algebra.ArrayOperator`
+        objects in statics and solves. Use ``@`` for their matrix product.
+        """
         ...
 
     def hamiltonian(self) -> Any:
@@ -616,15 +621,15 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     def lowering_operator(self) -> Operator:
         """Bosonic lowering operator ``a`` on the truncated Fock basis."""
-        return self.local_space().operator("a", active_algebra())
+        return self.local_space().operator("a", array_kernel())
 
     def raising_operator(self) -> Operator:
         """Bosonic raising operator ``a†`` on the truncated Fock basis."""
-        return self.local_space().operator("adag", active_algebra())
+        return self.local_space().operator("adag", array_kernel())
 
     def number_operator(self) -> Operator:
         """Number operator ``n̂ = a†a`` on the truncated Fock basis."""
-        return self.local_space().operator("n", active_algebra())
+        return self.local_space().operator("n", array_kernel())
 
     def energy_level_operator(self) -> Operator:
         """Return the energy-level index expressed in the device's own local basis."""
@@ -636,7 +641,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
 
     def identity(self) -> Operator:
         """Identity operator on the truncated Fock basis."""
-        return self.local_space().operator("I", active_algebra())
+        return self.local_space().operator("I", array_kernel())
 
     def local_operator(self, name: str) -> Operator:
         """Map an operator-name string to this device's own local operator.
@@ -655,7 +660,8 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         this vocabulary. ``"charge"``, ``"phase"`` and ``"flux"`` use the
         corresponding physical coupling operator when the device defines it.
         Other names are found in :meth:`local_space`. A subclass can override
-        this method to supply more derived operators.
+        this method to supply more derived operators. The array kernel
+        builds concrete operators for this hook on every solver.
         """
         physical = {
             "charge": "charge_coupling_operator",
@@ -680,7 +686,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         if name == "I":
             return self.identity()
         try:
-            return self.local_space().operator(name, active_algebra())
+            return self.local_space().operator(name, array_kernel())
         except ValueError as error:
             raise ValueError(f"Unknown operator {name!r} for device {self.label!r}: {error}") from error
 
@@ -692,7 +698,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         n : int
             Non-negative basis index below ``levels``.
         """
-        return active_algebra().basis(self.levels, n)
+        return array_kernel().basis(self.levels, n)
 
     def coherent_state(self, alpha: complex) -> State:
         """Return coherent state ``|alpha>`` on the truncated Fock basis.
@@ -702,7 +708,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         alpha : complex
             Dimensionless coherent-state amplitude.
         """
-        return active_algebra().coherent(self.levels, alpha)
+        return array_kernel().coherent(self.levels, alpha)
 
     # -- Pauli operators on the two lowest isolated energy states -----------
 
@@ -738,7 +744,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
             if not contains_tracer(matrix):
                 matrices[name] = matrix
         dimension = self.local_space().dimension
-        return active_algebra().from_array(matrix, dims=[[dimension], [dimension]])
+        return array_kernel().from_array(matrix, dims=[[dimension], [dimension]])
 
     @property
     def sigma_x(self) -> Operator:
@@ -777,7 +783,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         ``|i><i|`` and ``projector(i, j)`` for ``|i><j|``. No subspace
         approximation: the operator acts on the device's full local space.
         """
-        backend = active_algebra()
+        backend = array_kernel()
         ket_i = backend.basis(self.local_space().dimension, i)
         ket_j = backend.basis(self.local_space().dimension, j)
         return backend.matmul(ket_i, backend.dag(ket_j))
@@ -804,7 +810,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         vectors = resolve_device_basis(self, basis="native").energy_vectors
         off_diagonal = jnp.outer(vectors[:, lower], jnp.conj(vectors[:, upper]))
         matrix = off_diagonal + jnp.conj(off_diagonal.T)
-        return active_algebra().from_array(
+        return array_kernel().from_array(
             matrix,
             dims=[[authored_dimension], [authored_dimension]],
         )
@@ -914,7 +920,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         from quchip.declarative.expr import materialize_expr
         from quchip.declarative.basis import resolve_device_basis
 
-        backend = active_algebra()
+        backend = array_kernel()
         policy = self.resolved_basis()
         levels = self.resolved_dimension() if policy == "eigen" else None
         basis = resolve_device_basis(self, basis=policy, levels=levels)

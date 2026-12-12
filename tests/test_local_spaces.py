@@ -63,7 +63,8 @@ def test_space_device_frequency_gradients_match_central_differences(device, valu
 
 @pytest.mark.unit
 def test_custom_space_accepts_named_matrices_and_pure_jax_callables(jax_arrays) -> None:
-    def loss(scale):
+    """Both the kernel and an extension adapter retain a custom space's differentiable matrices."""
+    def loss(scale, backend=None):
         space = CustomSpace(
             dimension=2,
             operators={
@@ -72,11 +73,12 @@ def test_custom_space_accepts_named_matrices_and_pure_jax_callables(jax_arrays) 
             },
         )
         op = LocalOps(label="spin", space=space)
-        return op["energy"].matrix(backend=jax_arrays)[1, 1] + 0.0 * op["x"].matrix(
-            backend=jax_arrays
-        )[0, 1]
+        return op["energy"].matrix(backend=backend)[1, 1] + 0.0 * op["x"].matrix(backend=backend)[0, 1]
 
-    assert jax.grad(loss)(2.0) == 1.0
+    assert loss(2.0) == 2.0
+    assert jax.grad(lambda scale: loss(scale).real)(2.0) == 1.0
+    assert jax.grad(lambda scale: loss(scale).imag)(2.0) == 0.0
+    assert jax.grad(lambda scale: loss(scale, jax_arrays).real)(2.0) == 1.0
 
 
 @pytest.mark.unit

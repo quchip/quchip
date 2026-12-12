@@ -65,9 +65,9 @@ class _KappaCoupling(BaseCoupling):
         return "kappa"
 
     def interaction_hamiltonian(self):
-        from quchip.backend import get_default_backend
+        from quchip.algebra.array import array_kernel
 
-        backend = get_default_backend()
+        backend = array_kernel()
         return self.kappa * backend.tensor(self.device_a.number_operator(), self.device_b.number_operator())
 
 

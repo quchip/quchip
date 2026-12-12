@@ -173,16 +173,12 @@ with_truncation  first-use  extra=dynamics
 ZippedSweep
 
 [quchip.algebra]
-active_algebra
-algebra_context
 ArrayAlgebra
 ArrayOperator
 CanonicalOperator
 EigensystemData
 normalize_dims_from_list
 Operator
-OperatorAlgebra
-scoped_algebra
 State
 validate_two_body_indices
 

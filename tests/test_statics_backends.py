@@ -11,7 +11,7 @@ import pytest
 
 import quchip
 from quchip import Chip, Exact
-from quchip.algebra import ArrayAlgebra, ArrayOperator, algebra_context
+from quchip.algebra import ArrayAlgebra, ArrayOperator
 from quchip.algebra.array import array_kernel
 from tests.physics_sentinel.test_refactor_references import assert_matches
 from tools.write_refactor_references import (
@@ -55,8 +55,7 @@ def test_degenerate_energies_and_projectors_equal_the_saved_ones(selection: str)
     def computed(compute: Callable[..., dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
         if selection == "dynamiqs":
             return compute(backend="dynamiqs", **kwargs)
-        with algebra_context(array_kernel()):
-            return compute(**kwargs)
+        return compute(**kwargs)
 
     for name, coupled in (("uncoupled_pair", False), ("symmetric_pair", True)):
         assert_matches(computed(degenerate_spectrum, coupled=coupled), saved[f"{name}/spectrum"], name)
