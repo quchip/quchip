@@ -492,6 +492,10 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- A warning about a discarded coupling band now shows the selected
+  `RWA(keep_bands=...)` when supplied. The warning refers to the explicit
+  coupling term. A retained term can still couple the same devices.
+  ([#271](https://github.com/quchip/quchip/pull/271))
 - Under `Exact()`, `chip.steadystate()` and the general `VNA.sweep()`
   route now warn when the undriven cold reference has less than 99% of
   its population in the dressed ground space.

@@ -112,6 +112,9 @@ def test_largest_shift_can_have_a_smaller_matrix_element():
 @pytest.mark.parametrize("explicit_references", [False, True])
 def test_resonant_discarded_entry_warns_once_and_retains_zero_detuning(explicit_references):
     """Discarding resonant exchange reports zero detuning and one advisory per coupling."""
+    from quchip import AccuracyWarning
+    from quchip.engine.assembly import resolve_system, resolved_energy_interactions
+
     a = Resonator(freq=5, levels=2, label="a")
     b = Resonator(freq=5, levels=2, label="b")
     if explicit_references:
@@ -121,9 +124,34 @@ def test_resonant_discarded_entry_warns_once_and_retains_zero_detuning(explicit_
     with pytest.warns(UserWarning, match="nonzero resonant entry") as caught:
         result = chip.resolve()
     assert len(caught) == 1
+    message = str(caught[0].message)
+    assert message.startswith("RWA(keep_bands={(-1, -1), (1, 1)}) drops band(s) (-1, 1), (1, -1)")
+    assert "source chip and repeat the reduction" in message
+    with pytest.warns(AccuracyWarning) as local:
+        list(resolved_energy_interactions(chip, resolve_system(chip, array_kernel()), chip.approximation))
+    assert [str(w.message) for w in local] == [message]
     term = _drop(result, (1, -1))
     assert term.amplitude == pytest.approx(0.01)
     assert term.frequency == 0
+
+
+@pytest.mark.unit
+def test_filtered_coupling_warning_allows_a_nonzero_exchange_below_the_band_tolerance():
+    """The energy mask can keep a tiny exchange beside a discarded pair-creation term."""
+    from quchip import AccuracyWarning, Coupling
+    from quchip.engine.assembly import resolve_system, resolved_energy_interactions
+
+    a = Resonator(freq=5, levels=2, label="a")
+    b = Resonator(freq=6, levels=2, label="b")
+    h = np.zeros((4, 4))
+    h[1, 2] = h[2, 1] = 5e-13
+    h[0, 3] = h[3, 0] = 1.0
+    coupling = Coupling(a, b, g=1.0, interaction=lambda a, b, bk: bk.from_array(h, dims=[[2, 2], [2, 2]]))
+    chip = Chip([a, b], [coupling], approximation=RWA())
+    with pytest.warns(AccuracyWarning, match=r"band tolerance.*vanishes entirely under RWA\(\)"):
+        ((op, _),) = resolved_energy_interactions(chip, resolve_system(chip, array_kernel()), chip.approximation)
+    assert op[1, 2] == 5e-13
+    assert op[0, 3] == 0
 
 
 @pytest.mark.unit
@@ -243,7 +271,7 @@ def test_zero_entries_at_resonance_do_not_produce_nan_or_false_warnings():
     np.testing.assert_array_equal(traced(0.1), [0.1, 0, np.inf])
     assert (1, -1) not in diagnostics(0.0)
     np.testing.assert_array_equal(diagnostics(0.1)[(1, -1)], [0.1, 0, np.inf])
-    assert _dropped_band_advisory("ab", [((1, -1), False, 0.0), ((1, 1), True, 0.0)]) is None
+    assert _dropped_band_advisory("ab", RWA(), [((1, -1), False, 0.0), ((1, 1), True, 0.0)]) is None
 
 
 @pytest.mark.unit
