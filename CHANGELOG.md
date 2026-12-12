@@ -212,6 +212,15 @@ This file records notable user-visible changes to quchip.
 
 #### Changes and migration
 
+- QuTiP now retains small quadratures of static Hamiltonians and jump
+  products. Sparse memory estimates count these products. An open-system
+  propagator with selected columns checks the generator and the requested
+  output separately ([#266](https://github.com/quchip/quchip/pull/266))
+- Equal decay rates in a ladder could freeze its population on QuTiP.
+  For an ill-conditioned basis of eigenvectors, automatic diagonalization
+  of a master equation now falls back to `vern9`. An explicit
+  `method="diag"` on that generator raises `ValueError`
+  ([#266](https://github.com/quchip/quchip/pull/266))
 - A local jump such as `X = a + a†` can rotate at two frequencies. Solves
   previously held it fixed, changing the lab dynamics. With no frame set,
   a solve now tries the planned and lab frames if the rotating frame fails.

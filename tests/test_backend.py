@@ -199,15 +199,15 @@ class TestSuperoperatorMemory:
         assert _superoperator_peak_bytes(qutip.num(30), [qutip.destroy(30)]) < 16 * 30**4
 
     @pytest.mark.parametrize("tiny", [0.0, 1e-9], ids=["local-loss", "tiny-entries"])
-    def test_sparse_estimate_follows_the_entries_qutip_stores(self, tiny: float) -> None:
+    def test_sparse_estimate_follows_the_entries_in_the_generator(self, tiny: float) -> None:
         """The sparse estimate stays within a small factor above the assembled Liouvillian.
 
-        Local loss keeps c†c diagonal, and QuTiP drops products below its
-        tidy-up tolerance, so tiny entries store no pairs among themselves.
+        Local loss keeps c†c diagonal. Tiny random entries give the jump's
+        tensor square full support, including products below 1e-14.
         """
         import qutip
 
-        from quchip.backend.qutip import _superoperator_peak_bytes
+        from quchip.backend.qutip import _static_liouvillian, _superoperator_peak_bytes
 
         dims = (4, 4, 4)
         modes = [
@@ -221,7 +221,11 @@ class TestSuperoperatorMemory:
         jumps = [(np.sqrt(0.01) * mode + tiny * noise).to("CSR") for mode in modes]
 
         entry_bytes = 16 + np.dtype(qutip.core.data.base.idxint_dtype).itemsize
-        stored = qutip.liouvillian(hamiltonian, jumps).data_as("csr_matrix").nnz * entry_bytes
+        if tiny:
+            # Count the full tensor square without allocating 64⁴ entries.
+            stored = 64**4 * entry_bytes
+        else:
+            stored = _static_liouvillian(hamiltonian, jumps).data_as("csr_matrix").nnz * entry_bytes
         assert stored <= _superoperator_peak_bytes(hamiltonian.to("CSR"), jumps) <= 6 * stored
 
     def test_mesolve_uses_matrix_form_when_the_liouvillian_cannot_fit(
