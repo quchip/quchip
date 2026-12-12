@@ -267,6 +267,7 @@ def _dark_edge(frequency, *, g=.02, control=False):
 @pytest.mark.filterwarnings("ignore:divide by zero encountered in scalar divide:RuntimeWarning")
 @pytest.mark.filterwarnings("ignore:invalid value encountered in scalar divide:RuntimeWarning")
 def test_dark_edge_preserves_a_pole_from_retained_terms():
+    """A zero edge unit leaves the resonant path undefined and the detuned path in the retained matrix."""
     detuned = eliminate(_dark_edge(6.5, control=True), "bus")
     assert detuned.effective_params["exchange"]["j_eff"] == 0.
     assert detuned.chip.control_equipment.signal_chain[-1].factor == 0.
@@ -285,6 +286,7 @@ def test_dark_edge_preserves_a_pole_from_retained_terms():
 
 @pytest.mark.validation
 def test_traced_dark_edge_preserves_a_resonant_path_in_the_pump():
+    """A traced pump reports a pole even when its edge has a zero unit element."""
     import jax
 
     def gain(g):

@@ -532,6 +532,8 @@ This file records notable user-visible changes to quchip.
   for the conversion limits. ([#268](https://github.com/quchip/quchip/pull/268))
 - The notes of `eliminate()` now describe the second-order gain and the
   survivor Lamb-shift modulation that a converted pump omits. ([#268](https://github.com/quchip/quchip/pull/268))
+- A frequency control still converts after an independent reduction when
+  its operator acts as the identity on the other devices. ([#268](https://github.com/quchip/quchip/pull/268))
 - `pickle` can save the results of `chip.dress()` and `eliminate()`.
   A loaded result builds kets and computes pathway contributions on
   request, just as the original does. ([#268](https://github.com/quchip/quchip/pull/268))

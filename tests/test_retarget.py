@@ -18,8 +18,10 @@ from quchip import (
     Fluxonium,
     FluxTunableTransmon,
     ParametricDrive,
+    QuantumSequence,
     Qubit,
     Resonator,
+    Square,
     TunableCapacitive,
 )
 from quchip.analysis.sw import EliminationError
@@ -109,12 +111,43 @@ def test_flux_line_that_moves_level_k_by_k_converts_with_its_gain(bus, approxima
     (gain,) = result.chip.control_equipment.signal_chain
     assert isinstance(line, ParametricDrive)
     assert complex(gain.factor).real == float(result.effective_params["exchange"]["dJ_domega_c"])
+    assert any("quasistatic second-order" in note and "Lamb shifts" in note for note in result.notes)
     # The exchange-band check keeps both ordinary bridges, with their gains bit for bit.
     expected = 0.0020499999999999967 if isinstance(approximation, RWA) else 0.002076537905747047
     assert complex(gain.factor).real == expected
     if isinstance(approximation, RWA):
         # Under RWA() only |1_c> contributes, which gives (g^2/2)(1/Δ_a² + 1/Δ_b²).
         assert complex(gain.factor).real == pytest.approx(0.06**2 / 2 * (1 / 1.5**2 + 1 / 1.2**2), rel=1e-12)
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize("target, method", [("e", "exact"), ("de", "sw"), ("de", "exact")])
+def test_independent_elimination_keeps_a_flux_line_that_acts_as_identity_on_spectators(target, method):
+    """Reducing d,e can record all the survivors, while the line still shifts only c."""
+    a, b, c, d, e = [Resonator(freq=f, levels=2, label=name) for name, f in zip("abcde", [5., 5.3, 6.5, 7.7, 9.04])]
+    edges = [Capacitive(a, c, g=.06), Capacitive(b, c, g=.06), Capacitive(d, e, g=.02, label="de")]
+    source = Chip([a, b, c, d, e], edges, frame="lab", approximation=RWA(),
+                  control_equipment=ControlEquipment([FluxDrive(c, label="flux")]))
+    first = eliminate(source, target, method=method).chip
+    sequence = QuantumSequence(first)
+    sequence.schedule("flux", envelope=Square(duration=2., amplitude=.125))
+    measured = (sequence.hamiltonian().matrix(t=.75) - first.hamiltonian().matrix(t=.75)) / .125
+    expected = np.diag([state[2] for state in np.ndindex(first.dims)])
+    np.testing.assert_allclose(measured, expected, atol=1.e-12, rtol=0)
+    result = eliminate(first, "c")
+    gain, = result.chip.control_equipment.signal_chain
+    assert float(gain.factor) == pytest.approx(.06**2 / 2 * (1 / 1.5**2 + 1 / 1.2**2), rel=1.e-12)
+
+
+@pytest.mark.unit
+def test_flux_line_that_flips_the_sign_of_its_shift_on_one_spectator_has_no_rule():
+    """The bus spacings shift normally except when a occupies level one."""
+    labels, dims = ("a", "bus"), (3, 2)
+    rotation = np.eye(6)[[0, 1, 3, 2, 4, 5]]
+    projection = OperatorProjection(labels, dims, labels, dims, rotation)
+    terms = EffectiveTerms(labels, dims, np.zeros((6, 6)), projection=projection, label="prior")
+    with pytest.raises(ValueError, match="no retarget rule converts it"):
+        eliminate(_flux_bus_chip("two_level", effective_terms=(terms,)), "bus")
 
 
 @pytest.mark.unit

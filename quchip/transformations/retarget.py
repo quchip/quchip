@@ -13,10 +13,12 @@ to unwire the line or keep the target.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import prod
 from typing import Any, Callable
 
 import jax
 import numpy as np
+from scipy import sparse
 
 from quchip.algebra.array import array_kernel
 from quchip.analysis.sw import EliminationError
@@ -216,7 +218,7 @@ def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     energy basis, and ``beta`` is any real number, so the line shifts
     ``E_k - E_0`` by ``k`` times its signal, as the gain assumes. The operator is read
     from *chip* after its earlier coordinate maps, as a solve of *chip* applies
-    it, and is compared with ``N`` in the same solver coordinates. The line
+    it. The comparison with ``N`` includes identities on any spectators of the map. The line
     also needs one authored band of charge zero, which the approximation of
     *chip* keeps, so that its whole signal multiplies the whole operator. An
     authored operator with charge bands that an earlier map turns into ``N``
@@ -226,6 +228,7 @@ def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     """
     from quchip.approximations import Exact
     from quchip.engine.assembly import drive_bands, resolve_system
+    from quchip.engine.bands import canonical_to_coo
 
     label = device.label
     if not isinstance(device, FluxCoupled):
@@ -238,26 +241,40 @@ def _shifts_level_k_by_k(chip: Any, line: Any, device: Any) -> bool:
     # One authored band of charge zero takes the whole signal under every approximation.
     if not bands or {(term, charge) for *_, term, charge in bands} != {(bands[0][2], 0)}:
         return False
-    if _band_keys(applied) != _band_keys(bands) or any(record.devices != (label,) for record, *_ in bands):
+    labels = bands[0][0].devices
+    if (_band_keys(applied) != _band_keys(bands) or label not in labels
+            or any(record.devices != labels for record, *_ in bands)):
         return False
-    matrices = [backend.to_array(operator) for _, operator, _, _ in bands]
-    # The level operator holds the energy levels in the solver coordinates of the operator.
-    # Concrete energy vectors give a concrete level operator, also inside a JAX trace.
     with jax.ensure_compile_time_eval():
-        levels = bases[label].level_operator()
-    if contains_tracer((matrices, levels)):
+        operator = backend.linear_combination([(1., op) for _, op, _, _ in bands])
+        stored = backend.to_canonical_operator(operator)
+        transform = bases[label].energy_to_solver()
+    if contains_tracer((stored.values, transform)):
         return False
-    dimension = bases[label].resolved_dim
-    operator = sum((np.asarray(matrix) for matrix in matrices), np.zeros((dimension, dimension), dtype=complex))
-    levels = np.asarray(levels)
-    # Subtracting the real first diagonal element is exact for the stored numbers, so a large offset of the
-    # line keeps its level spacing.
-    operator = operator - operator[0, 0].real * np.eye(dimension)
-    beta = np.trace(operator - levels).real / dimension
-    residual = operator - levels - beta * np.eye(dimension)
-    # The scale is the traceless part of N, so an identity offset of the line cannot widen the tolerance.
-    scale = np.linalg.norm(levels - np.trace(levels) / dimension * np.eye(dimension))
-    return bool(np.linalg.norm(residual) <= 1e-12 * scale)
+    # Compare the whole support in solver coordinates. A map can include
+    # spectators on either side even when only the coupler responds.
+    dims = tuple(bases[name].resolved_dim for name in labels)
+    axis = labels.index(label)
+    left, right = prod(dims[:axis]), prod(dims[axis + 1:])
+    levels = np.arange(dims[axis], dtype=float)
+    rows, cols, entries = canonical_to_coo(stored)
+    diagonal = np.asarray(stored.diagonal())
+    off = rows != cols
+    off_diagonal = np.asarray(entries)[off]
+    expected_diagonal = levels
+    if transform is not None:
+        vectors = np.asarray(transform)
+        local = (vectors * levels) @ vectors.conj().T
+        expected_diagonal = local.diagonal().copy()
+        np.fill_diagonal(local, 0.)
+        expected = sparse.kron(sparse.eye(left), sparse.kron(local, sparse.eye(right), format="csr"), format="csr")
+        actual = sparse.csr_matrix((off_diagonal, (rows[off], cols[off])), shape=stored.shape)
+        off_diagonal = (actual - expected).data
+    # Remove a large real identity offset before subtracting order-one spacings.
+    residual = diagonal - diagonal[0].real - np.tile(np.repeat(expected_diagonal, right), left)
+    residual -= np.mean(residual.real)
+    scale = np.sqrt(left * right) * np.linalg.norm(levels - np.mean(levels))
+    return bool(np.hypot(np.linalg.norm(residual), np.linalg.norm(off_diagonal)) <= 1e-12 * scale)
 
 
 def retarget_rule(line: Any, target: Any, result_kind: str, chip: Any) -> Any | None:

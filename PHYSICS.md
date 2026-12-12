@@ -3554,12 +3554,15 @@ signal or the operator of the line. It applies only when
 the line meets three conditions. Its authored operator has one band, of charge
 zero, so that the whole signal multiplies the whole operator under every
 approximation. The approximation of the source chip keeps that band. After the
-chip's earlier coordinate maps, the operator acts on the mode alone and is
-`N + beta I`, with `N` the level operator of the mode (`diag(0, 1, ..., d-1)`
-in its energy basis) in the same solver coordinates and any real `beta`, to
-1e-12 of the norm of the traceless part of `N` once the real first diagonal
-element of the operator is subtracted, so an identity offset of any size moves
-no level and has no rule. That line shifts `E_k - E_0`
+chip's earlier coordinate maps, the operator must equal `N + beta I` for
+some real `beta`. Here `N` is the mode's level operator (`diag(0, 1, ..., d-1)`
+in its energy basis) in the same solver coordinates. A map can include
+other devices in the support. On each of them `N` has an identity factor.
+A shift that depends on the state of a spectator fails this test.
+The tolerance is 1e-12 of the Frobenius norm of the traceless part of
+`N` on this support. The check first subtracts the real first diagonal
+element, so a large identity offset cannot widen the tolerance.
+The line shifts `E_k - E_0`
 by `k` times its signal, the perturbation of the gain (§10.2). Duffing
 transmons, resonators and `FluxTunableTransmon` have it. A `Fluxonium` line is
 its phase operator, a `ChargeBasisTransmon` has no flux operator, an earlier
