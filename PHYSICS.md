@@ -516,6 +516,12 @@ feedback follow the rules of §3.3.3. An included block is a plain copy of
 template components and connections under a label prefix and adds no physics
 of its own.
 
+A boundary phase shift `u = exp(i θ)` after a single port multiplies
+both `S` and `L` by `u`, even when θ is small and the exposure keeps
+the port label. The drive through `S†L` is unchanged and the outgoing
+field rotates by θ. The routing tolerance in §4.4 applies to gains near
+zero. Only a gain exactly equal to one leaves the original coupling intact.
+
 For two equal-rate ports on one device,
 `network.cascade(near, network.phase_shift("phi", phase=phi), far)` gives an
 effective channel coefficient with magnitude squared `2γ(1 + cos φ)` and adds

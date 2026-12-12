@@ -235,6 +235,9 @@ This file records notable user-visible changes to quchip.
   frame with traced eigenvectors requires resolved gaps between the retained
   levels. Use `frame="lab"` for a sweep through a tie
   ([#266](https://github.com/quchip/quchip/pull/266))
+- A small scattering phase after a port now rotates the emitted field even
+  when the exposure keeps the port label. The coherent drive is independent
+  of that phase ([#266](https://github.com/quchip/quchip/pull/266))
 - Distinct carrier frequencies stay distinct when checking a jump or joining
   ports. Small differences can accumulate a large phase over a long solve.
   Set a common frequency explicitly for a static connection
