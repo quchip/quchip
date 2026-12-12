@@ -268,7 +268,7 @@ def test_dressed_frequency_gradient_matches_one_excitation_spectrum(dynamiqs_bac
     npt.assert_allclose(gradient, -2 * 0.05 / splitting, atol=1e-12)
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_static_hamiltonian_matches_operator_arithmetic(dynamiqs_backend) -> None:
     """Sparse-DIA, dense and traced-coefficient combinations equal the same sum formed with qarray arithmetic."""
     import jax
