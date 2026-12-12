@@ -349,11 +349,12 @@ def test_drive_adjoint_with_signed_zeros_solves_like_its_unsigned_twin(backend):
 
 
 @pytest.mark.parametrize("approximation", [RWA(), Exact()])
-@pytest.mark.parametrize("g", [1e-13, 0.01])
-@pytest.mark.parametrize("solver", ["ket", "density", "matrix", "channel"])
+@pytest.mark.parametrize("g", [1e-13, 1e-11, 0.01])
+@pytest.mark.parametrize("solver", ["ket", "density", "matrix", "channel", "trajectory"])
 def test_qutip_keeps_both_directions_of_a_weak_exchange(monkeypatch, approximation, g, solver):
     """An exchange beside a stronger one drives both directions at the rate and phase of its own coupling."""
     import qutip
+    from qutip.solver.mcsolve import MCSolver
     from qutip.solver.solver_base import Solver
 
     from quchip import Capacitive, QuantumSequence, Resonator
@@ -363,46 +364,52 @@ def test_qutip_keeps_both_directions_of_a_weak_exchange(monkeypatch, approximati
     b = Resonator(freq=5.3, levels=2, label="b")
     c = Resonator(freq=6.1, levels=2, label="c")
     chip = Chip([a, b, c], [Capacitive(a, b, g=g), Capacitive(b, c, g=0.1)], backend="qutip")
-    time = 3.7
+    extra = {}
+    if solver == "trajectory":
+        extra = {"solver": "mcsolve", "run_args": {"seeds": 7, "ntraj": 1}}
     problem = QuantumSequence(chip).build_problem(
-        [0.0, time], frame="rotating", approximation=approximation, initial_state={"a": 1},
-        options={"matrix_form": True} if solver == "matrix" else {},
+        [0.0, 3.7], frame="rotating", approximation=approximation, initial_state={"a": 1},
+        options={"matrix_form": True} if solver == "matrix" else {}, **extra,
     )
     model = problem.engine_result
     space = model.excitation_space
     i, j = (2, 4) if space is None else (space.rows[0, 1, 0], space.rows[1, 0, 0])
     frequencies = model.resolved_frame.frequencies
-    expected = 2 * np.pi * g * np.exp(2j * np.pi * (frequencies["b"] - frequencies["a"]) * time)
-    h = problem.backend.prepare_hamiltonian(model, problem.tlist).rhs(time)
+    hamiltonian = problem.backend.prepare_hamiltonian(model, problem.tlist).rhs
     generators = []
-    run = Solver.run
+    runner = MCSolver if solver == "trajectory" else Solver
+    run = runner.run
 
     def record(self, *args, **kwargs):
-        generators.append(self.rhs)
+        generators.append(self.rhs() if solver == "trajectory" else self.rhs)
         return run(self, *args, **kwargs)
 
-    monkeypatch.setattr(Solver, "run", record)
+    monkeypatch.setattr(runner, "run", record)
     if solver == "channel":
-        problem.backend.solve_propagator(problem, columns=np.eye(h.shape[0]**2, 1))
+        problem.backend.solve_propagator(problem, columns=np.eye(hamiltonian.shape[0]**2, 1))
     else:
         solve_problem(problem)
     (generator,) = generators
-    for row, column, value in [(i, j, expected), (j, i, expected.conjugate())]:
-        np.testing.assert_allclose(h.full()[row, column], value, rtol=1e-12, atol=0)
-        ket = qutip.basis(h.shape[0], column)
-        ket.dims = [h.dims[1], [1] * len(h.dims[1])]
-        # A diagonal starting density has zero dissipative derivative at this off-diagonal entry.
-        if solver == "ket":
-            action = generator.matmul(time, ket)
-            entry = action.full()[row, 0]
-        else:
-            rho = qutip.ket2dm(ket).to("dense")
-            if solver == "matrix":
-                action = generator.matmul(time, rho)
+    # At the early time both weak rates have a nonzero imaginary part below 1e-14 rad/ns.
+    for time in (3.7, 1e-5):
+        h = hamiltonian(time)
+        expected = 2 * np.pi * g * np.exp(2j * np.pi * (frequencies["b"] - frequencies["a"]) * time)
+        for row, column, value in [(i, j, expected), (j, i, expected.conjugate())]:
+            np.testing.assert_allclose(h.full()[row, column], value, rtol=1e-12, atol=0)
+            ket = qutip.basis(h.shape[0], column).to("dense")
+            ket.dims = [h.dims[1], [1] * len(h.dims[1])]
+            # Loss and no-jump damping have zero derivative at this off-diagonal entry.
+            if solver in ("ket", "trajectory"):
+                action = generator.matmul(time, ket)
+                entry = action.full()[row, 0]
             else:
-                action = qutip.vector_to_operator(generator.matmul(time, qutip.operator_to_vector(rho)))
-            entry = action.full()[row, column]
-        np.testing.assert_allclose(entry, -1j * value, rtol=1e-12, atol=0)
+                rho = qutip.ket2dm(ket).to("dense")
+                if solver == "matrix":
+                    action = generator.matmul(time, rho)
+                else:
+                    action = qutip.vector_to_operator(generator.matmul(time, qutip.operator_to_vector(rho)))
+                entry = action.full()[row, column]
+            np.testing.assert_allclose(entry, -1j * value, rtol=1e-12, atol=0)
 
 
 def test_qutip_keeps_distinct_operators_with_nearly_equal_entries():
@@ -433,7 +440,7 @@ def test_trajectory_workers_receive_a_weak_exchange_after_pickle_and_solver_copi
     h = _assemble_qobjevo(None, pairs, [0.0, 1.0])
     restored = pickle.loads(pickle.dumps(_for_compressing_solver(h)))
     copied = qutip.QobjEvo(qutip.QobjEvo(restored))
-    for t in (0.0, 0.6, 1.0):
+    for t in (0.0, 1e-5, 0.6, 1.0):
         entry = 5e-13 * np.exp(-0.3j * t)
         np.testing.assert_allclose(copied(t).full(), [[0, entry], [entry.conjugate(), 0]], rtol=1e-12, atol=0)
 
@@ -451,6 +458,62 @@ def test_qubit_drives_share_only_identical_interpolants(scale):
     assert h.num_elements == (1 if scale == 1.0 else 2)
     for rhs in (h, qutip.QobjEvo(_for_compressing_solver(h))):
         np.testing.assert_allclose(rhs(0.5).full(), [[0, 1 - 1j * scale], [1 + 1j * scale, 0]], rtol=1e-13, atol=0)
+
+
+@pytest.mark.parametrize("layout", ["CSR", "Dense"])
+def test_sparse_snapshot_and_copies_keep_both_quadratures(layout):
+    """A materialized Hamiltonian keeps a small quadrature, even after copying or changing parameters."""
+    import pickle
+
+    import qutip
+
+    from quchip.backend.qutip import _assemble_qobjevo
+
+    down = (5e-13 * qutip.destroy(2)).to(layout)
+    terms = [(down, Carrier(.3)), (down.dag(), Carrier(-.3))]
+    h = _assemble_qobjevo(None, terms, [0., 1.])
+    t = 1e-5
+    amplitude = 5e-13 * np.exp(-.3j * t)
+    expected = np.array([[0., amplitude], [amplitude.conjugate(), 0.]])
+    for prepared in (h, h.copy(), pickle.loads(pickle.dumps(h))):
+        snapshot = prepared(t)
+        assert type(snapshot.data) is type(down.data)
+        np.testing.assert_allclose(snapshot.full(), expected, atol=0, rtol=1e-12)
+
+    # Updating an argument at one time leaves the stored coefficient and the original ket action intact.
+    offset = qutip.num(2).to(layout)
+    varied = h + qutip.QobjEvo([offset, lambda t, shift: shift], args={"shift": 1.})
+    for matrix, shift in ((varied(t, shift=.5), .5), (varied(t, {"shift": .25}, shift=.5), .25), (varied(t), 1.)):
+        np.testing.assert_allclose(matrix.full(), expected + shift * offset.full(), atol=0, rtol=1e-12)
+    varied.arguments({"shift": .75})
+    np.testing.assert_allclose(varied(t).full(), expected + .75 * offset.full(), atol=0, rtol=1e-12)
+    np.testing.assert_allclose(h.matmul(t, qutip.basis(2, 1)).full(), expected[:, 1:], atol=0, rtol=1e-12)
+
+
+def test_sparse_snapshots_have_independent_storage_and_keep_the_dense_tail():
+    """A dense static term leaves the weak phase intact, and each sparse result owns its data and indices."""
+    import qutip
+
+    from quchip.backend.qutip import _assemble_qobjevo, _for_compressing_solver
+
+    down = (5e-13 * qutip.destroy(3)).to("CSR")
+    terms = [(down, Carrier(.3)), (down.dag(), Carrier(-.3))]
+    h = _assemble_qobjevo(None, terms, [0., 1.])
+    t = 1e-5
+    for prepared in (h, _for_compressing_solver(h)):
+        first = prepared(t).data_as(copy=False)
+        for other in (down.data_as(copy=False), prepared(2 * t).data_as(copy=False)):
+            for field in ("data", "indices", "indptr"):
+                assert not np.shares_memory(getattr(first, field), getattr(other, field))
+    offset = qutip.num(3).to("dense")
+    varied = _assemble_qobjevo(offset, terms, [0., 1.])
+    amplitude = np.exp(-.3j * t) * down.full()
+    expected = offset.full() + amplitude + amplitude.conj().T
+    for prepared in (varied, _for_compressing_solver(varied)):
+        np.testing.assert_allclose(prepared(t).full(), expected, atol=0, rtol=1e-12)
+    # An externally appended callable is a native QuTiP expression.
+    appended = varied + qutip.QobjEvo(lambda t: t * offset)
+    assert appended(t).full()[1, 1] == pytest.approx(1 + t)
 
 
 def test_a_shared_envelope_keeps_small_sparse_entries():

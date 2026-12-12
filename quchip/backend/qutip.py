@@ -489,6 +489,71 @@ def _summed_envelope_coefficient(envelopes: Sequence[Any], sample_tlist: Any,
     return total
 
 
+def _sparse_snapshot(pattern: Qobj, weights: sparse.csr_matrix, coefficients: tuple, tail: tuple, t: float) -> Qobj:
+    """Evaluate one sparse linear combination in fresh storage, including its own row and column indices."""
+    factors = np.array([c(t) if c is not None else 1.0 for c in coefficients], dtype=complex)
+    result = pattern.copy()
+    result.data_as(copy=False).data[:] = weights @ factors
+    # At the first dense operator the sum is dense already and QuTiP preserves both quadratures.
+    for op, coefficient in tail:
+        result += op if coefficient is None else coefficient(t) * op
+    return result
+
+
+class _CoefficientHamiltonian(qutip.QobjEvo):
+    """Keep QuTiP's coefficient terms for matmul and their full phases when requesting H(t).
+
+    QuTiP tidies real and imaginary components separately on every sparse
+    addition. A rotating exchange can lose a quadrature near a phase axis
+    even when both terms survived compression. At a snapshot, each stored
+    coordinate gets the dot product of its operator entries and coefficients.
+    """
+
+    def copy(self) -> _CoefficientHamiltonian:
+        return type(self)(self, compress=False)
+
+    def __call__(self, t: float, _args: dict | None = None, **kwargs: Any) -> Qobj:
+        if _args is not None or kwargs:
+            # The positional mapping takes precedence in QobjEvo. Its default copy would compress the terms.
+            kwargs.update(_args or {})
+            return type(self)(self, args=kwargs, compress=False)(t)
+        snapshot = self._snapshot()
+        return super().__call__(t) if snapshot is None else snapshot(t)
+
+    def _snapshot(self) -> Callable[[float], Qobj] | None:
+        """Capture the current sparse terms. A solver can keep this map for its integration."""
+        matrices, coefficients = [], []
+        tail: list[tuple[Qobj, Any]] = []
+        for part in self.to_list():
+            if isinstance(part, Qobj):
+                op, coefficient = part, None
+            elif isinstance(part, list) and len(part) == 2 and isinstance(part[0], Qobj) and callable(part[1]):
+                op, coefficient = part
+            else:
+                return None
+            if tail or isinstance(op.data, qutip.data.Dense):
+                tail.append((op, coefficient))
+            elif isinstance(op.data, (qutip.data.CSR, qutip.data.Dia)):
+                matrices.append(op.data_as(copy=False))
+                coefficients.append(coefficient)
+            else:
+                return None
+        if len(matrices) < 2:
+            return None
+        # A row in the stack identifies both an operator and its local row. Only the union of
+        # their stored coordinates needs a row in the sparse map from coefficients to entries.
+        height, width = self.shape
+        entries = sparse.vstack(matrices, format="coo")
+        term, row = np.divmod(entries.row, height)
+        coordinates, index = np.unique(row.astype(np.int64) * width + entries.col, return_inverse=True)
+        weights = sparse.csr_matrix((entries.data, (index, term)), shape=(len(coordinates), len(matrices)))
+        pattern = sparse.csr_matrix(
+            (np.zeros(len(coordinates), complex), np.divmod(coordinates, width)), shape=self.shape,
+        )
+        template = Qobj(pattern, dims=self.dims, dtype="CSR", copy=False)
+        return partial(_sparse_snapshot, template, weights, tuple(coefficients), tuple(tail))
+
+
 def _assemble_qobjevo(static_rhs: Qobj | None, op_signal_pairs: Any, sample_tlist: Any,
                       rtol: float = _QUTIP_DEFAULT_RTOL, oversized: list[bool] | None = None) -> qutip.QobjEvo:
     """Combine an optional static operator and dynamic entries into a QobjEvo.
@@ -533,7 +598,7 @@ def _assemble_qobjevo(static_rhs: Qobj | None, op_signal_pairs: Any, sample_tlis
     terms: list[Any] = list(drives.values())
     if static_rhs is not None:
         terms.append(static_rhs)
-    return qutip.QobjEvo(terms, compress=False)
+    return _CoefficientHamiltonian(terms, compress=False)
 
 
 def _operator_at_time(operator: qutip.QobjEvo, t: float) -> Qobj:
@@ -550,6 +615,10 @@ def _for_compressing_solver(rhs: Any) -> Any:
     if isinstance(rhs, qutip.QobjEvo):
         copied = qutip.QobjEvo(rhs)
         if copied.num_elements != rhs.num_elements or copied.isconstant != rhs.isconstant:
+            if isinstance(rhs, _CoefficientHamiltonian):
+                snapshot = rhs._snapshot()
+                if snapshot is not None:
+                    return qutip.QobjEvo(snapshot)
             return qutip.QobjEvo(partial(_operator_at_time, rhs))
     return rhs
 
