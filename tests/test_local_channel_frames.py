@@ -508,3 +508,43 @@ def test_isolated_port_uses_the_user_cutoff_before_checking_its_phases(explicit)
     assert seq.resolve(frame=FRAME).collapse_terms[0].frame_frequency == FRAME["q"]
     with pytest.raises(IncompatibleFrameError, match="different phases"):
         _sequence(q, port_network=network).resolve(frame=FRAME)
+
+
+@pytest.mark.parametrize("backend", ["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])
+def test_weak_component_of_a_displaced_port_produces_a_finite_lab_shift(backend):
+    """D[I+i ε a] adds the angular shift −ε X/2 and residual damping ε² D[a]."""
+    epsilon, rate = 2.**-43, 2.**38
+    q = _Atom(label="q", levels=2, freq=.4)
+    port = Port(q, label="p", rate=rate, operator=np.eye(2) + 1j * epsilon * A)
+    seq = _sequence(q, port_network=PortNetwork.from_ports([port]), backend=backend)
+    expected = expm(DT * _lindblad(.4 * N - epsilon * rate * X / (4 * np.pi), (A, epsilon**2 * rate)))
+    options = {"method": "dop853", "rtol": 1.e-11, "atol": 1.e-13}
+    if backend == "dynamiqs":
+        options = {"method": pytest.importorskip("dynamiqs").method.Expm()}
+    with pytest.warns(AutoChoiceWarning, match="lab frame"):
+        result = seq.propagator(TIMES, options=options)
+    np.testing.assert_allclose(result.matrix, expected, rtol=0, atol=1.e-11)
+    with pytest.raises(IncompatibleFrameError, match="different phases"):
+        seq.resolve(frame=.4)
+
+
+@pytest.mark.unit
+def test_joint_port_checks_every_component_and_identity_has_a_single_phase():
+    q = _Atom(label="q", levels=2, tilt=.17)
+    h = q.freq * N + q.tilt * X
+    for aligned in (np.eye(2), h):
+        port = Port(q, label="p", rate=.3, operator=(3 + 4j) * aligned)
+        seq = _sequence(q, port_network=PortNetwork.from_ports([port]))
+        assert seq.resolve(frame=FRAME).collapse_terms[0].frame_frequency == 0.
+    mixed = Port(q, label="p", rate=.3, operator=(3 + 4j) * (h + 1.e-14 * X))
+    with pytest.raises(IncompatibleFrameError, match="different phases"):
+        _sequence(q, port_network=PortNetwork.from_ports([mixed])).resolve(frame=FRAME)
+    r = _Atom(label="r", levels=2)
+    identity = Port([q, r], label="pair", rate=.3, operator=(3 + 4j) * np.eye(4))
+    joint = Chip([q, r], port_network=PortNetwork.from_ports([identity]))
+    assert joint.resolve(frame=.4).collapse_terms[0].frame_frequency == 0.
+    operator = np.eye(4) + 1j * 2.**-43 * np.kron(A, A)
+    port = Port([q, r], label="pair", rate=.3, operator=operator)
+    chip = Chip([q, r], port_network=PortNetwork.from_ports([port]))
+    with pytest.raises(IncompatibleFrameError, match="different phases"):
+        chip.resolve(frame=.4)

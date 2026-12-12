@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from math import fsum
 from typing import Any
 
@@ -34,13 +35,16 @@ def _ordered_fock(device: Any, basis: Any) -> bool:
     return np.count_nonzero(vectors) == basis.resolved_dim and bool(np.all(vectors.diagonal() == 1))
 
 
-def _entries(operator, bases, local=None):
-    """Read the kernel's sparse entries directly. Unknown values need a structural proof."""
+def _stored_operator(operator, bases, local=None):
     kernel = array_kernel()
     with jax.ensure_compile_time_eval():
         if local is None:
             local = materialize_expr(operator, kernel, local_bases=bases)
-        stored = kernel.to_canonical_operator(local)
+        return kernel.to_canonical_operator(local)
+
+
+def _entries(stored):
+    """Read the kernel's sparse entries directly. Unknown values need a structural proof."""
     if contains_tracer(stored.values):
         return None
     rows, cols, values = canonical_to_coo(stored)
@@ -78,18 +82,76 @@ def _weights(entries):
     return {j - i for i, j in entries}
 
 
-def lowering_bands(chip: Any, port: Any, resolution: Any) -> dict[int, float]:
-    """Return the signed charges and strengths of a port using its device's lowering hook."""
+def _exact_scale(values, unit):
+    """Match a scaled operator by reconstructing every supplied component exactly."""
+    if not np.all(unit):
+        return None
+    # Dividing by the largest entry can round the last bit of the scale.
+    # Each candidate must reproduce every component exactly.
+    pivot = np.argmax(np.abs(unit))
+    scale = complex(values[pivot]) / complex(unit[pivot])
+    for real in (scale.real, np.nextafter(scale.real, -np.inf), np.nextafter(scale.real, np.inf)):
+        for imag in (scale.imag, np.nextafter(scale.imag, -np.inf), np.nextafter(scale.imag, np.inf)):
+            factor = complex(real, imag)
+            if np.array_equal(factor * unit, values):
+                return factor
+    return None
+
+
+def _aligned_port(raw, projected, basis, bases):
+    """Recognize a multiple of H or |i><j| in native coordinates before testing roundoff bands."""
+    values = np.asarray(list(raw.values()))
+    h = _entries(_stored_operator(basis.authored_hamiltonian, bases))
+    if h is not None and h.keys() == raw.keys():
+        factor = _exact_scale(values, np.asarray([h[key] for key in raw]))
+        if factor is not None:
+            return {(i, i): factor * value for i, value in enumerate(basis.energies)}
+    vectors = np.asarray(basis.energy_vectors)
+    i, j = max(projected, key=lambda key: abs(projected[key]))
+    left, right = vectors[:, i], vectors[:, j].conj()
+    if np.count_nonzero(left) * np.count_nonzero(right) == len(raw):
+        rows, columns = zip(*raw)
+        factor = _exact_scale(values, left[list(rows)] * right[list(columns)])
+        if factor is not None:
+            return {(i, j): factor}
+    return projected
+
+
+def port_operator(operator, bases):
+    """Read the coupling and recognize a scalar identity without multiplying V†V."""
+    stored = _stored_operator(operator, bases)
+    with jax.ensure_compile_time_eval():
+        if not contains_tracer(stored.values) and np.count_nonzero(stored.values) == stored.shape[0]:
+            diagonal = np.asarray(stored.diagonal())
+            if diagonal[0] != 0 and np.all(diagonal == diagonal[0]):
+                return stored, float(abs(diagonal[0]))
+    return stored, None
+
+
+def local_port_bands(chip: Any, port: Any, resolution: Any) -> Mapping[int, float | None]:
+    """Signed charges and strengths of a local port, including every supplied nonzero entry."""
     label, = port.resolve_targets(chip)
     device, basis = chip[label], resolution.bases[label]
-    if type(device).lowering_operator is BaseDevice.lowering_operator and _ordered_fock(device, basis):
+    if (port.operator is None and type(device).lowering_operator is BaseDevice.lowering_operator
+            and _ordered_fock(device, basis)):
         return {1: 1.}
-    raw = _entries(port._authored_operator(chip), resolution.bases)
+    operator = port._authored_operator(chip)
+    stored, identity = port_operator(operator, resolution.bases)
+    if identity is not None:
+        return {0: identity}
+    raw = _entries(stored)
+    if raw is not None and not raw and port.operator is not None:
+        raise ValueError(f"Port {port.label!r} requires a nonzero coupling operator.")
     if raw is None or contains_tracer(basis.energy_vectors):
+        changes = declared_excitation_changes(operator)
+        if changes is not None:
+            return dict.fromkeys(changes)
         raise IncompatibleFrameError(
-            f"Port {port.label!r} has no proven frame phase with a traced lowering operator or basis. Use frame='lab'."
+            f"Port {port.label!r} has no proven frame phase with a traced operator or basis. Use frame='lab'."
         )
     entries, _ = _project(raw, basis, chip.device_index(label), None)
+    if len(_weights(entries)) > 1 and np.count_nonzero(basis.energy_vectors) > basis.resolved_dim:
+        entries = _aligned_port(raw, entries, basis, resolution.bases)
     levels = resolution.port_levels(chip, port, label)
     bands: dict[int, float] = {}
     for (i, j), value in entries.items():
@@ -252,7 +314,7 @@ def check_local_channels(chip, resolution, groups, *, fallback):
                 "has bands with different phases in the selected frame, or a traced value prevents a proof. "
                 "Use frame='lab'."
             )
-            raw = _entries(operator, resolution.bases, local if basis.kind == "native" else None)
+            raw = _entries(_stored_operator(operator, resolution.bases, local if basis.kind == "native" else None))
             matrix = None
             if raw is None:
                 if operator.kind not in ("add", "sub"):
