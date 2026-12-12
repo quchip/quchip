@@ -9,6 +9,7 @@ from quchip import (
 )
 from quchip.transformations import EliminationError
 from quchip.chip.effective import EffectiveTerms
+from quchip.interop.eigenbasis import EigenbasisDevice
 from tests.extension_guide import SpinHalf
 
 # |<0|n|1>| is about 1.15 for this charge-basis transmon. The fluxonium's
@@ -127,6 +128,55 @@ def test_flux_gain_under_exact_is_the_derivative_of_the_edge_strength(partner, b
     assert gain == pytest.approx(expected, abs=5e-9)
 
 
+def _higher_transition_bridge(shift=0.):
+    """A detuned coupler with nonzero charge elements from the ground state to all three upper levels."""
+    a, b = Qubit(freq=5., label="a"), Qubit(freq=5.3, label="b")
+    charge = np.zeros((4, 4), dtype=complex)
+    charge[0, 1:] = [.7, .4j, -.35]
+    charge[1:, 0] = charge[0, 1:].conj()
+    bus = EigenbasisDevice([0., 7., 10.9, 14.7], charge_operator=charge, label="bus")
+    offset = EffectiveTerms(("bus",), (4,), np.diag(np.arange(4) * shift), label="offset")
+    return Chip([a, b, bus], [Capacitive(a, bus, g=.06), Capacitive(b, bus, g=.06)],
+                effective_terms=(offset,), approximation=Exact())
+
+
+@pytest.mark.e2e
+def test_exchange_gain_weights_every_coupler_level_by_its_index():
+    """The paths through |00k> and |11k> have the same product of charge elements."""
+    gain = eliminate(_higher_transition_bridge(), "bus").effective_params["exchange"]["dJ_domega_c"]
+    expected = 0.
+    for k, (energy, charge) in enumerate([(7., .7), (10.9, .4j), (14.7, -.35)], start=1):
+        for frequency in (5., 5.3):
+            expected += k * .06**2 * abs(charge)**2 / 2 * (
+                (frequency - energy)**-2 + (frequency + energy)**-2
+            )
+    assert float(gain) == pytest.approx(expected, rel=1.e-12, abs=0.)
+
+
+@pytest.mark.validation
+def test_higher_transition_gain_matches_the_slope_of_the_retained_exchange():
+    """Shift all spacings equally and compare the retained matrix to an independent SW calculation."""
+    def exchange(shift):
+        result = eliminate(_higher_transition_bridge(shift), "bus")
+        return _element(result.chip, "a", "b").real
+
+    # The four-state bus has independent transitions at 7, 10.9 and 14.7 GHz.
+    # Each product state with a bus excitation contributes the two endpoint resolvents.
+    def reference(shift):
+        levels = np.array([7., 10.9, 14.7]) + shift * np.arange(1, 4)
+        intermediate = np.r_[levels, levels + 10.3]
+        products = .06**2 * np.tile(np.array([.7, .4, .35])**2, 2)
+        return products @ (.5 / (5. - intermediate) + .5 / (5.3 - intermediate))
+
+    step = 1.e-4
+    values = [exchange(delta) for delta in (-step, step)]
+    np.testing.assert_allclose(values, [reference(-step), reference(step)], atol=1.e-14, rtol=0)
+    slope = (values[1] - values[0]) / (2 * step)
+    diagnostic = eliminate(_higher_transition_bridge(), "bus", method="exact").effective_params["exchange"]
+    # The second-order derivative stays the same for exact reduction. Central error scales as (step/1.7 GHz)^2.
+    assert float(diagnostic["dJ_domega_c"]) == pytest.approx(slope, rel=1.e-8, abs=0.)
+
+
 @pytest.mark.e2e
 def test_flux_gain_gradient_through_a_zero_leg():
     """The gradient of dJ_domega_c in one leg strength stays finite and exact at a zero leg under Exact()."""
@@ -201,6 +251,49 @@ def test_flux_gain_is_undefined_at_a_degenerate_coupler():
         eliminate(chip(control=True), "bus", method="exact")
 
 
+def _dark_edge(frequency, *, g=.02, control=False):
+    """The b charge cannot exchange an excitation. A retained b-bus interaction supplies the second leg."""
+    a = Qubit(freq=5., label="a")
+    b = EigenbasisDevice([0., 5.3], charge_operator=np.diag([1., -1.]), label="b")
+    bus = Resonator(freq=frequency, levels=2, label="bus")
+    exchange = np.zeros((4, 4))
+    exchange[1, 2] = exchange[2, 1] = .06
+    terms = EffectiveTerms(("b", "bus"), (2, 2), exchange, label="prior")
+    lines = ControlEquipment([FluxDrive(bus, label="flux")]) if control else None
+    return Chip([a, b, bus], [Capacitive(a, bus, g=g), Capacitive(b, bus, g=0.)],
+                effective_terms=(terms,), approximation=RWA(), control_equipment=lines)
+
+
+@pytest.mark.filterwarnings("ignore:divide by zero encountered in scalar divide:RuntimeWarning")
+@pytest.mark.filterwarnings("ignore:invalid value encountered in scalar divide:RuntimeWarning")
+def test_dark_edge_preserves_a_pole_from_retained_terms():
+    detuned = eliminate(_dark_edge(6.5, control=True), "bus")
+    assert detuned.effective_params["exchange"]["j_eff"] == 0.
+    assert detuned.chip.control_equipment.signal_chain[-1].factor == 0.
+    expected = .02 * .06 / 2 * (1 / -1.5 + 1 / -1.2)
+    assert _element(detuned.chip, "a", "b") == pytest.approx(expected, abs=1.e-14)
+
+    result = eliminate(_dark_edge(5.), "bus", method="exact")
+    edge = result.effective_params["exchange"]
+    assert edge["j_eff"] == 0.
+    assert abs(_element(result.chip, "a", "b")) > .02
+    assert np.isnan(float(edge["dJ_domega_c"]))
+    assert any("dJ_domega_c" in note and "undefined" in note for note in result.notes)
+    with pytest.raises(EliminationError, match="Flux line 'flux' cannot become a pump"):
+        eliminate(_dark_edge(5., control=True), "bus", method="exact")
+
+
+@pytest.mark.validation
+def test_traced_dark_edge_preserves_a_resonant_path_in_the_pump():
+    import jax
+
+    def gain(g):
+        result = eliminate(_dark_edge(5., g=g, control=True), "bus", method="exact")
+        return result.chip.control_equipment.signal_chain[-1].factor
+
+    assert np.isnan(float(jax.jit(gain)(.02)))
+
+
 @pytest.mark.e2e
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_traced_flux_conversion_at_a_degenerate_coupler_gives_a_nan_gain():
@@ -231,8 +324,6 @@ def _flux_pump_gain(a, b, bus):
 def test_traced_flux_pump_without_the_exchange_element_gets_a_nan_gain():
     """Under jax.jit a pump whose exchange bands are pruned gets a NaN gain, and a zero gain stays zero."""
     import jax
-
-    from quchip.interop.eigenbasis import EigenbasisDevice
 
     charge = np.array([[0., 1.], [1., 2e6]])
     gain = jax.jit(_flux_pump_gain(EigenbasisDevice([0., 5.], charge_operator=charge, label="a"),

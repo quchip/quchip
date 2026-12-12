@@ -517,7 +517,8 @@ This file records notable user-visible changes to quchip.
   slow modulation of the coupler frequency at fixed matrix elements, even
   for `method="exact"`. ([#268](https://github.com/quchip/quchip/pull/268))
 - At zero detuning a path with zero product contributes zero. A nonzero
-  product makes `dJ_domega_c` undefined. `method="exact"` reports NaN and
+  product makes `dJ_domega_c` undefined, even on an edge with zero unit
+  exchange element. `method="exact"` reports NaN and
   adds a note. Converting a flux line then raises `EliminationError` or
   gives a traced gain of NaN. Opening a resonant path by varying a zero
   leg gives a gradient of NaN. See `PHYSICS.md` §10.2 for the limits of
@@ -529,6 +530,8 @@ This file records notable user-visible changes to quchip.
   the required exchange element raises `EliminationError`. A traced
   mismatch gives a nonzero pump a gain of NaN. See `PHYSICS.md` §11.2
   for the conversion limits. ([#268](https://github.com/quchip/quchip/pull/268))
+- The notes of `eliminate()` now describe the second-order gain and the
+  survivor Lamb-shift modulation that a converted pump omits. ([#268](https://github.com/quchip/quchip/pull/268))
 - `pickle` can save the results of `chip.dress()` and `eliminate()`.
   A loaded result builds kets and computes pathway contributions on
   request, just as the original does. ([#268](https://github.com/quchip/quchip/pull/268))

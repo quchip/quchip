@@ -3,10 +3,9 @@
 A mode that touches one survivor (leaf) contributes a kept Hamiltonian correction, plus
 inherited channels when the removed components dissipate. Surviving devices keep their
 parameters and local bases as defined. A mode can touch two or more survivors: a bus /
-tunable-coupler (bridge), or several survivors at the same time. Such a mode also induces a
-mediated exchange ``J = g_a g_b / 2 · (1/Δ_a + 1/Δ_b)`` between every survivor pair, which its
-own edge represents. Direct couplings that the chip defines keep their parameters, channels and
-controls.
+tunable-coupler (bridge), or several survivors at the same time. Each pair receives a
+mediated exchange edge. The retained Hamiltonian keeps the part of the exchange
+that the edge cannot represent. Direct couplings keep their parameters, channels and controls.
 
 For capacitive legs, a fixed eliminated mode emits a :class:`~quchip.chip.couplings.Capacitive`.
 A frequency-controlled mode (or a direct edge that is already modulable) emits a
@@ -678,11 +677,13 @@ def _in_edge_units(element: Any, unit: Any) -> Any:
 
     A survivor whose charge operator has no ``0-1`` element gives a zero
     ``unit``. The edge then carries no strength, and the retained correction
-    keeps the whole element. The inner guard keeps the gradient finite.
+    keeps the whole element. A pole in the coupler derivative remains
+    undefined even for this edge.
     """
     xp = concrete_array_module(element, unit)
     nonzero = unit != 0.0
-    return xp.where(nonzero, xp.real(element / xp.where(nonzero, unit, 1.0)), 0.0)[()]
+    strength = xp.real(element / xp.where(nonzero, unit, 1.0))
+    return xp.where(nonzero, strength, xp.where(xp.isnan(element), xp.nan, 0.0))[()]
 
 
 def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False) -> EliminationResult:
@@ -817,7 +818,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     approximation = reduction.source_approximation(chip)
     dropped_items = ["ring-up transients"]
     if approximation.filters_terms and survivors:
-        dropped_items.insert(0, "counter-rotating terms")
+        dropped_items.insert(0, "counter-rotating terms excluded by the source approximation on the couplings")
     notes = [
         f"Adiabatic elimination (method='{method}'): steady-state (vacuum) reduction.",
         "Dropped: " + ", ".join(dropped_items) + reduction.dropped_suffix(),
@@ -1066,10 +1067,9 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
             }
 
         notes.append(
-            "Mediated exchange J = g_a*conj(g_b)/2*(1/Δ_a + 1/Δ_b) per survivor pair, with resolved leg "
-            "elements g_s = <1_s|H|1_mode>. Each emitted edge carries J in its own units. Mediated terms "
-            "beyond exchange, e.g. coupler-induced ZZ, are a higher-order correction under method='sw'. "
-            "method='exact' reports them exactly as 'zz'."
+            "Each edge carries the representable part of the mediated exchange. The retained Hamiltonian "
+            "keeps the remainder. dJ_domega_c is the quasistatic second-order derivative at fixed matrix "
+            "elements, including with method='exact'."
         )
         effective_params["exchange"] = (
             next(iter(exchange_by_pair.values())) if single_pair else exchange_by_pair

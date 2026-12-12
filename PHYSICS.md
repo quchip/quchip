@@ -2878,7 +2878,10 @@ count: a three-level harmonic coupler at 2.5 GHz has `|2_c>` degenerate with a
 gives 0.00051759184 for a second survivor at 5.3 GHz and legs of 0.06 GHz. A
 path with a nonzero product and a zero denominator
 makes the derivative undefined: the value is NaN, and a note of the result says
-so. Under JAX differentiation, the derivative in a zero leg element of a
+so. This holds even when the edge has `u_ab = 0`. An earlier retained
+interaction can supply a resonant path even if the charge operator cannot
+drive the transition. With no such pole, `u_ab = 0` gives zero edge strength
+and zero gain. Under JAX differentiation, the derivative in a zero leg element of a
 degenerate state is NaN when the other leg element is nonzero, since a change
 of that leg opens a resonant path, and 0 when both leg elements are zero. This
 rule has two limits. At such a point the NaN also reaches the derivatives in
