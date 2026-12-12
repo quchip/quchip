@@ -785,9 +785,14 @@ parts also contribute the commutator of the density matrix with a shift,
 [Σ_j γ_j (conj(c_j) B_j − c_j B_j†) / 2, ρ].
 ```
 
-The shift must be diagonal. The check uses exact zeros, so roundoff in a
-change of basis can rule out a frame. Channels defined directly between
-isolated energy levels already have known bands. With traced parameters
+The shift must be diagonal. The check forms each pair of matrix entries
+before weighting their product by the rate. It uses exact zeros, so
+roundoff in a change of basis can rule out a frame. Channels defined
+directly between isolated energy levels already have known bands, as do
+the identity and a dephaser equal to the fixed local Hamiltonian. The
+signed terms in a sum allow another proof. If each of `A` and `B` has one
+phase, then `D[A+B] + D[A−B] = 2 D[A] + 2 D[B]` is stationary, even for a
+traced coefficient in `B`. With traced parameters
 the proof has to hold as the operator, basis or rate varies. For example,
 varying just the rate of the `X` jump breaks the cancellation with `Y`,
 even when evaluating the derivative at equal rates. Use the lab frame

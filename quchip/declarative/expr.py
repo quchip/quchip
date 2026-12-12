@@ -662,6 +662,17 @@ def walk_expr(expr: PhysicsExpr) -> Iterator[PhysicsExpr]:
             yield from walk_expr(arg)
 
 
+def additive_terms(node: PhysicsExpr) -> list[tuple[int, PhysicsExpr]]:
+    """Return the signed terms of a sum, keeping each product intact."""
+    if node.kind == "add":
+        return additive_terms(node.args[0]) + additive_terms(node.args[1])
+    if node.kind == "sub":
+        return additive_terms(node.args[0]) + [
+            (-sign, term) for sign, term in additive_terms(node.args[1])
+        ]
+    return [(1, node)]
+
+
 def split_dynamic_hamiltonian(expr: PhysicsExpr) -> tuple[tuple[PhysicsExpr, PhysicsExpr], ...]:
     """Split a linear Hamiltonian sum into scalar-signal and operator factors.
 
@@ -672,15 +683,6 @@ def split_dynamic_hamiltonian(expr: PhysicsExpr) -> tuple[tuple[PhysicsExpr, Phy
     """
     if not isinstance(expr, PhysicsExpr) or not expr.labels:
         raise TypeError("A drive Hamiltonian must return an operator-valued PhysicsExpr.")
-    def additive_terms(node: PhysicsExpr) -> list[tuple[int, PhysicsExpr]]:
-        if node.kind == "add":
-            return additive_terms(node.args[0]) + additive_terms(node.args[1])
-        if node.kind == "sub":
-            return additive_terms(node.args[0]) + [
-                (-sign, term) for sign, term in additive_terms(node.args[1])
-            ]
-        return [(1, node)]
-
     terms: list[tuple[PhysicsExpr, PhysicsExpr]] = []
     for sign, term in additive_terms(expr):
         if term.kind != "scale":
@@ -763,18 +765,24 @@ def _same_authored_value(first: Any, second: Any) -> bool:
         return False
 
 
+def same_bound_expression(first: Any, second: Any, bindings: Mapping[str, Any] | None = None) -> bool:
+    """Compare defined expressions and their parameters, requiring identity for traced values."""
+    if not _same_authored_value(first, second):
+        return False
+    if not isinstance(first, PhysicsExpr):
+        return True
+    actual = bound_values(first) if bindings is None else bindings
+    expected = bound_values(second)
+    return all(path in actual and path in expected and _same_authored_value(actual[path], expected[path])
+               for path in first.parameter_paths())
+
+
 def _matching_local_basis(
     level: PhysicsExpr, bases: Mapping[str, Any] | None, bindings: Mapping[str, Any],
 ) -> Any | None:
     record = None if bases is None else bases.get(level.labels[0])
-    if record is None or not _same_authored_value(level.args[0], record.authored_hamiltonian):
+    if record is None or not same_bound_expression(level.args[0], record.authored_hamiltonian, bindings):
         return None
-    hamiltonian = record.authored_hamiltonian
-    if isinstance(hamiltonian, PhysicsExpr):
-        expected = bound_values(hamiltonian)
-        if not all(path in bindings and path in expected and _same_authored_value(bindings[path], expected[path])
-                   for path in hamiltonian.parameter_paths()):
-            return None
     return record
 
 

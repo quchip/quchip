@@ -3,18 +3,24 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from math import fsum
 from typing import Any
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+from scipy import sparse
 
 from quchip.algebra.array import array_kernel
 from quchip.declarative.excitation import authored_excitation_changes
-from quchip.declarative.expr import PhysicsExpr, bound_values, materialize_expr
+from quchip.declarative.expr import (
+    PhysicsExpr, additive_terms, bound_values, declared_excitation_changes, is_energy_diagonal,
+    materialize_expr, same_bound_expression,
+)
 from quchip.devices.base import BaseDevice
 from quchip.devices.energy_basis import EnergyBasisRelaxation
 from quchip.devices.spaces import FockSpace
+from quchip.engine.bands import canonical_to_coo
 from quchip.engine.frames import IncompatibleFrameError
 from quchip.utils.jax_utils import contains_tracer, raise_if
 from quchip.utils.memory import dense_bytes, require_memory
@@ -28,21 +34,48 @@ def _ordered_fock(device: Any, basis: Any) -> bool:
     return np.count_nonzero(vectors) == basis.resolved_dim and bool(np.all(vectors.diagonal() == 1))
 
 
-def _restrict(matrix: np.ndarray, index: int, space: Any) -> tuple[np.ndarray, np.ndarray]:
-    """Keep a local entry iff its row and column have a common retained spectator state."""
+def _entries(operator, bases, local=None):
+    """Read the kernel's sparse entries directly. Unknown values need a structural proof."""
+    kernel = array_kernel()
+    with jax.ensure_compile_time_eval():
+        if local is None:
+            local = materialize_expr(operator, kernel, local_bases=bases)
+        stored = kernel.to_canonical_operator(local)
+    if contains_tracer(stored.values):
+        return None
+    rows, cols, values = canonical_to_coo(stored)
+    return {(int(i), int(j)): complex(v) for i, j, v in zip(rows, cols, np.asarray(values)) if v != 0}
+
+
+def _project(entries, basis, index, space):
+    """Keep an entry iff its endpoints share a retained spectator state."""
+    levels = range(basis.resolved_dim)
+    if not contains_tracer(basis.energy_vectors):
+        vectors = np.asarray(basis.energy_vectors)
+        if np.count_nonzero(vectors) == basis.resolved_dim:
+            rows, cols = np.nonzero(vectors)
+            # Permutations just relabel entries. Column phases commute with the frame.
+            order = dict(zip(rows, cols))
+            entries = {(order[i], order[j]): v for (i, j), v in entries.items() if i in order and j in order}
+        elif entries:
+            require_memory(dense_bytes(*vectors.shape, copies=5), task="Local collapse frame check",
+                           remedy="Use frame='lab'.")
+            coordinates = tuple(zip(*entries))
+            native = sparse.coo_array((list(entries.values()), coordinates), shape=(len(vectors),) * 2)
+            matrix = vectors.conj().T @ (native @ vectors)
+            entries = {(i, j): matrix[i, j] for i, j in zip(*np.nonzero(matrix))}
     if space is None:
-        return matrix, np.arange(len(matrix))
-    levels = space.levels[:, index]
-    kept, columns = np.unique(levels, return_inverse=True)
-    _, rows = np.unique(space.levels.sum(axis=1) - levels, return_inverse=True)
-    present = np.zeros((rows.max() + 1, len(kept)), bool)
-    present[rows, columns] = True
-    return np.where(present.T @ present, matrix[np.ix_(kept, kept)], 0), kept
+        return entries, levels
+    # The space contains full sectors, so a common spectator total suffices.
+    spectators = defaultdict(set)
+    for level, total in zip(space.levels[:, index], space.levels.sum(axis=1)):
+        spectators[level].add(total - level)
+    levels = tuple(spectators)
+    return {(i, j): v for (i, j), v in entries.items() if spectators[i] & spectators[j]}, levels
 
 
-def _weights(matrix, levels):
-    rows, cols = np.nonzero(matrix)
-    return levels[cols] - levels[rows]
+def _weights(entries):
+    return {j - i for i, j in entries}
 
 
 def lowering_bands(chip: Any, port: Any, resolution: Any) -> dict[int, float]:
@@ -51,25 +84,31 @@ def lowering_bands(chip: Any, port: Any, resolution: Any) -> dict[int, float]:
     device, basis = chip[label], resolution.bases[label]
     if type(device).lowering_operator is BaseDevice.lowering_operator and _ordered_fock(device, basis):
         return {1: 1.}
-    kernel = array_kernel()
-    with jax.ensure_compile_time_eval():
-        operator = port._authored_operator(chip)
-        matrix = kernel.to_array(materialize_expr(operator, kernel, local_bases=resolution.bases))
-    vectors = basis.energy_vectors
-    if contains_tracer((matrix, vectors)):
+    raw = _entries(port._authored_operator(chip), resolution.bases)
+    if raw is None or contains_tracer(basis.energy_vectors):
         raise IncompatibleFrameError(
             f"Port {port.label!r} has no proven frame phase with a traced lowering operator or basis. Use frame='lab'."
         )
-    vectors = np.asarray(vectors)
-    projected = vectors.conj().T @ np.asarray(matrix) @ vectors
-    values, levels = _restrict(projected, chip.device_index(label), resolution.space)
-    weights = _weights(values, levels)
-    entries = np.abs(values[np.nonzero(values)])
-    return {int(w): float(entries[weights == w].max()) for w in np.unique(weights)}
+    entries, _ = _project(raw, basis, chip.device_index(label), resolution.space)
+    bands: dict[int, float] = {}
+    for (i, j), value in entries.items():
+        bands[j - i] = max(bands.get(j - i, 0.), abs(value))
+    return bands
+
+
+def _inner(u, v, rates):
+    """Sum γ u conj(v), forming each complex product before weighting it.
+
+    Applying γ to just one component first can break exact cancellations,
+    for example between jumps with factors (3+4i) and 5 at a common rate.
+    """
+    real = u.real * v.real + u.imag * v.imag
+    imag = u.imag * v.real - u.real * v.imag
+    return complex(fsum(rates * real), fsum(rates * imag))
 
 
 def _covariant(matrices, rates, levels, *, isotropic=False):
-    """Check the weighted Gram matrix of the traceless entries, one row at a time.
+    """Check the weighted Gram matrix of traceless entries without forming it.
 
     Write L = c I + B with tr(B) = 0. Its identity part contributes
     [c* B − c B†, ρ]/2. This shift must be diagonal, and the coefficients
@@ -82,39 +121,42 @@ def _covariant(matrices, rates, levels, *, isotropic=False):
         return True
     if isotropic and len(matrices) < d**2 - 1:
         return False
-    require_memory(dense_bytes(d, d, copies=5 * len(matrices)), task="Local collapse frame check",
+    keys = set().union(*matrices) | {(i, i) for i in levels}
+    require_memory(dense_bytes(len(keys), len(matrices), copies=5), task="Local collapse frame check",
                    remedy="Use frame='lab'.")
-    values = np.stack(matrices, axis=-1)
-    diagonal = np.arange(d)
-    traces = values[diagonal, diagonal].sum(axis=0)
+    values = {k: np.array([m.get(k, 0j) for m in matrices]) for k in keys}
     # Multiplying the shift by d avoids dividing trace components.
-    gauge = (values * (rates * traces.conj())).sum(axis=-1)
-    shift = gauge - gauge.conj().T
-    if not isotropic:
-        shift[diagonal, diagonal] = 0
-    if np.any(shift):
-        return False
+    traces = sum(values[i, i] for i in levels)
+    zero = np.zeros(len(matrices))
+    for (i, j), row in values.items():
+        if (i != j or isotropic) and _inner(row, traces, rates) != _inner(traces, values.get((j, i), zero), rates):
+            return False
     # Diagonal differences span the traceless diagonal coordinates. In
     # this basis an isotropic Gram matrix has diagonal block s (I + 11ᵀ).
-    values[diagonal, diagonal] -= values[0, 0].copy()
-    i, j = np.nonzero(np.any(values, axis=-1))
-    weights = levels[j] - levels[i]
-    if len(np.unique(weights)) > len(matrices):
+    first = values[levels[0], levels[0]]
+    for i in levels:
+        values[i, i] = values[i, i] - first
+    values = {k: v for k, v in values.items() if np.any(v)}
+    if len(_weights(values)) > len(matrices):
         return False
-    if isotropic and len(i) != d**2 - 1:
+    if isotropic and len(values) != d**2 - 1:
         return False
-    vectors = values[i, j]
-    scale = (rates * np.abs(values[0, 1])**2).sum() if isotropic else 0.
-    for index, row in enumerate(vectors):
-        products = (vectors * (rates * row.conj())).sum(axis=-1)
-        if isotropic:
-            expected = np.where((weights == 0) & (weights[index] == 0), scale, 0.)
-            expected[index] += scale
-            if not np.array_equal(products, expected):
-                return False
-        elif np.any(products[weights != weights[index]]):
-            return False
+    scale = _inner(values[0, 1], values[0, 1], rates) if isotropic else 0.
+    for (i, j), left in values.items():
+        for (r, c), right in values.items():
+            if isotropic or j - i != c - r:
+                target = scale * (int(i == j and r == c) + int(i == r and j == c))
+                if _inner(left, right, rates) != target:
+                    return False
     return True
+
+
+def _expression_index(known, expression):
+    for index, other in enumerate(known):
+        if same_bound_expression(expression, other):
+            return index
+    known.append(expression)
+    return len(known) - 1
 
 
 def _rate_factor(expression, rate):
@@ -124,80 +166,113 @@ def _rate_factor(expression, rate):
     if isinstance(expression, PhysicsExpr) and expression.kind == "mul":
         left, right = expression.args
         for scalar, factor in ((left, right), (right, left)):
-            if scalar.kind == "literal" and not contains_tracer(scalar.args[0]) and factor.kind == "parameter":
-                return id(bound_values(expression)[factor.args[0]]), float(scalar.args[0])
-    return id(rate), 1.
+            if scalar.kind == "literal" and not contains_tracer(scalar.args[0]):
+                return factor.with_bindings(bound_values(expression)), float(scalar.args[0])
+    return expression, 1.
+
+
+def _defined_weight(operator, basis, bases, ordered):
+    """Prove a single charge before projecting a numerical matrix."""
+    if is_energy_diagonal(operator, bases):
+        return 0
+    if not contains_tracer(basis.energy_vectors) and same_bound_expression(operator, basis.authored_hamiltonian):
+        return 0
+    if not isinstance(operator, PhysicsExpr):
+        return None
+    changes = declared_excitation_changes(operator)
+    if changes is not None and len(changes) <= 1:
+        return next(iter(changes), 0)
+    if operator.kind == "scale":
+        return _defined_weight(operator.args[1], basis, bases, ordered)
+    if operator.kind in ("add", "sub", "matmul"):
+        left, right = (_defined_weight(arg, basis, bases, ordered) for arg in operator.args)
+        if left is None or right is None:
+            return None
+        if operator.kind == "matmul":
+            return left + right if basis.native_dim == basis.resolved_dim else None
+        return left if left == right else None
+    if ordered and operator.kind == "op":
+        return {"a": 1, "adag": -1, "n": 0, "sigma_plus": -1, "sigma_minus": 1, "sigma_z": 0}.get(operator.args[0])
+    return None
+
+
+def _balanced(operators, rates, basis, bases, ordered):
+    """Prove cancellation between signed single-band terms, e.g. D[A+B]+D[A−B]."""
+    terms = []
+    weights = {}
+    signs = defaultdict(lambda: np.zeros(len(operators)))
+    for j, operator in enumerate(operators):
+        for sign, term in additive_terms(operator):
+            bound = term.with_bindings(bound_values(operator))
+            weight = _defined_weight(bound, basis, bases, ordered)
+            if weight is None:
+                return False
+            index = _expression_index(terms, bound)
+            weights[index] = weight
+            signs[index][j] += sign
+    return all(_inner(u, v, rates) == 0 for i, u in signs.items() for j, v in signs.items()
+               if i < j and weights[i] != weights[j])
 
 
 def check_local_channels(chip, resolution, groups, *, fallback):
     """Check deterministic covariance and return any restriction on individual trajectories."""
-    kernel = array_kernel()
     trajectory_error = None
     for index, contributions in groups.items():
         device = chip.devices[index]
         label = device.label
         basis = resolution.bases[label]
         moving = contains_tracer(basis.energy_vectors)
+        ordered = _ordered_fock(device, basis)
+        factors = []
         by_rate = defaultdict(list)
         for contribution, rate, local in contributions:
             owner, operator = contribution.owner, contribution.operator
-            # Each of these hooks defines a single charge in energy coordinates,
-            # even if V† (V L V†) V would acquire roundoff in other bands.
+            # The hooks define a single charge even if V† (V L V†) V acquires roundoff.
             if (isinstance(owner, EnergyBasisRelaxation)
                     and type(owner).dissipation is EnergyBasisRelaxation.dissipation
                     and type(owner)._collapse_channels_with_paths is BaseDevice._collapse_channels_with_paths):
                 continue
-            if (isinstance(operator, PhysicsExpr) and operator.kind == "op"
-                    and operator.args[0] in ("a", "adag", "n", "I")
-                    and _ordered_fock(device, basis)):
+            if _defined_weight(operator, basis, resolution.bases, ordered) is not None:
                 continue
             error = IncompatibleFrameError(
                 f"Collapse channel {contribution.source_label!r}/{contribution.channel_name!r} on {label!r} "
                 "has bands with different phases in the selected frame, or a traced value prevents a proof. "
                 "Use frame='lab'."
             )
-            require_memory(dense_bytes(basis.native_dim, basis.native_dim, copies=5),
-                           task="Local collapse frame check", remedy="Use frame='lab'.")
-            if local is not None and basis.kind == "native":
-                raw = kernel.to_array(local)
+            raw = _entries(operator, resolution.bases, local if basis.kind == "native" else None)
+            matrix = None
+            if raw is None:
+                if operator.kind not in ("add", "sub"):
+                    changes = authored_excitation_changes(operator, (label,), array_kernel(), resolution.bases)
+                    if changes is not None and len(changes) <= 1:
+                        continue
             else:
-                with jax.ensure_compile_time_eval():
-                    raw = kernel.to_array(materialize_expr(operator, kernel, local_bases=resolution.bases))
-            if moving or contains_tracer(raw):
-                changes = authored_excitation_changes(operator, (label,), kernel, resolution.bases)
-                if changes is not None and len(changes) <= 1:
+                matrix, levels = _project(raw, basis, index, resolution.space)
+                if not moving and len(_weights(matrix)) <= 1:
                     continue
-            if contains_tracer(raw):
-                raise error
-            raw = np.asarray(raw, dtype=complex)
-            if moving:
-                projected = raw
-            else:
-                vectors = np.asarray(basis.energy_vectors)
-                projected = vectors.conj().T @ raw @ vectors
-            matrix, levels = _restrict(projected, index, resolution.space)
-            if not moving and len(np.unique(_weights(matrix, levels))) <= 1:
-                continue
-            key, scale = _rate_factor(contribution.rate, rate)
-            by_rate[key].append((raw, matrix, scale, error))
+            factor, scale = _rate_factor(contribution.rate, rate)
+            key = _expression_index(factors, factor)
+            by_rate[key].append((raw, matrix, scale, operator, error))
         for group in by_rate.values():
-            originals, matrices, rates, errors = zip(*group)
+            originals, matrices, rates, operators, errors = zip(*group)
             weights = np.asarray(rates)
-            if ((not moving and _covariant(matrices, weights, levels))
-                    or _covariant(originals, weights, np.arange(basis.native_dim), isotropic=True)):
-                trajectory_error = (
-                    f"Collapse channels on {label!r} are stationary only in combination. "
-                    "Trajectory solvers require each channel to have one phase. Use frame='lab'."
-                )
-            elif moving and not fallback and basis.native_dim == basis.resolved_dim:
-                # In a complete tie the eigenvector connection vanishes. Check
-                # that the axes still agree and that every level is tied.
-                vectors = basis.energy_vectors
-                invalid = (jnp.any(basis.energies != basis.energies[0])
-                           | jnp.any(vectors != jnp.diag(jnp.diag(vectors))))
-                if not all(len(np.unique(_weights(m, levels))) <= 1 for m in matrices):
+            if None in originals:
+                if not _balanced(operators, weights, basis, resolution.bases, ordered):
                     raise errors[0]
-                raise_if(invalid, lambda error=errors[0]: error)
-            else:
-                raise errors[0]
+            elif moving or not _covariant(matrices, weights, levels):
+                if not _covariant(originals, weights, range(basis.native_dim), isotropic=True):
+                    if not moving or fallback or basis.native_dim != basis.resolved_dim:
+                        raise errors[0]
+                    # A complete tie has a zero eigenvector connection.
+                    if not all(len(_weights(m)) <= 1 for m in matrices):
+                        raise errors[0]
+                    vectors = basis.energy_vectors
+                    invalid = (jnp.any(basis.energies != basis.energies[0])
+                               | jnp.any(vectors != jnp.diag(jnp.diag(vectors))))
+                    raise_if(invalid, lambda error=errors[0]: error)
+                    continue
+            trajectory_error = (
+                f"Collapse channels on {label!r} are stationary only in combination. "
+                "Trajectory solvers require each channel to have one phase. Use frame='lab'."
+            )
     return trajectory_error
