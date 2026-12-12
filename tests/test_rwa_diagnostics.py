@@ -155,6 +155,37 @@ def test_filtered_coupling_warning_allows_a_nonzero_exchange_below_the_band_tole
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("detuning, exchange", [(0., 0.), (0., 1e-14), (0.4, 0.001)])
+def test_discarded_scale_compares_only_reported_off_diagonal_bands(detuning, exchange):
+    """A 2 MHz diagonal and a resonant exchange below tolerance do not enter the retained maximum."""
+    from quchip import AccuracyWarning, Coupling
+    from quchip.engine.assembly import resolve_system, resolved_energy_interactions
+
+    a = Resonator(freq=5.2, levels=2, label="a")
+    b = Resonator(freq=5.2 + detuning, levels=2, label="b")
+    h = np.zeros((4, 4))
+    h[3, 3] = 0.002
+    h[1, 2] = h[2, 1] = exchange
+    h[0, 3] = h[3, 0] = 0.02
+    edge = Coupling(a, b, g=1.0, interaction=lambda a, b, bk: bk.from_array(h, dims=[[2, 2], [2, 2]]))
+    chip = Chip([a, b], [edge], approximation=RWA())
+    with pytest.warns(AccuracyWarning) as local:
+        ((op, _),) = resolved_energy_interactions(chip, resolve_system(chip, array_kernel()), chip.approximation)
+    assert op[3, 3] == 0.002 and op[1, 2] == exchange and op[0, 3] == 0
+    with pytest.warns(AccuracyWarning) as full:
+        chip.resolve(frame="lab")
+    assert len(local) == len(full) == 1
+    message = str(local[0].message)
+    assert message == str(full[0].message)
+    assert "skips bands at or below the band tolerance" in message
+    if detuning:
+        # The retained exchange scores 2.5 kHz. The discarded pair scores 37 kHz.
+        assert "exceeds that of every retained off-diagonal band included in the estimate" in message
+    else:
+        assert "No retained off-diagonal band contributes a positive value" in message
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("conserving", [False, True])
 @pytest.mark.parametrize("exact", [False, True])
 def test_cold_approximation_override_does_not_warn_for_reference_policy(conserving, exact):

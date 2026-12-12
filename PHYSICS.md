@@ -1405,11 +1405,14 @@ shift. The separate `frame_frequency` records the absolute carrier in the
 chosen frame. General time-dependent terms report only that carrier, since
 their coefficients can supply other frequencies and amplitudes.
 
-On concrete evaluations, `RWA()` warns once per interaction when a discarded
-resonant entry is nonzero. It also warns when a discarded static band has a
-larger entrywise scale than every retained off-diagonal band of that
-interaction. The warning names the largest discarded band and its adjoint, and
-an interaction that vanishes entirely has its own warning. A resolved snapshot,
+On concrete evaluations, the comparison skips bands whose Frobenius norm
+is at most `1e-12` of the interaction norm. Among the remaining bands,
+`RWA()` warns once per interaction about a nonzero discarded resonant entry or a discarded
+entrywise scale above the largest retained off-diagonal scale. The comparison
+uses zero if no retained off-diagonal band contributes. The warning names
+the largest discarded band and its adjoint. An explicit coupling term that
+vanishes at the band tolerance has its own warning. A retained effective
+term can still couple the same devices (§10.5). A resolved snapshot,
 or the cached static model of chip analysis, reports the warnings of its own
 approximation once. The comparison is a heuristic, not an error bound: it omits
 interference, accumulated shifts, populations and pulse spectra. Traced values

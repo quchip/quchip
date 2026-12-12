@@ -1334,12 +1334,19 @@ def _dropped_band_advisory(
     kept_score = max((value for band, kept, value in concrete if kept and any(band)), default=0.0)
     if score > 0 and (np.isinf(score) or score > kept_score):
         pair = sorted({weights, tuple(-weight for weight in weights)})
-        detail = "a nonzero resonant entry" if np.isinf(score) else "a larger entrywise |V|²/ΔE than the retained bands"
+        if np.isinf(score):
+            detail = "A discarded band contains a nonzero resonant entry."
+        elif kept_score > 0:
+            detail = ("The largest discarded |V|²/ΔE exceeds that of every retained off-diagonal band "
+                      "included in the estimate.")
+        else:
+            detail = ("The discarded band has positive |V|²/ΔE. No retained off-diagonal band contributes "
+                      "a positive value to this estimate.")
         return (
             f"{_band_policy(approximation)} drops band(s) {', '.join(map(str, pair))} on the explicit coupling "
-            f"term {source!r} with {detail} (a bare-energy heuristic). Compare with Exact(), or keep them "
-            "with RWA(keep_bands=...). For a reduced chip, apply the choice to the source chip and repeat "
-            "the reduction."
+            f"term {source!r}. {detail} This bare-energy heuristic skips bands at or below the band tolerance. "
+            "Compare with Exact(), or keep these bands with RWA(keep_bands=...). For a reduced chip, apply "
+            "the choice to the source chip and repeat the reduction."
         )
     return None
 
