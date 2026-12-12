@@ -2257,7 +2257,7 @@ Sources: [`quchip/chip/chip.py`](https://github.com/quchip/quchip/blob/main/quch
 `chip.approximation` keeps, assigns bare product states to dressed eigenstates
 by overlap, and stores a `DressedResult` with:
 
-- eigenvalues, with the backend objects of the eigenstates built only when they are read
+- eigenvalues and the corresponding kernel kets, built on first use
 - bare-to-dressed state assignments and the assigned eigenvalue for each bare label
 - assignment overlaps and labels below the requested overlap threshold
 - the dressed eigenvector matrix used by dressed-basis analysis

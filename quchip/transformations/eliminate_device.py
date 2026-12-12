@@ -21,8 +21,8 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Iterator
-from dataclasses import replace
-from functools import reduce
+from dataclasses import dataclass, replace
+from functools import partial, reduce
 from itertools import combinations, product
 from math import prod
 from typing import TYPE_CHECKING, Any
@@ -897,13 +897,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     pair_params = reduction.pair_parameters(ctx)
     device_order = tuple(device.label for device in chip.devices)
 
-    def source_occupation(index: int, levels: dict[str, int] | None = None) -> tuple[int, ...]:
-        """Product state ``index`` of the reduction space in the source chip's device order.
-
-        Devices outside a local patch take their ``levels``, by default the ground state.
-        """
-        reduced_levels = dict(zip(labels, (int(level) for level in np.unravel_index(index, dims))))
-        return tuple(reduced_levels.get(label, (levels or {}).get(label, 0)) for label in device_order)
+    source_occupation = partial(_source_occupation, tuple(labels), tuple(dims), device_order)
 
     incoming_frequencies = {
         label: _real(h[bare_index(labels, dims, label), bare_index(labels, dims, label)] - h[0, 0])
@@ -1425,22 +1419,47 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     if local:
         notes.append(_transport_note(final, mode_label))
     attribution = reduction.pathway_source(ctx)
-    element_pathways = None
+    element_pathways: _ElementPathways | None = None
     if attribution is not None:
-        level_counts = dict(zip(device_order, chip.dims))
-
-        def element_pathways(final_levels: Any, initial_levels: Any) -> list[tuple[tuple[int, ...], Any]]:
-            states = [_retained_levels(state, level_counts, mode_label) for state in (final_levels, initial_levels)]
-            # The generator acts on the reduction space alone, so devices outside it keep their levels.
-            outside = [label for label in device_order if label not in labels]
-            if any(states[0].get(label, 0) != states[1].get(label, 0) for label in outside):
-                return []
-            rows = [int(np.ravel_multi_index(tuple(state.get(label, 0) for label in labels), dims))
-                    for state in states]
-            return [(source_occupation(index, states[0]), amount) for index, amount in attribution(*rows)]
+        element_pathways = _ElementPathways(attribution, tuple(labels), tuple(dims), device_order,
+                                            dict(zip(device_order, chip.dims)), mode_label)
 
     return EliminationResult(chip=final, effective_params=effective_params, validity=validity,
                              notes=notes, mapping=mapping, _element_pathways=element_pathways)
+
+
+def _source_occupation(labels: tuple[str, ...], dims: tuple[int, ...], device_order: tuple[str, ...],
+                       index: int, levels: dict[str, int] | None = None) -> tuple[int, ...]:
+    """Product state ``index`` of the reduction space in the source chip's device order.
+
+    Devices outside a local patch take their ``levels``, by default the ground state.
+    """
+    reduced_levels = dict(zip(labels, (int(level) for level in np.unravel_index(index, dims))))
+    return tuple(reduced_levels.get(label, (levels or {}).get(label, 0)) for label in device_order)
+
+
+@dataclass(frozen=True, eq=False)
+class _ElementPathways:
+    """Attribute an element of the retained Hamiltonian to virtual states, as an object that pickle can save."""
+
+    attribution: Any
+    labels: tuple[str, ...]
+    dims: tuple[int, ...]
+    device_order: tuple[str, ...]
+    level_counts: dict[str, int]
+    mode_label: str
+
+    def __call__(self, final_levels: Any, initial_levels: Any) -> list[tuple[tuple[int, ...], Any]]:
+        states = [_retained_levels(state, self.level_counts, self.mode_label)
+                  for state in (final_levels, initial_levels)]
+        # The generator acts on the reduction space alone, so devices outside it keep their levels.
+        outside = [label for label in self.device_order if label not in self.labels]
+        if any(states[0].get(label, 0) != states[1].get(label, 0) for label in outside):
+            return []
+        rows = [int(np.ravel_multi_index(tuple(state.get(label, 0) for label in self.labels), self.dims))
+                for state in states]
+        return [(_source_occupation(self.labels, self.dims, self.device_order, index, states[0]), amount)
+                for index, amount in self.attribution(*rows)]
 
 
 def _retained_levels(state: Any, dims: dict[str, int], mode_label: str) -> dict[str, int]:

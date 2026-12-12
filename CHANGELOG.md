@@ -525,6 +525,9 @@ This file records notable user-visible changes to quchip.
   the required exchange element raises `EliminationError`. A traced
   mismatch gives a nonzero pump a gain of NaN. See `PHYSICS.md` §11.2
   for the conversion limits. ([#268](https://github.com/quchip/quchip/pull/268))
+- `pickle` can save the results of `chip.dress()` and `eliminate()`.
+  A loaded result builds kets and computes pathway contributions on
+  request, just as the original does. ([#268](https://github.com/quchip/quchip/pull/268))
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any
