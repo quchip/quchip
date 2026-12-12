@@ -182,6 +182,40 @@ def _check_vacuum(hamiltonian: Any) -> None:
         _warn_population(0.)
 
 
+def _ground_weight(hamiltonian: Any, rho: np.ndarray) -> float:
+    """Return Tr(P_G rho) in the retained lab coordinates."""
+    # A large common offset can split an exact degeneracy in eigh. Remove it on a copy.
+    h = np.array(hamiltonian)
+    diagonal = h.diagonal().real.copy()
+    # Conversion to angular units and back can round distinct diagonals by one spacing each.
+    rounding = 2 * np.spacing(abs(diagonal).max())
+    h.flat[::len(h) + 1] -= diagonal[0]
+    energies, vectors = np.linalg.eigh(h)
+    limit = eigenvalue_gap_limit(energies)
+    gaps = energies - energies[0]
+    # With a relative gap below sqrt(eps), the eigenvectors can lose half their precision.
+    # This window only selects a second diagonalization. It does not define a degeneracy.
+    window = max(rounding, math.sqrt(np.finfo(energies.dtype).eps) * gaps[-1])
+    if np.ptp(diagonal) and gaps[1] <= window and np.any((gaps > limit) & (gaps <= window)):
+        # A common diagonal has one conversion error. Check that its block is isolated
+        # and contains the entire low cluster before dropping the conversion allowance.
+        block = diagonal == diagonal[np.argmax(abs(vectors[:, 0]))]
+        uncertainty = max(limit, rounding)
+        if (np.any(h[np.ix_(block, ~block)])
+                or np.linalg.eigvalsh(h[np.ix_(~block, ~block)])[0] - energies[0] <= uncertainty):
+            limit = uncertainty
+        else:
+            # Resolve the split without round-off from the higher levels. Keep the full bandwidth limit.
+            indices = np.ix_(block, block)
+            low = h[indices]
+            np.fill_diagonal(low, 0.)
+            energies, vectors = np.linalg.eigh(low)
+            gaps = energies - energies[0]
+            rho = rho[indices]
+    ground = vectors[:, gaps <= limit]
+    return float(np.vdot(ground, rho @ ground).real)
+
+
 def _check_cold_reference(chip: Any, engine: EngineResult, result: SteadyStateResult, options: dict | None) -> None:
     """Read the undriven cold population in the retained coordinates of a concrete Exact() solve."""
     backend = chip.backend
@@ -231,20 +265,10 @@ def _check_cold_reference(chip: Any, engine: EngineResult, result: SteadyStateRe
     trace = np.trace(rho).real
     if not np.isfinite(trace) or trace <= 0:
         return  # A singular, unchecked generator need not give a normalizable state.
-    # Diagonalize energy differences. A large common offset can split an exact degeneracy in eigh.
-    h = np.array(analysis_matrix_ghz(engine))
-    diagonal = h.diagonal().real
-    # Conversion to angular units and back can round distinct diagonals by one spacing each.
-    # Equal diagonals have a common error, which cancels when we remove the origin.
-    rounding = 2 * np.spacing(abs(diagonal).max()) if np.ptp(diagonal) else 0.
-    h.flat[::len(h) + 1] -= diagonal[0]
-    energies, vectors = np.linalg.eigh(h)
-    limit = max(eigenvalue_gap_limit(energies), rounding)
-    ground = vectors[:, energies - energies[0] <= limit]
     # Remove trace round-off from the population, leaving the state and its diagnostics untouched.
-    population = float(np.vdot(ground, rho @ ground).real / trace)
+    population = _ground_weight(analysis_matrix_ghz(engine), rho) / trace
     if population < .99:
-        _warn_population(population, unchecked=len(energies) if nullity is None else None)
+        _warn_population(population, unchecked=len(rho) if nullity is None else None)
 
 
 def solve_steadystate_problem(

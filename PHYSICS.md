@@ -425,9 +425,18 @@ The check subtracts a common energy before diagonalization. On the
 Liouvillian route, the ground space includes gaps up to `D ε (E_max − E_min)`,
 where ε is machine precision. For unequal diagonal energies the check also
 allows two floating-point spacings at the largest diagonal magnitude for
-round-off in the conversion to angular units and back. Equal diagonals have
-the same conversion error, which cancels. On the conserving vacuum route
-the check subtracts each term's vacuum energy in GHz before conversion.
+round-off in the conversion to angular units and back. A physical splitting
+within that uncertainty can remain unresolved.
+
+Equal diagonal energies share a conversion error that cancels. If an
+isolated block with a common diagonal contains all candidate ground levels,
+quchip can diagonalize that block alone and use the full bandwidth criterion
+without the conversion allowance. For nearly degenerate levels, this
+protects the eigenvectors from round-off due to higher levels. A gap within
+the conversion allowance or below `√ε (E_max − E_min)` prompts the block
+check. The square-root scale only tests for sensitivity of the eigenvectors.
+On the conserving vacuum route the check subtracts each term's vacuum
+energy in GHz before conversion.
 
 The one-percent threshold applies to population. It gives no error bound on
 reflection or any other observable. The warning leaves the calculated state

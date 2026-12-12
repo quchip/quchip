@@ -159,6 +159,53 @@ def test_a_common_diagonal_does_not_hide_a_small_exchange():
     assert _population(message) == pytest.approx(.5, rel=0, abs=1e-13)
 
 
+def test_a_disjoint_upper_block_does_not_rotate_a_nearly_degenerate_ground_vector():
+    """Reset to a mixture of the two low eigenvectors with weight p in the antisymmetric state."""
+    h = np.diag([.75, 0., 0., 1.]).astype(complex)
+    h[0, 3], h[3, 0] = .125 + .0625j, .125 - .0625j
+    h[1, 2] = h[2, 1] = 2**-48
+    low = np.array([[0., 1., -1., 0.], [0., 1., 1., 0.]])/np.sqrt(2)
+    for p in (.989, .991):
+        jumps = tuple(CollapseChannel(np.outer(v, e), rate, f"reset{i}{j}") for i, e in enumerate(np.eye(4))
+                      for j, (v, rate) in enumerate(zip(low, (p, 1-p), strict=True)))
+        terms = EffectiveTerms(("r",), (4,), h - np.diag(np.arange(4)/8), channels=jumps)
+        chip = Chip([Resonator(freq=1/8, levels=4, label="r")], effective_terms=[terms], approximation=Exact())
+        _, messages = _messages(chip.steadystate)
+        if p < .99:
+            assert len(messages) == 1
+            assert _population(messages[0]) == pytest.approx(p, rel=0, abs=1e-13)
+        else:
+            assert messages == []
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
+def test_an_isolated_higher_level_does_not_hide_a_split_doublet(backend):
+    """A reset to |+> and port loss confine the stationary state to the two low levels."""
+    if backend == "dynamiqs":
+        pytest.importorskip("dynamiqs")
+    mode = Resonator(freq=1., levels=3, label="r")
+    line = PortNetwork()
+    line.port("p", target=mode, rate=1.)
+    plus = np.array([1., 1., 0.])/np.sqrt(2)
+    jumps = tuple(CollapseChannel(np.outer(plus, e), 1., f"reset{i}") for i, e in enumerate(np.eye(3)))
+    for shift in (0., 100.):
+        for gap in (0., 2**-47):
+            h = np.diag([shift, shift, shift + 1.])
+            h[0, 1] = h[1, 0] = gap/2
+            terms = EffectiveTerms(("r",), (3,), h - np.diag([0., 1., 2.]), channels=jumps)
+            chip = Chip([mode], port_network=line, effective_terms=[terms], approximation=Exact(), backend=backend)
+            for call in (chip.steadystate, lambda: VNA(chip).sweep([.2], options={})):
+                _, messages = _messages(call)
+                if gap == 0.:
+                    assert messages == []
+                else:
+                    # The exchange commutes with X. Reset and loss give dx/dt = 1 - x - x/2.
+                    # At stationarity x = 2/3, so the lower |-> has weight (1 - x)/2.
+                    assert len(messages) == 1
+                    assert _population(messages[0]) == pytest.approx(1/6, rel=0, abs=1e-13)
+
+
 @pytest.mark.validation
 @pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
 def test_shifted_ground_multiplicities_and_resolved_splittings(backend):
