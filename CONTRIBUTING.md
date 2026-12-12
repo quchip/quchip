@@ -47,11 +47,13 @@ integration workflows and physics, including every physics sentinel. On a
 developer machine, aim for under 30 seconds for units and 3–5 minutes for
 E2E, as runtime targets rather than guarantees across machines or optional
 dependencies. To inspect regressions, use `--durations=20`. To limit runaway
-checks, CI stops the unit step after two minutes and the E2E step after ten
-minutes.
+checks, CI stops the unit and core-only steps after two minutes each and
+the E2E step after 15 minutes. Both daily suites run on draft pull requests
+that change code.
 
 Expensive gradients, convergence studies, full guide replays, and exhaustive
-checks stay in `validation`. Run them separately, or run all tests:
+checks stay in `validation`. The pre-merge job allows 20 minutes for this
+suite. Run it separately or run all tests with the following commands.
 
 ```bash
 python -m pytest -m validation --durations=20

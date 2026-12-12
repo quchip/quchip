@@ -15,7 +15,7 @@ Dispersive regime (cross-Kerr and dressed frequencies):
 - Gambetta et al., *Phys. Rev. A* **74**, 042318 (2006),
   "Qubit-photon interactions in a cavity", for dispersive frequency shifts.
   Coupling seeding here uses a numerical signed cross-Kerr root, requiring
-  a bracket across ``seed_strength_bounds`` without assuming monotonicity.
+  a bracket inside ``seed_strength_bounds`` without assuming monotonicity.
 
 JAX traceability
 ----------------
@@ -31,6 +31,7 @@ downstream operation.
 
 from __future__ import annotations
 
+import math
 import warnings
 import weakref
 from collections.abc import Mapping
@@ -41,7 +42,6 @@ from typing import Any, Literal
 import jax
 import jax.numpy as jnp
 import numpy as np
-from scipy.optimize import brentq, least_squares
 
 from quchip.analysis.effective_hamiltonian import effective_hamiltonian_between_states
 from quchip.chip import Chip
@@ -94,10 +94,13 @@ def _estimate_bare_g(
 ) -> float:
     """Root-seed the signed full cross-Kerr on an isolated two-device copy.
 
-    Require the target to be bracketed by seed_strength_bounds. Monotonicity
-    is unnecessary for brentq. Preserve the coupling copy/rebind path, including
-    constructor-only state. Trials are concrete and need no solver backend, because
-    the statics run on the array kernel. An unbracketed target raises, never saturates."""
+    When the observable at the two ends of seed_strength_bounds brackets the
+    target, brentq solves on the whole interval. Monotonicity is unnecessary for
+    brentq. Otherwise, for increasing positive bounds, sample a logarithmic
+    grid with at most a factor of two between neighbours and at least one
+    interior point. Solve on the first bracket from the weak end. A narrow
+    crossing between samples can be missed.
+    """
     target_val = float(spec.target)
     if target_val == 0.0:
         return 0.0
@@ -118,24 +121,40 @@ def _estimate_bare_g(
         sub_coupling.set_coupling_strength(strength)
         return float(sub.static_zz(sub_coupling.device_a, sub_coupling.device_b))
 
+    def residual(strength: float) -> float:
+        return obs_at_strength(strength) - target_val
+
+    def solve(left: float, right: float) -> float:
+        from scipy.optimize import brentq
+
+        return brentq(residual, left, right)
+
     lo, hi = seed_strength_bounds
     obs_lo, obs_hi = obs_at_strength(lo), obs_at_strength(hi)
-    if not min(obs_lo, obs_hi) <= target_val <= max(obs_lo, obs_hi):
-        message = (
-            f"Cannot seed a bare coupling strength for {coupling.label!r}'s target "
-            f"{spec.kind}={target_val!r}: not bracketed by the observable at "
-            f"seed_strength_bounds={seed_strength_bounds!r} "
-            f"(observable(lo)={obs_lo!r}, observable(hi)={obs_hi!r})."
+    if min(obs_lo, obs_hi) <= target_val <= max(obs_lo, obs_hi):
+        return solve(lo, hi)
+    if 0.0 < lo < hi:
+        intervals = max(2, math.ceil(math.log2(hi) - math.log2(lo)))
+        left, obs_left = lo, obs_lo
+        for right in np.geomspace(lo, hi, intervals + 1)[1:-1]:
+            obs_right = obs_at_strength(float(right))
+            if min(obs_left, obs_right) <= target_val <= max(obs_left, obs_right):
+                return solve(left, float(right))
+            left, obs_left = float(right), obs_right
+    message = (
+        f"Cannot seed a bare coupling strength for {coupling.label!r}'s target "
+        f"{spec.kind}={target_val!r}: not bracketed by the observable at "
+        f"seed_strength_bounds={seed_strength_bounds!r} "
+        f"(observable(lo)={obs_lo!r}, observable(hi)={obs_hi!r})."
+    )
+    if spec.source == "component default":
+        message += (
+            f" fit_a_dress read the bare {coupling.coupling_strength_name}={target_val!r} "
+            f"of {coupling.label!r} as a dressed {spec.kind} target in GHz. "
+            f"Pass the measured value with constraints={{{coupling.label!r}: {{{spec.kind!r}: <GHz>}}}}, "
+            f"or drop the target with constraints={{{coupling.label!r}: {{{spec.kind!r}: None}}}}."
         )
-        if spec.source == "component default":
-            message += (
-                f" fit_a_dress read the bare {coupling.coupling_strength_name}={target_val!r} "
-                f"of {coupling.label!r} as a dressed {spec.kind} target in GHz. "
-                f"Pass the measured value with constraints={{{coupling.label!r}: {{{spec.kind!r}: <GHz>}}}}, "
-                f"or drop the target with constraints={{{coupling.label!r}: {{{spec.kind!r}: None}}}}."
-            )
-        raise ValueError(message)
-    return brentq(lambda strength: obs_at_strength(strength) - target_val, lo, hi)
+    raise ValueError(message)
 
 
 def _selected_parameter_names(
@@ -255,20 +274,28 @@ def _pack_initial_params(
     return names, np.asarray(values, dtype=float)
 
 
-def _working_chip(candidate: Chip, label: Any, evaluator: str) -> Chip:
-    """Pick the full chip or a one-hop local neighborhood for this target."""
+def _working_chip(candidate: Chip, label: Any, evaluator: str, models: dict[tuple[str, ...], Chip]) -> Chip:
+    """Pick the full chip or a one-hop local neighborhood for this target.
+
+    ``models`` holds the neighborhoods of *candidate* by their device labels, so the targets of one
+    neighborhood share its restricted chip and its eigensystems.
+    """
     if evaluator != "local":
         return candidate
-    return build_local_subsystem(candidate, device_labels_for_local_eval(candidate, label))
+    labels = device_labels_for_local_eval(candidate, label)
+    if labels not in models:
+        models[labels] = build_local_subsystem(candidate, labels)
+    return models[labels]
 
 
-def _target_model(candidate: Chip, spec: TargetSpec, evaluator: str, max_hilbert_dim: int) -> Chip:
+def _target_model(candidate: Chip, spec: TargetSpec, evaluator: str, max_hilbert_dim: int,
+                  models: dict[tuple[str, ...], Chip]) -> Chip:
     """Resolve and check the actual model before each spectral target evaluation."""
     locator = spec.label
     if isinstance(locator, str) and locator in candidate.coupling_map:
         coupling = candidate.coupling_map[locator]
         locator = (coupling.device_a_label, coupling.device_b_label)
-    working = _working_chip(candidate, locator, evaluator)
+    working = _working_chip(candidate, locator, evaluator, models)
     if spec.kind in _TARGET_LEVEL_SUMS:
         policy = active_cutoff(working)
         if policy is not None and _TARGET_LEVEL_SUMS[spec.kind] > policy.max_total:
@@ -286,38 +313,38 @@ def _target_model(candidate: Chip, spec: TargetSpec, evaluator: str, max_hilbert
     return working
 
 
-def _evaluate_checked_spec(candidate: Chip, spec: TargetSpec, evaluator: str, max_hilbert_dim: int) -> Any:
+def _evaluate_checked_spec(candidate: Chip, spec: TargetSpec, evaluator: str, max_hilbert_dim: int,
+                           models: dict[tuple[str, ...], Chip]) -> Any:
     """Apply the matrix budget to the selected model before evaluating its observable."""
-    working = _target_model(candidate, spec, evaluator, max_hilbert_dim)
-    return _evaluate_spec(working, spec, "full")
+    return _evaluate_spec(_target_model(candidate, spec, evaluator, max_hilbert_dim, models), spec)
 
 
-def _evaluate_spec(candidate: Chip, spec: TargetSpec, evaluator: str) -> Any:
-    """Compute the observable this ``spec`` anchors, on the appropriate working chip."""
+def _observed_values(candidate: Chip, specs: tuple[TargetSpec, ...], evaluator: str, max_hilbert_dim: int) -> list[Any]:
+    """Evaluate every target on *candidate*, with one restricted chip for each distinct neighborhood."""
+    models: dict[tuple[str, ...], Chip] = {}
+    return [_evaluate_checked_spec(candidate, spec, evaluator, max_hilbert_dim, models) for spec in specs]
+
+
+def _evaluate_spec(candidate: Chip, spec: TargetSpec) -> Any:
+    """Compute the observable this ``spec`` anchors on *candidate*, the model that was selected for it."""
     match spec.kind:
         case "freq":
-            return _working_chip(candidate, spec.label, evaluator).freq(spec.label)
+            return candidate.freq(spec.label)
         case "anharmonicity":
-            return _working_chip(candidate, spec.label, evaluator).dressed_anharmonicity(spec.label)
+            return candidate.dressed_anharmonicity(spec.label)
         case "cross_kerr":
             if isinstance(spec.label, tuple):
-                working = _working_chip(candidate, spec.label, evaluator)
                 a, b = _pair_labels(spec.label, "cross_kerr")
-                return working.static_zz(a, b)
+                return candidate.static_zz(a, b)
             coupling = candidate.coupling_map[spec.label]
-            working = _working_chip(
-                candidate,
-                (coupling.device_a_label, coupling.device_b_label),
-                evaluator,
-            )
-            return working.static_zz(coupling.device_a_label, coupling.device_b_label)
+            return candidate.static_zz(coupling.device_a_label, coupling.device_b_label)
         case "exchange_rate":
             if not isinstance(spec.label, tuple):
                 coupling = candidate.coupling_map[spec.label]
                 label = (coupling.device_a_label, coupling.device_b_label)
             else:
                 label = spec.label
-            return _static_exchange_rate(_working_chip(candidate, label, evaluator), label)
+            return _static_exchange_rate(candidate, label)
         case "coupling_strength":
             return candidate.coupling_map[spec.label].coupling_strength
         case _:
@@ -473,8 +500,8 @@ def _fit_residuals(values, stored, targets, scales, structure, names, specs, eva
         for name in parameter_fields(type(component)):
             object.__setattr__(component, name, stored[f"{component.label}.{name}"])
     candidate = candidate.with_params(dict(zip(names, values, strict=True)))
-    observed = jnp.stack([jnp.asarray(_evaluate_checked_spec(candidate, spec, evaluator, max_hilbert_dim))
-                          for spec in specs])
+    observed = jnp.stack([jnp.asarray(value)
+                          for value in _observed_values(candidate, specs, evaluator, max_hilbert_dim)])
     return (observed - targets) / scales
 
 
@@ -561,9 +588,10 @@ def fit_a_dress(
     seed_strength_bounds
         ``(lo, hi)`` magnitude bounds for the seed root solve of the bare coupling
         strength (:func:`_estimate_bare_g`). This solve serves ``cross_kerr`` coupling
-        targets. The values at both endpoints must bracket the target observable, or
-        seeding raises :class:`ValueError` rather than silently returning a saturated
-        endpoint.
+        targets. If the endpoints do not bracket the target and ``0 < lo < hi``,
+        the search uses the first bracket from ``lo`` on a logarithmic grid with
+        a factor of at most two between neighbours. The grid can miss a narrow
+        crossing. Without a bracket the seed raises :class:`ValueError`.
     max_nfev
         Maximum number of residual evaluations for the SciPy
         Trust-Region Reflective solver.
@@ -628,8 +656,9 @@ def fit_a_dress(
     constraint_mapping = _coerce_mapping(constraints, "constraints") if constraints is not None else None
     target_specs = build_dressed_target_specs(chip, constraint_mapping)
 
+    checked_models: dict[tuple[str, ...], Chip] = {}
     for spec in target_specs:
-        _target_model(chip, spec, evaluator, max_hilbert_dim)
+        _target_model(chip, spec, evaluator, max_hilbert_dim, checked_models)
 
     if vary is None:
         targeted_labels = {spec.label for spec in target_specs if isinstance(spec.label, str)}
@@ -699,8 +728,7 @@ def fit_a_dress(
 
     def concrete_residuals(x: np.ndarray) -> np.ndarray:
         candidate = chip.with_params(dict(zip(names, x, strict=True)))
-        values = np.asarray([_evaluate_checked_spec(candidate, spec, evaluator, max_hilbert_dim)
-                             for spec in target_specs], dtype=float)
+        values = np.asarray(_observed_values(candidate, target_specs, evaluator, max_hilbert_dim), dtype=float)
         return (values - targets_arr) / scales
 
     jacobian_mode = "finite-difference"
@@ -731,13 +759,16 @@ def fit_a_dress(
 
     def tracked_residuals(x: np.ndarray) -> np.ndarray:
         """Evaluate residuals and retain one record per distinct parameter vector."""
-        values = untracked_residuals(x)
         point = np.asarray(x, dtype=float)
-        if not np.array_equal(point, history_points[-1]):
-            history.append(float(values @ values))
-            history_points.append(point.copy())
-            history_values.append(np.array(values, dtype=float))
+        if np.array_equal(point, history_points[-1]):
+            return history_values[-1].copy()
+        values = untracked_residuals(x)
+        history.append(float(values @ values))
+        history_points.append(point.copy())
+        history_values.append(np.array(values, dtype=float))
         return values
+
+    from scipy.optimize import least_squares
 
     result = least_squares(
         tracked_residuals,
@@ -752,7 +783,7 @@ def fit_a_dress(
         max_nfev=max_nfev,
     )
     final_loss = float(2.0 * result.cost)
-    final_values = untracked_residuals(result.x)
+    final_values = np.asarray(result.fun, dtype=float)  # SciPy returns the residuals at result.x.
     if not np.array_equal(history_points[-1], np.asarray(result.x, dtype=float)):
         history.append(final_loss)
         history_points.append(np.asarray(result.x, dtype=float).copy())

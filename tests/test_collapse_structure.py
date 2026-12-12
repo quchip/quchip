@@ -10,6 +10,7 @@ from quchip import (
     QuantumSequence, Resonator, eliminate, set_default_backend,
 )
 from quchip.chip.effective import OperatorProjection
+from quchip.engine.frames import IncompatibleFrameError
 from tests.extension_guide import CollectiveDecayCoupling
 from quchip.declarative import CollapseChannel, CouplingModel, DeviceModel, Scalar, parameter
 from quchip.interop.eigenbasis import EigenbasisDevice
@@ -274,6 +275,37 @@ def test_collective_channel_rechecks_bands_after_an_undeclared_map():
     chip = Chip([q, r], [shared], effective_terms=(terms,), approximation=RWA(), frame=5.)
     with pytest.raises(ValueError, match="operator bands with different phases"):
         chip.resolve()
+
+
+def test_global_elimination_drops_level_changes_after_an_undeclared_map():
+    """A global elimination declares no level changes when an earlier map declared none."""
+    q = Resonator(freq=5., levels=2, label="q")
+    r = Resonator(freq=5.5, levels=2, label="r")
+    bus = Resonator(freq=7., levels=3, label="bus")
+    mixing = np.eye(4, dtype=complex)
+    mixing[np.ix_([0, 3], [0, 3])] = [[np.cos(.3), -np.sin(.3)], [np.sin(.3), np.cos(.3)]]
+    projection = OperatorProjection(("q", "r"), (2, 2), ("q", "r"), (2, 2), mixing)
+    terms = EffectiveTerms(("q", "r"), (2, 2), np.zeros((4, 4)), projection=projection, label="user")
+    shared = CollectiveDecayCoupling(q, r, exchange_strength=0., decay_rate=.1, label="shared")
+    chip = Chip([q, r, bus], [Capacitive(r, bus, g=.05, label="rb"), shared], effective_terms=(terms,),
+                approximation=RWA(), frame=5.)
+    with pytest.raises(IncompatibleFrameError, match="operator bands with different phases"):
+        chip.resolve()
+    reduced = eliminate(chip, "bus").chip
+    assert reduced.effective_terms[-1].excitation_changes is None
+    with pytest.raises(IncompatibleFrameError, match="operator bands with different phases"):
+        reduced.resolve()
+
+
+def test_global_elimination_without_an_earlier_map_keeps_level_changes():
+    """A global elimination on a chip with no earlier map declares the level changes of its channels."""
+    q = DuffingTransmon(freq=5., anharmonicity=-.25, levels=2, label="q")
+    r = DuffingTransmon(freq=5.5, anharmonicity=-.25, levels=2, label="r")
+    bus = DuffingTransmon(freq=7., anharmonicity=-.25, levels=3, label="bus", T1=100.)
+    chip = Chip([q, r, bus], [Capacitive(q, bus, g=.05, label="qb"), Capacitive(r, bus, g=.05, label="rb")],
+                approximation=RWA(), frame=5.)
+    terms, = eliminate(chip, "bus").chip.effective_terms
+    assert terms.excitation_changes == {"thermal_emission": frozenset({1})}
 
 
 def test_common_frame_check_prunes_a_zero_structural_band():

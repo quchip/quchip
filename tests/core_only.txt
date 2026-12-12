@@ -7,6 +7,8 @@
 # passes as a whole with that command in such an install, and add its path in sorted order.
 # test_layering.py checks that a listed module imports no extras package of quchip and no
 # optional library.
+# tests/test_traced_chip_models.py needs no extra and is left out for its time: about a minute on
+# the CI runner, where this step has a limit of 2 minutes.
 tests/extended/test_circuit_device_integration.py
 tests/extended/test_dressing_kernel.py
 tests/physics_sentinel/test_cr_ring_design.py
@@ -31,6 +33,7 @@ tests/test_declarative_write_validation.py
 tests/test_default_approximation.py
 tests/test_derived_model_context.py
 tests/test_describe.py
+tests/test_diagonal_layout.py
 tests/test_dims.py
 tests/test_drive_definition.py
 tests/test_drive_protocol_dispatch.py

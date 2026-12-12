@@ -210,14 +210,14 @@ Elimination fold report (method='sw')
 ─────────────────────────────────────
 q2: freq 5.7 → 5.69959 GHz   (Lamb shift -0.411 MHz)
 validity: c23 g/Δ=0.034 ✓ (< 0.1) · min block gap 0.35 GHz
-dropped: counter-rotating terms · ring-up transients · higher-order (>2) corrections
+dropped: counter-rotating terms excluded by the source approximation on the couplings · ring-up transients · higher-order (>2) corrections
 notes:
   - Retained the full second-order Hamiltonian correction and each transformed channel from the removed components; inherited decay remains collective and separate from intrinsic survivor noise.
 Elimination fold report (method='sw')
 ─────────────────────────────────────
 q1: freq 5.35 → 5.34959 GHz   (Lamb shift -0.412 MHz)
 validity: c12 g/Δ=0.034 ✓ (< 0.1) · min block gap 0.35 GHz
-dropped: counter-rotating terms · ring-up transients · higher-order (>2) corrections
+dropped: counter-rotating terms excluded by the source approximation on the couplings · ring-up transients · higher-order (>2) corrections
 notes:
   - Retained the full second-order Hamiltonian correction and each transformed channel from the removed components; inherited decay remains collective and separate from intrinsic survivor noise.
 ```

@@ -1,4 +1,4 @@
-"""Tests for Backend protocol and QuTiPBackend implementation."""
+"""Tests for array operators and conversion to QuTiP."""
 
 from __future__ import annotations
 
@@ -8,138 +8,143 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
+from quchip.algebra import ArrayAlgebra
 from quchip.backend.qutip import QuTiPBackend
 
 
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture
+def kernel() -> ArrayAlgebra:
+    return ArrayAlgebra()
+
+
 class TestEmbedSingleBody:
     """Single-body operator embedding into composite Hilbert space."""
 
-    def test_embed_trace_device_0(self, backend: QuTiPBackend) -> None:
+    def test_embed_trace_device_0(self, kernel: ArrayAlgebra) -> None:
         """embed(number(3), 0, [3, 5]) has trace = (0+1+2)×5 = 15."""
-        op = backend.embed(backend.number(3), 0, [3, 5])
+        op = kernel.embed(kernel.number(3), 0, [3, 5])
         assert op.shape == (15, 15)
-        npt.assert_allclose(op.tr(), 15.0, atol=1e-10)
+        npt.assert_allclose(np.trace(op), 15.0, atol=1e-10)
 
-    def test_embed_trace_device_1(self, backend: QuTiPBackend) -> None:
+    def test_embed_trace_device_1(self, kernel: ArrayAlgebra) -> None:
         """embed(number(5), 1, [3, 5]) has trace = (0+1+2+3+4)×3 = 30."""
-        op = backend.embed(backend.number(5), 1, [3, 5])
+        op = kernel.embed(kernel.number(5), 1, [3, 5])
         assert op.shape == (15, 15)
-        npt.assert_allclose(op.tr(), 30.0, atol=1e-10)
+        npt.assert_allclose(np.trace(op), 30.0, atol=1e-10)
 
 
 class TestEmbedTwoBody:
     """Two-body operator embedding, including reorder/permute logic."""
 
-    def test_embed_two_body_adjacent(self, backend: QuTiPBackend) -> None:
+    def test_embed_two_body_adjacent(self, kernel: ArrayAlgebra) -> None:
         """In a 2-device system, adjacent embedding is just the operator itself."""
-        a3 = backend.destroy(3)
-        c5 = backend.create(5)
-        op_ab = backend.tensor(a3, c5)
-        embedded = backend.embed_two_body(op_ab, 0, 1, [3, 5])
-        npt.assert_allclose(embedded.full(), op_ab.full(), atol=1e-12)
+        a3 = kernel.destroy(3)
+        c5 = kernel.create(5)
+        op_ab = kernel.tensor(a3, c5)
+        embedded = kernel.embed_two_body(op_ab, 0, 1, [3, 5])
+        npt.assert_allclose(np.asarray(embedded), np.asarray(op_ab), atol=1e-12)
 
-    def test_embed_two_body_non_adjacent(self, backend: QuTiPBackend) -> None:
+    def test_embed_two_body_non_adjacent(self, kernel: ArrayAlgebra) -> None:
         """3-device system [3, 4, 5], devices 0 and 2: correct placement."""
         dims = [3, 4, 5]
-        a3 = backend.destroy(3)
-        c5 = backend.create(5)
-        op_02 = backend.tensor(a3, c5)  # acts on devices 0 ⊗ 2
-        embedded = backend.embed_two_body(op_02, 0, 2, dims)
+        a3 = kernel.destroy(3)
+        c5 = kernel.create(5)
+        op_02 = kernel.tensor(a3, c5)  # acts on devices 0 ⊗ 2
+        embedded = kernel.embed_two_body(op_02, 0, 2, dims)
 
         total = 3 * 4 * 5
         assert embedded.shape == (total, total)
 
         # a|1> = |0>, c†|0> = |1>, so embedded maps |1,0,0> to |0,0,1> with unit amplitude.
-        b = backend
+        b = kernel
         psi_in = b.tensor_states(b.basis(3, 1), b.basis(4, 0), b.basis(5, 0))
         psi_out = b.tensor_states(b.basis(3, 0), b.basis(4, 0), b.basis(5, 1))
         bra_out = psi_out.dag()
-        mel = bra_out * embedded * psi_in
-        val = mel.full()[0, 0] if hasattr(mel, "full") else complex(mel)
+        val = (np.asarray(bra_out) @ np.asarray(embedded) @ np.asarray(psi_in))[0, 0]
         npt.assert_allclose(val, 1.0, atol=1e-12)
 
-    def test_embed_two_body_reversed_indices(self, backend: QuTiPBackend) -> None:
+    def test_embed_two_body_reversed_indices(self, kernel: ArrayAlgebra) -> None:
         """Reversed indices (index_a > index_b) SWAP-permute to match the natural-order embedding."""
         dims = [3, 5]
-        a3 = backend.destroy(3)
-        c5 = backend.create(5)
-        op_ba = backend.tensor(c5, a3)  # device_b(5) ⊗ device_a(3)
-        embedded_reversed = backend.embed_two_body(op_ba, 1, 0, dims)
+        a3 = kernel.destroy(3)
+        c5 = kernel.create(5)
+        op_ba = kernel.tensor(c5, a3)  # device_b(5) ⊗ device_a(3)
+        embedded_reversed = kernel.embed_two_body(op_ba, 1, 0, dims)
 
-        op_ab = backend.tensor(a3, c5)  # device_a(3) ⊗ device_b(5), natural order
-        embedded_natural = backend.embed_two_body(op_ab, 0, 1, dims)
+        op_ab = kernel.tensor(a3, c5)  # device_a(3) ⊗ device_b(5), natural order
+        embedded_natural = kernel.embed_two_body(op_ab, 0, 1, dims)
 
-        npt.assert_allclose(embedded_reversed.full(), embedded_natural.full(), atol=1e-12)
+        npt.assert_allclose(np.asarray(embedded_reversed), np.asarray(embedded_natural), atol=1e-12)
 
-    def test_embed_two_body_three_devices_adjacent(self, backend: QuTiPBackend) -> None:
+    def test_embed_two_body_three_devices_adjacent(self, kernel: ArrayAlgebra) -> None:
         """3-device system, adjacent pair (1, 2): identity on device 0."""
         dims = [2, 3, 4]
-        n3 = backend.number(3)
-        n4 = backend.number(4)
-        op_12 = backend.tensor(n3, n4)
-        embedded = backend.embed_two_body(op_12, 1, 2, dims)
+        n3 = kernel.number(3)
+        n4 = kernel.number(4)
+        op_12 = kernel.tensor(n3, n4)
+        embedded = kernel.embed_two_body(op_12, 1, 2, dims)
         total = 2 * 3 * 4
         assert embedded.shape == (total, total)
         # Trace = tr(I₂) × tr(n₃) × tr(n₄) = 2 × (0+1+2) × (0+1+2+3) = 2×3×6 = 36
-        npt.assert_allclose(embedded.tr(), 36.0, atol=1e-10)
+        npt.assert_allclose(np.trace(embedded), 36.0, atol=1e-10)
 
 
 class TestEmbedErrors:
     """Error handling for embedding methods."""
 
-    def test_embed_dimension_mismatch_raises(self, backend: QuTiPBackend) -> None:
+    def test_embed_dimension_mismatch_raises(self, kernel: ArrayAlgebra) -> None:
         """embed raises ValueError when operator size mismatches dims."""
-        op = backend.number(3)
+        op = kernel.number(3)
         with pytest.raises(ValueError, match="dimension"):
-            backend.embed(op, 0, [5, 5])  # op is 3×3, but dims[0]=5
+            kernel.embed(op, 0, [5, 5])  # op is 3×3, but dims[0]=5
 
-    def test_embed_index_out_of_range_raises(self, backend: QuTiPBackend) -> None:
+    def test_embed_index_out_of_range_raises(self, kernel: ArrayAlgebra) -> None:
         """embed raises ValueError for out-of-range device_index."""
-        op = backend.number(3)
+        op = kernel.number(3)
         with pytest.raises(ValueError, match="out of range"):
-            backend.embed(op, 2, [3, 5])  # only 2 devices, index 2 invalid
+            kernel.embed(op, 2, [3, 5])  # only 2 devices, index 2 invalid
 
-    def test_embed_two_body_same_index_raises(self, backend: QuTiPBackend) -> None:
+    def test_embed_two_body_same_index_raises(self, kernel: ArrayAlgebra) -> None:
         """embed_two_body raises ValueError when index_a == index_b."""
-        op = backend.tensor(backend.number(3), backend.number(3))
+        op = kernel.tensor(kernel.number(3), kernel.number(3))
         with pytest.raises(ValueError, match="different"):
-            backend.embed_two_body(op, 0, 0, [3, 3])
+            kernel.embed_two_body(op, 0, 0, [3, 3])
 
-    def test_embed_two_body_index_out_of_range_raises(self, backend: QuTiPBackend) -> None:
+    def test_embed_two_body_index_out_of_range_raises(self, kernel: ArrayAlgebra) -> None:
         """embed_two_body raises ValueError for out-of-range index."""
-        op = backend.tensor(backend.number(3), backend.number(5))
+        op = kernel.tensor(kernel.number(3), kernel.number(5))
         with pytest.raises(ValueError, match="out of range"):
-            backend.embed_two_body(op, 0, 3, [3, 5, 4])
+            kernel.embed_two_body(op, 0, 3, [3, 5, 4])
 
 
 class TestCoerceOperator:
     """Array-like operands coerce to native form at composition entry points."""
 
-    def test_coerce_operator_passthrough_for_native(self, backend: QuTiPBackend) -> None:
-        """A Qobj passes through coerce_operator unchanged (same object)."""
-        op = backend.destroy(3)
-        assert backend.coerce_operator(op) is op
+    def test_coerce_operator_passthrough_for_native(self, kernel: ArrayAlgebra) -> None:
+        """An ArrayOperator passes through coerce_operator unchanged (same object)."""
+        op = kernel.destroy(3)
+        assert kernel.coerce_operator(op) is op
 
-    def test_tensor_accepts_array_like_operand(self, backend: QuTiPBackend) -> None:
-        """tensor(ndarray, Qobj) equals tensor(Qobj, Qobj) of the same matrices."""
+    def test_tensor_accepts_array_like_operand(self, kernel: ArrayAlgebra) -> None:
+        """tensor(ndarray, ArrayOperator) equals tensor(ArrayOperator, ArrayOperator) of the same matrices."""
         n_arr = np.diag(np.arange(3.0))  # number operator as a plain array
-        a = backend.destroy(4)
-        mixed = backend.tensor(n_arr, a + backend.dag(a))
-        native = backend.tensor(backend.coerce_operator(n_arr), a + backend.dag(a))
+        a = kernel.destroy(4)
+        mixed = kernel.tensor(n_arr, a + kernel.dag(a))
+        native = kernel.tensor(kernel.coerce_operator(n_arr), a + kernel.dag(a))
         npt.assert_allclose(
-            np.asarray(backend.to_array(mixed)), np.asarray(backend.to_array(native)), atol=1e-14
+            np.asarray(kernel.to_array(mixed)), np.asarray(kernel.to_array(native)), atol=1e-14
         )
-        expected = np.kron(n_arr, np.asarray(backend.to_array(a)) + np.asarray(backend.to_array(a)).conj().T)
-        npt.assert_allclose(np.asarray(backend.to_array(mixed)), expected, atol=1e-14)
+        expected = np.kron(n_arr, np.asarray(kernel.to_array(a)) + np.asarray(kernel.to_array(a)).conj().T)
+        npt.assert_allclose(np.asarray(kernel.to_array(mixed)), expected, atol=1e-14)
 
-    def test_dag_accepts_array_like(self, backend: QuTiPBackend) -> None:
+    def test_dag_accepts_array_like(self, kernel: ArrayAlgebra) -> None:
         """dag(ndarray) returns the conjugate transpose as a native operator."""
         m = np.array([[0.0, 1.0 + 2.0j], [0.0, 0.0]])
-        d = backend.dag(m)
-        npt.assert_allclose(np.asarray(backend.to_array(d)), m.conj().T, atol=1e-14)
+        d = kernel.dag(m)
+        npt.assert_allclose(np.asarray(kernel.to_array(d)), m.conj().T, atol=1e-14)
 
 
 class TestExpectationsOverTime:
@@ -194,15 +199,15 @@ class TestSuperoperatorMemory:
         assert _superoperator_peak_bytes(qutip.num(30), [qutip.destroy(30)]) < 16 * 30**4
 
     @pytest.mark.parametrize("tiny", [0.0, 1e-9], ids=["local-loss", "tiny-entries"])
-    def test_sparse_estimate_follows_the_entries_qutip_stores(self, tiny: float) -> None:
+    def test_sparse_estimate_follows_the_entries_in_the_generator(self, tiny: float) -> None:
         """The sparse estimate stays within a small factor above the assembled Liouvillian.
 
-        Local loss keeps c†c diagonal, and QuTiP drops products below its
-        tidy-up tolerance, so tiny entries store no pairs among themselves.
+        Local loss keeps c†c diagonal. Tiny random entries give the jump's
+        tensor square full support, including products below 1e-14.
         """
         import qutip
 
-        from quchip.backend.qutip import _superoperator_peak_bytes
+        from quchip.backend.qutip import _static_liouvillian, _superoperator_peak_bytes
 
         dims = (4, 4, 4)
         modes = [
@@ -216,7 +221,11 @@ class TestSuperoperatorMemory:
         jumps = [(np.sqrt(0.01) * mode + tiny * noise).to("CSR") for mode in modes]
 
         entry_bytes = 16 + np.dtype(qutip.core.data.base.idxint_dtype).itemsize
-        stored = qutip.liouvillian(hamiltonian, jumps).data_as("csr_matrix").nnz * entry_bytes
+        if tiny:
+            # Count the full tensor square without allocating 64⁴ entries.
+            stored = 64**4 * entry_bytes
+        else:
+            stored = _static_liouvillian(hamiltonian, jumps).data_as("csr_matrix").nnz * entry_bytes
         assert stored <= _superoperator_peak_bytes(hamiltonian.to("CSR"), jumps) <= 6 * stored
 
     def test_mesolve_uses_matrix_form_when_the_liouvillian_cannot_fit(

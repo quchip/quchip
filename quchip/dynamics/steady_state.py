@@ -8,7 +8,6 @@ from typing import Any
 
 import numpy as np
 
-from quchip.algebra.context import on_solver
 from quchip.backend.containers import PreparedStationary
 from quchip.dynamics.problems import SteadyStateProblem
 from quchip.dynamics.observables import decompose_eops, require_eops_mapping
@@ -26,7 +25,6 @@ _VACUUM = ("Without a drive the vacuum is stationary, and the lowering channels 
            "so the vacuum is the only stationary state.")
 
 
-@on_solver("chip")
 def build_steadystate_problem(
     chip: Any,
     *,
@@ -57,8 +55,9 @@ def build_steadystate_problem(
     require_workflow(chip, "steadystate()")
     require_eops_mapping(e_ops)
     backend = chip.backend
-    # The solver receives the model in the storage layout of its own backend.
-    engine_result = chip._resolve(frame=frame, approximation=approximation)
+    engine_result = chip._resolve(frame=frame, approximation=approximation,
+                                  _dense_compact=backend.dense_compact_operators)
+    backend.check_model(engine_result)
     if engine_result.dynamic_terms:
         raise ValueError(
             "steadystate() requires a static resolved Hamiltonian; "
@@ -83,7 +82,6 @@ def build_steadystate_problem(
     )
 
 
-@on_solver("chip")
 def steadystate(
     chip: Any,
     *,
@@ -141,7 +139,6 @@ def steadystate(
     return solve_steadystate_problem(problem, reason=reason)
 
 
-@on_solver("problem", lambda problem: problem.backend)
 def solve_steadystate_problem(
     problem: SteadyStateProblem, *, prepared: PreparedStationary | None = None, guess: Any | None = None,
     reason: str = "The request names the backend's stationary Liouvillian.",
@@ -180,7 +177,8 @@ def _vacuum_result(chip: Any, e_ops: dict | None, model: Any, frame: Any, route:
 
     _, resolved_frame = prepare_engine_assembly(chip, static_frame(chip, frame), chip.approximation)
     # A one-label density matrix reads as a ket in some backends, so the space keeps N = 1 as well.
-    space = PulseSpace.create(model.dims, tuple(device.label for device in chip.devices), (0, 1), bases)
+    space = PulseSpace.create(model.dims, tuple(device.label for device in chip.devices), (0, 1), bases,
+                              dense=backend.dense_compact_operators)
     vacuum = np.zeros((space.size, space.size), dtype=complex)
     vacuum[0, 0] = 1.0
     state = backend.from_array(vacuum, dims=[[space.size], [space.size]])

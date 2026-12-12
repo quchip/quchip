@@ -18,7 +18,7 @@ def test_native_method_batch_matches_separate_master_equations():
     chip = Chip([q], backend="dynamiqs", frame="rotating")
     problem = QuantumSequence(chip).build_problem([0.0, 0.1, 1.0], initial_state={"q": 1},
         e_ops={"q": q.number_operator()}, states="final", options={"method": method})
-    second = replace(problem, initial_state=chip.backend.basis(2, 0))
+    second = replace(problem, initial_state=chip.backend.from_array([[1.], [0.]]))
     batch = chip.backend.solve_batch(SolveBatch(chip=chip, problems=(problem, second)), progress=False)
     for request, point in zip((problem, second), batch):
         reference = chip.backend.solve_problem(request)
