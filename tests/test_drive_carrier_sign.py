@@ -34,7 +34,7 @@ def test_rwa_keeps_the_co_rotating_band_for_a_concrete_or_traced_carrier(freq, e
     np.testing.assert_allclose(jax.jit(lambda f: _kept(f, jnp))(freq), expected, atol=1e-15)
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 @pytest.mark.parametrize("sign", [-1, 1])
 def test_jax_carrier_has_the_bits_and_derivative_of_the_complex_exponential(sign):
     """A JAX carrier equals jnp.exp(i·sign·f·t) and its derivative bit for bit, eagerly and under jit."""
