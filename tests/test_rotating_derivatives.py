@@ -78,13 +78,14 @@ def test_second_offset_of_a_tied_triplet_rotates_twice_as_fast():
 
 @pytest.mark.validation
 @pytest.mark.parametrize("selected", [False, True])
-def test_native_propagator_traces_its_default_ket(selected):
+@pytest.mark.parametrize("frame", ["lab", {"q": 1.}])
+def test_native_propagator_traces_its_default_ket(selected, frame):
     """The first column of exp(−i2πgt X) gives the same transition amplitude in a full or partial solve."""
     backend = DynamiqsBackend()
     columns = np.eye(2)[:, :1] if selected else None
 
     def amplitude(g):
-        chip = Chip([_Doublet(g=g, levels=2, label="q")], basis="native", frame="lab",
+        chip = Chip([_Doublet(g=g, levels=2, label="q")], basis="native", frame=frame,
                     backend=backend, approximation=Exact())
         prop = QuantumSequence(chip).propagator(
             [.125, .375], columns=columns, dissipation=False, options={"method": dq.method.Expm()},
@@ -94,8 +95,10 @@ def test_native_propagator_traces_its_default_ket(selected):
     rate = 2 * np.pi * .25
     angle = rate * .125
     # A two-dimensional matrix exponential and its derivative agree with the closed form to roundoff.
-    actual = jax.jit(jax.value_and_grad(amplitude))(.125)
+    evaluate = jax.jit(jax.value_and_grad(amplitude))
+    actual = evaluate(.125)
     np.testing.assert_allclose(actual, (-np.sin(angle), -rate * np.cos(angle)), atol=2e-14, rtol=0)
+    np.testing.assert_allclose(evaluate(0.), (0., -rate), atol=2e-14, rtol=0)
 
 
 @pytest.mark.validation

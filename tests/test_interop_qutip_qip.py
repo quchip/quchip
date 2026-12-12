@@ -15,6 +15,7 @@ from qutip_qip.operations.gates import CX, H, IDLE, ISWAP, PHASE, RZ, SQRTX, SQR
 from qutip_qip.operations.measurement import Mz  # noqa: E402
 
 from quchip import AutoChoiceWarning, Capacitive, ChargeDrive, Chip, DuffingTransmon, Qubit, Resonator  # noqa: E402
+from quchip.declarative import DeviceModel  # noqa: E402
 from quchip.gateset import PulseGateSet, drag_sx  # noqa: E402
 from quchip.interop.qutip_qip import from_qutip_qip, to_qutip_qip  # noqa: E402
 from quchip.interop.qutip_qip.processor import ChipCompiler  # noqa: E402
@@ -102,6 +103,30 @@ def test_processor_runs_circuits_like_the_gate_set():
         processor.run_state("012", qc=virtual)
     with pytest.raises(ValueError, match="dimensions"):
         processor.run_state(qutip.basis(5, 0), qc=virtual)
+
+
+@pytest.mark.e2e
+def test_processor_rotates_a_native_state_before_register_readout():
+    """A quarter turn gives the upper energy state a phase of −i in the lab frame."""
+    class Atom(DeviceModel):
+        def local_hamiltonian(self, op, p):
+            return .2 * op.sigma_y
+
+    q = Atom(label="q", levels=2)
+    chip = Chip([q], basis="native")
+    chip.wire(ChargeDrive(q))
+    processor = to_qutip_qip(PulseGateSet(chip, ["q"], frame={"q": 1.}))
+    compiler = ChipCompiler(processor.num_qubits, processor.params)
+    circuit = QubitCircuit(1)
+    circuit.add_gate(IDLE(.25), targets=0)
+    processor.load_circuit(circuit, compiler=compiler)
+    upper = np.array([1., 1j]) / np.sqrt(2)
+    rotation = np.eye(2) - (1 + 1j) * np.outer(upper, upper.conj())
+    state = qutip.basis(2, 0)
+    expected = compiler.chip_to_register @ rotation @ state.full()
+    np.testing.assert_allclose(processor.get_final_circuit_state(state).full(), expected, atol=2e-14, rtol=0)
+    density = processor.get_final_circuit_state(state.proj())
+    np.testing.assert_allclose(density.full(), expected @ expected.conj().T, atol=2e-14, rtol=0)
 
 
 @pytest.mark.e2e
