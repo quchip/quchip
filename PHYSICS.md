@@ -111,10 +111,28 @@ that its calculation used.
 Device Pauli operators act on the two lowest isolated energy states and vanish
 on higher levels: `Z = |0><0| - |1><1|`, `X = |0><1| + |1><0|` and
 `Y = -i|0><1| + i|1><0|`. quchip does not renormalize leakage away. For each
-energy vector, quchip makes the component of largest magnitude in the device's own
-basis real and positive, and the first such component wins a tie. State preparation,
-transitions and default Pauli observables use this convention. It fixes the
-phase locally but does not fix the basis of a degenerate eigenspace.
+energy vector, quchip makes one component in the device's own basis, the pivot,
+real and positive. The pivot is the first component whose magnitude is within a
+relative `1e-8` of the vector's largest magnitude. For a resolved energy level,
+the solvers select the same pivot when rounding leaves the first component
+inside the window unchanged. This convention can select a genuinely smaller
+component. The pivot can jump along a sweep or change with the truncation.
+At `n_g = 0.5` the reflection `n -> 1 - n` does not preserve the finite charge
+grid `[-N, N]`. A finite fluxonium grid can also have unequal peaks.
+
+Rephasing levels `i` and `f` by angles `theta_i` and `theta_f` multiplies a
+fixed drive element `<f|D|i>` by `exp(i (theta_i - theta_f))`. Its squared
+magnitude does not change. The phases do enter state preparation,
+`device.transition()` and the default Pauli X and Y. A constructed transition
+can interfere differently with a fixed operator. In the `ladder` collapse
+model, adjacent transitions add in one jump, so their relative signs can
+change the decay of a superposition. After an exact coupling reduction,
+a named operator in the new coordinates can also depend on these phases.
+To compare a fixed source observable, apply the same projection to the
+state and the observable.
+
+The convention fixes the phase locally but leaves the basis of a degenerate
+eigenspace undetermined. Derivatives of vector components follow the pivot.
 Derivatives therefore require resolved eigenvalue gaps and a stable phase pivot
 (§13), and quchip does not promise a globally continuous eigenvector phase.
 Dressed eigenvectors of the coupled chip follow a different rule (§9).

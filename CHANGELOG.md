@@ -10,6 +10,11 @@ This file records notable user-visible changes to quchip.
 
 #### Breaking changes
 
+- quchip now fixes each local energy vector's phase with the first
+  component within a relative `1e-8` of the largest magnitude. At a near
+  tie, check relative signs when comparing with 0.5.0. They can affect
+  `device.transition()`, default X and Y, the `ladder` collapse model
+  and named operators of a reduced chip. ([#269](https://github.com/quchip/quchip/pull/269))
 - A `Coupling` callback receives the array kernel `bk` in every solve. Replace `a * b` with `a @ b` and `qutip.tensor(a, b)` or `a & b` with `bk.tensor(a, b)`
 - On callback operators replace `.full()` and `.to_jax()` with `bk.to_array(a)`, and `.trans()` with `bk.to_array(a).T`. For concrete entries `numpy.asarray(a)` also works
 - Use array indexing, conjugation and elementwise products on the entries of a callback operator. Compare entries explicitly in place of operator `==`. For powers use repeated `@`, for a scalar shift add a multiple of `bk.identity(n)`, and for a trace, norm, inner product or matrix exponential use the corresponding array function
@@ -495,6 +500,11 @@ This file records notable user-visible changes to quchip.
   `chip.freq(a, when={b: 1})` and `chip.static_zz(a, b)` can depend on the
   assignment. Their values do not change. The hybridized-label warning
   from `chip.dress()` now points at the caller. ([#269](https://github.com/quchip/quchip/pull/269))
+- At a tie, rounding could reverse a drive matrix element between machines
+  or under `jax.jit`. The sign now agrees when the first component in the
+  phase window stays the same. For a charge-basis transmon at `n_g = 0.5`,
+  `E_C = 0.2` and `E_J = 20` GHz, the charge element is −1.3048 at both
+  25 and 31 charge states. ([#269](https://github.com/quchip/quchip/pull/269))
 - A chip with numbers that is first resolved inside `jax.jit` kept traced
   values in its caches after the call: the frame of `chip.resolve()` and the
   labeling of `chip.freq()`. Inside `jax.jit`, such a chip now computes its
