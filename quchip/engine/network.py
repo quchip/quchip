@@ -837,10 +837,12 @@ def _validate_unitary(matrix: Any) -> None:
 
 
 def _is_concrete(value: Any, number: float) -> bool:
-    """Return if *value* is known to equal *number*. A traced or unreadable value is not."""
+    """Apply the routing tolerance only at zero. Reusing a port requires a gain of exactly 1 + 0j."""
     if contains_tracer(value):
         return False
     try:
-        return bool(np.allclose(np.asarray(value), number))
+        if number == 0.0:
+            return bool(np.allclose(np.asarray(value), 0.0))
+        return bool(np.array_equal(value, number))
     except Exception:
         return False
