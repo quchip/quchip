@@ -145,7 +145,7 @@ def _flux_edge_pump_rule(line: Any, ctx: RetargetContext) -> RetargetResult:
         pump_labels.append(f"'{entry['coupling']}'")
     note = (
         f"drive '{line.label}': FluxDrive('{ctx.mode_label}') → ParametricDrive on "
-        f"{', '.join(pump_labels)}. Each gain is the quasistatic second-order exchange derivative. "
+        f"{', '.join(pump_labels)}. Each Gain uses the quasistatic second-order exchange derivative. "
         "The frequency shift and modulation frequency must both be small compared with the detunings. "
         "The pump omits modulation of the survivors' Lamb shifts."
     )
