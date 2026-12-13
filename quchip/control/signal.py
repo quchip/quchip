@@ -107,9 +107,16 @@ class AnalyticSignal:
             optional ``detuning`` in GHz.
         """
         detuning = getattr(pulse, "detuning", None)
+        carrier = pulse.freq
         shape: SignalProgram = EnvelopeRef(pulse.envelope)
         if detuning is not None:
-            shape = Multiply((shape, Carrier(freq=TWO_PI * detuning, sign=-1)))
+            if carrier is None:
+                shape = Multiply((shape, Carrier(freq=TWO_PI * detuning, sign=-1)))
+            else:
+                # A fused multiply-add can leave a signed RWA band in 2πf + 2πδ even when f + δ = 0.
+                carrier = carrier + detuning
+                # Keep the start phase separate so gate reuse can track the pulse phase.
+                shape = PolarScale(shape, amplitude=1.0, theta=TWO_PI * detuning * pulse.start_time)
         local = Window(
             child=shape,
             start=0.0,
@@ -120,11 +127,8 @@ class AnalyticSignal:
             amplitude=1.0,
             theta=pulse.phase_offset,
         )
-        if pulse.freq is not None:
-            scheduled = Multiply(
-                (scheduled, Carrier(freq=TWO_PI * pulse.freq, sign=-1))
-            )
-        carrier = pulse.freq if detuning is None or pulse.freq is None else pulse.freq + detuning
+        if carrier is not None:
+            scheduled = Multiply((scheduled, Carrier(freq=TWO_PI * carrier, sign=-1)))
         return cls(program=scheduled, carrier=carrier)
 
     @property

@@ -134,3 +134,30 @@ def test_zero_carrier_rabi_oscillation_matches_the_analytic_dc_curve(frame, freq
     rabi = np.sqrt(0.05**2 + 4 * coupling**2)
     expected = 4 * coupling**2 / rabi**2 * np.sin(np.pi * rabi * (times - start)) ** 2
     np.testing.assert_allclose(np.real(result.population("q", 1)), expected, atol=1e-8)
+
+
+@pytest.mark.optional_backend
+def test_traced_rwa_keeps_both_bands_only_at_exact_carrier_cancellation():
+    """A detuned pulse keeps both DC partners at cancellation and one partner at each adjacent frequency."""
+    pytest.importorskip("dynamiqs")
+    q = Qubit(freq=0.05, label="q")
+    chip = Chip([q], frame="lab", approximation=RWA(), backend="dynamiqs")
+    chip.wire(ChargeDrive(q, label="xy"))
+
+    def entry(amplitude, f, d):
+        seq = QuantumSequence(chip)
+        seq.schedule("xy", envelope=Square(duration=1.0, amplitude=amplitude), freq=f, detuning=d,
+                     start_time=0.25, phase=0.61)
+        return seq.hamiltonian().matrix(t=0.5, backend=chip.backend)[1, 0]
+
+    def response(f, d):
+        return jax.jvp(lambda a: entry(a, f, d), (0.125,), (1.0,))
+
+    freq = np.nextafter(-0.016, [-np.inf, -0.016, np.inf])
+    detuning = np.full_like(freq, 0.016)
+    theta = 0.61 - 2 * np.pi * (0.5 * freq + 0.25 * detuning)
+    # In GHz, H10 / A = i exp(±iθ)/2 off DC. At DC both halves contribute.
+    slope = 0.5j * np.exp(1j * np.sign(freq + detuning) * theta)
+    slope[1] = 1j * np.cos(theta[1])
+    actual = jax.jit(jax.vmap(response))(freq, detuning)
+    np.testing.assert_allclose(actual, (0.125 * slope, slope), atol=2e-15, rtol=0)
