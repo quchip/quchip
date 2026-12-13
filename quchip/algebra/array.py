@@ -648,8 +648,7 @@ class ArrayAlgebra:
         traced = contains_tracer(parts)
         if self.sparse and canonical.layout != "dense" and traced and not contains_tracer(parts[1:]):
             if canonical.layout == "csr":
-                indptr = np.asarray(canonical.indptr, dtype=np.int64)
-                rows = np.repeat(np.arange(canonical.shape[0]), np.diff(indptr))
+                rows = canonical._csr_rows(np)
                 return ArrayOperator(
                     diagonals.from_entries(rows, canonical.indices, canonical.values, canonical.shape[0]), dims)
             # A canonical operator can mark or fill a position outside the matrix, which is no entry.
@@ -658,12 +657,7 @@ class ArrayAlgebra:
         if canonical.layout == "dense" or not self.sparse or traced:
             dense = canonical.to_dense()
             return ArrayOperator(concrete_array_module(dense).asarray(dense, dtype=complex), dims)
-        values = np.asarray(canonical._entry_values(), dtype=complex)
-        if canonical.layout == "csr":
-            indices, indptr = np.asarray(canonical.indices, dtype=int), np.asarray(canonical.indptr, dtype=int)
-            return ArrayOperator(sparse.csr_array((values, indices, indptr), shape=canonical.shape), dims)
-        offsets = np.asarray(canonical.offsets, dtype=int)
-        return ArrayOperator(sparse.dia_array((values, offsets), shape=canonical.shape).tocsr(), dims)
+        return ArrayOperator(canonical._host_csr(), dims)
 
     # ------------------------------------------------------------------
     # Operator algebra

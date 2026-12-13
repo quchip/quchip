@@ -98,7 +98,7 @@ def _entries(operator: CanonicalOperator) -> tuple[np.ndarray, np.ndarray, np.nd
         return _dense_entries(values)
     size = operator.shape[0]
     if operator.layout == "csr":
-        rows = np.repeat(np.arange(size), np.diff(np.asarray(operator.indptr)))
+        rows = operator._csr_rows(np)
         cols = np.asarray(operator.indices)
         keys = rows * size + cols
         if np.all(keys[1:] > keys[:-1]):
@@ -107,13 +107,8 @@ def _entries(operator: CanonicalOperator) -> tuple[np.ndarray, np.ndarray, np.nd
         sums = np.zeros(len(unique), dtype=complex)
         np.add.at(sums, targets, values)
         return unique // size, unique % size, sums
-    offsets = np.asarray(operator.offsets)
-    grid = np.broadcast_to(np.arange(operator.shape[1]), values.shape)
-    row_grid = grid - offsets[:, None]
-    valid = (row_grid >= 0) & (row_grid < size)
-    if operator.support is not None:
-        valid &= operator.support
-    return row_grid[valid], grid[valid], values[valid]
+    rows, cols, diagonal = operator._dia_positions()
+    return rows, cols, values[diagonal, cols]
 
 
 def _foreign_node(signal: Any) -> str:

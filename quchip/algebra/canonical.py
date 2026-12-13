@@ -6,6 +6,7 @@ from dataclasses import dataclass, fields, replace
 from typing import Any, Literal, TypeAlias
 
 import numpy as np
+from scipy import sparse
 
 from quchip.algebra import diagonals
 from quchip.utils.jax_utils import array_namespace, concrete_array_module, contains_tracer, is_jax_namespace
@@ -280,6 +281,36 @@ class CanonicalOperator:
         else:
             values = capture_solve_input(values)
         return self._sharing(values=values, tag=self.tag if tag is None else tag)
+
+    def _host_csr(self, *, matrix: bool = False) -> sparse.csr_array | sparse.csr_matrix:
+        """Read concrete sparse data as SciPy CSR. The arrays can share this operator's read-only buffers."""
+        values = np.asarray(self._entry_values(), dtype=complex)
+        if self.layout == "csr":
+            indices = np.asarray(self.indices, dtype=int)
+            indptr = np.asarray(self.indptr, dtype=int)
+            csr = sparse.csr_matrix if matrix else sparse.csr_array
+            return csr((values, indices, indptr), shape=self.shape)
+        offsets = np.asarray(self.offsets, dtype=int)
+        dia = sparse.dia_matrix if matrix else sparse.dia_array
+        return dia((values, offsets), shape=self.shape).tocsr()
+
+    def _dia_positions(self, values: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return rows, columns and diagonal indices in storage order. Drop zeros only given concrete values."""
+        offsets = np.asarray(self.offsets, dtype=int)
+        if values is None:
+            mask = diagonals.inside(offsets, self.shape[0])
+            if self.support is not None:
+                mask &= self.support
+            diagonal, cols = np.nonzero(mask)
+            return cols - offsets[diagonal], cols, diagonal
+
+        # A concrete matrix can store many zeros. Check bounds only at its nonzero entries.
+        diagonal, cols = np.nonzero(values)
+        rows = cols - offsets[diagonal]
+        keep = (rows >= 0) & (rows < self.shape[0])
+        if self.support is not None:
+            keep &= self.support[diagonal, cols]
+        return rows[keep], cols[keep], diagonal[keep]
 
     def _csr_rows(self, xp: Any) -> Any:
         """Expand row pointers while keeping the nonzero count static under JAX."""
