@@ -10,6 +10,7 @@ from quchip import Capacitive, Chip, Resonator, RWA
 from quchip.algebra import ArrayOperator, CanonicalOperator
 from quchip.declarative.expr import PhysicsExpr
 from quchip.declarative.signals import Carrier
+from quchip.engine.bands import decompose_canonical_bands
 
 
 @pytest.fixture(params=["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])
@@ -105,10 +106,14 @@ def _masked_dia(values):
 @pytest.mark.unit
 def test_canonical_export_adds_repeated_coordinates_and_skips_padding(library):
     """CSR contributions combine at (0,1) and cancel at (1,0). DIA column 0 has no row on offset +1."""
-    for operator, entry in [(_repeated_csr(np.array([1., 2j, -3., 3.])), 1. + 2j),
+    for operator, entry in [(_repeated_csr(np.array([1., 2j, -1e13, 1e13])), 1. + 2j),
                             (_padded_dia(np.array([[99., 2.]])), 2.)]:
         expected = [[0., entry], [0., 0.]]
         np.testing.assert_array_equal(operator.to_dense(), expected)
+        # The cancelled pair contributes nothing to the relative cutoff of the surviving band.
+        bands = decompose_canonical_bands(operator, 2)
+        assert list(bands) == [1]
+        np.testing.assert_array_equal(bands[1].to_dense(), expected)
         native = operator.to_backend(library.__name__)
         if library.__name__ == "qutip":
             assert isinstance(native.data, library.data.CSR)
@@ -120,7 +125,9 @@ def test_canonical_export_adds_repeated_coordinates_and_skips_padding(library):
 @pytest.mark.unit
 def test_repeated_diagonal_adds_only_the_entries_in_each_row(library):
     """The first column cancels. Only the second stored diagonal contributes to the second column."""
-    operator = _repeated_dia(np.array([[2., 9.], [-2., 3.]]))
+    xp = jnp if library.__name__ == "dynamiqs" else np
+    operator = _repeated_dia(xp.array([[2., 9.], [-2., 3.]]))
+    assert isinstance(operator.values, xp.ndarray)
     expected = np.diag([0., 3.])
     np.testing.assert_array_equal(operator.to_dense(), expected)
     np.testing.assert_array_equal(_matrix(operator.to_backend(library.__name__)), expected)
@@ -168,14 +175,16 @@ def test_sparse_export_derivative_distinguishes_cancellation_from_padding():
             assert full.fingerprint() != op.fingerprint()
         native = op.to_backend("dynamiqs")
         assert native.layout is dq.dia
-        return jnp.real(jnp.stack([op.to_dense().sum(), native.to_jax().sum()]))
+        bands = decompose_canonical_bands(op, 2)
+        return jnp.real(jnp.stack([op.to_dense().sum(), native.to_jax().sum(),
+                                   sum(band.to_dense().sum() for band in bands.values())]))
 
     for build, values, expected in [(_repeated_csr, [1., 2., -3., 3.], [1., 1., 1., 1.]),
                                     (_padded_dia, [[99., 2.]], [[0., 1.]]),
                                     (_masked_dia, [[2., 0.]], [[1., 0.]]),
                                     (_repeated_dia, [[2., 0.], [-2., 3.]], [[1., 0.], [1., 1.]])]:
         slopes = jax.jit(jax.jacrev(sums), static_argnums=1)(jnp.asarray(values), build)
-        np.testing.assert_array_equal(slopes, [expected, expected])
+        np.testing.assert_array_equal(slopes, [expected, expected, expected])
 
 
 def test_expression_uses_given_time_and_parameter(library):

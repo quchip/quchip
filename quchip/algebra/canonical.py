@@ -65,13 +65,8 @@ class CanonicalOperator:
             return
         unique, rows = np.unique(offsets, return_inverse=True)
         shape = (len(unique), self.shape[1])
-        entries = self._entry_values()
-        xp = array_namespace(self.values)
-        values = xp.zeros(shape, dtype=complex)
-        if is_jax_namespace(xp):
-            values = values.at[rows].add(entries)
-        else:
-            np.add.at(values, rows, entries)
+        entries = array_namespace(self.values).asarray(self._entry_values())
+        values = diagonals._sum_entries(shape, (rows,), entries)
         if self.support is not None:
             mask = diagonals._merged_support(rows, self.support, len(unique))
             mask.flags.writeable = False
@@ -317,6 +312,19 @@ class CanonicalOperator:
         counts = xp.diff(xp.asarray(self.indptr, dtype=int))
         repeat_kwargs = {"total_repeat_length": self.values.shape[0]} if is_jax_namespace(xp) else {}
         return xp.repeat(xp.arange(self.shape[0], dtype=int), counts, **repeat_kwargs)
+
+    def _summed_csr_entries(self) -> tuple[np.ndarray, np.ndarray, Any]:
+        """Sum each stored coordinate before applying a band or charge threshold."""
+        rows = self._csr_rows(np)
+        cols = np.asarray(self.indices, dtype=int)
+        size = self.shape[0]
+        keys = rows * size + cols
+        values = self.values if contains_tracer(self.values) else np.asarray(self.values)
+        if np.all(keys[1:] > keys[:-1]):
+            return rows, cols, values
+        unique, targets = np.unique(keys, return_inverse=True)
+        sums = diagonals._sum_entries((len(unique),), (targets,), values)
+        return unique // size, unique % size, sums
 
     def diagonal(self) -> Any:
         """Return the main diagonal from the stored values, without building a matrix."""
