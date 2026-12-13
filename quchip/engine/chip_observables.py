@@ -42,12 +42,7 @@ def from_array(chip: "Chip", data: Any, device: str | BaseDevice | None = None) 
             )
         return array_kernel().from_array(array, dims=[list(chip.dims), list(chip.dims)])
 
-    from quchip.engine.observables import prepare_local_op
-
-    idx, dev = chip.resolve_device_index(device)
-    basis = chip.resolve().bases[dev.label]
-    local = prepare_local_op(dev, array, basis, array_kernel())
-    return array_kernel().embed(local, idx, chip.dims)
+    return observable(chip, device, array)
 
 
 def observable(chip: "Chip", device: str | BaseDevice, op: str | Any) -> Any:
