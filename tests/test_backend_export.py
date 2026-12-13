@@ -10,7 +10,7 @@ from quchip import Capacitive, Chip, Resonator, RWA
 from quchip.algebra import ArrayOperator, CanonicalOperator
 from quchip.declarative.expr import PhysicsExpr
 from quchip.declarative.signals import Carrier
-from quchip.engine.bands import decompose_canonical_bands
+from quchip.engine.bands import canonical_to_coo, decompose_canonical_bands, prune_zero_diagonals
 
 
 @pytest.fixture(params=["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])
@@ -84,60 +84,51 @@ def test_tiny_quadratures_survive_export(library):
     np.testing.assert_array_equal(_matrix(native), entries)
 
 
+_QUBIT = dict(shape=(2, 2), dims=(2,), subsystem_labels=("q",))
+
+
 def _repeated_csr(values):
-    return CanonicalOperator.from_csr(values, np.array([1, 1, 0, 0]), np.array([0, 2, 4]),
-                                      shape=(2, 2), dims=(2,), subsystem_labels=("q",))
+    return CanonicalOperator.from_csr(values, np.array([1, 1, 0, 0]), np.array([0, 2, 4]), **_QUBIT)
 
 
 def _padded_dia(values):
-    return CanonicalOperator.from_dia(values, np.array([1]), shape=(2, 2), dims=(2,), subsystem_labels=("q",))
+    return CanonicalOperator.from_dia(values, np.array([1]), **_QUBIT)
 
 
 def _repeated_dia(values):
-    return CanonicalOperator.from_dia(values, np.array([0, 0]), shape=(2, 2), dims=(2,), subsystem_labels=("q",),
-                                      support=np.array([[True, False], [True, True]]))
+    mask = np.array([[True, False], [True, True]])
+    return CanonicalOperator.from_dia(values, np.array([0, 0]), support=mask, **_QUBIT)
 
 
 def _masked_dia(values):
-    return CanonicalOperator.from_dia(values, np.array([0]), shape=(2, 2), dims=(2,), subsystem_labels=("q",),
-                                      support=np.array([[True, False]]))
+    return CanonicalOperator.from_dia(values, np.array([0]), support=np.array([[True, False]]), **_QUBIT)
 
 
 @pytest.mark.unit
-def test_canonical_export_adds_repeated_coordinates_and_skips_padding(library):
-    """CSR contributions combine at (0,1) and cancel at (1,0). DIA column 0 has no row on offset +1."""
-    for operator, entry in [(_repeated_csr(np.array([1., 2j, -1e13, 1e13])), 1. + 2j),
-                            (_padded_dia(np.array([[99., 2.]])), 2.)]:
-        expected = [[0., entry], [0., 0.]]
-        np.testing.assert_array_equal(operator.to_dense(), expected)
-        # The cancelled pair contributes nothing to the relative cutoff of the surviving band.
+def test_sparse_bands_and_exports_sum_entries_before_applying_cutoffs(library):
+    """A cancelled pair of size 1e13 must leave the other band intact. Padding and masked values contribute zero."""
+    xp = jnp if library.__name__ == "dynamiqs" else np
+    for operator, weight, expected in [
+        (_repeated_csr(xp.array([1., 2j, -1e13, 1e13])), 1, [[0., 1. + 2j], [0., 0.]]),
+        (_padded_dia(xp.array([[99., 2.]])), 1, [[0., 2.], [0., 0.]]),
+        (_repeated_dia(xp.array([[2., 9.], [-2., 3.]])), 0, np.diag([0., 3.])),
+    ]:
+        assert isinstance(operator.values, xp.ndarray)
         bands = decompose_canonical_bands(operator, 2)
-        assert list(bands) == [1]
-        np.testing.assert_array_equal(bands[1].to_dense(), expected)
+        assert list(bands) == [weight]
         native = operator.to_backend(library.__name__)
         if library.__name__ == "qutip":
             assert isinstance(native.data, library.data.CSR)
         else:
             assert native.layout is library.dia
-        np.testing.assert_array_equal(_matrix(native), expected)
-
-
-@pytest.mark.unit
-def test_repeated_diagonal_adds_only_the_entries_in_each_row(library):
-    """The first column cancels. Only the second stored diagonal contributes to the second column."""
-    xp = jnp if library.__name__ == "dynamiqs" else np
-    operator = _repeated_dia(xp.array([[2., 9.], [-2., 3.]]))
-    assert isinstance(operator.values, xp.ndarray)
-    expected = np.diag([0., 3.])
-    np.testing.assert_array_equal(operator.to_dense(), expected)
-    np.testing.assert_array_equal(_matrix(operator.to_backend(library.__name__)), expected)
+        for matrix in (operator.to_dense(), bands[weight].to_dense(), _matrix(native)):
+            np.testing.assert_array_equal(matrix, expected)
 
 
 @pytest.mark.unit
 def test_canonical_support_is_owned_and_excludes_a_filled_position(library):
     """A stored 9 lies outside the support. A second diagonal holds only padding and a masked value."""
     from quchip.algebra.array import array_kernel
-    from quchip.engine.bands import canonical_to_coo, prune_zero_diagonals
 
     support = np.array([[True, False, True, True], [True, True, False, True]])
     values = np.array([[2., 9., -1., 3.], [99., 0., 8., 0.]])
@@ -170,8 +161,7 @@ def test_sparse_export_derivative_distinguishes_cancellation_from_padding():
     def sums(values, build):
         op = build(values)
         if build is _masked_dia:
-            full = CanonicalOperator.from_dia(values, np.array([0]), shape=op.shape, dims=op.dims,
-                                              subsystem_labels=op.subsystem_labels)
+            full = CanonicalOperator.from_dia(values, np.array([0]), **_QUBIT)
             assert full.fingerprint() != op.fingerprint()
         native = op.to_backend("dynamiqs")
         assert native.layout is dq.dia
