@@ -42,7 +42,7 @@ from quchip.backend.containers import (
 if TYPE_CHECKING:
     from quchip.algebra.canonical import CanonicalOperator
     from quchip.algebra import Operator, State
-    from quchip.engine.ir import EngineResult
+    from quchip.engine.ir import CollapseTerm, EngineResult
     from quchip.utils.values import DeferredValue
     from quchip.dynamics.problems import SolveBatch, SolveProblem
 
@@ -767,7 +767,8 @@ class Backend(ABC):
 
     def _collapse_operators(self, engine_result: "EngineResult") -> list[Operator]:
         """Build this backend's collapse operators from the canonical collapse terms."""
-        return [
-            self.array_module.sqrt(term.rate) * self.from_canonical_operator(term.operator)
-            for term in engine_result.collapse_terms
-        ]
+        return self._convert_collapse_terms(engine_result.collapse_terms)
+
+    def _convert_collapse_terms(self, terms: Sequence["CollapseTerm"]) -> list[Operator]:
+        """Scale each native jump by the square root of its rate."""
+        return [self.array_module.sqrt(term.rate) * self.from_canonical_operator(term.operator) for term in terms]

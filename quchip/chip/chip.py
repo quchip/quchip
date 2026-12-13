@@ -24,7 +24,7 @@ from quchip.chip.states import _DEFAULT_LEVEL_SYMBOLS
 from quchip.control.drive import BaseDrive, CouplingDrive
 from quchip.control.equipment import ControlEquipment
 from quchip.control.signal import Crosstalk, SignalTransform
-from quchip.declarative.dissipation import CollapseContribution
+from quchip.declarative.dissipation import CollapseChannel, CollapseContribution
 from quchip.declarative.expr import PhysicsExpr
 from quchip.devices.base import BaseDevice
 from quchip.utils.jax_utils import contains_tracer, maybe_concrete_scalar, numbers_of
@@ -703,58 +703,31 @@ class Chip:
         def skip(owner: Any) -> bool:
             return wanted is not None and id(owner) not in wanted
 
+        def add_channels(
+            owner: Any, support: tuple[int, ...], channels: Sequence[tuple[CollapseChannel, tuple[str, ...]]],
+        ) -> None:
+            out.extend(
+                CollapseContribution(channel.operator, channel.rate, support, owner.label, channel.name, paths, owner)
+                for channel, paths in channels
+            )
+
         for i, dev in enumerate(self._devices):
             if skip(dev):
                 continue
-            out.extend(
-                CollapseContribution(
-                    channel.operator,
-                    channel.rate,
-                    (i,),
-                    dev.label,
-                    channel.name,
-                    parameter_paths,
-                    dev,
-                )
-                for channel, parameter_paths in dev._collapse_channels_with_paths(
-                    None if bases is None else bases[dev.label]
-                )
-            )
+            basis = None if bases is None else bases[dev.label]
+            add_channels(dev, (i,), dev._collapse_channels_with_paths(basis))
         if self.control_equipment is not None:
             for line in self.control_equipment.lines:
                 if line.device_label is None or skip(line):
                     continue
                 idx = self._label_to_index[line.device_label]
-                device = self._devices[idx]
-                for channel, parameter_paths in line._collapse_channels_with_paths(device):
-                    out.append(
-                        CollapseContribution(
-                            channel.operator,
-                            channel.rate,
-                            (idx,),
-                            line.label,
-                            channel.name,
-                            parameter_paths,
-                            line,
-                        )
-                    )
+                add_channels(line, (idx,), line._collapse_channels_with_paths(self._devices[idx]))
         for coupling in self._couplings:
             if skip(coupling):
                 continue
             idx_a = self._label_to_index[coupling.device_a_label]
             idx_b = self._label_to_index[coupling.device_b_label]
-            for channel, parameter_paths in coupling._collapse_channels_with_paths():
-                out.append(
-                    CollapseContribution(
-                        channel.operator,
-                        channel.rate,
-                        (idx_a, idx_b),
-                        coupling.label,
-                        channel.name,
-                        parameter_paths,
-                        coupling,
-                    )
-                )
+            add_channels(coupling, (idx_a, idx_b), coupling._collapse_channels_with_paths())
         for terms in self.effective_terms:
             if skip(terms):
                 continue
@@ -766,18 +739,7 @@ class Chip:
             if skip(port):
                 continue
             support = tuple(self._label_to_index[label] for label in port.resolve_targets(self))
-            for channel, parameter_paths in port._collapse_channels_with_paths(self):
-                out.append(
-                    CollapseContribution(
-                        channel.operator,
-                        channel.rate,
-                        support,
-                        port.label,
-                        channel.name,
-                        parameter_paths,
-                        port,
-                    )
-                )
+            add_channels(port, support, port._collapse_channels_with_paths(self))
         if any(terms.projection is not None for terms in self.effective_terms):
             from quchip.chip.effective import retained_operator
 

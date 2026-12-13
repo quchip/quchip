@@ -110,12 +110,12 @@ class SolveProblem:
         if self.solver is not None:
             if self.solver == "sesolve" and not is_ket:
                 raise ValueError("sesolve evolves kets only; a density matrix needs mesolve.")
-            if self.solver == "sesolve" and self.engine_result.collapse_terms:
+            if self.solver == "sesolve" and self.engine_result._active_channels:
                 raise ValueError(
                     "sesolve cannot include dissipation; use mesolve or explicitly build with dissipation=False."
                 )
             return self.solver
-        return "sesolve" if is_ket and not self.engine_result.collapse_terms else "mesolve"
+        return "sesolve" if is_ket and not self.engine_result._active_channels else "mesolve"
 
     def __post_init__(self) -> None:
         if self.solver not in (None, "sesolve", "mesolve", "mcsolve", "ssesolve", "smesolve",

@@ -1238,9 +1238,9 @@ class QuTiPBackend(Backend):
         self._validate_input([term.operator.values for term in terms])
         self._validate_input([term.coefficient for term in engine_result.static_terms])
 
-    def _collapse_operators(self, engine_result: Any) -> list[Operator]:
-        self._validate_input([term.rate for term in engine_result.collapse_terms])
-        return super()._collapse_operators(engine_result)
+    def _convert_collapse_terms(self, terms: Sequence[Any]) -> list[Operator]:
+        self._validate_input([term.rate for term in terms])
+        return super()._convert_collapse_terms(terms)
 
     def from_canonical_operator(self, canonical: Any) -> Operator:
         return self._canonical_to_qobj(canonical)
@@ -1364,7 +1364,7 @@ class QuTiPBackend(Backend):
         if generator_dim > limit:
             return resolved
 
-        if solver_name == "mesolve" and engine_result.collapse_terms:
+        if solver_name == "mesolve" and engine_result._active_channels:
             resolved["method"] = _PendingMethod.DIAG
             return resolved
 
@@ -1872,8 +1872,14 @@ class QuTiPBackend(Backend):
             solver_name = problem.solver_name(self)
             opts = dict(self._resolve_problem_options(problem, metadata=engine_result.metadata, tlist=tlist_arr,
                                                       solver_name=solver_name))
+            # Composed and thermal terms are temporary. Group by the resolved model that owns their inputs.
+            channels = engine_result._active_channels
+            if any(c.coupling_operator is not None or c.input_occupation is not None for c in channels):
+                collapse_key: tuple[int, ...] = (id(engine_result.slh),)
+            else:
+                collapse_key = tuple(id(c.collapse) for c in channels)
             key = (id(shared.static_rhs[index]), tuple(map(id, shared.dynamic_qobjs[index])),
-                   tuple(map(id, shared.dynamic_signals[index])), tuple(map(id, engine_result.collapse_terms)),
+                   tuple(map(id, shared.dynamic_signals[index])), collapse_key,
                    solver_name, repr(opts))
             if key not in groups:
                 groups[key] = _QuTiPBatchDynamics(

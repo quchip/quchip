@@ -1318,21 +1318,10 @@ class DynamiqsBackend(Backend):
 
     def _stack_batch_collapse_operators(self, batch: Any) -> list[Operator]:
         """Convert each collapse slot to native operators and align it across batch points."""
-        results = tuple(problem.engine_result for problem in batch.problems)
-        counts = {len(result.collapse_terms) for result in results}
-        if len(counts) != 1:
+        terms = [problem.engine_result.collapse_terms for problem in batch.problems]
+        if len({len(point) for point in terms}) != 1:
             raise ValueError("Every SolveBatch point must have the same collapse-term structure.")
-        count = len(results[0].collapse_terms)
-        return [
-            self._stack_qarray_batch(
-                [
-                    self.array_module.sqrt(result.collapse_terms[slot].rate)
-                    * self.from_canonical_operator(result.collapse_terms[slot].operator)
-                    for result in results
-                ]
-            )
-            for slot in range(count)
-        ]
+        return [self._stack_qarray_batch(self._convert_collapse_terms(slot)) for slot in zip(*terms, strict=True)]
 
     def _batch_e_ops(self, batch: Any) -> tuple[list[Operator] | None, list[Operator] | None]:
         """Return shared observables or operators aligned with the native solve axis."""

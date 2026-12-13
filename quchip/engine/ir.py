@@ -595,6 +595,11 @@ class EngineResult:
         return self.slh.H.dynamic_terms + self.applied_hamiltonian.dynamic_terms
 
     @property
+    def _active_channels(self) -> tuple[SLHChannel, ...]:
+        """Check for dissipators without constructing the thermal operators."""
+        return self.slh.channels if self.dissipation else ()
+
+    @property
     def collapse_terms(self) -> tuple[CollapseTerm, ...]:
         """Return active collapse records in SLH channel order."""
         if not self.dissipation:
