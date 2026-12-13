@@ -25,6 +25,7 @@ Examples
 
 from __future__ import annotations
 
+import jax
 import numpy as np
 import copy
 from abc import ABC, abstractmethod
@@ -47,6 +48,7 @@ from quchip.engine.ir import (
     evaluate_signal_program,
 )
 from quchip.utils.constants import TWO_PI
+from quchip.utils.jax_utils import concrete_array_module
 from quchip.declarative.parameters import (
     KeywordOnlyDeclarativeMeta, parameter, setting, parameter_fields, setting_fields,
     resolve_declared_params, resolve_declared_settings, validate_sign, UNBOUND,
@@ -107,9 +109,22 @@ class AnalyticSignal:
             optional ``detuning`` in GHz.
         """
         detuning = getattr(pulse, "detuning", None)
+        carrier = pulse.freq
         shape: SignalProgram = EnvelopeRef(pulse.envelope)
         if detuning is not None:
-            shape = Multiply((shape, Carrier(freq=TWO_PI * detuning, sign=-1)))
+            if carrier is None:
+                shape = Multiply((shape, Carrier(freq=TWO_PI * detuning, sign=-1)))
+            else:
+                # A float32 offset must not round the carrier or the pulse-start phase.
+                xp = concrete_array_module(carrier, detuning)
+                pair = xp.asarray(xp.broadcast_arrays(carrier, detuning), dtype=float)
+                if xp is not np:
+                    # Round any traced products before summing. A fused residual can drop an RWA partner at DC.
+                    pair = jax.lax.optimization_barrier(pair)
+                carrier, detuning = pair
+                carrier = carrier + detuning
+                # Keep the start phase separate so gate reuse can track the pulse phase.
+                shape = PolarScale(shape, amplitude=1.0, theta=TWO_PI * detuning * pulse.start_time)
         local = Window(
             child=shape,
             start=0.0,
@@ -120,11 +135,8 @@ class AnalyticSignal:
             amplitude=1.0,
             theta=pulse.phase_offset,
         )
-        if pulse.freq is not None:
-            scheduled = Multiply(
-                (scheduled, Carrier(freq=TWO_PI * pulse.freq, sign=-1))
-            )
-        carrier = pulse.freq if detuning is None or pulse.freq is None else pulse.freq + detuning
+        if carrier is not None:
+            scheduled = Multiply((scheduled, Carrier(freq=TWO_PI * carrier, sign=-1)))
         return cls(program=scheduled, carrier=carrier)
 
     @property
