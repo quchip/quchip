@@ -4,6 +4,14 @@ This file records notable user-visible changes to quchip.
 
 ## Unreleased
 
+### Pulse simulations
+
+- Under `RWA()`, a carrier and detuning that cancel exactly now give the full
+  stationary drive under JAX. A nonzero sum still selects one sideband.
+- In dense dynamiqs solves, a single-precision signal no longer rounds other
+  signals or their derivatives to single precision.
+  [#275](https://github.com/quchip/quchip/pull/275)
+
 ## [0.5.1] - 2026-12-12 <a id="quchip-0-5-1"></a>
 
 ### 0.5 series highlights

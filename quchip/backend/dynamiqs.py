@@ -348,7 +348,9 @@ class _SummedHamiltonian(eqx.Module):
     def __call__(self, t: float) -> Any:
         values = [evaluate_signal_program(signal, t, xp=jnp) for signal in self.signals]
         if self.rows is None:
-            values = list(jax.lax.optimization_barrier(jnp.stack(values)))
+            # Use the operator precision so a float32 coefficient cannot round an independent float64 signal.
+            packed = jnp.stack(values, dtype=self.base.dtype)
+            values = list(jax.lax.optimization_barrier(packed))
         data = self.base
         for index, (term, value) in enumerate(zip(self.terms, values)):
             scaled = value * term

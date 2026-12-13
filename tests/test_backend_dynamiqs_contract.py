@@ -502,3 +502,35 @@ class TestDynamiqsPopulationHessians:
 
         # The last ket gives sin²t, whose second derivative is 2 cos 2t.
         npt.assert_allclose(jax.hessian(excited)(0.3), 2.0 * np.cos(0.6), rtol=1e-12)
+
+
+def test_dense_signal_precision_is_independent_of_other_coefficients(dynamiqs_backend):
+    """A float32 bias leaves the transverse field and its slope at double precision."""
+    import dynamiqs as dq
+    import jax
+
+    from quchip import Exact, TimeCoefficient, TimeDependentTerm, qnp
+    from quchip.declarative import DeviceModel
+
+    class Quadratic(TimeCoefficient):
+        def value(self, t):
+            return 0.001 * qnp.asarray(t)**2
+
+    class Bias(TimeCoefficient):
+        def value(self, t):
+            return qnp.float32(0.125)
+
+    class Doublet(DeviceModel):
+        def local_hamiltonian(self, op, p):
+            return 0.37 * op.sigma_z + 0.2 * op.sigma_x
+
+        def time_terms(self, op, p):
+            return (TimeDependentTerm(op.sigma_x, Quadratic()), TimeDependentTerm(op.sigma_z, Bias()))
+
+    chip = Chip([Doublet(levels=2, label="q")], frame="lab", basis="native", approximation=Exact(),
+                backend=dynamiqs_backend)
+    rhs = chip.backend.prepare_hamiltonian(chip.resolve()).rhs
+    t = 3.7
+    assert rhs(t).layout is dq.dense
+    actual = jax.jit(jax.value_and_grad(lambda t: rhs(t).to_jax()[1, 0].real))(t)
+    npt.assert_allclose(actual, (2 * np.pi * (0.2 + 0.001 * t**2), 0.004 * np.pi * t), rtol=0.0, atol=2e-14)
