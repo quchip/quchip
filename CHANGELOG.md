@@ -4,14 +4,6 @@ This file records notable user-visible changes to quchip.
 
 ## Unreleased
 
-### Pulse simulations
-
-- Under `RWA()`, a carrier and detuning that cancel exactly now give the full
-  stationary drive under JAX. A nonzero sum still selects one sideband.
-- In dense dynamiqs solves, a single-precision signal no longer rounds other
-  signals or their derivatives to single precision.
-  [#275](https://github.com/quchip/quchip/pull/275)
-
 ## [0.5.1] - 2026-12-12 <a id="quchip-0-5-1"></a>
 
 ### 0.5 series highlights
@@ -58,6 +50,12 @@ upgrade.
 
 [Full comparison: v0.5.0 → v0.5.1](https://github.com/quchip/quchip/compare/v0.5.0...v0.5.1).
 
+#### Fixes
+
+- Under `RWA()`, a carrier and detuning that cancel exactly now give the full
+  stationary drive under JAX. A nonzero sum still selects one sideband.
+  ([#275](https://github.com/quchip/quchip/pull/275))
+
 #### Performance
 
 - On dynamiqs, forward-mode derivatives of a pulse solve with respect to
@@ -69,6 +67,9 @@ upgrade.
   than before and takes 2.8 min; on three such transmons, the first call
   takes 37 s instead of 27 s.
   ([#269](https://github.com/quchip/quchip/pull/269))
+- Dense dynamiqs solves preserve double precision for signals and their
+  derivatives even when another signal uses single precision.
+  ([#275](https://github.com/quchip/quchip/pull/275))
 
 #### Documentation and examples
 
