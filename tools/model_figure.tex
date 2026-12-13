@@ -3,12 +3,14 @@
 % Hamiltonian H_0 + u_l D_l. A reduction returns a smaller chip of the same
 % form. Each family of simulations uses the filled entries, and the dashed
 % path is the derivative of the predictions with respect to theta. Colors are
-% the light quchip tokens, and theme_figures.py derives the dark variant.
+% the light quchip tokens, and theme_figures.py derives the dark variant. A
+% white card carries the figure, so the README can show it on light and dark
+% pages.
 %
 % Build from this folder, with TeX Live (stix2, dvisvgm) and rsvg-convert:
 %
 %   latex model_figure.tex
-%   dvisvgm --no-fonts --exact-bbox --bbox=3pt model_figure.dvi -o ../docs/images/quchip_model.svg
+%   dvisvgm --no-fonts --exact-bbox --bbox=min model_figure.dvi -o ../docs/images/quchip_model.svg
 %   rsvg-convert -w 2168 ../docs/images/quchip_model.svg -o ../docs/images/quchip_model.png
 %   python3 theme_figures.py quchip_model
 \documentclass[tikz,dvisvgm]{standalone}
@@ -16,6 +18,8 @@
 \usepackage{stix2}
 \usepackage{amsmath,amssymb}
 \usetikzlibrary{arrows.meta,calc,decorations.pathmorphing}
+\pgfdeclarelayer{background}
+\pgfsetlayers{background,main}
 
 \definecolor{qink}{HTML}{16181C}
 \definecolor{qmuted}{HTML}{50565A}
@@ -159,5 +163,11 @@
   (\rail,\ya)--(\rail,\ybot)--(\xret,\ybot)--(\xret,\ym+1.15)--(theta.west);
 \node[font=\scriptsize, text=qaccent, anchor=south] at (\xc,\ybot+0.04)
   {derivatives $\partial y/\partial\theta$};
+
+% ---------------------------------------------------------------- card --
+\begin{pgfonlayer}{background}
+  \fill[white, rounded corners=4.5pt]
+    ($(current bounding box.south west)+(-13pt,-13pt)$) rectangle ($(current bounding box.north east)+(13pt,13pt)$);
+\end{pgfonlayer}
 \end{tikzpicture}
 \end{document}
