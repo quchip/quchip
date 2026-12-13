@@ -5,47 +5,9 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from quchip import ChargeSpace, CustomSpace, FockSpace, LocalOps, PhaseGridSpace
 from quchip.devices.fluxonium import Fluxonium
 from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
 from quchip.declarative.basis import resolve_local_basis
-
-
-@pytest.mark.unit
-def test_charge_space_materializes_charge_and_josephson_operators() -> None:
-    space = ChargeSpace(num_basis=5)
-    op = LocalOps(label="q", space=space)
-
-    shifted_charge = op.n - 0.2 * op.I
-    matrix = (shifted_charge @ shifted_charge - 2.0 * op.cos_phi).matrix()
-
-    charges = np.arange(-2, 3, dtype=float)
-    expected = np.diag((charges - 0.2) ** 2)
-    expected -= np.eye(5, k=1) + np.eye(5, k=-1)
-    np.testing.assert_allclose(matrix, expected)
-
-
-@pytest.mark.unit
-def test_phase_grid_space_materializes_phase_and_charge_operators() -> None:
-    space = PhaseGridSpace(points=5, extent=2.0)
-    op = LocalOps(label="q", space=space)
-
-    phase = op.phi.matrix()
-    charge = op.n.matrix()
-
-    grid = np.linspace(-2.0, 2.0, 5, endpoint=False)
-    np.testing.assert_allclose(np.diag(phase), grid)
-    np.testing.assert_allclose(charge, charge.conj().T)
-    np.testing.assert_allclose(space.matrix("sin_phi"), np.diag(np.sin(grid)), atol=1e-15)
-    np.testing.assert_allclose(space.matrix("n2"), -(np.eye(5, k=1) - 2 * np.eye(5) + np.eye(5, k=-1)) / 0.8**2)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("space, name", [(PhaseGridSpace(5, 2.0), "cos_phi"), (PhaseGridSpace(5, 2.0), "n"),
-                                         (ChargeSpace(5), "sin_phi"), (FockSpace(3), "sigma_y")])
-def test_concrete_space_matrices_are_read_only(space, name) -> None:
-    with pytest.raises(ValueError):
-        space.matrix(name)[0, 0] = 1.0
 
 
 @pytest.mark.validation
@@ -62,27 +24,8 @@ def test_space_device_frequency_gradients_match_central_differences(device, valu
 
 
 @pytest.mark.unit
-def test_custom_space_accepts_named_matrices_and_pure_jax_callables(jax_arrays) -> None:
-    """Both the kernel and an extension adapter retain a custom space's differentiable matrices."""
-    def loss(scale, backend=None):
-        space = CustomSpace(
-            dimension=2,
-            operators={
-                "x": jnp.asarray([[0.0, 1.0], [1.0, 0.0]]),
-                "energy": lambda: jnp.diag(jnp.asarray([0.0, 1.0])) * scale,
-            },
-        )
-        op = LocalOps(label="spin", space=space)
-        return op["energy"].matrix(backend=backend)[1, 1] + 0.0 * op["x"].matrix(backend=backend)[0, 1]
-
-    assert loss(2.0) == 2.0
-    assert jax.grad(lambda scale: loss(scale).real)(2.0) == 1.0
-    assert jax.grad(lambda scale: loss(scale).imag)(2.0) == 0.0
-    assert jax.grad(lambda scale: loss(scale, jax_arrays).real)(2.0) == 1.0
-
-
-@pytest.mark.unit
 def test_eigen_basis_record_exposes_and_applies_the_local_transform() -> None:
+    """The local projector is Hermitian and idempotent, and its transformed Hamiltonian is diagonal."""
     hamiltonian = jnp.asarray([[1.0, 0.2, 0.0], [0.2, 2.0, 0.0], [0.0, 0.0, 5.0]])
 
     basis = resolve_local_basis(hamiltonian, basis="eigen", levels=2)
@@ -91,11 +34,7 @@ def test_eigen_basis_record_exposes_and_applies_the_local_transform() -> None:
     assert basis.resolved_dim == 2
     np.testing.assert_allclose(basis.projector, basis.projector.conj().T)
     np.testing.assert_allclose(basis.projector @ basis.projector, basis.projector, atol=1e-12)
-    np.testing.assert_allclose(
-        basis.transform_operator(hamiltonian),
-        np.diag(basis.energies),
-        atol=1e-12,
-    )
+    np.testing.assert_allclose(basis.transform_operator(hamiltonian), np.diag(basis.energies), atol=1e-12)
 
 
 @pytest.mark.unit

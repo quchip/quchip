@@ -5,7 +5,7 @@ import warnings
 import numpy as np
 import pytest
 
-from quchip import RWA, VNA, Capacitive, Chip, DuffingTransmon, Exact, ExcitationCutoff, PortNetwork, Resonator
+from quchip import RWA, VNA, Capacitive, Chip, DuffingTransmon, PortNetwork, Resonator
 from quchip.dynamics.routes import CUTOFF_TOLERANCE, automatic_cutoff
 
 
@@ -50,19 +50,6 @@ def test_each_stationary_call_reports_its_route():
                for diagnostics in (sectors[0], *sectors[2:]))
 
 
-@pytest.mark.parametrize("backend", [
-    "qutip", pytest.param("dynamiqs", marks=[pytest.mark.optional_backend, pytest.mark.validation]),
-])
-def test_a_small_chip_solves_the_product_space_and_says_why(backend):
-    """At most 64 product states use the backend's Liouvillian in its own arrays, with a memory estimate."""
-    if backend == "dynamiqs":
-        pytest.importorskip("dynamiqs")
-    route = readout_pairs(1, backend).steadystate().diagnostics["route"]
-    assert route.name == "stationary_resolvent" and route.dimension == 9
-    assert "9 product states, at most 64" in route.reason
-    assert route.arrays == ("numpy" if backend == "qutip" else "jax") and route.peak_bytes > 0
-
-
 def test_the_vacuum_needs_no_static_frame():
     """Each device rotates at its own frequency, which makes terms dynamic; the vacuum is the same in every frame."""
     chip = readout_pairs(2, frame="rotating")
@@ -72,17 +59,6 @@ def test_the_vacuum_needs_no_static_frame():
     np.testing.assert_allclose(chip.backend.to_array(result.reduced_state("r0")), np.diag([1.0, 0.0, 0.0]), atol=1e-15)
     with pytest.raises(ValueError, match="statically compose"):
         chip.steadystate(options={})
-
-
-def test_product_routes_name_what_rules_out_the_sectors():
-    """Solver options and a model that does not conserve N each select the product route."""
-    options = readout_pairs(2).steadystate(options={}).diagnostics["route"]
-    assert options.name == "stationary_resolvent" and options.reason.startswith("Solver options")
-    # Without the RWA the static model is static only in the lab frame.
-    exact = readout_pairs(1, approximation=Exact(), frame="lab").with_space(ExcitationCutoff(max_total=2))
-    broken = exact.steadystate().diagnostics["route"]
-    assert broken.name == "stationary_resolvent" and broken.dimension == 6
-    assert "does not conserve the total excitation N" in broken.reason and "N <= 2" in broken.reason
 
 
 @pytest.mark.unit

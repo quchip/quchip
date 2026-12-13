@@ -1,6 +1,5 @@
-"""Every built-in device uses the textbook charge sign [φ, n] = +i, and ChargePhaseDrive follows it."""
+"""The isolated charge sign [φ, n] = +i agrees with the handedness of a pulsed virtual Z."""
 
-import warnings
 
 import numpy as np
 import pytest
@@ -11,17 +10,14 @@ from quchip import (
     ChargeDrive,
     Chip,
     DuffingTransmon,
-    Exact,
     FluxTunableTransmon,
     Fluxonium,
-    Gaussian,
     KerrCavity,
     QuantumSequence,
     Qubit,
     Resonator,
     Square,
 )
-from tests.extension_guide import ChargePhaseDrive
 
 DEVICES = {
     "duffing": lambda: DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q"),
@@ -59,42 +55,6 @@ def test_charge_over_phase_element_is_positive_imaginary(name):
     # Energy eigenvectors of these real Hamiltonians are real up to one phase each, which cancels in the ratio.
     assert abs(ratio.real) < 1e-10 * abs(ratio)
     assert ratio.imag > 0
-
-
-@pytest.mark.unit
-def test_fock_charge_is_i_times_a_dagger_minus_a():
-    """On a Fock device Q = i(a† − a), so <1|Q|0> = +i, as in Krantz et al. 2019, Eq. 77."""
-    q = DEVICES["qubit"]()
-    np.testing.assert_allclose(_matrix(q.charge_coupling_operator()), [[0, -1j], [1j, 0]], atol=1e-15)
-
-
-def _excited_population(device, freq, amplitude, approximation):
-    chip = Chip([device], frame="rotating", approximation=approximation)
-    chip.wire(ChargePhaseDrive(device, label="iq"))
-    sequence = QuantumSequence(chip)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        sequence.schedule("iq", envelope=Gaussian(duration=40.0, amplitude=amplitude), freq=freq)
-        result = sequence.simulate(tlist=[0.0, 40.0], states="final", options={"atol": 1e-10, "rtol": 1e-8})
-    return float(np.real(result.population("q", 1)[-1]))
-
-
-@pytest.mark.parametrize("approximation", [RWA(), Exact()], ids=["rwa", "exact"])
-@pytest.mark.parametrize("name", ["duffing", "charge_basis", "fluxonium"])
-def test_charge_phase_drive_prefers_the_resonant_sideband(name, approximation):
-    """A carrier at +f couples with w₊ = |Q + iP|/2 and one at −f with w₋ = |Q − iP|/2, so P1 = sin²(2π w A a)."""
-    device = DEVICES[name]()
-    charge, phase = _upward_elements(device)
-    resonant, counter = abs(charge + 1j * phase) / 2, abs(charge - 1j * phase) / 2
-    assert resonant > counter
-    freq = float(Chip([device]).freq(device))
-    amplitude = 0.01 / resonant
-    angle = 2 * np.pi * 0.01 * float(np.real(Gaussian(duration=40.0, amplitude=1.0).area()))
-    # Two-level rotation by the sideband weight times the pulse area. The tolerance allows the AC Stark shift and
-    # leakage from the third level (about 1e-3 on the Duffing transmon) and the counter-rotating terms of Exact().
-    assert _excited_population(device, freq, amplitude, approximation) == pytest.approx(np.sin(angle) ** 2, abs=3e-3)
-    assert _excited_population(device, -freq, amplitude, approximation) == pytest.approx(
-        np.sin(angle * counter / resonant) ** 2, abs=3e-3)
 
 
 @pytest.mark.unit

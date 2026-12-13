@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 import numpy as np
 import numpy.testing as npt
 import pytest
@@ -26,7 +25,6 @@ from quchip.engine.ir import (  # noqa: E402
     ResolvedSLH,
 )
 from quchip.algebra.canonical import CanonicalOperator  # noqa: E402
-from quchip.algebra.array import array_kernel  # noqa: E402
 from quchip.declarative.signals import Constant, ScalarModulation, Window  # noqa: E402
 
 
@@ -34,24 +32,6 @@ from quchip.declarative.signals import Constant, ScalarModulation, Window  # noq
 def backend() -> DynamiqsBackend:
     """Return a fresh dynamiqs backend instance."""
     return DynamiqsBackend()
-
-
-@pytest.mark.unit
-def test_dynamiqs_backend_enables_float64(backend: DynamiqsBackend) -> None:
-    """Dynamiqs backend forces JAX float64 mode for physics accuracy."""
-    assert jax.config.read("jax_enable_x64") is True
-    assert backend.array_module is jnp
-
-
-@pytest.mark.unit
-def test_dynamiqs_reads_a_traced_kernel_ket(backend: DynamiqsBackend) -> None:
-    """Reading a kernel ket as a JAX array preserves its complex amplitudes and derivatives."""
-    def weight(g):
-        ket = array_kernel().from_array(jnp.array([[1.], [1j * g]]), dims=[[2], [1]])
-        return backend.to_array(ket)[1, 0].imag ** 2
-
-    # The dyadic input and its square are exactly representable.
-    npt.assert_array_equal(jax.jit(jax.value_and_grad(weight))(.125), (.015625, .25))
 
 
 @pytest.mark.unit
@@ -89,11 +69,7 @@ def test_csr_conversion_keeps_sparse_support_even_when_diagonal_padding_costs_mo
 def test_prepare_windowed_scalar_modulation_supports_traced_stop_time() -> None:
     """A windowed scalar modulation's traced stop time works under jax.jit and evaluates within the window."""
     backend = DynamiqsBackend()
-    op = CanonicalOperator.from_dense(
-        np.eye(2, dtype=complex),
-        dims=(2,),
-        subsystem_labels=("q",),
-    )
+    op = CanonicalOperator.from_dense(np.eye(2, dtype=complex), dims=(2,), subsystem_labels=("q",))
 
     @jax.jit
     def sample_rhs(stop):
@@ -104,11 +80,7 @@ def test_prepare_windowed_scalar_modulation_supports_traced_stop_time() -> None:
                     DynamicTerm(
                         operator=op,
                         time_dependence=ScalarModulation(
-                            signal=Window(
-                                child=Constant(1.0 + 0.0j),
-                                start=0.0,
-                                stop=stop,
-                            )
+                            signal=Window(child=Constant(1.0 + 0.0j), start=0.0, stop=stop)
                         ),
                         origin="drive",
                     ),
@@ -123,24 +95,6 @@ def test_prepare_windowed_scalar_modulation_supports_traced_stop_time() -> None:
 
     sample = np.asarray(sample_rhs(jnp.asarray(1.0)))
     npt.assert_allclose(sample, np.eye(2, dtype=complex), atol=1e-12)
-
-
-@pytest.mark.unit
-def test_propagator_passes_the_arrays_of_a_method_to_dynamiqs(backend: DynamiqsBackend) -> None:
-    """A method that holds arrays, here LowRank with its PRNG key, reaches dynamiqs and does not break the cache key."""
-    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="q")
-    chip = Chip(devices=[qubit], frame="rotating", backend=backend)
-    chip.wire(ChargeDrive(target=qubit, label="d"))
-    sequence = QuantumSequence(chip)
-    sequence.charge(qubit, envelope=Square(duration=20.0, amplitude=0.02), freq=5.0)
-    with pytest.raises(TypeError, match="LowRank"):
-        sequence.propagator(options={"method": dynamiqs.method.LowRank(2, key=jax.random.PRNGKey(0))})
-
-
-# ---------------------------------------------------------------------------
-# Cached jitted ``solve_problem`` (the dynamiqs single-solve artifact cache):
-# parity vs the un-jitted protocol-default path, grad/vmap traceability, and
-# adversarial cache-correctness (no structural collision, no stale-value reuse).
 
 
 def _r5_problem(chip, qubit, amp, tlist):

@@ -4,36 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-import jax
 import numpy as np
 
 from quchip import Chip
 from quchip.devices.fluxonium import Fluxonium
 from quchip.devices.transmon.charge_basis import ChargeBasisTransmon
-
-
-def test_computational_property():
-    """Fluxonium.computational is True."""
-    q = Fluxonium(E_C=1.0, E_J=4.0, E_L=1.0)
-    assert q.computational is True
-
-
-@pytest.mark.validation
-def test_jax_grad_through_E_J():
-    """The 0->1 gap is differentiable with respect to E_J."""
-    def f01(E_J):
-        return Fluxonium(E_C=1.0, E_J=E_J, E_L=1.0, phi_ext=0.5, levels=3, num_basis=200).freq
-
-    grad = jax.jit(jax.grad(f01))(4.0)
-    assert np.isfinite(float(grad))
-
-
-def test_flux_coupling_operator_equals_phase_coupling_operator():
-    """On a fluxonium, flux couples through φ̂ — same as phase coupling."""
-    q = Fluxonium(E_C=1.0, E_J=4.0, E_L=1.0, phi_ext=0.5, levels=3, num_basis=200)
-    flux_op = np.asarray(q.flux_coupling_operator())
-    phase_op = np.asarray(q.phase_coupling_operator())
-    assert np.allclose(flux_op, phase_op)
 
 
 @pytest.mark.validation

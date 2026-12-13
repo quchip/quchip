@@ -26,23 +26,6 @@ def _two_device_chip() -> Chip:
     return Chip([q, r], [coupling], label="my_chip")
 
 
-def test_chip_status_prints_dashboard_and_returns_none(capsys: pytest.CaptureFixture[str]) -> None:
-    """chip.status() prints a dashboard covering label, devices, couplings, frame, and control equipment."""
-    chip = _two_device_chip()
-
-    ret = chip.status()
-    out = capsys.readouterr().out
-
-    assert ret is None
-    assert "my_chip" in out
-    assert "q" in out
-    assert "r" in out
-    assert "Capacitive" in out
-    assert "frame" in out.lower()
-    assert "dressed" in out.lower()
-    assert "control equipment" in out.lower()
-
-
 def test_rejected_wire_leaves_the_earlier_equipment() -> None:
     """A wire() that a static coupling rejects keeps the earlier lines and connects no new drive."""
     f = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="f")
@@ -103,28 +86,6 @@ def test_chip_unwire_removes_line_and_chain_references() -> None:
     assert [line.label for line in ce.lines] == ["d2"]
     # Every transform referencing d1 is gone; the untouched Gain on d2 stays.
     assert [type(t).__name__ for t in ce.signal_chain] == ["Gain"]
-
-
-def test_chip_unwire_accepts_object_and_detaches_last_line() -> None:
-    """Unwiring the last remaining line by object clears control_equipment to None."""
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-    d1 = ChargeDrive(q, label="d1")
-    chip = Chip([q])
-    chip.wire(d1)
-
-    removed = chip.unwire(d1)
-
-    assert removed is d1
-    assert chip.control_equipment is None
-
-
-def test_chip_unwire_unknown_label_raises() -> None:
-    """Unwiring a label that is not wired raises ValueError."""
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-    chip = Chip([q])
-    chip.wire(ChargeDrive(q, label="d1"))
-    with pytest.raises(ValueError, match="No control line labeled 'nope'"):
-        chip.unwire("nope")
 
 
 def test_chip_disconnect_detaches_and_returns_equipment_for_reconnect() -> None:

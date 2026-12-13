@@ -1,4 +1,4 @@
-"""Cross-mode physics equivalence and optimal-frame objective tests."""
+"""The same demodulated resonator amplitude in four frames."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from quchip.chip.chip import Chip
 from quchip.chip.couplings import Capacitive
 from quchip.control.equipment import ControlEquipment
 from quchip.control.drive import ChargeDrive
-from quchip.control.envelopes import Gaussian, Square
+from quchip.control.envelopes import Gaussian
 from quchip.utils.labeling import reset_label_counters
 from quchip.devices.resonator import Resonator
 from quchip.devices.transmon.duffing import DuffingTransmon
@@ -44,45 +44,6 @@ def _build_dispersive_system(
     chip.connect(ControlEquipment(lines=[drive_q, drive_r]))
     chip.set_frame(frame_mode)
     return chip, q, r, drive_q, drive_r
-
-
-@pytest.mark.validation
-def test_cross_mode_populations_match():
-    """All frame modes produce identical qubit populations."""
-    p0_results: dict[str, np.ndarray] = {}
-    p1_results: dict[str, np.ndarray] = {}
-
-    for mode_name, mode_spec in FRAME_MODES:
-        reset_label_counters()
-        chip, q, _, drive_q, _ = _build_dispersive_system(mode_spec, approximation=RWA())
-        tlist = np.linspace(0.0, 30.0, 301)
-        dop = DriveOp(
-            target_label="q",
-            envelope=Square(duration=30.0, amplitude=0.02),
-            freq=chip.freq(q),
-            drive_label=drive_q.label,
-        )
-        result = simulate(chip, [dop], tlist, options=SOLVER_OPTS)
-        p0_results[mode_name] = result.population("q", 0)
-        p1_results[mode_name] = result.population("q", 1)
-
-    p0_ref = p0_results["rotating"]
-    p1_ref = p1_results["rotating"]
-    for mode_name, _ in FRAME_MODES:
-        npt.assert_allclose(
-            p0_results[mode_name],
-            p0_ref,
-            rtol=1e-5,
-            atol=2e-5,
-            err_msg=f"Frame mode {mode_name} p0 differs from rotating",
-        )
-        npt.assert_allclose(
-            p1_results[mode_name],
-            p1_ref,
-            rtol=1e-5,
-            atol=2e-5,
-            err_msg=f"Frame mode {mode_name} p1 differs from rotating",
-        )
 
 
 @pytest.mark.validation

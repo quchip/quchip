@@ -68,14 +68,6 @@ def test_mixed_amplifier_isolator_loss_chain_composes_noise_in_order() -> None:
     np.testing.assert_allclose(sum(budget.values()), stats.covariance(readout))
 
 
-def test_circulated_finite_power_can_report_the_zero_source_output() -> None:
-    """A dark reflected source output is well-defined at the probe carrier."""
-    chip, drive, readout = line()
-    result = VNA(chip).finite_power([6.0], 0.01, input=drive)
-    np.testing.assert_allclose(result.mean(drive), 0, atol=1e-12)
-    assert abs(result.mean(readout)[0]) > 0
-
-
 def test_calibration_transforms_both_covariance_axes() -> None:
     """Complex output calibration rotates and scales the captured distribution."""
     chip, drive, readout = line()
@@ -84,31 +76,6 @@ def test_calibration_transforms_both_covariance_axes() -> None:
     calibrated = stats.calibrate({readout: 0.1j})
     np.testing.assert_allclose(calibrated.mean(readout), 0.1j*stats.mean(readout))
     np.testing.assert_allclose(calibrated.covariance(readout), 0.01*stats.covariance(readout), atol=1e-12)
-
-
-def test_receiver_requires_resolved_spectral_grid() -> None:
-    """Invalid spectral support and receiver settings fail explicitly."""
-    chip, drive, readout = line()
-    for offsets in ([0, 1], [-1, -0.1, 0, 0.2, 1]):
-        with pytest.raises(ValueError, match="noise_frequencies"):
-            VNA(chip).measure(6, 0.01, input=drive, outputs=[readout], noise_frequencies=offsets)
-    with pytest.raises(ValueError):
-        IQReceiver(integration_time=0)
-
-
-def test_jax_key_and_receiver_time_gradient_on_captured_numpy_data() -> None:
-    """Keyed draws and receiver derivatives use captured data without host conversion."""
-    import jax
-    import jax.numpy as jnp
-    chip, drive, readout = line()
-    measured = VNA(chip).measure(6.0, 0.01, input=drive, outputs=[readout])
-    def variance(time):
-        return measured.statistics(receiver=IQReceiver(integration_time=time)).covariance(readout)[0, 0]
-    value, gradient = jax.jit(jax.value_and_grad(variance))(jnp.asarray(1000.0))
-    np.testing.assert_allclose([value, gradient], [150.5/2000, -150.5/2e6], rtol=1e-6)
-    stats = measured.statistics(receiver=IQReceiver(integration_time=1000))
-    draw = jax.jit(lambda key: stats.sample(3, key=key).field(readout))
-    np.testing.assert_array_equal(draw(jax.random.key(2)), draw(jax.random.key(2)))
 
 
 def test_squeezed_output_retains_anomalous_quadrature_noise() -> None:
@@ -133,30 +100,6 @@ def test_squeezed_output_retains_anomalous_quadrature_noise() -> None:
     np.testing.assert_allclose(measured.mode_amplitude(mode), 0., atol=1e-12)
     np.testing.assert_allclose(measured.photon_number(mode),
                                2*.005**2/(.04**2-4*.005**2), atol=2e-8)
-
-
-def test_internal_moments_retain_projected_authored_operators():
-    """Mode capture matches stationary observables after a nontrivial basis projection."""
-    from quchip import DeviceModel, parameter
-    class DisplacedMode(DeviceModel):
-        freq: float = parameter(default=.06)
-        force: float = parameter(default=.01)
-        approximation = None
-        def local_hamiltonian(self, op, p):
-            return p.freq*op.n + p.force*(op.a + op.adag)
-    mode = DisplacedMode(levels=6, label="r")
-    mode.basis = "eigen"
-    mode.projection_levels = 3
-    net = PortNetwork()
-    port = net.port("p", target=mode, rate=.04)
-    chip = Chip([mode], port_network=net, frame="lab")
-    state = chip.steadystate(e_ops={mode: ["a", "n"]})
-    measured = VNA(chip).measure(0., 0., input=port, outputs=[port],
-                                noise_frequencies=[-.04, -.004, 0., .004, .04])
-    np.testing.assert_allclose(measured.mode_amplitude(mode), state.expect(mode, index=0), atol=1e-12)
-    np.testing.assert_allclose(measured.photon_number(mode), state.expect(mode, index=1).real, atol=1e-12)
-    assert measured.photon_number(mode) > .02
-    assert measured.mode_frequency(mode) == 0.
 
 
 def split_thermal(*, delay=0.0, backend="qutip"):

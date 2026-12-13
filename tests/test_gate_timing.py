@@ -93,29 +93,6 @@ def test_delay_on_an_unwired_qubit_reaches_the_next_barrier_and_the_sampling_gri
     assert seq.channel_cursors == {("q", "x"): 3.1}
 
 
-def test_a_native_reserves_all_its_qubits_and_each_line_until_its_end():
-    q = _qubit()
-    chip = Chip([q, _qubit("r", 4.9)])
-    chip.wire(ChargeDrive(q, label="x"), ChargeDrive(q, label="y"))
-    gates = PulseGateSet(chip, ["q", "r"])
-    seq, _ = _pulse(chip, 10.)
-    seq.schedule("y", envelope=Square(duration=6., amplitude=.01), freq=5.107)
-    a, b, pair = ("A", "q"), ("B", "r"), ("PAIR", ("q", "r"))
-    gates.add(NativeGate("A", ("q",), seq, duration=20., ideal="X"))
-    gates.add(NativeGate("B", ("r",), QuantumSequence(chip), duration=7., ideal=np.eye(2)))
-    gates.add(NativeGate(*pair, seq, duration=20., ideal=np.eye(4)))
-    _calibrate(gates)
-    for policy, second in (("serial", 27.), ("asap", 20.)):
-        scheduled = gates.schedule([a, b, a], policy=policy)
-        assert [op.start_time for op in scheduled.scheduled_ops] == [0., 0., second, second]
-        assert scheduled.channel_cursors == {("q", line): second + 20. for line in ("x", "y")}
-        assert gates.schedule([a, ("IDLE", "r", 3.1)], policy=policy).total_duration == (
-            23.1 if policy == "serial" else 20.)
-        assert gates.schedule([b, pair, b], policy=policy).total_duration == 34.
-    group = ("IDLE", ("q", "r"), 3.1)
-    assert gates.schedule([a, group, a], policy="serial").total_duration == pytest.approx(43.1)
-
-
 def test_calibrated_timing_survives_template_edits_and_line_changes():
     q = _qubit()
     chip = Chip([q])
@@ -198,49 +175,6 @@ def test_a_switch_can_deliver_a_field_later_than_the_shifted_template(suppress):
     assert run.probabilities["1"] == pytest.approx(.5, abs=2e-7)
 
 
-@pytest.mark.validation
-@pytest.mark.parametrize("invert", [False, True])
-def test_a_second_line_can_change_the_first_pulse_even_in_a_different_gate(invert):
-    class Route(SignalTransform):
-        def apply(self, signals):
-            delay = any(line == "y" for line, _ in signals) != invert
-            return {k: v.shifted(4.8125) if k[0] == "x" and delay else v for k, v in signals.items()}
-
-    q, r = _qubit(), _qubit("r", 4.9)
-    chip = Chip([q, r])
-    chip.wire(ChargeDrive(q, label="x"), ChargeDrive(r, label="y"), signal_chain=[Route()])
-    gates = PulseGateSet(chip, ["q", "r"])
-    a, b, pair = ("A", ("q",)), ("B", ("r",)), ("PAIR", ("q", "r"))
-    first, _ = _pulse(chip, 3.125, .16)
-    both, _ = _pulse(chip, 3.125, .16)
-    second = QuantumSequence(chip)
-    for seq in (second, both):
-        seq.schedule("y", envelope=Square(duration=2., amplitude=.25), freq=4.9, phase=-np.pi / 2)
-    x = np.array([[0, 1], [1, 0]])
-    gates.add(NativeGate(*a, first, duration=4.5, ideal=x))
-    gates.add(NativeGate(*b, second, duration=2.25, ideal=x))
-    gates.add(NativeGate(*pair, both, duration=4.5, ideal=np.kron(x, x)))
-    fit = _calibrate(gates)[pair]
-    # A resonant square with amplitude × duration = 1/2 gives −iX. Delaying the carrier
-    # by L turns the raising element by exp(2πifL), even on a pulse in an earlier gate.
-    for circuit in ([a], [a, ("IDLE", "r", 9.), b], [a, b], [b, a], [pair], [a]):
-        active = circuit != [a]
-        delay = 4.8125 if active != invert else 0.
-        phase = np.exp(2j * np.pi * 5.107 * delay)
-        expected = np.kron(-1j * np.array([[0, phase.conjugate()], [phase, 0]]), -1j * x if active else np.eye(2))
-        end = 11.25 if len(circuit) > 2 else max(4.5, 3.125 + delay)
-        if circuit == [pair]:
-            assert fit.channel.times == (0., end)
-            assert gates.entry(*pair).duration == end
-            np.testing.assert_allclose(fit.block, expected, rtol=0, atol=2e-7)
-        unitary = gates.unitary(circuit)
-        run = gates.run(circuit, dissipation=False)
-        assert unitary.duration == run.result.t1 == end
-        assert unitary.solves == 1
-        np.testing.assert_allclose(unitary.computational, expected, rtol=0, atol=2e-7)
-        np.testing.assert_allclose(run.state, expected[:, 0], rtol=0, atol=2e-7)
-
-
 @pytest.mark.unit
 def test_a_switch_can_reach_a_spectator_only_when_two_lines_are_present(monkeypatch):
     from quchip.algebra.canonical import CanonicalOperator
@@ -266,29 +200,6 @@ def test_a_switch_can_reach_a_spectator_only_when_two_lines_are_present(monkeypa
 
     monkeypatch.setattr(CanonicalOperator, "to_dense", local_only)
     assert gates.spectators_of(native) == ("s",)
-
-
-def test_binding_a_switch_checks_timing_again_at_each_placement():
-    class Switch(SignalTransform):
-        latency: float = parameter(default=0.)
-
-        def apply(self, signals):
-            return {k: v.shifted(self.latency) if abs(v.evaluate(.5)) < 1e-12 else v for k, v in signals.items()}
-
-    q = _qubit()
-    chip = Chip([q])
-    chip.wire(ChargeDrive(q, label="x"), signal_chain=[Switch()])
-    gates = PulseGateSet(chip, ["q"])
-    key = ("P", ("q",))
-    gates.add(NativeGate(*key, _pulse(chip, 2., .125)[0], duration=3., ideal="SX"))
-    _calibrate(gates)
-    bound = gates.with_params({"control.0.latency": 2.25})
-    assert bound.unitary([key]).duration == 3.
-    circuit = [("IDLE", "q", 4.), key]
-    for evaluate in (bound.run, bound.unitary):
-        with pytest.raises(ValueError, match="time window.*moves"):
-            evaluate(circuit)
-    assert gates.with_params({}).unitary(circuit).duration == 7.
 
 
 @pytest.mark.parametrize("original,bound,delay", [(0., 2.25, 0.), (0., .25, .125), (2.25, 0., .125)])

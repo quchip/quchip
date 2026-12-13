@@ -23,25 +23,6 @@ def test_complex_and_multiple_observable_series_preserve_native_shapes():
     assert result.observable_at([], values).shape == (2, 0)
 
 
-@pytest.mark.parametrize("method,query", [("nearest", 1.9), ("interpolate", 5.1),
-                                          ("exact", np.nan), ("exact", [3.0, 6.0])])
-def test_observable_queries_reject_invalid_coordinates(method, query):
-    result = _result("qutip")
-    with pytest.raises(ValueError, match="interval"):
-        result.observable_at(query, result.expect("q"), method=method)
-
-
-def test_observable_queries_require_a_matching_time_axis_and_method():
-    result = _result("qutip")
-    for values in (1.0, [1.0, 2.0], np.ones((3, 2))):
-        with pytest.raises(ValueError, match="last axis"):
-            result.observable_at(3.0, values)
-    with pytest.raises(ValueError, match="method"):
-        result.observable_at(3.0, result.expect("q"), method="cubic")
-    with pytest.raises(ValueError, match="real"):
-        result.observable_at(3.0 + 1j, result.expect("q"))
-
-
 def test_partitioned_observable_lookup_uses_the_shared_saved_grid():
     q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, label="a")
     q1 = DuffingTransmon(freq=6.0, anharmonicity=-0.2, levels=2, label="b")

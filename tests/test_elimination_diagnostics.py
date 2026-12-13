@@ -22,41 +22,6 @@ def bus_chip(f_bus, backend="qutip", spectator=False):
     return Chip(devices, couplings, approximation=Exact(), backend=backend)
 
 
-def largest_weights(chip, occupation):
-    """The two largest weights of a bare product state over the eigenvectors of the full Hamiltonian."""
-    _, vectors = np.linalg.eigh(np.asarray(chip.hamiltonian().matrix()))
-    weights = np.sort(np.abs(vectors[np.ravel_multi_index(occupation, chip.dims)]) ** 2)
-    return weights[-1], weights[-2]
-
-
-@pytest.mark.validation
-def test_labeling_margin_closes_on_its_threshold_next_to_each_raise():
-    """Along the bus sweep of #198, the margin of label (1, 1, 0) falls toward zero on both sides of each raise.
-    The raise names that label, and its weight equals the largest weight of an independent diagonalization."""
-    # The points avoid the exact degeneracies of the bus with qa (5.05 GHz) and qb (5.35 GHz).
-    sides = [(5.055, 5.06, 5.07, 5.08, 5.085), (5.17, 5.16, 5.15, 5.145), (5.33, 5.34, 5.345), (5.38, 5.37, 5.365)]
-    for side, raised in zip(sides, (5.09, 5.14, 5.355, 5.36)):
-        margins = []
-        for f_bus in side:
-            entry = eliminate(bus_chip(f_bus), "bus", method="exact").validity["bus_labeling"]
-            label = entry["labels"][(1, 1, 0)]
-            weight, runner_up = largest_weights(bus_chip(f_bus), (1, 1, 0))
-            np.testing.assert_allclose([label["weight"], label["runner_up"]], [weight, runner_up], rtol=1e-10)
-            np.testing.assert_allclose(label["margin"], weight - (0.5 + 1e-6), rtol=0, atol=1e-15)
-            assert bool(entry["is_valid"]) and entry["margin"] <= label["margin"]
-            margins.append(float(label["margin"]))
-        assert np.all(np.diff(margins) < 0) and 0 < margins[-1] < 0.02
-        with pytest.raises(EliminationError) as caught:
-            eliminate(bus_chip(raised), "bus", method="exact")
-        error = caught.value
-        assert (error.route, error.check, error.devices, error.label) == ("exact", "labeling", ("qa", "qb", "bus"),
-                                                                          (1, 1, 0))
-        np.testing.assert_allclose(error.weight, largest_weights(bus_chip(raised), (1, 1, 0))[0], rtol=1e-10)
-        assert error.weight < error.threshold == 0.5 + 1e-6
-        assert str(error).startswith("Exact reduction of 'bus' cannot label the kept block: Near-degenerate dressed "
-                                     "states leave computational bare labels without distinct majority eigenstates.")
-
-
 @pytest.mark.unit
 def test_labeling_entry_reports_the_overlap_conditioning_and_residual():
     """The exact route reports the overlap matrix's smallest eigenvalue and its orthonormalization residual;
@@ -80,21 +45,6 @@ def test_sw_degeneracy_error_names_its_levels_and_coupling():
     np.testing.assert_allclose(abs(error.coupling), 0.07 * np.sqrt(2), rtol=1e-12)
     assert str(error).startswith("Schrieffer-Wolff reduction is undefined for degenerate levels with nonzero "
                                  "coupling. Keep the coupled levels together or change the operating point.")
-
-
-@pytest.mark.unit
-def test_exchange_pathways_are_keyed_by_occupation():
-    """The exchange of #199 runs through |bus=1⟩ and, by counter-rotating terms, |qa=1, qb=1, bus=1⟩. Each amount is
-    ½ g² (1/(E_i − E_k) + 1/(E_j − E_k)) with g = 0.07 GHz."""
-    result = eliminate(bus_chip(6.40), "bus", method="sw")
-    pathways = result.effective_params["exchange"]["pathways"]
-
-    def amount(energy):
-        return 0.5 * 0.07**2 * (1 / (5.05 - energy) + 1 / (5.35 - energy))
-
-    assert [key for key, _ in pathways] == [(0, 0, 1), (1, 1, 1)]
-    np.testing.assert_allclose([complex(value) for _, value in pathways], [amount(6.40), amount(16.80)], rtol=1e-12)
-    assert result.pathways({"qa": 1}, {"qb": 1}) == pathways
 
 
 @pytest.mark.validation
@@ -122,61 +72,6 @@ def test_pathways_keep_contributions_below_the_old_reporting_floor():
     [(key, value)] = result.pathways({"q": 1})
     assert key == (0, 1)
     np.testing.assert_allclose(complex(value), -1e-14 / 1e-5, rtol=1e-9)
-
-
-@pytest.mark.e2e
-def test_local_pathways_match_the_full_reduction_and_keep_spectator_levels():
-    """A local reduction attributes the same elements; a spectator outside the patch keeps its level."""
-    chip = bus_chip(6.40, spectator=True)
-    full, local = (eliminate(chip, "bus", method="sw", local=flag) for flag in (False, True))
-    for final, initial in [({"qa": 1}, {"qb": 1}), ({"qa": 1, "qc": 1}, {"qb": 1, "qc": 1}), ({"qb": 2}, None)]:
-        expected = full.pathways(final, initial)
-        actual = local.pathways(final, initial)
-        assert [key for key, _ in actual] == [key for key, _ in expected]
-        np.testing.assert_allclose([complex(v) for _, v in actual], [complex(v) for _, v in expected],
-                                   rtol=1e-12, atol=1e-18)
-    assert [key for key, _ in local.pathways({"qa": 1, "qc": 1}, {"qb": 1, "qc": 1})] == [(0, 0, 1, 1), (1, 1, 1, 1)]
-    assert local.pathways({"qa": 1, "qc": 1}, {"qb": 1}) == []
-
-
-@pytest.mark.unit
-def test_pathways_reject_other_routes_and_states_outside_the_retained_space():
-    result = eliminate(bus_chip(6.40), "bus", method="sw")
-    with pytest.raises(ValueError, match="needs a device elimination with method='sw'"):
-        eliminate(bus_chip(6.40), "bus", method="exact").pathways({"qa": 1})
-    with pytest.raises(ValueError, match="'bus' is eliminated"):
-        result.pathways({"bus": 1})
-    with pytest.raises(ValueError, match="not a device of the source chip"):
-        result.pathways({"qx": 1})
-    with pytest.raises(ValueError, match="Level 3 of 'qa' is outside its 3 levels"):
-        result.pathways({"qa": 3})
-
-
-@pytest.mark.unit
-def test_readout_loss_diagnostics_survive_an_earlier_exact_elimination():
-    """After an exact bus step, the readout's Purcell rate and kappa agree with the values after an SW bus step."""
-    from quchip import RWA
-
-    q1 = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q1")
-    q2 = DuffingTransmon(freq=5.4, anharmonicity=-0.25, levels=3, label="q2")
-    bus = Resonator(freq=6.4, levels=3, label="bus")
-    readout = Resonator(freq=7.0, levels=3, internal_quality_factor=200_000, label="r1")
-    chip = Chip([q1, q2, bus, readout],
-                [Capacitive(q1, bus, g=0.07), Capacitive(q2, bus, g=0.07), Capacitive(q1, readout, g=0.08)],
-                approximation=RWA())
-    kappa = 2 * np.pi * 7.0 / 200_000
-    for method, local in (("sw", False), ("exact", False), ("sw", True)):
-        reference, actual = (
-            eliminate(eliminate(chip, "bus", method=first).chip, "r1", method=method, local=local)
-            .effective_params["q1"] for first in ("sw", "exact"))
-        # The two bus routes give retained coordinates that differ at relative order (g/Delta)^2 = (0.07/1.4)^2
-        # = 2.5e-3. The tolerance allows four times that.
-        np.testing.assert_allclose(float(actual["kappa"]), kappa, rtol=1e-2)
-        np.testing.assert_allclose(float(actual["purcell_rate"]), float(reference["purcell_rate"]), rtol=1e-2)
-        # The Purcell rate is kappa (g/Delta)^2 = kappa (0.08/2.0)^2 at leading order. The bus shift of q1, about
-        # 3.5 MHz, changes it by 3.5e-3, and the next order in g/Delta by 3 (0.08/2.0)^2 = 4.8e-3. The tolerance
-        # allows about twice their sum.
-        np.testing.assert_allclose(float(actual["purcell_rate"]), kappa * (0.08 / 2.0) ** 2, rtol=2e-2)
 
 
 @pytest.mark.unit

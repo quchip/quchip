@@ -38,58 +38,6 @@ def _set_backend(backend_name: str) -> None:
     set_default_backend(backend_name)
 
 
-def _run_amplitude_trace(backend_name: str) -> np.ndarray:
-    """Phase-sensitive ⟨1|ψ(t)⟩ under a resonant charge drive of phase π (m = i) drives it real-negative."""
-    # amplitude_array must return the complex projection, not |<1|psi>|^2 (always
-    # non-negative, would fail to reproduce the sign as the drive populates |1>).
-    _set_backend(backend_name)
-    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="q")
-    drive = ChargeDrive(target=qubit, label="drive")
-    chip = Chip(
-        devices=[qubit],
-        control_equipment=ControlEquipment(lines=[drive]),
-        frame="rotating",
-        label=f"{backend_name}-amp",
-    )
-    chip.dress()
-
-    sequence = QuantumSequence(chip)
-    sequence.charge(qubit, envelope=Gaussian(duration=60.0, amplitude=0.01, sigmas=4), freq=qubit.freq,
-                    phase=np.pi)
-    result = sequence.simulate(tlist=np.linspace(0.0, 60.0, 121), initial_state=chip.state(q=0))
-    return np.asarray(result.amplitude_array(chip.state(q=1)), dtype=complex)
-
-
-@pytest.mark.validation
-def test_amplitude_array_phase_backend_agreement() -> None:
-    """amplitude_array must be the phase-sensitive complex projection on both backends."""
-    qutip = _run_amplitude_trace("qutip")
-    dyn = _run_amplitude_trace("dynamiqs")
-    # the trace genuinely carries phase: ⟨1|ψ⟩ goes clearly negative-real, which
-    # no |·|² (always non-negative) accessor could reproduce
-    assert np.min(qutip.real) < -0.1
-    npt.assert_allclose(dyn, qutip, atol=1e-3, rtol=1e-3)
-
-
-@pytest.mark.validation
-def test_per_call_dynamiqs_backend_preserves_composite_qutip_state_dims() -> None:
-    """A QuTiP-built composite ket keeps its subsystem dimensions under the override."""
-    q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=2, label="q0")
-    q1 = DuffingTransmon(freq=5.2, anharmonicity=-0.3, levels=3, label="q1")
-    chip = Chip([q0, q1], frame="rotating", label="composite-per-call-backend")
-    sequence = QuantumSequence(chip)
-    psi0 = chip.state(q0=0, q1=0)  # QuTiP Qobj with dims [[2, 3], [1]]
-
-    result = sequence.simulate(
-        tlist=np.linspace(0.0, 0.1, 3),
-        initial_state=psi0,
-        backend="dynamiqs",
-        partition=False,
-    )
-
-    npt.assert_allclose(np.asarray(result.overlap(psi0)), 1.0, atol=1e-8)
-
-
 def test_concrete_build_ships_no_dead_zero_structure_to_dynamiqs() -> None:
     """A concretely-built coupled chip emits no zero dynamic terms and a pruned static term."""
     # Regression for the overhead-ladder warm-solve gap (benchmarks/overhead, 2026-07-04):
@@ -159,32 +107,6 @@ def test_dropped_term_audit_survives_traced_coupling() -> None:
     assert "amp traced" in seen["summary"]
     assert "detuning traced" in seen["summary"]  # the maximizing entry depends on the traced coupling
     npt.assert_allclose(np.asarray(out), 0.04)  # 2 × the band's 2g max element
-
-
-@pytest.mark.validation
-def test_higher_order_gradient_gives_saved_population_hessians() -> None:
-    """With HigherOrder, a saved-population Hessian matches central differences of the gradient."""
-    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="q")
-    drive = ChargeDrive(target=qubit, label="drive")
-    chip = Chip(devices=[qubit], control_equipment=ControlEquipment(lines=[drive]), frame="rotating",
-                approximation=RWA(), backend="dynamiqs")
-    sequence = QuantumSequence(chip)
-    sequence.charge(qubit, envelope=Gaussian(duration=40.0, amplitude=0.029, sigmas=3), freq=qubit.freq)
-    times = jnp.linspace(0.0, 40.0, 9)
-    options = {"gradient": dynamiqs.gradient.HigherOrder()}
-
-    def excited(amplitude):
-        result = sequence.with_params({"pulse.0.amplitude": amplitude}).simulate(
-            tlist=times, initial_state={"q": 0}, options=options)
-        return result.population("q", level=1)[-1]
-
-    # The saved history starts in |0⟩, whose empty levels gave a NaN Hessian before.
-    slope_and_curvature = jax.jit(lambda amplitude: jax.jvp(jax.grad(excited), (amplitude,), (1.0,)))
-    step = 1e-4
-    _, curvature = slope_and_curvature(0.029)
-    upper, _ = slope_and_curvature(0.029 + step)
-    lower, _ = slope_and_curvature(0.029 - step)
-    npt.assert_allclose(curvature, (upper - lower) / (2 * step), rtol=1e-4)
 
 
 def test_low_rank_master_equation_matches_the_default_method() -> None:

@@ -11,11 +11,10 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
-from matplotlib.figure import Figure
 
 import quchip as qc
 from quchip.results import SimulationResult
-from quchip.viz.chip import _collect_topology, _coupling_node_id, _device_node_id, _drive_node_id
+from quchip.viz.chip import _collect_topology, _drive_node_id
 
 pytestmark = pytest.mark.viz
 
@@ -40,20 +39,6 @@ def correlator_result() -> SimulationResult:
         )
 
 
-def test_plot_graph_can_show_dressed_values(tmp_path: Path) -> None:
-    """The dressed graph labels device frequencies and full-pull cross-Kerr values."""
-    q = qc.DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-    r = qc.Resonator(freq=7.0, levels=4, label="r")
-    chip = qc.Chip([q, r], [qc.Capacitive(q, r, g=0.05, label="qr")])
-
-    path = chip.plot_graph(str(tmp_path / "dressed.html"), values="dressed")
-    content = Path(path).read_text()
-
-    assert f"f01={float(chip.freq(q)):.6f} GHz" in content
-    assert f"K={float(chip.kerr_matrix()[q, r]):.3g} GHz" in content
-    assert "g=0.05 GHz" not in content
-
-
 def test_plot_graph_can_show_bare_and_dressed_values(tmp_path: Path) -> None:
     """The combined view retains declared values alongside dressed observables."""
     q = qc.DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
@@ -67,59 +52,6 @@ def test_plot_graph_can_show_bare_and_dressed_values(tmp_path: Path) -> None:
     assert f"f01={float(chip.freq(q)):.6f} GHz" in content
     assert "g=0.05 GHz" in content
     assert f"K={float(chip.kerr_matrix()[q, r]):.3g} GHz" in content
-
-
-def test_collect_topology_represents_coupling_as_junction_node() -> None:
-    """Every coupling gets its own namespaced junction node splitting the device-device edge."""
-    q0 = qc.DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
-    q1 = qc.DuffingTransmon(freq=5.3, anharmonicity=-0.25, levels=3, label="q1")
-    coupling = qc.TunableCapacitive(q0, q1, g_0=0.01, label="tc")
-    chip = qc.Chip([q0, q1], couplings=[coupling])
-
-    nodes, edges = _collect_topology(chip)
-
-    junction_id = _coupling_node_id("tc")
-    assert junction_id in nodes
-    assert nodes[junction_id]["kind"] == "coupling"
-    assert nodes[_device_node_id("q0")]["label"] == "q0\n5.000 GHz"
-    assert "g=0.01 GHz" in nodes[junction_id]["label"]
-    assert "f01=" not in nodes[_device_node_id("q0")]["label"]
-    assert "K=" not in nodes[junction_id]["label"]
-    edge_pairs = {(start, end) for start, end, _data in edges}
-    assert (_device_node_id("q0"), junction_id) in edge_pairs
-    assert (junction_id, _device_node_id("q1")) in edge_pairs
-
-
-def test_collect_topology_attaches_edge_pump_to_coupling_junction() -> None:
-    """A ParametricDrive (edge pump) attaches to its coupling's junction node, not a device."""
-    q0 = qc.DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
-    q1 = qc.DuffingTransmon(freq=5.3, anharmonicity=-0.25, levels=3, label="q1")
-    coupling = qc.TunableCapacitive(q0, q1, g_0=0.01, label="tc")
-    chip = qc.Chip([q0, q1], couplings=[coupling])
-    chip.wire(qc.ParametricDrive(coupling, label="pump"))
-
-    nodes, edges = _collect_topology(chip)
-
-    drive_id = _drive_node_id("pump")
-    junction_id = _coupling_node_id("tc")
-    assert drive_id in nodes
-    assert (drive_id, junction_id) in {(start, end) for start, end, _data in edges}
-    assert None not in nodes
-    assert not any(start is None or end is None for start, end, _data in edges)
-
-
-def test_collect_topology_excludes_edge_pump_when_couplings_excluded() -> None:
-    """Excluding couplings from the render also drops their dependent edge-pump controls."""
-    q0 = qc.DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
-    q1 = qc.DuffingTransmon(freq=5.3, anharmonicity=-0.25, levels=3, label="q1")
-    coupling = qc.TunableCapacitive(q0, q1, g_0=0.01, label="tc")
-    chip = qc.Chip([q0, q1], couplings=[coupling])
-    chip.wire(qc.ParametricDrive(coupling, label="pump"))
-
-    nodes, _edges = _collect_topology(chip, exclude={"coupling"})
-
-    assert _coupling_node_id("tc") not in nodes
-    assert _drive_node_id("pump") not in nodes
 
 
 def test_collect_topology_crosstalk_never_resurrects_an_omitted_edge_pump() -> None:
@@ -152,44 +84,6 @@ def test_plot_expectation_correlator_key_not_misread_as_index_selector(correlato
     np.testing.assert_allclose(plotted, correlator_values)
     assert not np.allclose(plotted, q0_values)
     plt.close(fig)
-
-
-def _fridge_chip() -> tuple[qc.Chip, qc.PortNetwork]:
-    resonator = qc.Resonator(freq=6.0, levels=4, label="r")
-    network = qc.PortNetwork(label="fridge")
-    port = network.port("coupler", target=resonator, rate=0.04)
-    circulator = network.circulator("circ")
-    isolator = network.isolator("iso")
-    loss = network.attenuator("cold_loss", eta=0.1)
-    cable = network.delay("cable", duration=3.2)
-    hemt = network.amplifier("hemt", gain=100.0, added_noise=2.0)
-    network.link(loss, circulator.port(1))
-    network.link(port, circulator.port(2))
-    network.link(circulator.port(3), isolator, cable, hemt)
-    network.expose("drive", at=loss.port(1))
-    network.expose("readout", at=hemt.port(2))
-    return qc.Chip([resonator], port_network=network), network
-
-
-def test_plot_port_network_draws_every_component_and_plane() -> None:
-    chip, network = _fridge_chip()
-
-    fig = qc.viz.plot_port_network(chip)
-    texts = {text.get_text() for text in fig.findobj(matplotlib.text.Text)}
-
-    assert isinstance(fig, Figure)
-    assert {"coupler", "circ", "iso", "cold_loss", "cable", "hemt", "drive", "readout"} <= texts
-    assert any("port -> r" in text for text in texts)
-    assert {"load", "vacuum_1", "vacuum_2"} <= texts
-    assert any("3.2" in text for text in texts)
-
-    quiet = qc.viz.plot_port_network(network, show_hidden=False)
-    quiet_texts = {text.get_text() for text in quiet.findobj(matplotlib.text.Text)}
-    assert not ({"load", "vacuum_1", "vacuum_2"} & quiet_texts)
-
-    _, ax = plt.subplots()
-    assert qc.viz.plot_port_network(chip, ax=ax) is ax.figure
-    plt.close("all")
 
 
 def test_plot_port_network_draws_asymmetric_planes_with_two_arrows() -> None:

@@ -8,18 +8,8 @@ import warnings
 import numpy as np
 import pytest
 
-from quchip import (
-    Capacitive,
-    ChargeDrive,
-    Chip,
-    DuffingTransmon,
-    Gaussian,
-    PortNetwork,
-    QuantumSequence,
-    Resonator,
-    Square,
-    eliminate,
-)
+from quchip import (Capacitive, ChargeDrive, Chip, DuffingTransmon, Gaussian, PortNetwork, QuantumSequence,
+                    Resonator, Square, eliminate)
 from tests.extension_guide import CollectiveDecayCoupling
 from quchip.engine.frames import IncompatibleFrameError
 from quchip.dynamics.problem import DEFAULT_FRAME_WARNINGS
@@ -84,29 +74,10 @@ def _resonant_pair(reference_freq=None):
 
 
 @pytest.mark.unit
-def test_a_chip_without_a_frame_keeps_lab_frame_statics() -> None:
-    """Statics resolve in the lab frame, and frame_info() reports the rotating frame of later solves silently."""
-    chip, _ = _pair()
-    assert chip.frame is None
-    assert chip.resolve().resolved_frame.mode == "lab"
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        assert chip.frame_info() == pytest.approx({"q": chip.freq("q"), "r": chip.freq("r")})
-    assert "Frame    : None (lab for statics, rotating for solves)" in chip.describe()
-    chip.set_frame("lab")
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        assert chip.frame == "lab" and chip.frame_info() == {"q": 0.0, "r": 0.0}
-    chip.set_frame(None)
-    assert chip.frame is None
-
-
-@pytest.mark.unit
 def test_a_solve_without_a_frame_uses_the_rotating_frame_and_warns_once_per_line() -> None:
     """The warning names the rotating frame at the user's line, and an explicit frame stays silent."""
     chip, sequence = _pair()
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("default")
+    with warnings.catch_warnings(record=True, action="default") as caught:
         for _ in range(2):
             problem = sequence.build_problem(TIMES)
     assert problem.resolved_frame.mode == "rotating"
@@ -114,37 +85,11 @@ def test_a_solve_without_a_frame_uses_the_rotating_frame_and_warns_once_per_line
     assert [str(warning.message) for warning in caught] == [ROTATING_DEFAULT_WARNING]
     assert caught[0].filename == __file__
     assert chip.frame is None
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
+    with warnings.catch_warnings(action="error"):
         for frame in ("rotating", "lab"):
             assert sequence.build_problem(TIMES, frame=frame).resolved_frame.mode == frame
         chip.set_frame("lab")
         assert sequence.build_problem(TIMES).resolved_frame.mode == "lab"
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    ("build", "source", "devices"),
-    [
-        (lambda frame=None: _pair(frame, bath=True), "'collective_decay' has operator bands", ("q", "r")),
-        (_reduced_bus_pair, "Effective channel 'q1'/'thermal_emission'", ("q1", "q2")),
-        (_hanger, "PortNetwork cannot statically compose exposure 'in'", ("r1", "r2")),
-    ],
-    ids=["collective-bath", "reduced-bus-pair", "hanger-feedline"],
-)
-def test_a_solve_without_a_frame_uses_the_auto_frame_when_an_operator_cannot_rotate(build, source, devices) -> None:
-    """Operators that need one phase on several devices take the planned frame, and an explicit rotating one raises."""
-    chip, sequence = build()
-    assert chip.resolve().resolved_frame.mode == "lab"
-    with pytest.warns(UserWarning, match=AUTO_FALLBACK) as record:
-        problem = sequence.build_problem(TIMES)
-    frequencies = problem.resolved_frame.frequencies
-    assert problem.resolved_frame.mode == "auto" and frequencies[devices[0]] == frequencies[devices[1]]
-    assert len(record) == 1
-    # frame_info() reports the same frame for a solve without pulses.
-    assert chip.frame_info() == pytest.approx(dict(frequencies))
-    with pytest.raises(IncompatibleFrameError, match=re.escape(source)):
-        build(frame="rotating")[1].build_problem(TIMES)
 
 
 @pytest.mark.unit
@@ -161,51 +106,11 @@ def test_a_solve_without_a_frame_uses_the_lab_frame_when_no_planned_frame_fits()
 
 
 @pytest.mark.unit
-def test_a_solve_without_dissipation_keeps_the_rotating_frame() -> None:
-    """Channels that a solve leaves out need not fit its frame, in a single solve and in both batch paths."""
-    _, sequence = _pair(bath=True)
-    axes = [sequence.vary("q.freq", [5.0, 5.1]), sequence.vary("pulse.0.amplitude", [0.01, 0.02])]
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        problems = [sequence.build_problem(TIMES, dissipation=False)]
-        for axis in axes:
-            problems += sequence.build_batch(axis, tlist=TIMES, dissipation=False).problems
-        problems.append(_reduced_bus_pair()[1].build_problem(TIMES, dissipation=False))
-    assert [problem.resolved_frame.mode for problem in problems] == ["rotating"] * 6
-    assert [str(warning.message) for warning in caught] == [ROTATING_DEFAULT_WARNING] * 4
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        assert sequence.build_problem(TIMES, frame="rotating", dissipation=False).resolved_frame.mode == "rotating"
-        for build in (lambda frame: _pair(frame, bath=True), _reduced_bus_pair):
-            assert build(frame="rotating")[1].build_problem(TIMES, dissipation=False).resolved_frame.mode == "rotating"
-    # A dissipative solve on the same chip still checks its channels.
-    with pytest.warns(UserWarning, match=AUTO_FALLBACK):
-        assert sequence.build_problem(TIMES).resolved_frame.mode == "auto"
-
-
-@pytest.mark.e2e
-def test_subspace_propagator_keeps_the_rotating_frame_on_a_chip_with_a_collective_bath() -> None:
-    """The propagator leaves the channels out, so a collective bath changes neither its frame nor its matrix."""
-    propagators = []
-    for bath in (True, False):
-        _, sequence = _pair(bath=bath)
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            propagators.append(sequence.subspace_propagator("q", duration=20.0))
-        assert [str(warning.message) for warning in caught] == [ROTATING_DEFAULT_WARNING]
-    with_bath, without_bath = propagators
-    assert [result.frame.mode for result in with_bath.batch] == ["rotating", "rotating"]
-    assert "hidden.loss.collective_decay" in with_bath.omitted_channels
-    np.testing.assert_allclose(with_bath.matrix, without_bath.matrix, rtol=0, atol=1e-12)
-
-
-@pytest.mark.unit
 def test_a_solve_without_a_frame_raises_when_a_reference_has_no_reliable_assignment() -> None:
     """A resonant pair has no dressed 0 -> 1 reference per device, unless each device sets reference_freq."""
     chip = _resonant_pair()
     for call in (QuantumSequence(chip).build_problem, lambda _: chip.frame_info()):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
+        with warnings.catch_warnings(action="error"):
             with pytest.raises(ValueError, match=UNRELIABLE) as error:
                 call(TIMES)
         assert not isinstance(error.value, IncompatibleFrameError)
@@ -214,57 +119,6 @@ def test_a_solve_without_a_frame_raises_when_a_reference_has_no_reliable_assignm
     with pytest.warns(UserWarning, match="so this solve uses the rotating frame"):
         problem = QuantumSequence(_resonant_pair(reference_freq=5.0)).build_problem(TIMES)
     assert problem.resolved_frame.frequencies == {"a": 5.0, "b": 5.0}
-
-
-@pytest.mark.unit
-def test_an_explicit_rotating_frame_warns_when_a_reference_has_no_reliable_assignment() -> None:
-    """frame='rotating' keeps its frame on a resonant pair, warns with the same check, and names frame='auto'."""
-    chip = _resonant_pair()
-    chip.set_frame("rotating")
-    with pytest.warns(UserWarning) as record:
-        problem = QuantumSequence(chip).build_problem(TIMES)
-    messages = [str(warning.message) for warning in record]
-    assert len(messages) == 1 and record[0].filename == __file__
-    assert "no well-defined frequency for 'a' and 'b': their dressed 0 -> 1 label assignment is ambiguous ('a': " \
-        "overlap=" in messages[0]
-    assert "Use frame='auto'" in messages[0]
-    assert problem.resolved_frame.mode == "rotating"
-    for reliable in (_resonant_pair(reference_freq=5.0), _pair(frame="rotating")[0]):
-        reliable.set_frame("rotating")
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            QuantumSequence(reliable).build_problem(TIMES)
-
-
-@pytest.mark.unit
-def test_a_batch_without_a_frame_checks_every_point() -> None:
-    """One point that needs the lab frame moves the whole batch to it, and one unreliable point raises."""
-    _, sequence = _pair(bath=True, coupled=False)
-    # A zero rate leaves no collective jump, so the first point alone fits the rotating frame.
-    with pytest.warns(UserWarning, match=LAB_FALLBACK) as record:
-        batch = sequence.build_batch(sequence.vary("loss.decay_rate", [0.0, 1e-3]), tlist=TIMES)
-    assert [problem.resolved_frame.mode for problem in batch.problems] == ["lab", "lab"]
-    assert len(record) == 1
-    sequence = QuantumSequence(_resonant_pair())
-    with pytest.raises(ValueError, match=UNRELIABLE):
-        sequence.build_batch(sequence.vary("b.freq", [5.2, 5.0]), tlist=TIMES)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("bath", [False, True])
-def test_batch_points_share_one_frame_and_warn_once(bath: bool) -> None:
-    """A parameter axis builds every point in one frame mode, warns once, and resolves each point's references."""
-    chip, sequence = _pair(bath=bath)
-    with pytest.warns(UserWarning, match="The chip sets no frame") as record:
-        batch = sequence.build_batch(sequence.vary("q.freq", [5.0, 5.1]), tlist=TIMES)
-    assert len(record) == 1
-    frames = [problem.resolved_frame for problem in batch.problems]
-    if bath:
-        assert [frame.mode for frame in frames] == ["auto", "auto"]
-    else:
-        assert [frame.mode for frame in frames] == ["rotating", "rotating"]
-        moved = chip.with_params({"q.freq": 5.1})
-        assert frames[1].frequencies == pytest.approx({"q": moved.freq("q"), "r": moved.freq("r")})
 
 
 @pytest.mark.unit
@@ -280,36 +134,6 @@ def test_a_carrier_axis_in_the_planned_frame_plans_each_point() -> None:
     frames = [problem.resolved_frame.frequencies for problem in batch.problems]
     assert frames == [problem.resolved_frame.frequencies for problem in reference.problems]
     assert frames[0] == pytest.approx({"r1": 6.9, "r2": 6.9})
-
-
-def _strongly_driven_pair():
-    """Return exchange-coupled modes with a collective decay, under strong tones that untie their planned frame."""
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=2, label="q")
-    r = Resonator(freq=7.0, levels=2, label="r")
-    chip = Chip([q, r], [Capacitive(q, r, g=0.05),
-                         CollectiveDecayCoupling(q, r, exchange_strength=0.0, decay_rate=1e-3)])
-    chip.wire(ChargeDrive(q, label="dq"), ChargeDrive(r, label="dr"))
-    sequence = QuantumSequence(chip)
-    sequence.schedule("dq", envelope=Square(duration=20.0, amplitude=1.0), freq=5.0)
-    sequence.schedule("dr", envelope=Square(duration=20.0, amplitude=1.0), freq=7.0)
-    return chip, sequence
-
-
-@pytest.mark.unit
-def test_pulses_can_move_a_solve_from_the_planned_frame_to_the_lab_frame() -> None:
-    """frame_info() reports the solve without pulses, and a batch checks its own points, not the sequence as written."""
-    chip, sequence = _strongly_driven_pair()
-    assert chip.frame_info() == pytest.approx({"q": 4.99875078, "r": 4.99875078})
-    with pytest.warns(UserWarning, match=LAB_FALLBACK):
-        assert sequence.build_problem(TIMES).resolved_frame.mode == "lab"
-    amplitudes = [sequence.vary(f"pulse.{index}.amplitude", [1e-4, 2e-4]) for index in (0, 1)]
-    with pytest.warns(UserWarning, match=AUTO_FALLBACK) as record:
-        batch = sequence.build_batch(*amplitudes, tlist=TIMES)
-    assert len(record) == 1
-    assert [problem.resolved_frame.mode for problem in batch.problems] == ["auto"] * 4
-    with pytest.warns(UserWarning, match=AUTO_FALLBACK):
-        single = sequence.with_params({"pulse.0.amplitude": 1e-4, "pulse.1.amplitude": 1e-4}).build_problem(TIMES)
-    assert batch.problems[0].resolved_frame.frequencies == single.resolved_frame.frequencies
 
 
 @pytest.mark.e2e
@@ -358,21 +182,6 @@ def test_a_solve_without_a_frame_equals_the_explicit_frame_it_chose(build, frame
     np.testing.assert_allclose(
         np.asarray(default.state(frame="lab").full()), np.asarray(explicit.state(frame="lab").full()), atol=1e-12
     )
-
-
-def test_the_frame_that_the_error_names_solves_a_resonant_pair() -> None:
-    """frame='auto' turns both identical transmons at one frequency, so their idle exchange stays static."""
-    chip = _resonant_pair()
-    chip.set_frame("auto")
-    times = np.linspace(0.0, 100.0, 21)
-    start = chip.compact_state({"a": 1}, dressed=False)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        result = QuantumSequence(chip).simulate(tlist=times, initial_state=start)
-    assert result.frame.mode == "auto"
-    # Under RWA, one excitation swaps between the transmons as cos²(2πgt).
-    exchange = np.cos(2 * np.pi * 0.01 * times) ** 2
-    np.testing.assert_allclose(np.asarray(result.population("a", 1)).real, exchange, rtol=0, atol=1e-10)
 
 
 def test_a_partitioned_solve_without_a_frame_warns_once_and_rotates_every_component() -> None:

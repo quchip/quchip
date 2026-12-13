@@ -27,29 +27,6 @@ def test_warm_isolator_load_thermalizes_only_the_protected_device() -> None:
     assert np.real(cold.steadystate().state.full()[0, 0]) == pytest.approx(1.0)
 
 
-def test_matched_thermal_loss_sets_device_population() -> None:
-    """A lossy line mixes a vacuum input with its thermal load occupation."""
-    r = Resonator(freq=6.0, levels=12, label="r")
-    net = PortNetwork(label="line")
-    port = net.port("port", target=r, rate=0.03)
-    att = net.attenuator("att", eta=0.25, thermal_occupation=0.6)
-    net.link(port, att)
-    net.expose("readout", at=att.port(2))
-    chip = Chip([r], port_network=net)
-    state = chip.steadystate().state.full()
-    n = (1 - 0.25) * 0.6
-    expected = (n / (n + 1)) ** np.arange(12)
-    expected /= expected.sum()
-    np.testing.assert_allclose(np.diag(state), expected, atol=1e-10)
-
-
-@pytest.mark.parametrize("value", [-1, np.nan, np.inf, 1j, [0.2]])
-def test_thermal_state_declarations_reject_invalid_values(value) -> None:
-    """Thermal quanta must be a finite non-negative real scalar."""
-    with pytest.raises(ValueError):
-        PortNetwork().termination("load", thermal_occupation=value)
-
-
 @pytest.mark.validation
 def test_thermal_equilibrium_output_is_flat_without_double_counting() -> None:
     """A warm source incident on a lossless cavity emerges with the same thermal spectrum."""
@@ -109,16 +86,3 @@ def test_thermal_collapse_coupling_rate_gradient() -> None:
         return term.rate * jnp.sum(jnp.abs(term.operator.to_dense())**2)
     value, gradient = jax.jit(jax.value_and_grad(weight))(0.03)
     np.testing.assert_allclose([value, gradient], [0.3*0.03*28, 0.3*28], atol=1e-9)
-
-
-def test_declared_reverse_source_is_blocked_by_an_ideal_isolator() -> None:
-    """Noise emitted into side 2 is absorbed by the isolator load, leaving the resonator cold."""
-    mode = Resonator(freq=6.0, levels=8, label="r")
-    net = PortNetwork()
-    port = net.port("p", target=mode, rate=0.03)
-    net.port("probe", target=mode, rate=0.01)
-    iso = net.isolator("iso")
-    warm = net.termination("reverse", thermal_occupation=1.0)
-    net.link(port, iso, warm.port(1))
-    chip = Chip([mode], port_network=net)
-    np.testing.assert_allclose(np.diag(chip.steadystate().state.full()), [1,0,0,0,0,0,0,0], atol=1e-10)

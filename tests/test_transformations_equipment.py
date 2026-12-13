@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 from quchip import Capacitive, ChargeDrive, Chip, ControlEquipment, DuffingTransmon, Resonator
 from quchip.transformations import eliminate
 from quchip.control.signal import Crosstalk, Delay

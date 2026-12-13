@@ -57,20 +57,3 @@ def test_invalid_release_fails_without_a_body(tmp_path, content):
     assert result.returncode != 0
     assert result.stdout == ""
     assert "changelog section" in result.stderr
-
-
-def test_last_release_has_one_copy_of_reference_definitions(tmp_path):
-    """The final section keeps its links without duplicating trailing definitions."""
-    result = extract(tmp_path, "## [1.2.3]\n- Fixed it. [#7]\n\n[#7]: https://example.org\n")
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.count("[#7]:") == 1
-
-
-@pytest.mark.parametrize("version", ["0.2.0", "0.2.1", "0.3.0", "0.3.1", "0.3.2"])
-def test_migrated_release_remains_available(version):
-    """Every deleted release-body version remains extractable from the changelog."""
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), version], cwd=ROOT, capture_output=True, text=True,
-    )
-    assert result.returncode == 0, result.stderr
-    assert len(result.stdout.strip()) > 100

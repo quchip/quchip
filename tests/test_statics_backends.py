@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
-
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -21,7 +19,6 @@ from tools.write_refactor_references import (
     load_references,
     readout_pair,
     resonator_ring,
-    ring_spectrum,
 )
 
 pytestmark = [
@@ -33,33 +30,12 @@ DYNAMIQS = pytest.mark.optional_backend
 
 
 @pytest.mark.validation
-@pytest.mark.parametrize("options", [{}, {"backend": "qutip"}], ids=["default", "qutip"])
 @pytest.mark.parametrize(("name", "coupled"), [("uncoupled_pair", False), ("symmetric_pair", True)])
-def test_degenerate_pair_keeps_its_saved_dressed_operators_and_labels(
-    name: str, coupled: bool, options: dict[str, str]
-) -> None:
-    """On the default backend, operator_in_dressed_basis and the labels of a degenerate pair equal the saved ones."""
+def test_explicit_qutip_keeps_the_saved_dressed_operators_and_labels(name: str, coupled: bool) -> None:
+    """The reference suite covers the default chip. Check explicit QuTiP selection here."""
     saved = load_references()
-    assert_matches(dressed_operators(coupled=coupled, **options), saved[f"{name}/dressed_operators"], name)
-    assert_matches(degenerate_spectrum(coupled=coupled, **options), saved[f"{name}/spectrum"], name)
-
-
-@pytest.mark.validation
-@pytest.mark.parametrize("selection", ["kernel", pytest.param("dynamiqs", marks=DYNAMIQS)])
-def test_degenerate_energies_and_projectors_equal_the_saved_ones(selection: str) -> None:
-    """On the kernel and on a dynamiqs chip, the energies and the equal-energy projectors equal the saved ones."""
-    saved = load_references()
-    if selection == "dynamiqs":
-        pytest.importorskip("dynamiqs")
-
-    def computed(compute: Callable[..., dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
-        if selection == "dynamiqs":
-            return compute(backend="dynamiqs", **kwargs)
-        return compute(**kwargs)
-
-    for name, coupled in (("uncoupled_pair", False), ("symmetric_pair", True)):
-        assert_matches(computed(degenerate_spectrum, coupled=coupled), saved[f"{name}/spectrum"], name)
-    assert_matches(computed(ring_spectrum), saved["resonator_ring/spectrum"], "resonator_ring")
+    assert_matches(dressed_operators(coupled=coupled, backend="qutip"), saved[f"{name}/dressed_operators"], name)
+    assert_matches(degenerate_spectrum(coupled=coupled, backend="qutip"), saved[f"{name}/spectrum"], name)
 
 
 @pytest.mark.unit

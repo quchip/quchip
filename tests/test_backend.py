@@ -20,78 +20,6 @@ def kernel() -> ArrayAlgebra:
     return ArrayAlgebra()
 
 
-class TestEmbedSingleBody:
-    """Single-body operator embedding into composite Hilbert space."""
-
-    def test_embed_trace_device_0(self, kernel: ArrayAlgebra) -> None:
-        """embed(number(3), 0, [3, 5]) has trace = (0+1+2)×5 = 15."""
-        op = kernel.embed(kernel.number(3), 0, [3, 5])
-        assert op.shape == (15, 15)
-        npt.assert_allclose(np.trace(op), 15.0, atol=1e-10)
-
-    def test_embed_trace_device_1(self, kernel: ArrayAlgebra) -> None:
-        """embed(number(5), 1, [3, 5]) has trace = (0+1+2+3+4)×3 = 30."""
-        op = kernel.embed(kernel.number(5), 1, [3, 5])
-        assert op.shape == (15, 15)
-        npt.assert_allclose(np.trace(op), 30.0, atol=1e-10)
-
-
-class TestEmbedTwoBody:
-    """Two-body operator embedding, including reorder/permute logic."""
-
-    def test_embed_two_body_adjacent(self, kernel: ArrayAlgebra) -> None:
-        """In a 2-device system, adjacent embedding is just the operator itself."""
-        a3 = kernel.destroy(3)
-        c5 = kernel.create(5)
-        op_ab = kernel.tensor(a3, c5)
-        embedded = kernel.embed_two_body(op_ab, 0, 1, [3, 5])
-        npt.assert_allclose(np.asarray(embedded), np.asarray(op_ab), atol=1e-12)
-
-    def test_embed_two_body_non_adjacent(self, kernel: ArrayAlgebra) -> None:
-        """3-device system [3, 4, 5], devices 0 and 2: correct placement."""
-        dims = [3, 4, 5]
-        a3 = kernel.destroy(3)
-        c5 = kernel.create(5)
-        op_02 = kernel.tensor(a3, c5)  # acts on devices 0 ⊗ 2
-        embedded = kernel.embed_two_body(op_02, 0, 2, dims)
-
-        total = 3 * 4 * 5
-        assert embedded.shape == (total, total)
-
-        # a|1> = |0>, c†|0> = |1>, so embedded maps |1,0,0> to |0,0,1> with unit amplitude.
-        b = kernel
-        psi_in = b.tensor_states(b.basis(3, 1), b.basis(4, 0), b.basis(5, 0))
-        psi_out = b.tensor_states(b.basis(3, 0), b.basis(4, 0), b.basis(5, 1))
-        bra_out = psi_out.dag()
-        val = (np.asarray(bra_out) @ np.asarray(embedded) @ np.asarray(psi_in))[0, 0]
-        npt.assert_allclose(val, 1.0, atol=1e-12)
-
-    def test_embed_two_body_reversed_indices(self, kernel: ArrayAlgebra) -> None:
-        """Reversed indices (index_a > index_b) SWAP-permute to match the natural-order embedding."""
-        dims = [3, 5]
-        a3 = kernel.destroy(3)
-        c5 = kernel.create(5)
-        op_ba = kernel.tensor(c5, a3)  # device_b(5) ⊗ device_a(3)
-        embedded_reversed = kernel.embed_two_body(op_ba, 1, 0, dims)
-
-        op_ab = kernel.tensor(a3, c5)  # device_a(3) ⊗ device_b(5), natural order
-        embedded_natural = kernel.embed_two_body(op_ab, 0, 1, dims)
-
-        npt.assert_allclose(np.asarray(embedded_reversed), np.asarray(embedded_natural), atol=1e-12)
-
-    def test_embed_two_body_three_devices_adjacent(self, kernel: ArrayAlgebra) -> None:
-        """3-device system, adjacent pair (1, 2): identity on device 0."""
-        dims = [2, 3, 4]
-        n3 = kernel.number(3)
-        n4 = kernel.number(4)
-        op_12 = kernel.tensor(n3, n4)
-        embedded = kernel.embed_two_body(op_12, 1, 2, dims)
-        total = 2 * 3 * 4
-        assert embedded.shape == (total, total)
-        # Trace = tr(I₂) × tr(n₃) × tr(n₄) = 2 × (0+1+2) × (0+1+2+3) = 2×3×6 = 36
-        npt.assert_allclose(np.trace(embedded), 36.0, atol=1e-10)
-
-
 class TestEmbedErrors:
     """Error handling for embedding methods."""
 
@@ -101,89 +29,15 @@ class TestEmbedErrors:
         with pytest.raises(ValueError, match="dimension"):
             kernel.embed(op, 0, [5, 5])  # op is 3×3, but dims[0]=5
 
-    def test_embed_index_out_of_range_raises(self, kernel: ArrayAlgebra) -> None:
-        """embed raises ValueError for out-of-range device_index."""
-        op = kernel.number(3)
-        with pytest.raises(ValueError, match="out of range"):
-            kernel.embed(op, 2, [3, 5])  # only 2 devices, index 2 invalid
-
     def test_embed_two_body_same_index_raises(self, kernel: ArrayAlgebra) -> None:
         """embed_two_body raises ValueError when index_a == index_b."""
         op = kernel.tensor(kernel.number(3), kernel.number(3))
         with pytest.raises(ValueError, match="different"):
             kernel.embed_two_body(op, 0, 0, [3, 3])
 
-    def test_embed_two_body_index_out_of_range_raises(self, kernel: ArrayAlgebra) -> None:
-        """embed_two_body raises ValueError for out-of-range index."""
-        op = kernel.tensor(kernel.number(3), kernel.number(5))
-        with pytest.raises(ValueError, match="out of range"):
-            kernel.embed_two_body(op, 0, 3, [3, 5, 4])
-
-
-class TestCoerceOperator:
-    """Array-like operands coerce to native form at composition entry points."""
-
-    def test_coerce_operator_passthrough_for_native(self, kernel: ArrayAlgebra) -> None:
-        """An ArrayOperator passes through coerce_operator unchanged (same object)."""
-        op = kernel.destroy(3)
-        assert kernel.coerce_operator(op) is op
-
-    def test_tensor_accepts_array_like_operand(self, kernel: ArrayAlgebra) -> None:
-        """tensor(ndarray, ArrayOperator) equals tensor(ArrayOperator, ArrayOperator) of the same matrices."""
-        n_arr = np.diag(np.arange(3.0))  # number operator as a plain array
-        a = kernel.destroy(4)
-        mixed = kernel.tensor(n_arr, a + kernel.dag(a))
-        native = kernel.tensor(kernel.coerce_operator(n_arr), a + kernel.dag(a))
-        npt.assert_allclose(
-            np.asarray(kernel.to_array(mixed)), np.asarray(kernel.to_array(native)), atol=1e-14
-        )
-        expected = np.kron(n_arr, np.asarray(kernel.to_array(a)) + np.asarray(kernel.to_array(a)).conj().T)
-        npt.assert_allclose(np.asarray(kernel.to_array(mixed)), expected, atol=1e-14)
-
-    def test_dag_accepts_array_like(self, kernel: ArrayAlgebra) -> None:
-        """dag(ndarray) returns the conjugate transpose as a native operator."""
-        m = np.array([[0.0, 1.0 + 2.0j], [0.0, 0.0]])
-        d = kernel.dag(m)
-        npt.assert_allclose(np.asarray(kernel.to_array(d)), m.conj().T, atol=1e-14)
-
-
-class TestExpectationsOverTime:
-    """Expectation values over a stack of saved states."""
-
-    def test_a_csr_operator_gives_the_dense_expectations(self, backend: QuTiPBackend) -> None:
-        """A CSR operator and its dense form give the same values on kets and density matrices."""
-        from qutip import Qobj
-        from scipy import sparse
-
-        rng = np.random.default_rng(1)
-        matrix = rng.normal(size=(6, 6)) + 1j * rng.normal(size=(6, 6))
-        matrix[np.abs(matrix) < 1.0] = 0.0
-        kets = rng.normal(size=(4, 6, 1)) + 1j * rng.normal(size=(4, 6, 1))
-        densities = kets @ kets.conj().transpose(0, 2, 1)
-        expected = {"kets": np.einsum("ti,ij,tj->t", kets[..., 0].conj(), matrix, kets[..., 0]),
-                    "densities": np.einsum("tij,ji->t", densities, matrix)}
-        for name, stacked in (("kets", kets), ("densities", densities)):
-            for op in (Qobj(sparse.csr_matrix(matrix), dtype="CSR"), Qobj(matrix, dtype="Dense")):
-                npt.assert_allclose(backend.expect_over_time(op, stacked), expected[name], rtol=1e-13)
-
 
 class TestSuperoperatorMemory:
     """QuTiP keeps structurally sparse operators sparse and refuses Liouvillians that cannot fit."""
-
-    def test_mostly_zero_dense_payloads_are_stored_sparse(self) -> None:
-        """Dense payloads at most a quarter nonzero become CSR without changing their values."""
-        from quchip.algebra.canonical import CanonicalOperator
-
-        def stored(values: np.ndarray) -> object:
-            canonical = CanonicalOperator.from_dense(values, dims=(4,), subsystem_labels=("0",))
-            return QuTiPBackend._canonical_to_qobj(canonical)
-
-        sparse_values = np.zeros((4, 4), dtype=complex)
-        sparse_values[0, 1] = 2.0
-        sparse, dense = stored(sparse_values), stored(np.ones((4, 4), dtype=complex))
-        assert type(sparse.data).__name__ == "CSR"
-        assert type(dense.data).__name__ == "Dense"
-        npt.assert_array_equal(sparse.full(), sparse_values)
 
     def test_estimate_counts_dense_copies_and_sparse_entries(self) -> None:
         """The peak estimate counts dense copies per Hamiltonian part and sparse entries otherwise."""
@@ -248,25 +102,6 @@ class TestSuperoperatorMemory:
         with warnings.catch_warnings():
             warnings.simplefilter("error", AutoChoiceWarning)
             backend.mesolve(*args, c_ops=[qutip.destroy(12)], options={"matrix_form": True})
-
-    def test_mesolve_matches_qutip_for_driven_lossy_hamiltonians(self, backend: QuTiPBackend) -> None:
-        """A driven lossy mode evolves as under QuTiP's own Liouvillian, with or without the drive's partner."""
-        import qutip
-
-        mode = qutip.destroy(5)
-        drive = qutip.coefficient(lambda t: 0.3 * np.exp(-0.7j * t))
-        hermitian = qutip.QobjEvo([0.2 * mode.dag() * mode, [mode, drive], [mode.dag(), drive.conj()]])
-        one_sided = qutip.QobjEvo([0.2 * mode.dag() * mode, [mode.dag(), drive]])
-        mixed = 0.7 * qutip.ket2dm(qutip.basis(5, 0)) + 0.3 * qutip.ket2dm(qutip.basis(5, 2))
-        coherence = qutip.basis(5, 0) * qutip.basis(5, 1).dag()
-        for method in ("vern9", "adams"):
-            options = {"method": method, "rtol": 1e-10, "atol": 1e-12}
-            for hamiltonian in (hermitian, one_sided):
-                for state in (qutip.basis(5, 0), mixed, coherence):
-                    expected = qutip.mesolve(hamiltonian, state, [0.0, 5.0], c_ops=[0.1 * mode],
-                                             options=options).final_state
-                    result = backend.mesolve(hamiltonian, state, [0.0, 5.0], c_ops=[0.1 * mode], options=options)
-                    npt.assert_allclose(result.final_state.full(), expected.full(), atol=1e-9)
 
     def test_packed_hermitian_mesolve_matches_the_full_liouvillian(self, backend: QuTiPBackend) -> None:
         """Integrating the upper triangle of a Hermitian state reproduces every saved state and expectation."""

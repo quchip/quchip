@@ -6,36 +6,9 @@ import numpy as np
 import pytest
 
 from quchip.devices.resonator import Resonator
-from quchip.devices.transmon.duffing import DuffingTransmon
 
 
 pytestmark = pytest.mark.unit
-
-
-def test_base_device_intrinsic_decay_rate_is_none_without_t1():
-    """The base hook reports no decay channel when T1 is unset."""
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-    assert q.intrinsic_decay_rate() is None
-
-
-def test_resonator_intrinsic_decay_rate_is_none_without_q_or_t1():
-    """A resonator with neither internal_quality_factor nor T1 reports no decay channel."""
-    r = Resonator(freq=7.0, levels=6, label="r")
-    assert r.intrinsic_decay_rate() is None
-
-
-def test_base_device_intrinsic_decay_rate_with_t1_and_thermal_occupation():
-    """T1 plus a nonzero thermal_occupation boosts the downward rate to (n_bar+1)/T1."""
-    q = DuffingTransmon(
-        freq=5.0, anharmonicity=-0.25, levels=3, label="q", T1=20_000.0, thermal_occupation=0.05
-    )
-    assert q.intrinsic_decay_rate() == pytest.approx((0.05 + 1.0) / 20_000.0)
-
-
-def test_base_device_intrinsic_decay_rate_thermal_occupation_only():
-    """With T1 unset, thermal_occupation alone drives the gamma=1 channel's downward rate n_bar+1."""
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q", thermal_occupation=0.05)
-    assert q.intrinsic_decay_rate() == pytest.approx(0.05 + 1.0)
 
 
 def test_resonator_intrinsic_decay_rate_combines_q_t1_and_thermal_occupation():

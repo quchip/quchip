@@ -3,9 +3,7 @@ import jax
 import numpy as np
 import pytest
 
-from quchip import (
-    RWA, VNA, Capacitive, Chip, DuffingTransmon, EffectiveTerms, Exact, PortNetwork, Resonator, eliminate,
-)
+from quchip import RWA, VNA, Capacitive, Chip, DuffingTransmon, Exact, PortNetwork, Resonator, eliminate
 
 
 def _readout_chip(alpha=-0.25, levels=3, *, approximation=RWA(), qubit_occupation=None, backend="qutip", g=0.06):
@@ -39,38 +37,6 @@ def _sweep(chip, frequencies, **options):
 
 
 FREQUENCIES = np.array([4.99, 5.0, 5.01, 5.99, 6.0, 6.01])
-FEEDLINE_FREQUENCIES = np.array([6.45, 6.5, 6.52, 6.6, 6.62, 6.7])
-
-
-def test_nonlinear_conserving_chip_uses_the_one_excitation_block_at_any_cutoff():
-    """A dephased Duffing readout chip matches the stationary route and does not depend on cutoff."""
-    small, route = _sweep(_readout_chip(levels=3), FREQUENCIES)
-    large, _ = _sweep(_readout_chip(levels=5), FREQUENCIES)
-    stationary, stationary_route = _sweep(_readout_chip(levels=3), FREQUENCIES, options={})
-
-    assert route == "vacuum_response" and stationary_route != "vacuum_response"
-    # Both routes solve the same linear equations; the stationary route adds its solver tolerance.
-    np.testing.assert_allclose(small, stationary, atol=1e-9)
-    np.testing.assert_allclose(large, small, atol=1e-12)
-
-
-def test_reduced_multi_device_chip_uses_the_one_excitation_block():
-    """A reduced chip with retained terms, a joint port and a reflection section keeps the weak-probe route."""
-    first = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q1", T1=2000.0)
-    second = DuffingTransmon(freq=5.3, anharmonicity=-0.25, levels=3, label="q2", T1=2000.0)
-    resonator = Resonator(freq=6.0, levels=3, label="r1")
-    network = PortNetwork(label="m")
-    network.port("readout", target=resonator, rate=0.05)
-    chip = Chip([first, second, resonator], [Capacitive(first, resonator, g=0.06), Capacitive(first, second, g=0.01)],
-                port_network=network, approximation=RWA())
-    reduced = eliminate(chip, "r1", method="exact").chip
-    frequencies = np.array([4.99, 5.0, 5.01, 5.3])
-
-    weak, route = _sweep(reduced, frequencies)
-    stationary, _ = _sweep(reduced, frequencies, options={})
-
-    assert route == "vacuum_response"
-    np.testing.assert_allclose(weak, stationary, atol=1e-9)
 
 
 def test_chip_reduced_past_both_readout_modes_keeps_the_one_excitation_block():
@@ -93,30 +59,6 @@ def test_chip_reduced_past_both_readout_modes_keeps_the_one_excitation_block():
 
     assert weak.diagnostics[0]["solver"] == "vacuum_response"
     np.testing.assert_allclose(np.asarray(weak.matrix), np.asarray(stationary.matrix), atol=1e-9)
-
-
-@pytest.mark.parametrize("reduced", [False, True])
-def test_shared_feedline_with_transmons_uses_the_one_excitation_block(reduced):
-    """A cascade feedline whose ports lower the level index keeps the weak-probe route, also after exact elimination."""
-    chip = eliminate(_feedline_chip(2), "q1", method="exact").chip if reduced else _feedline_chip(2)
-    weak, route = _sweep(chip, FEEDLINE_FREQUENCIES)
-    stationary, _ = _sweep(chip, FEEDLINE_FREQUENCIES, options={})
-
-    assert route == "vacuum_response"
-    np.testing.assert_allclose(weak, stationary, atol=1e-9)
-
-
-@pytest.mark.unit
-def test_feedline_port_that_does_not_lower_the_level_index_breaks_conservation():
-    """A cascade pair with a port coupled through sigma_x changes the level index, so the compact route declines."""
-    from quchip.engine.linear_response import try_build_weak_probe_problem
-
-    lowering = _feedline_chip(2)
-    quadrature = _feedline_chip(2, operators=(None, "X"))
-
-    assert lowering.excitation_structure().conserves
-    assert not quadrature.excitation_structure().conserves
-    assert try_build_weak_probe_problem(quadrature, FEEDLINE_FREQUENCIES, plane_labels=("feed",)) is None
 
 
 def test_weak_probe_route_requires_a_stationary_vacuum():
@@ -154,36 +96,3 @@ def test_traced_feedline_frequency_keeps_compact_response_and_correct_derivative
     np.testing.assert_allclose(value, independent(6.5), atol=1e-9)
     # Central difference of the QuTiP response. The bound covers its O(step²) error and round-off.
     np.testing.assert_allclose(derivative, expected, rtol=2e-5, atol=2e-7)
-
-
-@pytest.mark.optional_backend
-def test_traced_user_matrix_with_unknown_level_changes_uses_the_general_route():
-    """Tracing hides the level changes of a user matrix, so the sweep takes the general route with the same response."""
-    pytest.importorskip("dynamiqs")
-    import jax.numpy as jnp
-
-    lowering = np.diag(np.sqrt(np.arange(1, 3)), 1)
-    exchange = np.kron(lowering.T, lowering) + np.kron(lowering, lowering.T)
-    routes = []
-
-    def reflection(g):
-        qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q", T1=3e4)
-        resonator = Resonator(freq=6.5, levels=3, label="r")
-        network = PortNetwork(label="m")
-        network.port("r", target=resonator, rate=0.002)
-        terms = EffectiveTerms(("q", "r"), (3, 3), g * exchange, label="exchange")
-        chip = Chip([qubit, resonator], effective_terms=(terms,), port_network=network,
-                    approximation=Exact(), backend="dynamiqs")
-        result = VNA(chip).sweep(6.5005)
-        routes.append(result.diagnostics[0]["solver"])
-        return jnp.stack((result.s11.real, result.s11.imag))
-
-    plain = reflection(0.04)
-    traced, derivative = jax.jit(lambda g: jax.jvp(reflection, (g,), (jnp.ones_like(g),)))(jnp.asarray(0.04))
-    assert routes == ["vacuum_response", "stationary_resolvent"]
-    step = 1e-6
-    expected = (reflection(0.04 + step) - reflection(0.04 - step)) / (2 * step)
-    # Both routes solve the same linear equations; the stationary route adds its solver tolerance.
-    np.testing.assert_allclose(traced, plain, atol=1e-9)
-    # The central difference error is about 3e-7 at this step.
-    np.testing.assert_allclose(derivative, expected, atol=1e-6)

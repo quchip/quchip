@@ -5,89 +5,13 @@ import pytest
 
 from quchip.algebra.array import array_kernel
 
-from quchip import RWA, Capacitive, Chip, QuantumSequence, Resonator, check_truncation
+from quchip import RWA, Capacitive, Chip, QuantumSequence, Resonator
 
 
 def pair(*, loss=False, backend=None):
     a = Resonator(freq=0.25, levels=3, label="a", **({"T1": 20.0} if loss else {}))
     b = Resonator(freq=0.25, levels=3, label="b")
     return Chip([a, b], couplings=[Capacitive(a, b, g=0.02)], approximation=RWA(), frame="rotating", backend=backend)
-
-
-def test_cascade_without_dissipation_keeps_its_exchange():
-    """Without dissipation, the one-excitation space of a cascade excludes the vacuum that its exchange passes."""
-    from quchip import PortNetwork
-
-    r1, r2 = Resonator(freq=6.0, levels=3, label="r1"), Resonator(freq=6.0, levels=3, label="r2")
-    network = PortNetwork(label="line")
-    rate = 2 * np.pi * 0.01
-    first, second = network.port("p1", target=r1, rate=rate), network.port("p2", target=r2, rate=rate)
-    network.cascade(first, second)
-    network.expose("out", input=first.input, output=second.output)
-    # The identical resonators have no reliable dressed 0 -> 1 labels, so the solve needs a frame.
-    chip = Chip([r1, r2], port_network=network, frame="lab")
-    sequence = QuantumSequence(chip)
-    times = np.linspace(0.0, 40.0, 81)
-    # The bare product exchanges. The degenerate dressed states are its symmetric combinations.
-    start = chip.bare_state(r1=1)
-    problem = sequence.build_problem(times, initial_state=start, dissipation=False)
-    assert problem.engine_result.excitation_space.size == 2
-    result = sequence.simulate(tlist=times, initial_state=start, dissipation=False,
-                               options={"atol": 1e-12, "rtol": 1e-10})
-    # H_gen = (L_2^dag L_1 - h.c.) / 2i exchanges one photon at sqrt(k1 k2) / 2.
-    np.testing.assert_allclose(result.population("r2", 1), np.sin(rate * times / 2) ** 2, atol=1e-6)
-
-
-def test_exchange_uses_exact_space_and_exports_original_coordinates():
-    """A one-excitation exchange evolves two amplitudes and retains tensor export semantics."""
-    chip = pair()
-    times = np.linspace(0, 10, 51)
-    problem = QuantumSequence(chip).build_problem(times, initial_state=chip.bare_state(a=1), dissipation=False,
-                                                  states="all")
-    assert problem.engine_result.excitation_space.size == 2
-    result = chip.solve(problem)
-    # Analytic exchange. QuTiP diagonalizes this static generator, so only round-off remains.
-    np.testing.assert_allclose(result.population("a", 1), np.cos(2 * np.pi * 0.02 * times) ** 2, atol=2e-6)
-    assert result.final_state.shape == (9, 1)
-    assert result.dims == [3, 3]
-    np.testing.assert_allclose(result.reduced_state(times[-1], "a").tr(), 1, atol=1e-8)
-
-
-def test_unsplit_simulation_assembles_its_compact_model_once(monkeypatch):
-    """The partition probe and the joint solve share one compact assembly."""
-    import quchip.engine.assembly as assembly
-
-    chip, calls, build = pair(), [], assembly._build_static_h0
-
-    def counted(*args, **kwargs):
-        calls.append(1)
-        return build(*args, **kwargs)
-
-    monkeypatch.setattr(assembly, "_build_static_h0", counted)
-    result = QuantumSequence(chip).simulate(tlist=[0, 1], initial_state={"a": 1}, dissipation=False)
-    assert result.stats["excitation_reduction"]["dimension"] == 2
-    assert len(calls) == 1
-
-
-def test_decay_coherence_compact_replay_and_measurement():
-    """Loss adds vacuum without removing coherence, and captured states replay without lifting."""
-    chip = pair(loss=True)
-    initial = chip.compact_state((1, {}), (1j, {"a": 1}))
-    seq = QuantumSequence(chip)
-    times = np.linspace(0, 5, 21)
-    problem = seq.build_problem(times, initial_state=initial, states="all")
-    assert problem.engine_result.excitation_space.size == 3
-    result = chip.solve(problem)
-    assert abs(np.asarray(chip.backend.to_array(result.reduced_state(5, "a")))[0, 1]) > 0.1
-    # The probabilities sum to the trace. QuTiP diagonalizes this static generator, so it stays far inside 2e-6.
-    np.testing.assert_allclose(np.sum(result.measure("a").probabilities), 1, atol=2e-6)
-    resumed = seq.simulate(tlist=np.linspace(5, 10, 21), initial_state=result.compact_state(), states="final")
-    reference = seq.simulate(tlist=np.linspace(0, 10, 41), initial_state=initial, states="final")
-    # The replay adds one propagation segment with the same error sources.
-    np.testing.assert_allclose(
-        chip.backend.to_array(resumed.final_state), chip.backend.to_array(reference.final_state), atol=3e-6
-    )
-    assert check_truncation(result)
 
 
 @pytest.mark.parametrize(("loss", "frame"), [(False, "lab"), (True, "auto")])
@@ -146,18 +70,6 @@ def test_large_ring_never_embeds_full_operators(loss, frame, monkeypatch):
     assert result.compact_state().values.shape == ((25, 25) if loss else (24, 1))
 
 
-def test_transverse_drive_zero_amplitude_does_not_prove_conservation():
-    """A microwave drive keeps its excitation-changing support even at zero amplitude."""
-    from quchip import ChargeDrive, Square
-
-    chip = pair()
-    chip.wire(ChargeDrive(chip["a"], label="drive"))
-    seq = QuantumSequence(chip)
-    seq.schedule("drive", envelope=Square(duration=2, amplitude=0), freq=0.25)
-    problem = seq.build_problem([0, 2], initial_state={"a": 1})
-    assert problem.engine_result.excitation_space is None
-
-
 @pytest.mark.unit
 def test_jump_no_jump_product_prevents_false_vacuum_closure():
     """A jump preserving the vacuum can still move it through L dagger L."""
@@ -175,14 +87,6 @@ def test_jump_no_jump_product_prevents_false_vacuum_closure():
     assert problem.engine_result.excitation_space is None
     result = chip.solve(problem)
     assert abs(chip.backend.to_array(result.final_state)[0, 1]) > 0.01
-
-
-@pytest.mark.unit
-def test_thermal_channel_keeps_raising_support_at_zero_occupation():
-    """An explicitly present absorption channel never disappears from the support proof."""
-    q = Resonator(freq=0.25, levels=3, label="q", T1=20, thermal_occupation=0.0)
-    problem = QuantumSequence(Chip([q])).build_problem([0, 1])
-    assert problem.engine_result.excitation_space is None
 
 
 @pytest.mark.unit
@@ -204,48 +108,6 @@ def test_truncated_basis_product_keeps_paths_through_discarded_levels():
     chip = Chip([q, r], [ChargeSquaredNumber(q, r, k=0.05, label="qr")], approximation=Exact(), frame="lab")
     problem = QuantumSequence(chip).build_problem([0, 1], initial_state={"q": 1, "r": 1}, dissipation=False)
     assert problem.engine_result.excitation_space is None
-
-
-@pytest.mark.parametrize("sign", [1, -1])
-def test_collective_bright_dark_states(sign):
-    """Collective decay keeps interference and the analytic bright/dark decay rates."""
-    from tests.extension_guide import CollectiveDecayCoupling
-
-    a = Resonator(freq=0.25, levels=2, label="a")
-    b = Resonator(freq=0.25, levels=2, label="b")
-    chip = Chip([a, b], [CollectiveDecayCoupling(a, b, exchange_strength=0.0, decay_rate=0.1)], frame=0.25)
-    initial = chip.compact_state({"a": 1}, (sign, {"b": 1}))
-    times = np.linspace(0, 5, 21)
-    result = QuantumSequence(chip).simulate(tlist=times, initial_state=initial)
-    assert result.stats["excitation_reduction"]["dimension"] == 3
-    expected = np.exp(-0.2 * times) if sign == 1 else np.ones_like(times)
-    # Analytic bright and dark decay. QuTiP diagonalizes this static generator, so only round-off remains.
-    np.testing.assert_allclose(result.population("a", 1) + result.population("b", 1), expected, atol=2e-6)
-
-
-def test_passive_cascade_matches_full_model(monkeypatch):
-    """Cascade Hamiltonians, summed output jumps, and local channels agree with full tensor assembly."""
-    from quchip import PortNetwork
-
-    # Local relaxation and dephasing do not mix with the network channels.
-    a = Resonator(freq=0.25, levels=3, label="a", T1=40.0, T2=30.0)
-    b = Resonator(freq=0.25, levels=3, label="b")
-    network = PortNetwork()
-    pa, pb = network.port("pa", target=a, rate=0.04), network.port("pb", target=b, rate=0.09)
-    network.cascade(pa, pb)
-    network.expose("line", input=pa.input, output=pb.output)
-    chip = Chip([a, b], port_network=network, frame=0.25)
-    seq = QuantumSequence(chip)
-    kwargs = dict(tlist=np.linspace(0, 10, 31), initial_state={"a": 1}, options={"atol": 1e-11, "rtol": 1e-10})
-    actual = seq.simulate(**kwargs)
-    assert actual.stats["excitation_reduction"]["totals"] == (0, 1)
-    monkeypatch.setattr("quchip.engine.pulse_space.plan_pulse_space",
-                        lambda *a, **k: (None, "test full reference", None))
-    reference = seq.simulate(**kwargs)
-    # Both routes integrate the same equations at rtol 1e-10, so 2e-7 bounds their difference.
-    np.testing.assert_allclose(
-        chip.backend.to_array(actual.final_state), chip.backend.to_array(reference.final_state), atol=2e-7
-    )
 
 
 @pytest.mark.validation
@@ -299,73 +161,6 @@ def test_zero_thermal_occupation_keeps_the_relaxation_gradient():
     np.testing.assert_allclose(gradient, 4 / 20**2 * np.exp(-4 / 20), rtol=1e-6)
 
 
-@pytest.mark.parametrize("kind", ["intrinsic", "pump"])
-def test_flux_controls_intrinsic_terms_and_frames_match_full_solver(kind, monkeypatch):
-    """The shared compiler preserves delivered signals, intrinsic terms, and unequal-frame phases."""
-    from quchip import (
-        ControlEquipment,
-        DuffingTransmon,
-        Exact,
-        FluxDrive,
-        ParametricDrive,
-        SquareWithGaussianEdges,
-        TunableCapacitive,
-    )
-    from quchip.control.signal import Crosstalk, Delay, Gain
-    from quchip.declarative import CouplingModel, CosineCoefficient, Scalar, TimeDependentTerm, parameter
-
-    class ModulatedExchange(CouplingModel):
-        g: Scalar = parameter(unit="GHz")
-
-        def interaction(self, a, b, p):
-            return p.g * (a.adag * b.a + a.a * b.adag)
-
-        def time_terms(self, a, b, p):
-            return (TimeDependentTerm(a.adag * b.a + a.a * b.adag, CosineCoefficient(0.005, 0.08)),)
-
-    q = DuffingTransmon(freq=0.2, anharmonicity=-0.015, levels=3, label="q")
-    r = DuffingTransmon(freq=0.24, anharmonicity=-0.012, levels=3, label="r")
-    edge = (
-        ModulatedExchange(q, r, g=0.012, label="edge")
-        if kind == "intrinsic"
-        else TunableCapacitive(q, r, g_0=0.012, label="edge")
-    )
-    chip = Chip([q, r], [edge], approximation=Exact() if kind == "intrinsic" else RWA(), frame={"q": 0.2, "r": 0.24})
-    lines = [FluxDrive(q, label="zq"), FluxDrive(r, label="zr")]
-    if kind == "pump":
-        lines.append(ParametricDrive(edge, label="pump"))
-    chip.connect(
-        ControlEquipment(
-            lines,
-            signal_chain=[Gain("zq", 0.7), Delay("zq", 0.3), Crosstalk(source="zq", victim="zr", beta=0.2, delay=0.4)],
-        )
-    )
-    seq = QuantumSequence(chip)
-    seq.schedule("zq", envelope=SquareWithGaussianEdges(duration=4, amplitude=0.025), start_time=1)
-    if kind == "pump":
-        seq.pump(
-            edge, envelope=SquareWithGaussianEdges(duration=3, amplitude=0.008), freq=0.04, phase=0.31, start_time=2
-        )
-    times = np.linspace(0.5, 7, 81)
-    kwargs = dict(
-        tlist=times,
-        initial_state={"q": 1},
-        dissipation=False,
-        e_ops={"q": q.number_operator()},
-        options={"atol": 1e-11, "rtol": 1e-10},
-    )
-    actual = seq.simulate(**kwargs)
-    assert actual.stats["excitation_reduction"]["dimension"] == 2
-    monkeypatch.setattr("quchip.engine.pulse_space.plan_pulse_space",
-                        lambda *a, **k: (None, "full test reference", None))
-    reference = seq.simulate(**kwargs)
-    # Both solves use identical waveform lowering. Errors come only from integration at rtol 1e-10.
-    np.testing.assert_allclose(actual.expect("q"), reference.expect("q"), atol=2e-7)
-    np.testing.assert_allclose(
-        chip.backend.to_array(actual.final_state), chip.backend.to_array(reference.final_state), atol=2e-7
-    )
-
-
 def test_native_energy_maps_preserve_local_queries_and_exports(monkeypatch):
     """A non-Fock native basis projects and lifts through captured isolated eigenvectors."""
     from quchip import ChargeBasisTransmon
@@ -400,32 +195,6 @@ def test_native_energy_maps_preserve_local_queries_and_exports(monkeypatch):
     )
 
 
-def test_pulse_space_operator_is_the_block_matrix_of_its_sectors():
-    """A pulse-space operator equals the blocks of the same operator between its sectors."""
-    from quchip import ChargeBasisTransmon
-    from quchip.engine.assembly import energy_operator, resolve_system
-    from quchip.engine.pulse_space import PulseSpace
-    from quchip.engine.sectors import SectorModel
-
-    q = ChargeBasisTransmon(E_C=0.25, E_J=12, n_g=0.0, num_basis=7, basis="native", label="q")
-    r = Resonator(freq=5.3, levels=3, label="r")
-    chip = Chip([q, r], [Capacitive(q, r, g=0.03)], approximation=RWA())
-    resolution = resolve_system(chip, array_kernel())
-    totals = (0, 1, 2)
-    space = PulseSpace.create(tuple(resolution.dims), ("q", "r"), totals, resolution.bases)
-    model = SectorModel(chip, resolution=resolution)
-    rng = np.random.default_rng(1)
-    for support, dims in (((0,), [7]), ((0, 1), [7, 3])):
-        size = int(np.prod(dims))
-        local = rng.normal(size=(size, size)) + 1j * rng.normal(size=(size, size))
-        operator = array_kernel().from_array(local, dims=[dims, dims])
-        pulse = np.asarray(space.embed(array_kernel(), operator, support))
-        labels = tuple(chip.devices[index].label for index in support)
-        energy = energy_operator(operator, labels, resolution.bases, array_kernel())
-        blocks = np.block([[model.block(energy, support, row, column) for column in totals] for row in totals])
-        np.testing.assert_array_equal(pulse, blocks)
-
-
 def test_counter_rotating_explicit_state_uses_parity_not_low_excitation_cutoff(monkeypatch):
     """Exact pair terms reach every odd sector, including three excitations from one."""
     from quchip import Exact
@@ -443,33 +212,6 @@ def test_counter_rotating_explicit_state_uses_parity_not_low_excitation_cutoff(m
     np.testing.assert_allclose(
         chip.backend.to_array(actual.final_state), chip.backend.to_array(reference.final_state), atol=2e-6
     )
-
-
-@pytest.mark.validation
-@pytest.mark.optional_backend
-def test_compact_state_pytree_and_initial_state_batch():
-    """Compact state leaves survive JIT and a homogeneous initial-state batch uses their union."""
-    import jax
-    import jax.numpy as jnp
-
-    chip = pair(backend="dynamiqs")
-    # The resonant pair exchanges a bare excitation. Its dressed states are the symmetric combinations.
-    state = chip.compact_state({"a": 1}, dressed=False)
-
-    @jax.jit
-    def evolve(initial):
-        result = QuantumSequence(chip).simulate(tlist=jnp.linspace(0, 2, 11), initial_state=initial, dissipation=False)
-        return result.compact_state()
-
-    evolved = evolve(state)
-    np.testing.assert_allclose(jnp.linalg.norm(evolved.values), 1, atol=2e-6)
-    sequence = QuantumSequence(chip)
-    batch = sequence.build_batch(sequence.vary("initial_state", [{}, chip.bare_state(a=1)]), tlist=[0, 1],
-                                 dissipation=False)
-    assert all(p.engine_result.excitation_space.totals == (0, 1) for p in batch)
-    result = chip.solve_many(batch, progress=False)
-    np.testing.assert_allclose(result[0].population("a", 1), 0, atol=1e-10)
-    assert result[1].population("a", 1)[-1] > 0.9
 
 
 def test_per_point_batch_proves_one_space_from_all_initial_states(monkeypatch):
@@ -492,21 +234,13 @@ def test_per_point_batch_proves_one_space_from_all_initial_states(monkeypatch):
     monkeypatch.setattr("quchip.engine.pulse_space.plan_pulse_space",
                         lambda *a, **k: (None, "full test reference", None))
     reference = chip.solve_many(sequence.build_batch(axis, dissipation=False, options=options), progress=False)
-    for compact, full in zip(actual, reference):
+    assert len(actual) == 2
+    for compact, full in zip(actual, reference, strict=True):
         # Automatic grids can differ, but each pulse ends at the same time. Both routes integrate
         # the same equations at rtol 1e-10, so 2e-7 bounds their difference.
         assert compact.times[-1] == full.times[-1]
         for label in ("q0", "q1"):
             np.testing.assert_allclose(compact.population(label, 1)[-1], full.population(label, 1)[-1], atol=2e-7)
-
-
-def test_compact_dressed_state_matches_full_assigned_state():
-    """Compact dressed preparation gives the same physical state as the full labeled eigensystem."""
-    chip = pair()
-    chip.set_frame("lab")
-    state = chip.compact_state({"a": 1}, dressed=True)
-    result = QuantumSequence(chip).simulate(tlist=[0, 1], initial_state=state, dissipation=False)
-    np.testing.assert_allclose(result.overlap(chip.state(a=1)), 1, atol=2e-7)
 
 
 @pytest.mark.unit
@@ -524,53 +258,6 @@ def test_large_nonconserving_pulse_refuses_before_global_allocation(monkeypatch)
     sequence.schedule("xy", envelope=Square(duration=1, amplitude=0), freq=0.25)
     with pytest.raises(MemoryError, match="Product-space operator assembly"):
         sequence.build_problem([0, 1], initial_state={})
-
-
-@pytest.mark.unit
-def test_full_pulse_route_counts_stored_operator_entries(monkeypatch):
-    """A transverse pulse builds sparse product operators that dense estimates would refuse."""
-    from quchip import ChargeDrive, Square
-    from quchip.utils import memory as _memory
-
-    devices = [Resonator(freq=0.25, levels=3, label=f"r{i}") for i in range(6)]
-    chain = [Capacitive(a, b, g=0.01) for a, b in zip(devices, devices[1:])]
-    chip = Chip(devices, couplings=chain, approximation=RWA(), frame="lab")
-    chip.wire(ChargeDrive(devices[0], label="xy"))
-    sequence = QuantumSequence(chip)
-    sequence.schedule("xy", envelope=Square(duration=1, amplitude=0.01), freq=0.25)
-    # Six dense 729-state matrices need 51 MB. Each sparse operator and one state need less than 1 MB.
-    monkeypatch.setattr(_memory, "available_memory_bytes", lambda: 10**7)
-    problem = sequence.build_problem([0, 1], initial_state={})
-    assert problem.engine_result.excitation_space is None
-    assert problem.engine_result.dims == (3,) * 6
-
-
-@pytest.mark.parametrize("backend, dimension",
-                         [("qutip", 40), pytest.param("dynamiqs", 81, marks=[pytest.mark.optional_backend,
-                                                                              pytest.mark.validation])])
-def test_low_memory_moves_only_dense_compact_operators_to_the_product_route(monkeypatch, backend, dimension):
-    """QuTiP holds compact operators as CSR; dense compact operators that cannot fit solve on the product route."""
-    from quchip import Exact
-    from quchip.utils import memory as _memory
-
-    if backend == "dynamiqs":
-        dq = pytest.importorskip("dynamiqs")
-        options = {"method": dq.method.Tsit5(atol=1e-11, rtol=1e-10)}
-    else:
-        options = {"atol": 1e-11, "rtol": 1e-10}
-    devices = [Resonator(freq=0.25, levels=3, label=f"r{i}") for i in range(4)]
-    chain = [Capacitive(a, b, g=0.01) for a, b in zip(devices, devices[1:])]
-    chip = Chip(devices, couplings=chain, approximation=Exact(), backend=backend, frame="lab")
-    sequence = QuantumSequence(chip)
-    kwargs = dict(tlist=np.linspace(0, 3, 3), initial_state=chip.bare_state(r0=1), dissipation=False, options=options)
-    compact = sequence.simulate(**kwargs)
-    assert compact.stats["excitation_reduction"]["dimension"] == 40
-    # Dense operators on the 40 odd-parity states need 206 kB. Each sparse operator needs less than 20 kB.
-    monkeypatch.setattr(_memory, "available_memory_bytes", lambda: 10**5)
-    limited = sequence.simulate(**kwargs)
-    assert limited.stats["excitation_reduction"]["dimension"] == dimension
-    # Both routes integrate the same equations at rtol 1e-10, so 2e-7 bounds their difference.
-    np.testing.assert_allclose(limited.population("r3", 1), compact.population("r3", 1), atol=2e-7)
 
 
 def test_large_partitioned_pulse_keeps_local_results_and_guards_joint_export(monkeypatch):

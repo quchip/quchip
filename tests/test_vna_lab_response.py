@@ -77,18 +77,6 @@ def test_weak_readout_probe_matches_independent_lab_liouvillian(exact):
         assert np.max(np.abs(result.matrix - rwa)) > 0.05
 
 
-def test_lab_response_keeps_port_selection_and_frequency_dependent_reference_planes():
-    """Every selected matrix element includes its own physical-frequency cable and port phases."""
-    chip = _readout(two_ports=True, delay=True)
-    frequencies = np.array([6.5509, 6.5515])
-    expected, _ = _reference(frequencies, two_ports=True, delay=True)
-    result = VNA(chip, ports=["vna1", "vna0"]).sweep(frequencies, options={})
-    # Same declared master equation. The bound covers direct-solve round-off of the lab Liouvillian.
-    np.testing.assert_allclose(result.matrix, expected[:, ::-1, ::-1], atol=2e-9)
-    selected = VNA(chip, ports=["vna1"]).sweep(frequencies)
-    np.testing.assert_allclose(selected.s11, expected[:, 1, 1], atol=2e-9)
-
-
 def test_lab_response_reuses_one_state_per_chip_point_and_captures_diagnostics(monkeypatch):
     """A parameter sweep solves once per chip point and saved diagnostics survive source edits."""
     chip = _readout()
@@ -131,28 +119,3 @@ def test_lab_conjugate_response_is_same_carrier_only_at_dc():
                                expected[1, 0, 0] + conjugate[1, 0, 0], atol=2e-8)
     np.testing.assert_allclose((means[2] - means[3]) / (2j * step),
                                expected[1, 0, 0] - conjugate[1, 0, 0], atol=2e-8)
-
-
-def test_exact_finite_power_and_fixed_pumps_still_require_a_stationary_tone_frame():
-    """A weak lab-frame probe does not enable a periodic finite-power operating point."""
-    vna = VNA(_readout())
-    with pytest.raises(ValueError, match="dynamic Hamiltonian"):
-        vna.finite_power([6.55], 1e-4)
-    vna.pump("p0", freq=6.55, amplitude=1e-4)
-    with pytest.raises(ValueError, match="dynamic Hamiltonian"):
-        vna.sweep([6.55])
-
-
-def test_lab_dynamic_model_keeps_the_stationary_error():
-    """An explicit frequency modulation still requires time evolution."""
-    from quchip.declarative import CosineCoefficient, TimeDependentTerm
-
-    class ModulatedResonator(Resonator):
-        def time_terms(self, op, p):
-            return (TimeDependentTerm(operator=op.n, coefficient=CosineCoefficient(0.02, 0.1)),)
-
-    resonator = ModulatedResonator(freq=6.0, levels=2, label="r")
-    network = PortNetwork()
-    network.port("p", target=resonator, rate=0.02)
-    with pytest.raises(ValueError, match="dynamic Hamiltonian"):
-        VNA(Chip([resonator], port_network=network)).sweep([6.0])

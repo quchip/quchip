@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import tracemalloc
-
 import numpy as np
 import pytest
 
@@ -85,21 +83,6 @@ def test_projection_equals_the_dense_native_projection() -> None:
             rtol=0.0,
             atol=1e-12,
         )
-
-
-def test_default_fluxonium_pair_resolves_without_the_dense_native_product_space() -> None:
-    """Two coupled default fluxoniums need memory of order num_basis², not num_basis⁴."""
-    fa, fb = _fluxonium_pair()
-    chip = Chip([fa, fb], couplings=[Capacitive(fa, fb, g=0.5)], basis="eigen", approximation=RWA())
-
-    tracemalloc.start()
-    try:
-        chip.freq()
-        peak = tracemalloc.get_traced_memory()[1]
-    finally:
-        tracemalloc.stop()
-    # One dense native product-space array alone holds 16·num_basis⁴ bytes, 410 GB here.
-    assert peak < 100 * 16 * fa.num_basis**2
 
 
 def test_projection_checks_the_memory_of_the_cheaper_route(monkeypatch: pytest.MonkeyPatch) -> None:

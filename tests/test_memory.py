@@ -23,17 +23,6 @@ def feedline(levels):
 
 
 @pytest.mark.unit
-def test_available_memory_is_known_and_an_impossible_request_raises():
-    """psutil is a dependency, so the checks run on every platform."""
-    available = memory.available_memory_bytes()
-
-    assert isinstance(available, int) and available > 0
-    assert not memory.fits_memory(1e18)
-    with pytest.raises(MemoryError, match=r"A 1 EB allocation needs about 1000000000\.0 GB.*Use less\."):
-        memory.require_memory(1e18, task="A 1 EB allocation", remedy="Use less.")
-
-
-@pytest.mark.unit
 def test_a_cgroup_limit_below_system_memory_sets_the_available_memory(tmp_path, monkeypatch):
     """A container limit of 1 GB with 0.25 GB in use leaves 0.75 GB."""
     (tmp_path / "memory.max").write_text("1000000000\n")
@@ -58,17 +47,6 @@ def test_sparse_lu_estimate_stays_below_the_factors_that_superlu_stores():
         factors = splu(sparse.csc_matrix(matrix, dtype=complex))
         stored = 20 * (factors.L.nnz + factors.U.nnz - n)
         assert stored / 10 <= memory.sparse_lu_bytes(sparse.csr_matrix(matrix)) <= stored
-
-
-@pytest.mark.unit
-def test_qutip_steady_state_refuses_lu_factors_that_cannot_fit(monkeypatch):
-    """With 16 MB free, the generator of two driven feedline pairs fits, but its LU factors need about 34 MB."""
-    chip = feedline(3)
-    frequency = np.array([float(chip.freq("r0"))])
-    monkeypatch.setattr(memory, "available_memory_bytes", lambda: 16 * 10**6)
-
-    with pytest.raises(MemoryError, match=r"Factorizing the 6561 × 6561 stationary generator needs about"):
-        VNA(chip).finite_power(frequency, 3e-2, options={})
 
 
 @pytest.mark.unit

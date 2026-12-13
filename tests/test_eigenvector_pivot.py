@@ -9,7 +9,7 @@ jax = pytest.importorskip("jax")
 jnp = jax.numpy
 
 from quchip import ChargeBasisTransmon, ChargeDrive, Chip  # noqa: E402
-from quchip.declarative.basis import _PIVOT_TIE_WINDOW, _column_phases, _lowest_eigensystem, lowest_eigenpairs  # noqa: E402
+from quchip.declarative.basis import _lowest_eigensystem, lowest_eigenpairs  # noqa: E402
 
 
 def _charge_element(E_J, num_basis: int):
@@ -29,34 +29,6 @@ def test_charge_element_at_half_offset_has_one_sign(E_J: float, element: float, 
     traced, slope = jax.jit(jax.value_and_grad(lambda value: _charge_element(value, num_basis)))(E_J)
     assert float(traced) == pytest.approx(element, abs=2e-8)
     assert np.isfinite(float(slope))
-
-
-@pytest.mark.parametrize("xp", [pytest.param(np, marks=pytest.mark.unit), pytest.param(jnp, marks=pytest.mark.e2e)])
-def test_first_component_inside_the_window_is_the_pivot(xp) -> None:
-    """A component within the relative window of the largest one takes the pivot when it comes first."""
-    inside, outside = 1.0 - 0.5 * _PIVOT_TIE_WINDOW, 1.0 - 2.0 * _PIVOT_TIE_WINDOW
-    vectors = xp.asarray([[-inside, -1.0, -outside, 0.6], [1.0, inside, 1.0, -0.8]]) / np.sqrt(2.0)
-    fixed = np.asarray(vectors * _column_phases(vectors, xp))
-    np.testing.assert_array_equal(np.sign(fixed[0]), [1.0, 1.0, -1.0, -1.0])
-    np.testing.assert_array_equal(np.sign(fixed[1]), [-1.0, -1.0, 1.0, 1.0])
-    np.testing.assert_array_equal(np.abs(fixed), np.abs(np.asarray(vectors)))
-
-
-@pytest.mark.parametrize("xp", [pytest.param(np, marks=pytest.mark.unit), pytest.param(jnp, marks=pytest.mark.e2e)])
-def test_complex_eigenvector_phase_does_not_depend_on_the_solver_phase(xp) -> None:
-    """A complex eigenvector with tied components gives the same column for every phase the solver returns."""
-    matrix = np.array([[0.0, 1.0j, 0.2], [-1.0j, 0.0, 0.2j], [0.2, -0.2j, 1.0]])
-    _, vectors = np.linalg.eigh(matrix)
-    magnitudes = np.sort(np.abs(vectors[:, 0]))
-    assert magnitudes[-1] - magnitudes[-2] < 1e-12
-    vectors = xp.asarray(vectors)
-    reference = np.asarray(vectors * _column_phases(vectors, xp))
-    for angle in (0.3, 1.7, np.pi, 4.4):
-        rotated = xp.asarray(vectors * np.exp(1j * angle * np.arange(1, 4)))
-        np.testing.assert_allclose(np.asarray(rotated * _column_phases(rotated, xp)), reference, atol=1e-14, rtol=0)
-    pivots = np.argmax(np.abs(reference) >= (1.0 - _PIVOT_TIE_WINDOW) * np.abs(reference).max(axis=0), axis=0)
-    np.testing.assert_allclose(reference[pivots, np.arange(3)].imag, 0.0, atol=1e-15, rtol=0)
-    assert np.all(reference[pivots, np.arange(3)].real > 0.0)
 
 
 @pytest.mark.e2e

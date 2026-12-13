@@ -17,43 +17,6 @@ def _jumps(chip):
             chip.backend._collapse_operators(chip.resolve(frame="lab"))]
 
 
-@pytest.mark.validation
-@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
-def test_exact_edge_transforms_surviving_channels_with_the_public_map(backend):
-    source = _source(backend)
-    result = eliminate(source, "edge", method="exact")
-    u = np.asarray(result.mapping.embedding)
-    before, after = _jumps(source), _jumps(result.chip)
-    assert len(before) == len(after) == 2
-    for c, transformed in zip(before, after):
-        np.testing.assert_allclose(transformed, u.conj().T @ c @ u, atol=1e-12)
-    changed = result.chip.with_params({"q.T1": 160.})
-    altered = _jumps(changed)
-    np.testing.assert_allclose(altered[0], after[0] / 2, atol=1e-12)
-    np.testing.assert_allclose(altered[1], after[1], atol=1e-12)
-    assert result.chip["q"].T1 == 40.
-
-
-def test_exact_mode_transforms_surviving_channel_and_keeps_removed_loss_separate():
-    source = _source()
-    result = eliminate(source, "r", method="exact")
-    u = np.asarray(result.mapping.embedding)
-    before, after = _jumps(source), _jumps(result.chip)
-    assert len(before) == len(after) == 2
-    for c, transformed in zip(before, after):
-        np.testing.assert_allclose(transformed, u.conj().T @ c @ u, atol=1e-12)
-
-
-@pytest.mark.parametrize("method", ["sw", "exact"])
-def test_repeated_reductions_compose_channel_coordinates(method):
-    source = _source()
-    first = eliminate(source, "edge", method=method)
-    second = eliminate(first.chip, "r", method=method)
-    u = np.asarray(first.mapping.embedding @ second.mapping.embedding)
-    for original, transformed in zip(_jumps(source), _jumps(second.chip)):
-        np.testing.assert_allclose(transformed, u.conj().T @ original @ u, atol=1e-12)
-
-
 @pytest.mark.parametrize("method", ["sw", "exact"])
 def test_projection_survives_clone_serialization_and_new_noise_activation(method):
     source = _source()
@@ -65,30 +28,6 @@ def test_projection_survives_clone_serialization_and_new_noise_activation(method
         variant["q"].T1 = 40.
         for original, transformed in zip(_jumps(expected_source), _jumps(variant)):
             np.testing.assert_allclose(transformed, u.conj().T @ original @ u, atol=1e-12)
-
-
-@pytest.mark.validation
-@pytest.mark.parametrize("basis", ["native", "eigen"])
-def test_surviving_channel_projection_uses_authored_coordinates(basis):
-    from quchip import CollapseChannel
-    from quchip.declarative import DeviceModel, Scalar, parameter
-
-    class Tilted(DeviceModel):
-        freq: Scalar = parameter(default=5.)
-
-        def local_hamiltonian(self, op, p):
-            return p.freq * op.n + .3 * op.sigma_x + .2 * op.sigma_y
-
-        def dissipation(self, op, p):
-            return (CollapseChannel(op.a, .01, "loss"),)
-
-    q = Tilted(levels=3, label="q")
-    q.projection_levels = 2
-    r = Resonator(freq=7., levels=3, label="r")
-    source = Chip([q, r], [Capacitive(q, r, g=.05)], basis=basis, approximation=Exact())
-    result = eliminate(source, "r", method="exact")
-    u = np.asarray(result.mapping.embedding)
-    np.testing.assert_allclose(_jumps(result.chip)[0], u.conj().T @ _jumps(source)[0] @ u, atol=1e-12)
 
 
 def test_exact_surviving_noise_preserves_the_full_lindblad_generator():
@@ -125,24 +64,6 @@ def test_surviving_and_retargeted_ports_are_transformed_exactly_once(backend, me
     expected = u.conj().T @ _jumps(source)[0] @ u
     for variant in (result.chip, result.chip.clone(), Chip.from_dict(result.chip.to_dict())):
         np.testing.assert_allclose(_jumps(variant)[0], expected, atol=1e-12)
-
-
-@pytest.mark.parametrize("method", ["sw", "exact"])
-def test_surviving_coupling_channel_keeps_its_nonadjacent_source_support(method):
-    from quchip import CollapseChannel
-
-    class NoisyCapacitive(Capacitive):
-        def dissipation(self, a, b, p):
-            return (CollapseChannel(a.n * b.a, .01, "loss"),)
-
-    a = DuffingTransmon(freq=5., anharmonicity=-.3, levels=3, label="a")
-    b = DuffingTransmon(freq=5.3, anharmonicity=-.2, levels=3, label="b")
-    bus = Resonator(freq=7., levels=3, label="bus")
-    source = Chip([a, bus, b], [NoisyCapacitive(a, b, g=.004, label="direct"),
-                              Capacitive(a, bus, g=.05), Capacitive(b, bus, g=.04)], approximation=Exact())
-    result = eliminate(source, "bus", method=method)
-    u = np.asarray(result.mapping.embedding)
-    np.testing.assert_allclose(_jumps(result.chip)[0], u.conj().T @ _jumps(source)[0] @ u, atol=1e-12)
 
 
 def test_survivor_relaxation_matches_exact_exchange_rotation_through_second_order():

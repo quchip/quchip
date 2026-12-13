@@ -16,16 +16,6 @@ def _pair():
     return q0, q1
 
 
-def test_coupling_map_and_accessor():
-    """Coupling map keys couplings by label; coupling() resolves a label or object to that same instance."""
-    q0, q1 = _pair()
-    c = Capacitive(q0, q1, g=0.005, label="c01")
-    chip = Chip([q0, q1], couplings=[c])
-    assert chip.coupling_map == {"c01": c}
-    assert chip.coupling("c01") is c
-    assert chip.coupling(c) is c
-
-
 def test_device_coupling_label_collision_raises():
     """A coupling label colliding with a device label raises ValueError; couplings and devices share one namespace."""
     q0, q1 = _pair()

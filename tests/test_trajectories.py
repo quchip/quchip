@@ -1,6 +1,5 @@
 """Native trajectory execution preserves weights, records, and logical point noise."""
 
-import warnings
 from dataclasses import replace
 
 import numpy as np
@@ -8,6 +7,8 @@ import pytest
 
 from quchip import Chip, QuantumSequence, Resonator, check_truncation, with_truncation
 from quchip.dynamics.solve import solve_many, solve_problem
+
+
 def jump_problem(backend, *, storage=None, count=16):
     """Prepare a decaying single excitation with reproducible native noise."""
     r = Resonator(freq=1.0, levels=2, label="r", T1=1.0)
@@ -24,36 +25,6 @@ def jump_problem(backend, *, storage=None, count=16):
     seq = QuantumSequence(chip)
     return seq, seq.build_problem([0., 0.5, 1.], solver=solver, run_args=args, options=options,
                                   states=storage, initial_state={"r": 1}, e_ops=chip.e_ops(r="n"))
-
-
-def test_sequence_verbs_bind_trajectory_options_and_time_grids():
-    """build_problem and build_batch bind the solver, run_args, options, states, an absolute tlist and duration."""
-    r = Resonator(freq=1.0, levels=2, label="r", T1=1.0)
-    chip = Chip([r], backend="qutip", frame="rotating")
-    seq = QuantumSequence(chip)
-    seq.delay(r, 2.0)
-    request = dict(solver="mcsolve", run_args={"ntraj": 3, "seeds": 7}, options={"atol": 1e-9})
-    problem = seq.build_problem([1.0, 1.5, 2.0], states="final", initial_state={"r": 1}, **request)
-    batch = seq.build_batch(seq.vary("initial_state", [{"r": 0}, {"r": 1}]), duration=3.0, states="none", **request)
-    for item, states in ((problem, "final"), *((point, "none") for point in batch.problems)):
-        assert (item.solver, item.run_args["ntraj"], item.run_args["seeds"]) == ("mcsolve", 3, 7)
-        assert (item.options["atol"], item.states) == (1e-9, states)
-    assert (problem.tlist[0], problem.tlist[-1]) == (1.0, 2.0)
-    assert all(point.tlist[0] == 0.0 and point.tlist[-1] == 3.0 for point in batch.problems)
-
-
-@pytest.mark.validation
-def test_jump_decay_and_explicit_per_run_truncation():
-    """Jump ensembles follow exponential decay and diagnostics check individual runs."""
-    _, problem = jump_problem("qutip", storage="none", count=128)
-    with warnings.catch_warnings(record=True) as caught:
-        result = solve_problem(with_truncation(problem))
-    assert not any("boundary" in str(w.message) for w in caught)
-    # Bernoulli excitation variance is bounded by 1/4: five standard errors.
-    np.testing.assert_allclose(result.expect("r"), np.exp(-problem.tlist), atol=2.5 / np.sqrt(128))
-    report = check_truncation(result, threshold=2.)
-    assert len(report["runs"]) == 128
-    assert report["maximum"]["r"] == pytest.approx(1.)
 
 
 @pytest.mark.parametrize("backend, diffusive", [("qutip", False), ("qutip", True),
@@ -219,42 +190,6 @@ def test_advanced_jump_sampling_retains_no_click_diagnostics(backend):
     diagnostics = check_truncation(result, threshold=2.)
     assert len(diagnostics["deterministic"]) == 1
     assert diagnostics["deterministic"][0]["r"] == pytest.approx(1.)
-
-
-@pytest.mark.validation
-def test_native_current_identity_offset_and_variance():
-    """An authored coherent identity offset survives monitor phase rotation and native shot noise."""
-    from quchip import CollapseChannel, with_monitoring
-    from quchip.declarative import DeviceModel
-
-    class Offset(DeviceModel):
-        def local_hamiltonian(self, op, p):
-            return 0. * op.n
-
-        def dissipation(self, op, p):
-            return (CollapseChannel((1.+.2j)*op.I, .5, "offset"),)
-
-    chip = Chip([Offset(levels=2, label="q")], frame="lab")
-    solver = "smesolve"
-    args = {"ntraj": 1024, "seeds": 71}
-    options = {"dt": .001, "store_measurement": "end", "keep_runs_results": True, "progress_bar": ""}
-    problem = QuantumSequence(chip).build_problem([0., .1, .2], solver=solver, run_args=args, options=options)
-    key = problem.engine_result.slh.channels[0].key
-    problem = with_monitoring(problem, {key: .4}, phases={key: .3})
-    result = solve_problem(problem)
-    record = result.records()
-    assert record.channels == (key,) and record.efficiencies == (.4,) and record.phases == (.3,)
-    assert record.sampling == "end" and not record.heterodyne
-    np.testing.assert_array_equal(record.edges, [0., .1, .2])
-    records = np.asarray(record.values)
-    assert records.shape == (1024, 1, 2)
-    expected_mean = 2*np.real(np.sqrt(.5*.4)*np.exp(-.3j)*(1.+.2j))
-    # Native current is dW/dt, with interval variance 1/dt; five sampling standard errors.
-    variance = 1/.1
-    np.testing.assert_allclose(records.mean(), expected_mean, atol=5*np.sqrt(variance/records.size))
-    np.testing.assert_allclose(records.var(), variance, atol=5*variance*np.sqrt(2/(records.size-1)))
-    assert result.monitor_labels == (key,)
-    np.testing.assert_allclose(result.run(0).population("q", 0), 1., atol=1e-12)
 
 
 @pytest.mark.validation

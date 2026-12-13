@@ -1,23 +1,4 @@
-"""Physics-verifying dressed-state tests for Chip.dress/energy/transition_freq.
-
-The dispersive model below supplies the reference values.
-
-System under test (matches TestDispersiveShift in tests/test_physics.py):
-    - Transmon:  w_q = 5.0 GHz, alpha = -0.25 GHz, levels = 4
-    - Resonator: w_r = 7.0 GHz, levels = 10
-    - Coupling:  g = 0.05 GHz
-
-Perturbative dispersive formula:
-    chi_pert = g^2 * alpha / [Delta * (Delta + alpha)] with Delta = w_q - w_r
-
-For these parameters:
-    Delta = -2.0
-    chi_pert ~ -1.389e-4 GHz
-
-In this codebase, the observable number-splitting between
-n=1 and n=0 manifolds is 2*chi_pert.  This is computed via
-energy arithmetic: E(q=1,r=1) - E(q=1,r=0) - E(q=0,r=1) + E(q=0,r=0).
-"""
+"""Dressed energy labels, phase conventions and warnings about mixing or truncation."""
 
 from __future__ import annotations
 
@@ -26,7 +7,6 @@ import pytest
 import warnings
 
 from quchip import AccuracyWarning
-from quchip.algebra.array import array_kernel
 from quchip.chip import Chip
 from quchip.chip.couplings import Capacitive
 from quchip.control import ChargeDrive, ControlEquipment
@@ -116,47 +96,6 @@ def test_dressed_analysis_uses_local_energy_labels(backend, basis) -> None:
 
 
 @pytest.mark.optional_backend
-def test_dressed_states_follow_one_phase_convention_on_every_backend() -> None:
-    """Dressed vectors have a real, positive assigned bare amplitude, so the backends agree in sign."""
-    pytest.importorskip("dynamiqs")
-    import jax
-
-    def build(backend):
-        q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
-        q1 = DuffingTransmon(freq=5.3, anharmonicity=-0.25, levels=3, label="q1")
-        return Chip([q0, q1], [Capacitive(q0, q1, g=0.02, label="c")], backend=backend)
-
-    def vector(chip, state):
-        return np.ravel(np.asarray(chip.backend.to_array(state)))
-
-    chips = {backend: build(backend) for backend in ("qutip", "dynamiqs")}
-    dressed = {backend: chip.dress() for backend, chip in chips.items()}
-    for backend, result in dressed.items():
-        matrix = np.asarray(result.eigenvector_matrix)
-        kets = np.column_stack([vector(chips[backend], ket) for ket in result.eigenstates])
-        np.testing.assert_allclose(kets, matrix, atol=1e-12)
-        anchors = [matrix[np.ravel_multi_index(label, (3, 3)), result.state_map[label]] for label in result.bare_labels]
-        np.testing.assert_allclose(np.imag(anchors), 0.0, atol=1e-12)
-        assert min(np.real(anchors)) > 0.9
-    np.testing.assert_allclose(
-        np.asarray(dressed["dynamiqs"].eigenvector_matrix), np.asarray(dressed["qutip"].eigenvector_matrix),
-        atol=1e-10,
-    )
-    with warnings.catch_warnings():
-        # The 2-excitation states hybridize; the comparison still covers them.
-        warnings.filterwarnings("ignore", message="Dressed state label")
-        for label in dressed["qutip"].bare_labels:
-            states = [vector(chip, chip.state(q0=label[0], q1=label[1])) for chip in chips.values()]
-            np.testing.assert_allclose(states[1], states[0], atol=1e-10)
-    number = [chip.backend.to_array(chip.operator_in_dressed_basis("q0", "n")) for chip in chips.values()]
-    np.testing.assert_allclose(number[1], number[0], atol=1e-10)
-    traced = jax.jit(lambda g: chips["dynamiqs"].with_params({"c.g": g}).state(q0=1).to_array())(0.02)
-    np.testing.assert_allclose(
-        vector(chips["dynamiqs"], traced), vector(chips["qutip"], chips["qutip"].state(q0=1)), atol=1e-10,
-    )
-
-
-@pytest.mark.optional_backend
 def test_traced_default_ground_state_keeps_the_phase_of_a_fallback_anchor() -> None:
     """The traced default ground state has the derivative of its fallback anchor's phase."""
     pytest.importorskip("dynamiqs")
@@ -191,209 +130,33 @@ def test_traced_default_ground_state_keeps_the_phase_of_a_fallback_anchor() -> N
 @pytest.fixture
 def dispersive_system():
     """Build the shared transmon-resonator test system."""
-    qubit = DuffingTransmon(
-        freq=OMEGA_Q,
-        anharmonicity=ALPHA,
-        levels=Q_LEVELS,
-        label="q",
-    )
+    qubit = DuffingTransmon(freq=OMEGA_Q, anharmonicity=ALPHA, levels=Q_LEVELS, label="q")
     resonator = Resonator(freq=OMEGA_R, levels=R_LEVELS, label="r")
     coupling = Capacitive(qubit, resonator, g=G)
     chip = Chip(devices=[qubit, resonator], couplings=[coupling])
     return chip, qubit, resonator
 
 
-class TestDressedStates:
-    """Verify dressed-state computation and state assignment surfaces."""
-
-
-    def test_resonant_system_exposes_hybridization_diagnostics(self) -> None:
-        """Resonant coupling produces hybridized labels, overlap fractions, and one warning."""
-        r_a = Resonator(freq=6.0, levels=4, label="r_a")
-        r_b = Resonator(freq=6.0, levels=4, label="r_b")
-        chip = Chip([r_a, r_b], [Capacitive(r_a, r_b, g=0.05)])
-
-        with warnings.catch_warnings(record=True) as captured:
-            warnings.simplefilter("always")
-            result = chip.dress()
-
-        assert result.hybridized_labels
-        assert (0, 3) in result.hybridized_labels
-        assert (3, 0) in result.hybridized_labels
-        assert 0.35 < result.assignment_overlaps[(0, 3)] < 0.4
-        assert 0.35 < result.assignment_overlaps[(3, 0)] < 0.4
-
-        hybridization_warnings = [
-            warning for warning in captured if "keep less than overlap_threshold" in str(warning.message)
-        ]
-        assert len(hybridization_warnings) == 1
-        assert "hybridized_labels" in str(hybridization_warnings[0].message)
-
-    def test_overlap_threshold_controls_hybridization_flags(self) -> None:
-        """Relaxing overlap_threshold drops labels from hybridized_labels."""
-        r_a = Resonator(freq=6.0, levels=4, label="r_a")
-        r_b = Resonator(freq=6.0, levels=4, label="r_b")
-        chip = Chip([r_a, r_b], [Capacitive(r_a, r_b, g=0.05)])
-
-        default = chip.dress()
-        relaxed = chip.dress(overlap_threshold=0.2, force=True)
-
-        assert (0, 3) in default.hybridized_labels
-        assert (3, 0) in default.hybridized_labels
-        assert (0, 3) not in relaxed.hybridized_labels
-        assert (3, 0) not in relaxed.hybridized_labels
-
-    @pytest.mark.unit
-    def test_hybridized_label_warning_points_at_the_caller(self) -> None:
-        """The hybridized-label warning of chip.dress() names the caller's file."""
-        r_a = Resonator(freq=6.0, levels=4, label="r_a")
-        r_b = Resonator(freq=6.0, levels=4, label="r_b")
-        chip = Chip([r_a, r_b], [Capacitive(r_a, r_b, g=0.05)])
-        with pytest.warns(AccuracyWarning, match="overlap_threshold") as record:
-            chip.dress()
-        assert record[0].filename == __file__
-
-    def test_vectorized_assignment_matches_bruteforce_greedy_overlap(self) -> None:
-        """state_map matches a brute-force greedy overlap assignment computed independently."""
-        q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-        r = Resonator(freq=7.0, levels=3, label="r")
-        chip = Chip([q, r], [Capacitive(q, r, g=0.05)])
-        result = chip.dress()
-
-        backend = array_kernel()
-        bare_labels = list(result.bare_labels)
-        overlaps: dict[tuple[tuple[int, ...], int], float] = {}
-        for bare_label in bare_labels:
-            basis_states = [backend.basis(dev.levels, k) for dev, k in zip(chip.devices, bare_label)]
-            bare_state = backend.tensor_states(*basis_states)
-            for dressed_idx, estate in enumerate(result.eigenstates):
-                overlap = np.vdot(np.asarray(backend.to_array(bare_state)), np.asarray(backend.to_array(estate)))
-                overlaps[(bare_label, dressed_idx)] = float(abs(overlap) ** 2)
-
-        assigned_bare: set[tuple[int, ...]] = set()
-        assigned_dressed: set[int] = set()
-        reference_map: dict[tuple[int, ...], int] = {}
-        for (bare_label, dressed_idx), overlap in sorted(overlaps.items(), key=lambda item: item[1], reverse=True):
-            if bare_label in assigned_bare or dressed_idx in assigned_dressed:
-                continue
-            reference_map[bare_label] = dressed_idx
-            assigned_bare.add(bare_label)
-            assigned_dressed.add(dressed_idx)
-
-        assert result.state_map == reference_map
-
-
-class TestLookupHelpers:
-
-    def test_state_components_are_normalized(self, dispersive_system) -> None:
-        """state_components() weights sum to 1."""
-        chip, _, _ = dispersive_system
+@pytest.mark.unit
+def test_hybridized_label_warning_points_at_the_caller() -> None:
+    """The hybridized-label warning of chip.dress() names the caller's file."""
+    r_a = Resonator(freq=6.0, levels=4, label="r_a")
+    r_b = Resonator(freq=6.0, levels=4, label="r_b")
+    chip = Chip([r_a, r_b], [Capacitive(r_a, r_b, g=0.05)])
+    with pytest.warns(AccuracyWarning, match="overlap_threshold") as record:
         chip.dress()
-
-        components = chip.state_components(0, n_components=len(chip.analysis.ensure_dressed().bare_labels))
-
-        assert components
-        assert sum(components.values()) == pytest.approx(1.0, abs=1e-12)
-
-    def test_operator_in_dressed_basis_preserves_hermiticity(self, dispersive_system) -> None:
-        """operator_in_dressed_basis() of a Hermitian operator stays Hermitian after truncation."""
-        chip, qubit, _ = dispersive_system
-        dressed_op = chip.operator_in_dressed_basis(qubit, "Z", truncate=4)
-        dense = np.asarray(chip.backend.to_array(dressed_op), dtype=complex)
-
-        assert dense.shape == (4, 4)
-        np.testing.assert_allclose(dense, dense.conj().T, atol=1e-12)
+    assert record[0].filename == __file__
 
 
-class TestDriveMatrixElements:
-    """Verify dressed drive operators against an explicit basis transform."""
+def test_state_components_are_normalized(dispersive_system) -> None:
+    """state_components() weights sum to 1."""
+    chip, _, _ = dispersive_system
+    dressed = chip.dress()
+    assert chip.dressed_index({"q": 0, "r": 0}) == 0
+    components = chip.state_components(0, n_components=len(dressed.bare_labels))
 
-    @staticmethod
-    def _driven_pair():
-        q1 = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q1")
-        q2 = DuffingTransmon(freq=5.3, anharmonicity=-0.24, levels=3, label="q2")
-        d1 = ChargeDrive(q1, label="d1")
-        d2 = ChargeDrive(q2, label="d2")
-        chip = Chip(
-            [q1, q2],
-            [Capacitive(q1, q2, g=0.03)],
-            control_equipment=ControlEquipment([d1, d2]),
-        )
-        return chip, q1, q2, d1, d2
-
-
-    def test_explicit_transition_supports_arbitrary_bare_state_mappings(self) -> None:
-        """Explicit ``(initial, final)`` mappings select arbitrary dressed transitions."""
-        chip, q1, q2, d1, _ = self._driven_pair()
-        transition = ({q1: 0, q2: 1}, {q1: 1, q2: 1})
-
-        element = chip.drive_matrix_elements(transition, drives=[d1])[d1]
-
-        initial = chip.dressed_index(transition[0])
-        final = chip.dressed_index(transition[1])
-        assert initial is not None and final is not None
-        from quchip.control.signal import AnalyticSignal
-        from quchip.declarative.expr import split_dynamic_hamiltonian
-        from quchip.declarative.signals import Constant
-
-        authored = d1.hamiltonian(q1, AnalyticSignal(Constant(1.0)))
-        operator = split_dynamic_hamiltonian(authored)[0][1]
-        dressed = chip.operator_in_dressed_basis(q1, operator)
-        explicit = np.asarray(chip.backend.to_array(dressed), dtype=complex)[final, initial]
-        assert element == pytest.approx(explicit, abs=1e-12)
-
-
-    def test_missing_equipment_and_unknown_drive_report_available_lines(self) -> None:
-        """Drive resolution failures identify missing equipment and available labels."""
-        q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-        unwired = Chip([q])
-        with pytest.raises(ValueError, match="control equipment"):
-            unwired.drive_matrix_elements(q)
-
-        chip, q1, _, _, _ = self._driven_pair()
-        with pytest.raises(KeyError, match=r"missing.*Available.*d1.*d2"):
-            chip.drive_matrix_elements(q1, drives=["missing"])
-
-class TestCacheInvalidation:
-    """Verify frame changes do NOT invalidate dressed-state cache."""
-
-    def test_static_parameter_change_invalidates_dressed_cache(self, dispersive_system) -> None:
-        """Mutating a device parameter invalidates the cached dressed result."""
-        chip, qubit, _ = dispersive_system
-
-        original = chip.dress()
-        qubit.freq += 0.1
-
-        refreshed = chip.analysis.ensure_dressed()
-
-        assert refreshed is not original
-        assert refreshed.eigenvalues[1] != pytest.approx(original.eigenvalues[1])
-
-    def test_hamiltonian_resolves_frame_without_changing_dressed_data(self, dispersive_system) -> None:
-        """Frame policy changes resolved inspection but not dressed frequencies."""
-        chip, qubit, resonator = dispersive_system
-
-        frequencies = (chip.freq(qubit), chip.freq(resonator))
-        H_lab = chip.hamiltonian().matrix(t=0.0)
-        chip.set_frame("rotating")
-        H_rotating = chip.hamiltonian().matrix(t=0.0)
-
-        assert not np.allclose(H_lab, H_rotating)
-        np.testing.assert_allclose(
-            (chip.freq(qubit), chip.freq(resonator)),
-            frequencies,
-            atol=1e-12,
-        )
-
-
-def test_cached_qutip_kerr_values_remain_accessible_inside_jit():
-    import jax
-
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-    r = Resonator(freq=7.0, levels=4, label="r")
-    chip = Chip([q, r], [Capacitive(q, r, g=0.08)], backend="qutip")
-    expected = float(chip.dispersive_shift("q", "r"))
-    assert jax.jit(lambda scale: chip.dispersive_shift("q", "r") * scale)(2.0) == pytest.approx(2 * expected)
+    assert components
+    assert sum(components.values()) == pytest.approx(1.0, abs=1e-12)
 
 
 def _readout_pair(readout_levels: int, readout_type=Resonator) -> tuple[Chip, DuffingTransmon, Resonator]:

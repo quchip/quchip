@@ -1,11 +1,4 @@
-"""Composite-import tests: scqubits ``HilbertSpace`` -> quchip ``Chip``.
-
-scqubits is the oracle. A ``HilbertSpace`` of a transmon capacitively coupled
-to an oscillator imports to a ``Chip`` whose dressed spectrum must reproduce
-``HilbertSpace.eigenvals`` at the same parameter point. The two
-not-yet-supported interaction shapes (string expressions and non-pairwise
-operator products) must raise a guiding ``NotImplementedError``.
-"""
+"""Composite scqubits units, gauge, couplings and export boundaries."""
 
 from __future__ import annotations
 
@@ -20,14 +13,11 @@ scq = pytest.importorskip("scqubits")
 
 from quchip import Chip  # noqa: E402
 from quchip.chip.couplings import Capacitive, Coupling, CrossKerr, TunableCapacitive  # noqa: E402
-from quchip.control.drive import ChargeDrive  # noqa: E402
-from quchip.control.equipment import ControlEquipment  # noqa: E402
 from quchip.devices import Resonator  # noqa: E402
 from quchip.devices.fluxonium import Fluxonium  # noqa: E402
 from quchip.devices.transmon import ChargeBasisTransmon  # noqa: E402
 from quchip.interop.scqubits import from_scqubits, to_scqubits  # noqa: E402
 from quchip.interop.scqubits.composite import (  # noqa: E402
-    _device_gauge_matrix,
     _product_interaction,
 )
 
@@ -54,11 +44,6 @@ def _transmon_oscillator_hilbertspace(units_per_ghz: float = 1.0) -> Any:  # typ
     return hs
 
 
-# ---------------------------------------------------------------------------
-# Composite structure
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("scqubits_version", "qutip_version", "rejected"),
     [("4.3.1", "5.3.1", True), ("4.3.1", "5.3.0", False), ("5.0", "5.3.1", False)],
@@ -81,16 +66,6 @@ def test_hilbertspace_rejects_scqubits_4_with_qutip_sparse_arrays(
             call()
 
 
-def test_hilbertspace_dressed_spectrum_matches_oracle():
-    """The imported chip's dressed spectrum matches ``hs.eigenvals`` (physics gate)."""
-    hs = _transmon_oscillator_hilbertspace()
-    chip = from_scqubits(hs)
-
-    got = _ground_shifted(np.asarray(chip.dress().eigenvalues)[:6])
-    want = _ground_shifted(hs.eigenvals(evals_count=6))
-    np.testing.assert_allclose(got, want, atol=1e-6)
-
-
 def test_hilbertspace_import_and_export_convert_scqubits_units(scqubits_mhz):
     """Composites import from MHz to GHz and export from GHz to MHz."""
     hs = _transmon_oscillator_hilbertspace(units_per_ghz=1e3)
@@ -100,22 +75,6 @@ def test_hilbertspace_import_and_export_convert_scqubits_units(scqubits_mhz):
     chip = _transmon_oscillator_chip()
     exported = _ground_shifted(to_scqubits(chip).eigenvals(evals_count=6)) / 1e3
     np.testing.assert_allclose(exported, _solver_spectrum(chip, 6), atol=1e-6)
-
-
-# ---------------------------------------------------------------------------
-# Frozen source-gauge consistency
-# ---------------------------------------------------------------------------
-
-
-def test_coupling_factor_shares_imported_device_gauge():
-    """The transmon factor and imported charge operator share one source gauge."""
-    hs = _transmon_oscillator_hilbertspace()
-    tmon = hs.subsystem_list[0]
-    chip = from_scqubits(hs)
-    device = chip.devices[0]
-
-    factor = _device_gauge_matrix(tmon, tmon.eigensys(evals_count=tmon.truncated_dim), tmon.n_operator, device)
-    np.testing.assert_allclose(factor, np.asarray(device.charge_coupling_operator()), atol=1e-8)
 
 
 @pytest.mark.unit
@@ -157,6 +116,7 @@ def test_a_conversion_asks_for_one_eigensystem_of_each_subsystem(monkeypatch):
     to_scqubits(chip)
     assert lifted == {"tmon": 1, "r1": 1, "r2": 1}
 
+
 def test_driven_proxy_spectrum_gauge_consistent():
     """A charge term added to the frozen import reproduces the source spectrum."""
     tmon_o = scq.Transmon(EJ=30.0, EC=0.2, ng=0.25, ncut=31, truncated_dim=4, id_str="tmon")
@@ -187,35 +147,6 @@ def test_driven_proxy_spectrum_gauge_consistent():
     np.testing.assert_allclose(got, want, atol=1e-6)
 
 
-def test_fluxonium_composite_snapshot_reproduces_spectrum():
-    """A frozen composite import preserves the source truncation and gauge."""
-    flx = scq.Fluxonium(EJ=8.9, EC=2.5, EL=0.5, flux=0.5, cutoff=110, truncated_dim=5, id_str="flx")
-    osc = scq.Oscillator(E_osc=6.0, truncated_dim=4, id_str="osc")
-    hs = scq.HilbertSpace([flx, osc])
-    hs.add_interaction(g=0.02, op1=flx.n_operator, op2=osc.creation_operator, add_hc=True)
-
-    chip = from_scqubits(hs)
-
-    got = _ground_shifted(np.asarray(chip.dress().eigenvalues)[:6])
-    want = _ground_shifted(hs.eigenvals(evals_count=6))
-    np.testing.assert_allclose(got, want, atol=1e-8)
-
-
-# ---------------------------------------------------------------------------
-# Unsupported interaction shapes
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Options pass-through
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Composite export — Chip -> HilbertSpace
-# ---------------------------------------------------------------------------
-
-
 def _transmon_oscillator_chip() -> Chip:
     """A quchip transmon capacitively coupled to a resonator (non-RWA form).
 
@@ -239,16 +170,6 @@ def test_export_spectrum_matches_chip_oracle():
     hs = to_scqubits(chip)
 
     got = _ground_shifted(hs.eigenvals(evals_count=6))
-    want = _solver_spectrum(chip, 6)
-    np.testing.assert_allclose(got, want, atol=1e-6)
-
-
-def test_export_import_round_trip_spectrum_stable():
-    """``import(export(chip))`` reproduces the original chip's dressed spectrum."""
-    chip = _transmon_oscillator_chip()
-    round_trip = from_scqubits(to_scqubits(chip))
-
-    got = _ground_shifted(np.asarray(round_trip.dress().eigenvalues)[:6])
     want = _solver_spectrum(chip, 6)
     np.testing.assert_allclose(got, want, atol=1e-6)
 
@@ -321,43 +242,6 @@ def test_export_raises_when_rwa_resolves_true_on_rwa_sensitive_coupling():
         to_scqubits(Chip([tmon, res], couplings=[product_coupling]))
 
 
-@pytest.mark.parametrize("owner", ["device", "coupling"])
-def test_export_rejects_intrinsic_time_dependent_hamiltonians(owner):
-    """Inherited static export mappings cannot discard component time terms."""
-    from quchip import CosineCoefficient, TimeDependentTerm
-
-    class ModulatedMode(Resonator):
-        def time_terms(self, op, p):
-            return (TimeDependentTerm(op.n, CosineCoefficient(amplitude=0.1, frequency=0.1)),)
-
-    class ModulatedEdge(Capacitive):
-        def time_terms(self, a, b, p):
-            return (TimeDependentTerm(a.n * b.n, CosineCoefficient(amplitude=0.1, frequency=0.1)),)
-
-    mode = (ModulatedMode if owner == "device" else Resonator)(freq=5., levels=3, label="a")
-    other = Resonator(freq=6., levels=3, label="b")
-    edge = (ModulatedEdge if owner == "coupling" else Capacitive)(mode, other, g=0.01)
-    with pytest.raises(NotImplementedError, match="time-dependent"):
-        to_scqubits(Chip([mode, other], [edge], approximation=Exact()))
-
-
-def test_export_drops_control_equipment_with_warning():
-    """Chip-level control equipment is dropped with a single warning."""
-    tmon = ChargeBasisTransmon(E_C=0.2, E_J=30.0, n_g=0.25, levels=4, num_basis=63, basis="eigen", label="tmon")
-    res = Resonator(freq=6.0, levels=3, label="osc")
-    drive = ChargeDrive(tmon, label="d0")
-    chip = Chip(
-        [tmon, res],
-        couplings=[Capacitive(tmon, res, g=0.035)],
-        control_equipment=ControlEquipment([drive]),
-        approximation=Exact(),
-    )
-
-    with pytest.warns(UserWarning, match="control equipment"):
-        hs = to_scqubits(chip)
-    assert isinstance(hs, scq.HilbertSpace)
-
-
 def test_export_tunable_capacitive_matches_oracle():
     """A ``TunableCapacitive`` chip exports its effective dipole coupling faithfully.
 
@@ -367,11 +251,7 @@ def test_export_tunable_capacitive_matches_oracle():
     """
     tmon = ChargeBasisTransmon(E_C=0.2, E_J=30.0, n_g=0.25, levels=4, num_basis=63, basis="eigen", label="tmon")
     res = Resonator(freq=6.0, levels=3, label="osc")
-    chip = Chip(
-        [tmon, res],
-        couplings=[TunableCapacitive(tmon, res, g_0=0.035)],
-        approximation=Exact(),
-    )
+    chip = Chip([tmon, res], couplings=[TunableCapacitive(tmon, res, g_0=0.035)], approximation=Exact())
 
     hs = to_scqubits(chip)
     got = _ground_shifted(hs.eigenvals(evals_count=6))

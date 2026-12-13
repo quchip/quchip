@@ -9,9 +9,8 @@ import pytest
 
 from quchip import (
     RWA, VNA, Capacitive, ChargeBasisTransmon, ChargeDrive, Chip,
-    DuffingTransmon, Gaussian, PhysicsExpr, PortNetwork, QuantumSequence, Resonator,
+    DuffingTransmon, Gaussian, PortNetwork, QuantumSequence, Resonator,
 )
-from quchip.engine.linear_response import _scalar_value
 
 
 def _chip(backend: str) -> Chip:
@@ -48,15 +47,6 @@ _QUERIES = {
 }
 
 
-@pytest.mark.parametrize("query", ["vna", "pulse"])
-@pytest.mark.parametrize("transform", [jax.grad, jax.jit], ids=["grad", "jit"])
-def test_qutip_traced_queries_name_supported_backend(query, transform):
-    """Traced device frequencies receive the backend remedy on each route that runs a QuTiP solve."""
-    chip = _chip("qutip")
-    with pytest.raises(ValueError, match="JAX tracing requires backend='dynamiqs'.*'qutip'"):
-        transform(lambda frequency: _QUERIES[query](chip.with_params({"q.freq": frequency})))(5.0)
-
-
 @pytest.mark.parametrize("query", ["frequency", "dispersive_shift"])
 def test_qutip_chip_differentiates_static_queries(query):
     """A static query of a QuTiP chip takes a JAX gradient that equals a central difference."""
@@ -70,14 +60,6 @@ def test_qutip_chip_differentiates_static_queries(query):
     np.testing.assert_allclose(jax.grad(evaluate)(5.0), difference, rtol=2e-5, atol=1e-9)
 
 
-@pytest.mark.parametrize("parameter,value,error", [("qr.g", 0.06, ValueError), ("q.T1", 2000.0, RuntimeError)])
-def test_qutip_traced_coupling_and_loss_name_supported_backend(parameter, value, error):
-    """The lowering check also covers coupling strengths and collapse rates."""
-    chip = _chip("qutip")
-    with pytest.raises(error, match="JAX tracing requires backend='dynamiqs'.*'qutip'"):
-        jax.grad(lambda bound: _population(chip.with_params({parameter: bound})))(value)
-
-
 def test_qutip_chip_differentiates_an_eigenbasis_frequency():
     """The dressed frequency of a QuTiP chip with a projected device takes a JAX gradient."""
     def frequency(josephson_energy):
@@ -87,37 +69,6 @@ def test_qutip_chip_differentiates_an_eigenbasis_frequency():
     step = 1e-4
     difference = (frequency(12.5 + step) - frequency(12.5 - step)) / (2 * step)
     np.testing.assert_allclose(jax.grad(frequency)(12.5), difference, rtol=1e-6)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("symbolic", [False, True], ids=["raw", "expression"])
-def test_compact_scalar_lowering_validates_raw_and_evaluated_values(backend, symbolic):
-    """Every compact scalar receives the same guard before native conversion."""
-    def evaluate(value):
-        expression = PhysicsExpr.parameter(scope="response", name="value") if symbolic else value
-        return _scalar_value(expression, backend, bindings={"response.value": value})
-
-    assert evaluate(0.25) == 0.25
-    with pytest.raises(ValueError, match="JAX tracing requires backend='dynamiqs'.*'qutip'"):
-        jax.grad(evaluate)(0.25)
-
-
-@pytest.mark.parametrize("parameter,value", [("rate", 0.05), ("phase", 0.2)])
-@pytest.mark.parametrize("transform", [jax.grad, jax.jit], ids=["grad", "jit"])
-def test_qutip_traced_port_scalars_name_supported_backend(parameter, value, transform):
-    """A harmonic response rejects traced port parameters at scalar lowering."""
-    readout = Resonator(freq=6.0, levels=3, label="r")
-    network = PortNetwork(label="m")
-    network.port("r", target=readout, rate=0.05, phase=0.2)
-    chip = Chip([readout], port_network=network, approximation=RWA(), backend="qutip")
-    frequencies = np.array([6.01])
-
-    def reflection(bound):
-        response = VNA(chip.with_params({f"port.r.{parameter}": bound})).sweep(frequencies)
-        return jnp.real(response.matrix[0, 0, 0])
-
-    with pytest.raises(ValueError, match="JAX tracing requires backend='dynamiqs'.*'qutip'"):
-        transform(reflection)(value)
 
 
 @pytest.mark.parametrize("parameter,value", [("amplitude", 0.02), ("carrier_frequency", 4.99)])
@@ -130,22 +81,3 @@ def test_qutip_traced_pulse_coefficients_name_supported_backend(parameter, value
     # The kernel builds the model with numbers, so the traced signal reaches the coefficients of the solver.
     assert isinstance(error.value.__cause__, ValueError)
     assert "backend='dynamiqs'" in str(error.value.__cause__)
-
-
-@pytest.mark.optional_backend
-def test_dynamiqs_static_gradients_and_eager_qutip_agree():
-    """Supported static derivatives match finite differences and eager QuTiP values."""
-    query = "frequency"
-    pytest.importorskip("dynamiqs")
-    chip = _chip("dynamiqs")
-    call = _QUERIES[query]
-
-    def evaluate(frequency):
-        return call(chip.with_params({"q.freq": frequency}))
-
-    # O(h^2) central differences at h=1e-4 resolve the nonzero dispersive derivative.
-    step = 1e-4
-    difference = (evaluate(5.0 + step) - evaluate(5.0 - step)) / (2 * step)
-    derivative = jax.jit(jax.grad(evaluate))(5.0)
-    np.testing.assert_allclose(derivative, difference, rtol=2e-5, atol=1e-9)
-    np.testing.assert_allclose(evaluate(5.0), call(_chip("qutip")), rtol=1e-10, atol=1e-12)

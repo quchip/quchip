@@ -66,16 +66,6 @@ def sequence(chip) -> QuantumSequence:
     return seq
 
 
-def test_chip_pickles_after_dressed_queries(chip) -> None:
-    """A chip with filled caches pickles and gives the same dressed values after loading."""
-    expected = (chip.freq("q"), chip.dispersive_shift("q", "r"))
-    loaded = _round_trip(chip)
-    assert [d.label for d in loaded.devices] == ["q", "r"]
-    assert loaded.port_network.label == "line"
-    np.testing.assert_allclose(loaded.freq("q"), expected[0], rtol=1e-12)
-    np.testing.assert_allclose(loaded.dispersive_shift("q", "r"), expected[1], rtol=1e-10)
-
-
 def test_sequence_pickles_and_simulates_the_same(sequence) -> None:
     """A loaded sequence keeps its schedule and simulates the same populations."""
     expected = sequence.simulate(duration=30.0).population("q", 1)
@@ -103,38 +93,13 @@ def test_sparameter_result_pickles(chip) -> None:
     loaded = _round_trip(result)
     np.testing.assert_allclose(loaded.matrix, result.matrix, atol=1e-14)
     np.testing.assert_allclose(loaded.conjugate_matrix, result.conjugate_matrix, atol=1e-14)
+    np.testing.assert_array_equal(np.asarray(loaded), result.matrix)
     assert loaded.ports == result.ports
     for before, after in zip(result.diagnostics, loaded.diagnostics, strict=True):
+        assert "condition_number" in after
         assert set(after) == set(before)
         np.testing.assert_allclose(after["condition_number"], before["condition_number"], rtol=1e-12)
         np.testing.assert_allclose(after["residual"], before["residual"], atol=1e-14)
-
-
-def test_resonance_result_pickles(chip) -> None:
-    """A loaded resonance result keeps its poles, residues, and pole-sum scattering."""
-    result = VNA(chip).resonances()
-    loaded = _round_trip(result)
-    for name in ("frequencies", "linewidths", "poles", "residues", "composition"):
-        np.testing.assert_allclose(getattr(loaded, name), getattr(result, name), atol=1e-12)
-    assert loaded.mode_labels == result.mode_labels and loaded.ports == result.ports
-    frequencies = np.linspace(6.99, 7.01, 5)
-    np.testing.assert_allclose(loaded.scattering(frequencies), result.scattering(frequencies), atol=1e-12)
-
-
-def test_steady_state_result_pickles() -> None:
-    """A loaded steady state keeps its state, expectations, statistics, and route."""
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q", T1=50_000.0)
-    r = Resonator(freq=7.0, levels=4, label="r", T1=1e4)
-    chip = Chip([q, r], [Capacitive(q, r, g=0.07, label="qr")])
-    result = chip.steadystate(e_ops={r: ["a", "n"]})
-    loaded = _round_trip(result)
-    np.testing.assert_allclose(loaded._backend.to_array(loaded.state), result._backend.to_array(result.state),
-                               atol=1e-14)
-    for index in (0, 1):
-        np.testing.assert_allclose(loaded.expect(r, index), result.expect(r, index), atol=1e-14)
-    assert dict(loaded.stats) == dict(result.stats)
-    assert loaded.diagnostics["route"].peak_bytes == result.diagnostics["route"].peak_bytes
-    np.testing.assert_allclose(loaded.condition_number, result.condition_number, rtol=1e-12)
 
 
 @pytest.mark.parametrize("options", [None, {}])

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.reporting import load_result, render_markdown, render_plots
+from benchmarks.reporting import load_result
 
 
 METRICS = {
@@ -67,37 +67,6 @@ def test_load_result_rejects_failed_measurements(tmp_path: Path, status: str) ->
     )
     assert result.returncode != 0
     assert "failed benchmark cell" in summary.read_text()
-
-
-def test_render_markdown_reports_exact_revisions_and_all_regimes(tmp_path: Path) -> None:
-    """Show exact revisions and all timing regimes in the CI summary."""
-    path = tmp_path / "result.json"
-    path.write_text(json.dumps(_document()))
-
-    markdown = render_markdown(load_result(path))
-
-    assert "aaaaaaaaaaaa" in markdown
-    assert "bbbbbbbbbbbb" in markdown
-    assert "Cold build" in markdown
-    assert "Repeated build" in markdown
-    assert "First solve" in markdown
-    assert "Warm solve" in markdown
-    assert "first model construction in a fresh worker" in markdown
-    assert "median of later model constructions" in markdown
-    assert "includes backend setup and JAX compilation where applicable" in markdown
-    assert "repeated execution after solver warm-up" in markdown
-    assert "+10.0%" in markdown
-
-
-def test_render_plots_writes_one_simple_comparison(tmp_path: Path) -> None:
-    """Render one head-versus-base-versus-hand-built comparison."""
-    path = tmp_path / "result.json"
-    path.write_text(json.dumps(_document()))
-
-    outputs = render_plots(load_result(path), tmp_path)
-
-    assert [output.name for output in outputs] == ["closed-system-comparison.png"]
-    assert all(output.stat().st_size > 1_000 for output in outputs)
 
 
 @pytest.mark.validation

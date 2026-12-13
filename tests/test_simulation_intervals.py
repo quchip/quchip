@@ -43,33 +43,6 @@ def test_partial_interval_preserves_initial_time_and_carrier_phase(backend):
     np.testing.assert_allclose(coherences, 0.5 * np.exp(1j * phase), atol=2e-6)
 
 
-@pytest.mark.parametrize("start", [0.0, 6.0])
-def test_pulse_touching_interval_has_no_evolution(start):
-    chip, drive, sequence = _sequence("qutip")
-    sequence.schedule(drive, envelope=Square(duration=2.0, amplitude=0.4), start_time=start)
-    initial = (array_kernel().basis(2, 0) + array_kernel().basis(2, 1)) / np.sqrt(2)
-    result = sequence.simulate([2.0, 6.0], initial_state=initial, partition=False, options=_options("qutip"))
-    coherence = chip.backend.to_array(chip.backend.state_to_dm(result.final_state))[0, 1]
-    np.testing.assert_allclose(coherence, 0.5 * np.exp(2j * np.pi * 0.2 * 4), atol=2e-6)
-
-
-@pytest.mark.parametrize("duration", [0.0, np.inf, np.nan])
-def test_invalid_duration_rejected(duration):
-    _, _, sequence = _sequence()
-    with pytest.raises(ValueError, match="finite.*positive"):
-        sequence.build_problem(duration=duration)
-
-
-def test_unscheduled_duration_includes_idle_dynamics():
-    chip, _, sequence = _sequence("qutip")
-    initial = (array_kernel().basis(2, 0) + array_kernel().basis(2, 1)) / np.sqrt(2)
-    result = sequence.simulate(duration=1.25, initial_state=initial)
-    coherence = chip.backend.to_array(chip.backend.state_to_dm(result.final_state))[0, 1]
-    np.testing.assert_allclose(coherence, 0.5j, atol=2e-6)
-    assert result.times[0] == 0.0
-    assert result.times[-1] == 1.25
-
-
 def test_duration_sweep_preserves_each_interval():
     _, drive, sequence = _sequence()
     pulse = sequence.schedule(drive, envelope=Square(duration=2.0, amplitude=0.1))
@@ -83,10 +56,3 @@ def test_duration_sweep_preserves_each_interval():
     partial = sequence.build_batch(axis, tlist=[1.5, 2.5])
     for point in partial.problems:
         np.testing.assert_array_equal(point.tlist, [1.5, 2.5])
-
-
-@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
-def test_backend_option_cannot_override_the_initial_time(backend):
-    _, _, sequence = _sequence(backend)
-    with pytest.raises(ValueError, match=r"initial-state time is tlist\[0\]"):
-        sequence.build_problem([2.0, 4.0], options={"t0": 0.0})

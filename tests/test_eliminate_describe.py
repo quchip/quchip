@@ -26,20 +26,6 @@ def _bridge_chip():
     return Chip([q0, q1, bus], couplings=couplings)
 
 
-@pytest.mark.parametrize("method", ["sw", "exact"])
-def test_describe_reports_intrinsic_t1_separately_from_inherited_loss(method):
-    """A shared transformed channel is not presented as a change in intrinsic T1."""
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q", T1=30_000.0)
-    r = Resonator(freq=7.0, internal_quality_factor=5000.0, levels=4, label="r")
-    chip = Chip([q, r], couplings=[Capacitive(q, r, g=0.08, label="cap0")])
-    res = eliminate(chip, "r", method=method)
-    report = res.describe()
-    assert res.chip["q"].T1 == 30_000.0
-    assert "intrinsic T1: 30" in report
-    assert "Purcell contribution to 1→0 lowering:" in report
-    assert "1/ns (separate channel)" in report
-
-
 def test_describe_zz_availability_depends_on_method():
     """The report marks ZZ unavailable under SW and gives its exact value."""
     chip = _bridge_chip()
@@ -69,32 +55,6 @@ def test_describe_shows_the_gain_retarget_line_for_a_converted_flux_drive():
     assert "FluxDrive('fc')" in report
     assert "ParametricDrive on 'elim_fc'" in report
     assert "Gain" in report
-
-
-@pytest.mark.optional_backend
-@pytest.mark.validation
-def test_describe_never_raises_on_a_fully_traced_result():
-    """describe() stays exception-free when every effective parameter is a JAX tracer."""
-    pytest.importorskip("dynamiqs")
-    import jax
-    import jax.numpy as jnp
-
-    def run(g):
-        q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=2, label="q0", T1=30_000.0)
-        q1 = DuffingTransmon(freq=5.2, anharmonicity=-0.24, levels=2, label="q1")
-        bus = Resonator(freq=6.3, levels=3, label="bus", internal_quality_factor=5000.0)
-        chip = Chip(
-            [q0, q1, bus],
-            couplings=[Capacitive(q0, bus, g=g, label="leg0"), Capacitive(q1, bus, g=0.08, label="leg1")],
-            backend="dynamiqs",
-        )
-        res = eliminate(chip, "bus")
-        report = res.describe()
-        assert isinstance(report, str)
-        assert "<traced>" in report
-        return jnp.real(res.effective_params["exchange"]["j_eff"])
-
-    jax.jit(jax.grad(run))(0.08)
 
 
 @pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])

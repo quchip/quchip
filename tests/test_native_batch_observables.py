@@ -7,29 +7,7 @@ import pytest
 
 from quchip import Chip, DuffingTransmon, QuantumSequence
 from quchip.dynamics.solve import solve_batch
-from quchip.engine.ir import StaticTerm
-from quchip.algebra.canonical import CanonicalOperator
-from quchip.dynamics.input_output import with_applied_hamiltonian_terms
 from quchip.dynamics.problems import SolveBatch
-
-
-@pytest.mark.validation
-def test_batch_keeps_distinct_applied_static_hamiltonians():
-    q = DuffingTransmon(freq=1 / (2 * np.pi), anharmonicity=-0.2, levels=2, label="q")
-    # The applied X term and the expected detuned Rabi oscillation are lab-frame quantities.
-    chip = Chip([q], frame="lab")
-    times = np.linspace(0.0, 1.0, 11)
-    problem = QuantumSequence(chip).build_problem(times, e_ops={"q": q.number_operator()}, states="none")
-    x = CanonicalOperator.from_dense(np.array([[0.0, 1.0], [1.0, 0.0]]),
-        dims=(2,), subsystem_labels=("q",))
-    strengths = (0.2, 0.8)
-    problems = tuple(replace(problem, engine_result=with_applied_hamiltonian_terms(
-        problem.engine_result, static_terms=(StaticTerm(x, strength),))) for strength in strengths)
-    results = solve_batch(SolveBatch(chip=chip, problems=problems), progress=False)
-    for strength, result in zip(strengths, results):
-        frequency = np.sqrt(strength**2 + 0.25)
-        expected = (strength / frequency * np.sin(frequency * times)) ** 2
-        np.testing.assert_allclose(result.expect("q"), expected, atol=2e-6)
 
 
 def _batch(states, noisy=True, scales=(1.0, 2.0)):

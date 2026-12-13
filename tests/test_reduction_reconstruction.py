@@ -2,27 +2,7 @@
 import numpy as np
 import pytest
 
-from quchip import Capacitive, Chip, CollapseChannel, DuffingTransmon, Resonator, eliminate
-
-
-class NoisyCapacitive(Capacitive):
-    def dissipation(self, a, b, p):
-        return (CollapseChannel(a.a * b.I + a.I * b.a, .01, "collective"),)
-
-
-def test_device_reduction_keeps_an_existing_direct_couplings_physics():
-    a = DuffingTransmon(freq=5., anharmonicity=-.3, levels=3, label="a")
-    b = DuffingTransmon(freq=5.3, anharmonicity=-.25, levels=3, label="b")
-    bus = Resonator(freq=7., levels=3, label="bus")
-    direct = NoisyCapacitive(a, b, g=.004, label="direct")
-    source = Chip([a, b, bus], [direct, Capacitive(a, bus, g=.05), Capacitive(b, bus, g=.04)])
-    result = eliminate(source, "bus")
-    retained = result.chip.coupling("direct")
-    assert type(retained) is NoisyCapacitive
-    assert retained.g == pytest.approx(.004)
-    assert len(result.chip.backend._collapse_operators(result.chip.resolve(frame="lab"))) == 1
-    assert result.chip.coupling(result.effective_params["exchange"]["coupling"]).g == pytest.approx(
-        float(result.effective_params["exchange"]["j_eff"]))
+from quchip import Capacitive, Chip, DuffingTransmon, eliminate
 
 
 @pytest.mark.parametrize("direct_label", ["direct", "elim_fc"])

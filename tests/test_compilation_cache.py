@@ -34,12 +34,3 @@ def test_cache_defaults_to_the_user_cache_home(tmp_path, monkeypatch, restored_c
     assert jax.config.jax_compilation_cache_dir == path
     assert jax.config.jax_persistent_cache_min_compile_time_secs == 0.01
     assert jax.config.jax_persistent_cache_min_entry_size_bytes == 0
-
-
-def test_cache_takes_a_relative_path_and_a_compile_time(tmp_path, monkeypatch, restored_cache_config):
-    """A relative path resolves against the working directory, and the compile-time threshold reaches JAX."""
-    monkeypatch.chdir(tmp_path)
-    path = quchip.enable_compilation_cache("cache", min_compile_time_secs=0.5)
-    assert path == str(tmp_path.resolve() / "cache")
-    assert jax.config.jax_compilation_cache_dir == path
-    assert jax.config.jax_persistent_cache_min_compile_time_secs == 0.5

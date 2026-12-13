@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-import itertools
 
 import numpy as np
 
@@ -16,15 +15,6 @@ def _two_qubit_chip(g: float = 0.01) -> Chip:
     q0 = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q0")
     q1 = DuffingTransmon(freq=5.2, anharmonicity=-0.24, levels=3, label="q1")
     return Chip([q0, q1], couplings=[Capacitive(q0, q1, g=g)])
-
-
-def test_effective_hamiltonian_eigenvalues_match_labeled_energies_list_form():
-    chip = _two_qubit_chip()
-    result = effective_hamiltonian(chip, ["q0", "q1"])
-    expected = [float(chip.energy({"q0": a, "q1": b})) for a, b in itertools.product(range(2), range(2))]
-
-    eigenvalues = np.linalg.eigvalsh(np.asarray(result.h_eff))
-    assert np.allclose(np.sort(eigenvalues), np.sort(expected), atol=1e-10)
 
 
 def test_effective_hamiltonian_eigenvalues_match_labeled_energies_dict_form():

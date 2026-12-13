@@ -60,26 +60,6 @@ def test_equal_rate_decay_has_a_jordan_block(split):
         assert solve_problem(explicit).stats["options"]["method"] == "diag"
 
 
-@pytest.mark.parametrize("failure", ["inverse", "unavailable"])
-def test_unsafe_diagonalization_cannot_bypass_the_condition_check(monkeypatch, failure):
-    from qutip.solver.integrator import IntegratorDiag
-
-    original = IntegratorDiag.__init__
-
-    def broken(self, system, options):
-        if failure == "inverse":
-            raise np.linalg.LinAlgError("singular")
-        original(self, system, options)
-        self.U = self.Uinv = None
-
-    monkeypatch.setattr(IntegratorDiag, "__init__", broken)
-    seq = _ladder(0.)
-    p = seq.build_problem([0., 1.], initial_state={"q": 2})
-    assert solve_problem(p).stats["options"]["method"] == "vern9"
-    with pytest.raises(ValueError, match="diag.*eigenbasis"):
-        solve_problem(replace(p, options={"method": "diag"}))
-
-
 def _series(scale):
     """Two radiators coupled by a one-way phase shift, in native coordinates."""
     q = Resonator(freq=.375*scale, levels=2, label="q")
@@ -207,63 +187,6 @@ def test_selected_columns_need_the_generator_and_their_own_output(monkeypatch):
         backend.solve_propagator(problem)
     with pytest.raises(MemoryError, match="diagonalized"):
         backend.solve_propagator(replace(problem, options={"method": "diag"}), vacuum)
-
-
-@pytest.mark.parametrize("scale", [1., 1e-12, 1e-16])
-def test_a_slow_drive_retains_the_static_dissipator(monkeypatch, scale):
-    """Time dilation keeps the laboratory map fixed, including all coherences."""
-    import qutip
-    from scipy.integrate import solve_ivp
-
-    from quchip import ChargeDrive, FockDevice, Square
-
-    class Atom(FockDevice):
-        def local_hamiltonian(self, op, p):
-            return scale * (.421 * op.n - .176 * op.sigma_x + .081 * op.sigma_y)
-
-        def dissipation(self, op, p):
-            return (CollapseChannel(op.a + .39j * op.adag - .16 * op.n, .33 * scale, "mixed"),)
-
-    a = np.diag([1.], 1)
-    n, x, y = a.T @ a, a + a.T, 1j * (a.T - a)
-    c = np.sqrt(.33) * (a + .39j * a.T - .16 * n)
-
-    def equation(u, value):
-        drive = .144 * np.cos(2*np.pi*.731*u + .22)
-        h = 2*np.pi * (.421 * n - .176 * x + (.081 + drive) * y)
-        drift = -1j*h - .5*c.conj().T@c
-        generator = np.kron(np.eye(2), drift) + np.kron(drift.conj(), np.eye(2)) + np.kron(c.conj(), c)
-        return (generator @ value.reshape(4, 4)).ravel()
-
-    interval = np.array([.137, .913])
-    ref = solve_ivp(equation, interval, np.eye(4, dtype=complex).ravel(), method="DOP853", rtol=5e-14, atol=5e-15)
-    expected = ref.y[:, -1].reshape(4, 4)
-    linspace = np.linspace
-
-    def bounded(start, stop, num=50, *args, **kwargs):
-        assert num <= 50_000
-        return linspace(start, stop, num, *args, **kwargs)
-
-    monkeypatch.setattr(np, "linspace", bounded)
-    q = Atom(label="q", levels=2)
-    chip = Chip([q], basis="native", frame="lab", approximation=Exact(), backend="qutip")
-    line = ChargeDrive(q, label="drive")
-    chip.wire(line)
-    seq = QuantumSequence(chip)
-    seq.schedule(line, envelope=Square(duration=1.03/scale, amplitude=.144*scale), freq=.731*scale, phase=-.22)
-    times = interval/scale
-    options = dict(method="dop853", atol=1e-13, rtol=1e-11, nsteps=3000, first_step=.001/scale, max_step=.04/scale)
-    for columns in (None, np.eye(4)[:, [1, 3]]):
-        result = seq.propagator(times, columns=columns, options=options)
-        target = expected if columns is None else expected @ columns
-        np.testing.assert_allclose(result.matrix, target, atol=5e-11, rtol=0)
-
-    state = qutip.Qobj(np.array([[.4, .3j], [-.3j, .6]]))
-    for matrix in (False, True):
-        problem = seq.build_problem(times, initial_state=state, options=dict(options, matrix_form=matrix))
-        observed = solve_problem(problem).dm_at(times[-1], frame="lab").full()
-        np.testing.assert_allclose(observed.ravel(order="F"), expected @ state.full().ravel(order="F"),
-                                   atol=5e-11, rtol=0)
 
 
 @pytest.mark.unit

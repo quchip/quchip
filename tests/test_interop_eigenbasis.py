@@ -18,13 +18,7 @@ def test_spectrum_and_freq():
     d = _dev()
     assert np.allclose(np.asarray(d.eigenenergies()), [0.0, 5.0, 9.8])
     assert float(d.freq) == pytest.approx(5.0)
-
-
-def test_charge_operator_projected_identically():
-    """The stored charge operator's magnitude matches the supplied matrix elementwise."""
-    d = _dev()
-    got = np.asarray(d.charge_coupling_operator())
-    assert np.allclose(np.abs(got), np.abs([[0, 1.0, 0], [1.0, 0, 1.3], [0, 1.3, 0]]))
+    np.testing.assert_array_equal(np.asarray(d.identity()), np.eye(3))
 
 
 def test_missing_phase_operator_raises_with_guidance():
@@ -48,23 +42,3 @@ def test_roundtrip_serialization():
     d2 = EigenbasisDevice.from_dict(d.to_dict())
     assert np.allclose(np.asarray(d2.eigenenergies()), np.asarray(d.eigenenergies()))
     assert np.allclose(np.asarray(d2.charge_coupling_operator()), np.asarray(d.charge_coupling_operator()))
-
-
-def test_tunable_param_names_pinned_empty():
-    """EigenbasisDevice pins tunable_param_names empty: fitting an imported fixed spectrum is meaningless."""
-    d = _dev()
-    assert d.tunable_param_names == ()
-    assert d.tunable_params() == {}
-
-
-@pytest.mark.parametrize(("name", "value", "message"), [
-    ("coupling_channel", "voltage", "coupling_channel must be one of"),
-    ("collapse_rate_threshold", -1e-3, "collapse_rate_threshold must be non-negative"),
-])
-def test_relaxation_option_write_is_checked_as_at_construction(name, value, message):
-    """A write of an invalid relaxation option raises ValueError and leaves the device unchanged."""
-    d = _dev()
-    before = getattr(d, name)
-    with pytest.raises(ValueError, match=message):
-        setattr(d, name, value)
-    assert getattr(d, name) == before

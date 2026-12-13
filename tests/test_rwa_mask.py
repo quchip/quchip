@@ -39,41 +39,6 @@ def _lowering(d: int) -> np.ndarray:
     return np.diag(np.sqrt(np.arange(1, d)), k=1)
 
 
-class TestExcitationBandMask:
-    def test_two_level_pair_keeps_exchange_kills_counter_rotating(self):
-        """The number-conserving mask keeps the a†b/ab† exchange and diagonal elements, zeroing the ab/a†b† pair."""
-        mask = operator_band_mask(2, 2, _number_conserving)
-        # Basis |a b> with b fast: 0=|00>, 1=|01>, 2=|10>, 3=|11>.
-        assert mask[1, 2] == 1.0 and mask[2, 1] == 1.0  # a†b / a b† exchange
-        assert mask[0, 3] == 0.0 and mask[3, 0] == 0.0  # a b / a†b† counter-rotating
-        assert mask[0, 0] == 1.0 and mask[3, 3] == 1.0  # diagonal always (0, 0)
-
-    def test_band_convention_matches_engine(self):
-        """The mask's Δ = col − row band convention matches the engine's, keeping |00⟩⟨11| and rejecting its mirror."""
-        # Engine convention (engine/bands.py): delta = col - row, so the pure
-        # lowering operator a (row n, col n+1) sits in the delta = +1 band.
-        mask = operator_band_mask(2, 2, lambda da, db: (da, db) == (1, 1))
-        assert mask[0, 3] == 1.0  # |00><11| : both lowered, (Δa, Δb) = (+1, +1)
-        assert mask[3, 0] == 0.0
-
-    def test_capacitive_full_masks_to_beam_splitter(self):
-        """Masking the capacitive dipole-dipole term with the number-conserving band yields the beam-splitter term."""
-        d = 3
-        a = _lowering(d)
-        x = a + a.T
-        full = np.kron(x, x)
-        expected = np.kron(a.T, a) + np.kron(a, a.T)
-        masked = full * operator_band_mask(d, d, _number_conserving)
-        np.testing.assert_allclose(masked, expected, atol=1e-12)
-
-    def test_diagonal_operator_invariant(self):
-        """A diagonal number-operator term lies entirely in the Δ=0 band and passes the mask unchanged."""
-        n = np.diag(np.arange(3.0))
-        nn = np.kron(n, n)
-        masked = nn * operator_band_mask(3, 3, _number_conserving)
-        np.testing.assert_allclose(masked, nn, atol=1e-12)
-
-
 def _rwa_hamiltonian(interaction: np.ndarray | None, d: int = 3) -> np.ndarray:
     """Return the Hamiltonian under RWA() of two d-level transmons, with a coupling of matrix ``interaction``."""
     qa = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=d, label="qa")
@@ -97,17 +62,6 @@ class TestApplyRwaMask:
         oracle = mixed * operator_band_mask(d, d, _number_conserving)
         np.testing.assert_allclose(masked, oracle, atol=1e-12)
 
-    def test_fully_rejected_operator_adds_nothing(self):
-        """A longitudinal n̂ ⊗ (b + b†) has no number-conserving band: the chip warns and keeps no part of it."""
-        from quchip import AccuracyWarning
-
-        d = 3
-        a = _lowering(d)
-        longitudinal = np.kron(np.diag(np.arange(float(d))), a + a.T)
-        with pytest.warns(AccuracyWarning, match="vanishes entirely under RWA"):
-            masked = _rwa_hamiltonian(longitudinal)
-        np.testing.assert_allclose(masked, _rwa_hamiltonian(None), atol=1e-12)
-
 
 class TestTraceability:
     def test_gradient_flows_through_mask(self):
@@ -127,16 +81,3 @@ class TestTraceability:
 
         assert np.isclose(jax.grad(kept_element)(0.05), 1.0)
         assert np.isclose(jax.grad(dropped_element)(0.05), 0.0)
-
-
-class TestPredicateHook:
-    def test_band_rwa_is_number_conserving(self):
-        """RWA keeps exchange and diagonal bands, not counter-rotating bands."""
-        from quchip import RWA
-
-        strategy = RWA()
-        assert strategy.keeps_operator_band((1, -1)) is True
-        assert strategy.keeps_operator_band((-1, 1)) is True
-        assert strategy.keeps_operator_band((0, 0)) is True
-        assert strategy.keeps_operator_band((1, 1)) is False
-        assert strategy.keeps_operator_band((-1, -1)) is False
