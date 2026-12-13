@@ -142,12 +142,17 @@ def test_traced_rwa_keeps_both_bands_only_at_exact_carrier_cancellation():
     pytest.importorskip("dynamiqs")
     q = Qubit(freq=0.05, label="q")
     chip = Chip([q], frame="lab", approximation=RWA(), backend="dynamiqs")
-    chip.wire(ChargeDrive(q, label="xy"))
+    line = ChargeDrive(q, label="xy")
+    chip.wire(line)
 
-    def entry(amplitude, f, d):
+    def sequence(amplitude, f, d, start):
         seq = QuantumSequence(chip)
         seq.schedule("xy", envelope=Square(duration=1.0, amplitude=amplitude), freq=f, detuning=d,
-                     start_time=0.25, phase=0.61)
+                     start_time=start, phase=0.61)
+        return seq
+
+    def entry(amplitude, f, d, start=0.25):
+        seq = sequence(amplitude, f, d, start)
         return seq.hamiltonian().matrix(t=0.5, backend=chip.backend)[1, 0]
 
     def response(f, d):
@@ -161,3 +166,22 @@ def test_traced_rwa_keeps_both_bands_only_at_exact_carrier_cancellation():
     slope[1] = 1j * np.cos(theta[1])
     actual = jax.jit(jax.vmap(response))(freq, detuning)
     np.testing.assert_allclose(actual, (0.125 * slope, slope), atol=2e-15, rtol=0)
+
+    # At DC the tangent holds both partners fixed. Their sum gives i A cos(θ).
+    tangent = jax.jit(jax.jacfwd(entry, argnums=2))(0.125, -0.016, 0.016)
+    np.testing.assert_allclose(tangent, 0.0625j * np.pi * np.sin(theta[1]), atol=2e-15, rtol=0)
+
+    def carrier(f, a, b):
+        op = sequence(0.125, f, a * b, 0.25).scheduled_ops[0]
+        return line.signal(op, q).carrier
+
+    # The product rounds to 0.016. All three differences are exactly representable.
+    actual = jax.jit(jax.vmap(carrier))(freq, np.full_like(freq, 0.1), np.full_like(freq, 0.16))
+    np.testing.assert_array_equal(actual, freq + detuning)
+
+    # Both sums are positive. float32(0.016) is slightly greater than 0.016.
+    for evaluate in (entry, jax.jit(entry)):
+        for f, d in ((0.137, np.float32(0.0)), (-0.016, np.float32(0.016))):
+            phase = 0.61 - 2 * np.pi * (0.5 * f + 0.25 * float(d))
+            value = evaluate(0.125, f, d, np.float32(0.25))
+            np.testing.assert_allclose(value, 0.0625j * np.exp(1j * phase), atol=2e-15, rtol=0)
