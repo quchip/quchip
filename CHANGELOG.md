@@ -2,7 +2,7 @@
 
 This file records notable user-visible changes to quchip.
 
-## Unreleased
+## [0.6.0] - 2026-12-16 <a id="quchip-0-6-0"></a>
 
 ### 0.6 series highlights
 
@@ -17,7 +17,7 @@ This file records notable user-visible changes to quchip.
 
 ### Changes since 0.5.1
 
-[Full comparison with 0.5.1](https://github.com/quchip/quchip/compare/v0.5.1...main)
+[Full comparison with 0.5.1](https://github.com/quchip/quchip/compare/v0.5.1...v0.6.0)
 · [Upgrade guide and import replacements](docs/get-started/upgrade.md)
 
 #### Changes and migration
