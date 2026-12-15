@@ -1697,6 +1697,14 @@ def test_the_ideal_output_keeps_small_populations_that_postselection_leaves():
             assert ideal is None
         else:
             np.testing.assert_allclose(ideal, state, rtol=0, atol=1e-14)
+    # Cancellation on a read qubit must also leave an undisturbed spectator in a valid state.
+    spectator = np.array([[0.6, 0.15 + 0.2j], [0.15 - 0.2j, 0.4]])
+    initial = np.kron(np.ones((2, 2)) / 2, spectator)
+    after = ideal_unitary("RY", (0.41,))[:, 0]
+    expected = np.kron(np.outer(after, after.conj()), spectator)
+    circuit = [("RY", "a", np.pi / 2 - 1e-8), ("CX", ("a", "t")), ("RY", "a", 0.41)]
+    target = gateset._ideal_output(circuit, ("a", "b"), initial)
+    assert CircuitRun(state=expected, probabilities={}, leakage=0.).fidelity(target) == pytest.approx(1., abs=1e-12)
     for first in (2e-12, 9.96e-13, 1e-13):
         rho = np.diag([first, 8e-15, 1 - first - 8e-15, 0.0]).astype(complex)
         ideal = gateset._ideal_output([("CX", ("a", "t"))], ("a", "b"), rho)

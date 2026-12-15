@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from quchip.algebra.array import array_kernel
 from quchip.results.fidelity import unitary_target
 from quchip.utils.jax_utils import concrete_array_module
 
@@ -108,7 +109,7 @@ def ideal_unitary(ideal: Any, params: Sequence[float] = ()) -> np.ndarray:
         matrix = entry(*params) if callable(entry) else entry
     else:
         matrix = ideal
-    matrix = concrete_array_module(matrix).asarray(matrix)
+    matrix = array_kernel().to_array(matrix)
     dimension = len(matrix) if matrix.ndim == 2 else 0
     if dimension < 2 or dimension & (dimension - 1):
         raise ValueError(f"An ideal unitary must be 2^n x 2^n; got shape {matrix.shape}.")

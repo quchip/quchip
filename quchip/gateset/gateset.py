@@ -22,7 +22,7 @@ from quchip.gateset.calibration import GateCalibration, fit_block, report
 from quchip.gateset.ideals import IDEALS, canonical_name, embed, ideal_unitary, rule_table
 from quchip.gateset.native import NativeGate, bind_pulses
 from quchip.gateset.blocks import ComputationalBlock, computational_states, project_computational, solver_embedding
-from quchip.results.fidelity import mixed_fidelity, register_state
+from quchip.results.fidelity import density_factor, mixed_fidelity, register_state
 from quchip.results.propagator import average_fidelity, solver_levels
 from quchip.utils.jax_utils import (
     concrete_array_module, contains_tracer, outside_trace, raise_if, squared_magnitude, staging,
@@ -332,9 +332,9 @@ class CircuitRun:
                 raise ValueError("This run has no ideal output, since the ideal circuit moves the qubits that the "
                                  "run does not read out of |0>. Pass a target.")
             target = self.ideal
+        target = _register_state(target, int(round(np.log2(np.shape(self.state)[0]))))
         xp = concrete_array_module(self.state, target)
         state = xp.asarray(self.state)
-        target = _register_state(target, int(round(np.log2(state.shape[0]))))
         if target.ndim == 1:
             if state.ndim == 1:
                 return _value(squared_magnitude(xp.vdot(target, state)))
@@ -2221,9 +2221,9 @@ class PulseGateSet:
             scale = xp.linalg.norm(kept)
         else:
             if active:
-                # Project the gate before applying it. Cancellation on ρ itself can erase a small signal.
-                projected = xp.stack([evolve(column) for column in np.eye(len(initial))], axis=1)
-                kept = projected @ initial @ projected.conj().T
+                # Project amplitudes before squaring. Forming KρK† directly loses rare branches to cancellation.
+                amplitudes = xp.stack([evolve(column) for column in density_factor(initial).T], axis=1)
+                kept = amplitudes @ amplitudes.conj().T
             else:
                 tensor = initial.reshape((2,) * (2 * read))
                 for matrix, positions in parts:

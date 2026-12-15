@@ -62,7 +62,7 @@ def register_state(value: Any, dimension: int) -> Any:
                  lambda: ValueError("A register density matrix must be positive semidefinite."))
         if single:
             # A rounded pure state can have a small negative eigenvalue. Remove only accepted input roundoff.
-            root = _root(state)
+            root = density_factor(state)
             state = root @ root.conj().T
             state = state / xp.trace(state).real
     else:
@@ -74,7 +74,8 @@ def register_state(value: Any, dimension: int) -> Any:
 def _root_parts(matrix: Any, xp: Any) -> tuple[Any, Any, Any]:
     """Separate the nonnegative square roots from the eigenvectors, cutting negative roundoff."""
     values, vectors = xp.linalg.eigh((matrix + matrix.conj().T) / 2)
-    roots = xp.sqrt(xp.maximum(values, 0))
+    cutoff = len(matrix) * np.finfo(float).eps * values[-1]
+    roots = xp.sqrt(xp.where(values > cutoff, values, 0))
     return (vectors * roots) @ vectors.conj().T, roots, vectors
 
 
@@ -100,8 +101,22 @@ def _root(matrix: Any) -> Any:
     return _root_parts(matrix, np)[0] if concrete_array_module(matrix) is np else _traced_root(matrix)
 
 
+def density_factor(state: Any) -> Any:
+    """Return A with AA† = ρ. Scale out the populations before resolving the numerical rank."""
+    xp = concrete_array_module(state)
+    populations = xp.diag(state).real
+    scale = xp.sqrt(xp.where(populations > 0, populations, 1))
+    # In a rounded state a coherence can exceed the Cauchy bound at a nearly empty level.
+    # Avoid magnifying that error by dividing it by a tiny population amplitude.
+    scale = xp.where(xp.any(xp.abs(state) > 2 * scale[:, None] * scale[None, :]), 1, scale)
+    # Any fixed positive diagonal scaling gives a valid factor, including for a varying state.
+    if xp is jnp:
+        scale = jax.lax.stop_gradient(scale)
+    return scale[:, None] * _root(state / scale[:, None] / scale[None, :])
+
+
 def mixed_fidelity(state: Any, target: Any) -> Any:
-    """Return the squared trace norm of √σ √ρ, keeping the weight of the measured state."""
+    """Return the squared trace norm of B†A for ρ = AA† and σ = BB†, retaining the measured weight."""
     xp = concrete_array_module(state, target)
-    singular = xp.linalg.svd(_root(target) @ _root(state), compute_uv=False)
+    singular = xp.linalg.svd(density_factor(target).conj().T @ density_factor(state), compute_uv=False)
     return xp.sum(singular) ** 2

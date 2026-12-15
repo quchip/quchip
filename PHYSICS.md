@@ -4132,7 +4132,11 @@ selects only some qubits, the ideal output is conditioned on the unread
 qubits returning to zero. With zero weight in that projection, supply an
 explicit target. An amplitude within four double-precision machine
 epsilons per ideal gate of zero counts as empty. For a density matrix
-the corresponding weight threshold is the square of this bound.
+the corresponding weight threshold is the square of this bound. To avoid
+subtracting probabilities of order one to obtain a rare outcome, quchip
+projects the columns of a factor `A` of `ρ = AA†` before taking their
+outer products. Near cancellation the relative error of the retained
+amplitudes still grows as their size decreases.
 
 Input checks allow rounding in single-precision kets, density matrices
 and gates. After checking the supplied values within eight single-precision
@@ -4143,8 +4147,17 @@ These corrections apply only to inputs supplied in single precision.
 
 For a measured state `ρ` and reference `σ`, the state fidelity is the square
 of the trace norm of `√σ √ρ`. It obeys `F(pρ, σ) = p F(ρ, σ)`, so the
-measured output keeps its loss. For mixed states quchip differentiates
-`R² = ρ` by solving `R dR + dR R = dρ` in the eigenbasis of `R`. The
+measured output keeps its loss. Equivalently, with `ρ = AA†` and
+`σ = BB†`, use the squared trace norm of `B†A`. To form the factors,
+quchip scales out nonzero diagonal populations when the coherences
+permit it. Eigenvalues at or below the largest scaled eigenvalue times
+the dimension and double-precision machine epsilon count as zero. This
+keeps small diagonal populations while suppressing roundoff in the
+null space. A nearly singular coherent mixture can still lose rank at
+this precision.
+
+For a scaled matrix `C`, quchip differentiates `R² = C` at fixed scaling
+by solving `R dR + dR R = dC` in the eigenbasis of `R`. The
 denominators are sums of square roots, so repeated positive eigenvalues
 cause no singularity. The derivative assumes fixed rank. It need not
 exist where a population or a singular value first becomes nonzero.

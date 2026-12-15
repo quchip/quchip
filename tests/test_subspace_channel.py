@@ -82,6 +82,10 @@ def test_leaky_closed_channel_matches_the_propagator_fidelity():
                 score(invalid)
     np.testing.assert_allclose(channel.fidelity(SY.astype(np.complex64)), channel.fidelity(SY),
                                rtol=0, atol=np.finfo(np.float32).eps)
+    from qutip import Qobj
+
+    np.testing.assert_allclose(propagator.fidelity(Qobj(SY)), channel.fidelity(SY), rtol=0, atol=1e-15)
+    np.testing.assert_allclose(channel.error(Qobj(SY)).superoperator, channel.error(SY).superoperator)
 
 
 @pytest.mark.unit

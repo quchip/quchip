@@ -27,9 +27,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from quchip.algebra.array import array_kernel
 from quchip.results.fidelity import unitary_target
 from quchip.utils.constants import TWO_PI
-from quchip.utils.jax_utils import concrete_array_module, contains_tracer, squared_magnitude
+from quchip.utils.jax_utils import contains_tracer, squared_magnitude
 
 if TYPE_CHECKING:
     from quchip.engine.frames import FrameMap
@@ -109,7 +110,7 @@ class SubspacePropagator:
         target : array_like, shape (d, d) or (d_C, d_C)
             Unitary target in the frame and label order of this record.
         """
-        target = concrete_array_module(target).asarray(target)
+        target = array_kernel().to_array(target)
         return average_fidelity(self._block(target), target)
 
     def infidelity(self, target: Any) -> Any:
@@ -196,6 +197,7 @@ def average_fidelity(matrix: Any, target: Any) -> Any:
     states in rows and initial states in columns, and the target is in the
     frame and state order of the block.
     """
+    target = array_kernel().to_array(target)
     xp = values_namespace(matrix, target)
     matrix = xp.asarray(matrix)
     if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:

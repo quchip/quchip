@@ -9,10 +9,10 @@ from typing import Any
 
 import numpy as np
 
+from quchip.algebra.array import array_kernel
 from quchip.results.fidelity import unitary_target
 from quchip.results.propagator import _label_frame, values_namespace
 from quchip.utils.constants import TWO_PI
-from quchip.utils.jax_utils import concrete_array_module
 
 _PAULIS = {
     "I": np.eye(2, dtype=complex),
@@ -143,6 +143,7 @@ class SubspaceChannel:
             Unitary target on the computational labels, in the frame and label
             order of this record.
         """
+        target = array_kernel().to_array(target)
         xp = values_namespace(self.superoperator, target)
         block, dimension = self._block(xp)
         target = unitary_target(target, dimension)
@@ -186,8 +187,8 @@ class SubspaceChannel:
         target : array_like, shape (d_C, d_C) or (d, d)
             Unitary target in the frame and label order of this record.
         """
+        target = array_kernel().to_array(target)
         xp = values_namespace(self.superoperator, target)
-        target = concrete_array_module(target).asarray(target)
         if target.shape == (len(self.labels),) * 2:
             superoperator, labels = xp.asarray(self.superoperator), self.labels
         else:
