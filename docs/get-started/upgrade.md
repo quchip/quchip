@@ -1,7 +1,7 @@
 # Upgrade from quchip 0.5.x to 0.6
 
-The 0.6 development version computes spectra, reductions and fits without
-a solver. If you simulate pulses or readout, add a solver to your install.
+quchip 0.6 computes spectra, reductions and fits without a solver.
+If you simulate pulses or readout, add a solver to your install.
 If you use QuTiP or dynamiqs functions on states from a chip, convert the
 states first. Keep the 0.5.x environment until you have recovered any saved
 models and checked the results you rely on.
