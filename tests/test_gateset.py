@@ -1323,7 +1323,7 @@ def test_circuit_angles_trace_through_unitary_and_run_under_jit_and_grad():
         np.testing.assert_allclose(jax.jit(jax.grad(population))(theta), slope, rtol=1e-6)
 
     def layered(angle):
-        return [("SX", "q0"), ("SX", "q1"), ("RZ", "q0", angle), ("SX", "q0")]
+        return [("SX", "q0"), ("SX", "q1"), ("RZ", "q0", angle), ("SX", "q0"), ("GLOBALPHASE", (), angle)]
 
     # A copy without bindings has placed no gates, so its first traced call solves the two SX at once, outside the
     # trace, and its second call reuses them.

@@ -1767,21 +1767,16 @@ class PulseGateSet:
         """
         return self._compile(self._circuit(circuit), policy)[0]
 
-    def _compile(self, circuit: Iterable[Any], policy: str,
-                 concrete: bool = False) -> tuple[Any, list[tuple[Any, int, int]], float]:
-        """Return a circuit's schedule, its native placements, and its global phase.
+    def _compile(self, circuit: Iterable[Any], policy: str) -> tuple[Any, list[tuple[Any, int, int]], float]:
+        """Return a circuit's schedule, its native placements, and its global phase."""
+        return self._place(self._expand(circuit), policy)
 
-        ``concrete=True`` sets traced RZ angles to zero after the expansion,
-        so the schedule has the same placements and holds no traced value.
-        """
+    def _place(self, items: list[tuple[Any, ...]], policy: str) -> tuple[Any, list[tuple[Any, int, int]], float]:
+        """Schedule already expanded native gates and virtual instructions."""
         from quchip.control.sequence import QuantumSequence, PulseEntry
 
         if policy not in ("asap", "serial"):
             raise ValueError(f"policy must be 'asap' or 'serial'; got {policy!r}.")
-        items = self._expand(circuit)
-        if concrete:
-            items = [(item[0], item[1], 0.0) if item[0] == "RZ" and contains_tracer(item[2]) else item
-                     for item in items]
         if not self._calibrating:
             self._sync_chip()
             self._seed_missing(item[1] for item in items if item[0] == "native")
@@ -1964,7 +1959,8 @@ class PulseGateSet:
         """
         circuit = self._circuit(circuit)
         order = self.qubits if qubits is None else tuple(resolve_label(q) for q in qubits)
-        sequence, placements, global_phase = self._compile(circuit, policy)
+        items = self._expand(circuit)
+        sequence, placements, global_phase = self._place(items, policy)
         solver_sequence = self._on_solver(sequence)
         ops = list(solver_sequence.scheduled_ops)
         total = solver_levels(self._lab_problem().engine_result).sum(axis=1)
@@ -1981,12 +1977,6 @@ class PulseGateSet:
             return outside_trace(matrix) if fixed else matrix()
 
         shadow: list[Any] = []
-
-        def concrete_sequence() -> Any:
-            """The schedule with its traced RZ angles at zero: the same pulses where no traced angle reaches them."""
-            if not shadow:
-                shadow.append(self._on_solver(self._compile(circuit, policy, concrete=True)[0]))
-            return shadow[0]
 
         supports = self._program_supports(solver_sequence, ops, placements)
         instances = []
@@ -2056,7 +2046,13 @@ class PulseGateSet:
                         else:
                             # Only RZ angles are traced, and none reaches these gates, so the schedule with the
                             # angles at zero gives their propagator, solved once and cached.
-                            matrix = outside_trace(lambda: concrete_sequence().propagator(
+                            if not shadow:
+                                # Expand and remove traced phases in the caller. The worker cannot use a tracer,
+                                # even to cast an angle before discarding it.
+                                concrete = [(*item[:-1], 0.0) if item[0] in ("RZ", "GLOBALPHASE")
+                                            and contains_tracer(item[-1]) else item for item in items]
+                                shadow.append(outside_trace(lambda: self._on_solver(self._place(concrete, policy)[0])))
+                            matrix = outside_trace(lambda: shadow[0].propagator(
                                 tlist=[start, stop], frame=self.frame, options=self.options, dissipation=False,
                                 backend=self.backend).matrix)
                         solves += 1
