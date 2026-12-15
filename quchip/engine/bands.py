@@ -273,63 +273,16 @@ def canonical_to_coo(canonical: CanonicalOperator) -> tuple[Any, Any, Any]:
     if canonical.layout == "csr":
         values = canonical.values if _is_jax_array(canonical.values) else np.asarray(canonical.values, dtype=complex)
         indices = np.asarray(canonical.indices, dtype=int)
-        indptr = np.asarray(canonical.indptr, dtype=int)
-        rows = np.repeat(np.arange(canonical.shape[0], dtype=int), np.diff(indptr))
-        return rows, indices, values
+        return canonical._csr_rows(np), indices, values
 
-    # DIA layout: needs concrete offsets to iterate the diagonals.
     if contains_tracer(canonical.offsets):
         return _all_entries_coo(canonical)
 
-    offsets = np.asarray(canonical.offsets, dtype=int)
-    payload = canonical.values
-    traced = contains_tracer(payload)
-    if not traced:
-        # Slice concrete diagonals on the host; each slice of a device array is a new XLA program.
-        payload = np.asarray(payload)
-    xp = _array_namespace(payload)
-    n_rows, n_cols = canonical.shape
-
-    all_rows: list[np.ndarray] = []
-    all_cols: list[np.ndarray] = []
-    all_vals: list[Any] = []
-    all_diags: list[np.ndarray] = []
-
-    for diag_idx, offset in enumerate(offsets):
-        col_range = np.arange(n_cols, dtype=int)
-        row_range = col_range - offset
-        valid = (row_range >= 0) & (row_range < n_rows)
-        if canonical.support is not None:
-            # A position outside the support is no entry, so it joins no band.
-            valid &= canonical.support[diag_idx]
-        valid_cols = col_range[valid]
-        valid_rows = row_range[valid]
-
-        if traced:
-            all_rows.append(valid_rows)
-            all_cols.append(valid_cols)
-            all_diags.append(np.full(valid_cols.size, diag_idx, dtype=int))
-        else:
-            vals = np.asarray(payload[diag_idx, valid_cols], dtype=complex)
-            nonzero = vals != 0
-            if np.any(nonzero):
-                all_rows.append(valid_rows[nonzero])
-                all_cols.append(valid_cols[nonzero])
-                all_vals.append(vals[nonzero])
-
-    if not all_rows:
-        if traced:
-            return np.zeros(0, dtype=int), np.zeros(0, dtype=int), xp.zeros((0,), dtype=payload.dtype)
-        return np.zeros(0, dtype=int), np.zeros(0, dtype=int), np.zeros(0, dtype=complex)
-
-    rows_out = np.concatenate(all_rows)
-    cols_out = np.concatenate(all_cols)
-    if traced:
-        # One gather for every diagonal keeps the traced program small.
-        values = payload[np.concatenate(all_diags), cols_out]
-    else:
-        values = np.concatenate(all_vals)
-    return rows_out, cols_out, values
+    # A traced zero can have a nonzero derivative. Keep the whole support and gather once.
+    traced = contains_tracer(canonical.values)
+    values = canonical.values if traced else np.asarray(canonical.values, dtype=complex)
+    rows, cols, diagonal = canonical._dia_positions(None if traced else values)
+    return rows, cols, values[diagonal, cols]
 
 
 def _canonical_from_csr(
@@ -342,25 +295,11 @@ def _canonical_from_csr(
     subsystem_labels: tuple[str, ...],
     tag: str | None,
 ) -> CanonicalOperator:
-    """Build a CSR :class:`CanonicalOperator` from COO-style ``(rows, cols, values)`` arrays."""
-    order = np.lexsort((cols, rows))
-    rows_sorted = rows[order].astype(int, copy=False)
-    cols_sorted = cols[order].astype(int, copy=False)
-    if _is_jax_array(values):
-        values_sorted = values if np.array_equal(order, np.arange(order.size)) else values[order]
-    else:
-        values_sorted = np.asarray(values, dtype=complex)[order]
-    counts = np.bincount(rows_sorted, minlength=shape[0])
+    """Build one band from its contiguous run in row and column order."""
     indptr = np.zeros(shape[0] + 1, dtype=int)
-    indptr[1:] = np.cumsum(counts, dtype=int)
+    np.cumsum(np.bincount(rows, minlength=shape[0]), out=indptr[1:])
     return CanonicalOperator.from_csr(
-        values_sorted,
-        cols_sorted,
-        indptr,
-        shape=shape,
-        dims=dims,
-        subsystem_labels=subsystem_labels,
-        tag=tag,
+        values, cols, indptr, shape=shape, dims=dims, subsystem_labels=subsystem_labels, tag=tag,
     )
 
 

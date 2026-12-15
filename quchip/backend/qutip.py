@@ -2117,35 +2117,12 @@ class QuTiPBackend(Backend):
             if np.count_nonzero(values) > _CSR_MAX_FILL * values.size:
                 return Qobj(values, dims=dims, dtype="Dense")
             return Qobj(sparse.csr_matrix(values), dims=dims, dtype="CSR")
-        return Qobj(QuTiPBackend._canonical_to_csr_matrix(canonical), dims=dims, dtype="CSR")
-
-    @staticmethod
-    def _canonical_to_csr_matrix(canonical: Any) -> sparse.csr_matrix:
-        """Convert any canonical layout (``csr``/``dia``/dense fallback) to SciPy CSR."""
-        if canonical.layout == "csr":
-            matrix = sparse.csr_matrix(
-                (
-                    np.asarray(canonical.values, dtype=complex),
-                    np.asarray(canonical.indices, dtype=int),
-                    np.asarray(canonical.indptr, dtype=int),
-                ),
-                shape=canonical.shape,
-            )
-            if not matrix.has_canonical_format:
-                # QuTiP expects one value per position. The original term owns its buffers.
-                matrix = matrix.copy()
-                matrix.sum_duplicates()
-            return matrix
-        if canonical.layout == "dia":
-            dia = sparse.dia_matrix(
-                (
-                    np.asarray(canonical._entry_values(), dtype=complex),
-                    np.asarray(canonical.offsets, dtype=int),
-                ),
-                shape=canonical.shape,
-            )
-            return dia.tocsr()
-        return sparse.csr_matrix(np.asarray(canonical.values, dtype=complex))
+        matrix = canonical._host_csr(matrix=True)
+        if canonical.layout == "csr" and not matrix.has_canonical_format:
+            # QuTiP expects one value per position. The original term owns its buffers.
+            matrix = matrix.copy()
+            matrix.sum_duplicates()
+        return Qobj(matrix, dims=dims, dtype="CSR")
 
     # ------------------------------------------------------------------
     # Internal: SolverResult packaging

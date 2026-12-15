@@ -96,7 +96,6 @@ from quchip.engine.bands import (
     _decompose_product_canonical_bands,
     _sandwich_canonical,
     canonical_to_coo,
-    decompose_canonical_bands,
     embed_on_support,
     prune_zero_diagonals,
 )
@@ -1081,10 +1080,6 @@ def _authored_bands(
         return {(0,) * len(support): canonical}
     transform = support_semantic_transform(labels, bases)
     changes = declared_excitation_changes(authored)
-    if len(support) == 1:
-        return {(weight,): band for weight, band in decompose_canonical_bands(
-            canonical, dims[0], semantic_to_solver=transform, total_changes=changes,
-        ).items()}
     return _decompose_product_canonical_bands(
         canonical, dims, semantic_to_solver=transform, total_changes=changes,
     )
@@ -1702,11 +1697,10 @@ def drive_bands(
             if not _keeps_drive_band(drive, approximation, charges):
                 continue
             source_weight = charges[0] if len(pair) == 1 else 1
-            local_band = backend.from_canonical_operator(band)
             if any(terms.projection is not None for terms in chip.effective_terms):
                 # Select the signal's RWA partner in its authored coordinates,
                 # then transform each surviving band into the retained frame.
-                matrix = backend.to_array(local_band)
+                matrix = backend.to_array(backend.from_canonical_operator(band))
                 xp = concrete_array_module(matrix, [bases[label].vectors for label in pair])
                 vectors = product_map(xp, [bases[label].vectors for label in pair])
                 matrix = vectors @ xp.asarray(matrix) @ vectors.conj().T
