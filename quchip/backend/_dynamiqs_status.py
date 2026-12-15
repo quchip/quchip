@@ -7,6 +7,7 @@ native integrators still own equations, saving, controllers and adjoints.
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
 from typing import Any
 
 import diffrax as dx
@@ -22,8 +23,8 @@ from quchip.utils.jax_utils import contains_tracer
 
 def solve_with_status(H: Any, jumps: list[Any], state: Any, times: Any,
                       observables: Any, *, solver: str, method: Any, gradient: Any = None,
-                      **options: Any) -> tuple[Any, Any]:
-    """Run one native lane, retaining status for Diffrax-backed methods.
+                      shared_steps: bool = False, **options: Any) -> tuple[Any, Any]:
+    """Run one native integration, retaining status for Diffrax-backed methods.
 
     ``options`` are the native solver keyword arguments (``save_states``, ...).
     """
@@ -63,21 +64,46 @@ def solve_with_status(H: Any, jumps: list[Any], state: Any, times: Any,
         H=H, y0=state, ts=check_times(times, "tsave"), Es=observables,
         method=method, gradient=gradient, options=dq.Options(**options).initialise(), **extra,
     )
+    terms, controller, save = integrator.terms, integrator.stepsize_controller, integrator.save
+    if shared_steps:
+        # Map only the action of H(t) across kets. The adaptive loop and its stage times
+        # are shared. Keep the native PID scaling and the clip controller at pulse edges.
+        terms = dx.ODETerm(jax.vmap(terms.vf, in_axes=(None, 0, None)))
+        norm = jax.vmap(controller.controller.norm)
+        controller = eqx.tree_at(lambda c: c.controller.norm, controller, lambda error: jnp.max(norm(error)))
+        save = jax.vmap(save, in_axes=(None, 0))
+
     # dynamiqs passes time to save callbacks and restores native trees from its
     # device-specific buffers. Keep preparation and restoration paired.
-    saveat, restore = prepare_save(integrator.ts, integrator.save, integrator.y0)
+    saveat, restore = prepare_save(integrator.ts, save, integrator.y0)
     progress_meter = convert_progress(integrator.options.progress_meter)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # Native complex-integration warning policy.
         solution = dx.diffeqsolve(
-            integrator.terms, integrator.diffrax_solver,
+            terms, integrator.diffrax_solver,
             t0=integrator.t0, t1=integrator.t1, dt0=integrator.dt0, y0=integrator.y0,
-            saveat=saveat, stepsize_controller=integrator.stepsize_controller,
+            saveat=saveat, stepsize_controller=controller,
             adjoint=integrator.adjoint, max_steps=integrator.max_steps,
             progress_meter=progress_meter, throw=False,
         )
-    saved = integrator.postprocess_saved(*restore(solution.ys))
-    return integrator.result(saved, infos=integrator.infos(solution.stats)), solution.result
+
+    def finish(saved: Any, last: Any) -> tuple[Any, Any]:
+        data = integrator.postprocess_saved(saved, last)
+        return integrator.result(data, infos=integrator.infos(solution.stats)), solution.result
+
+    if shared_steps:
+        # Diffrax saves time first, whereas dynamiqs returns the batch axis first.
+        return jax.vmap(finish, in_axes=(1, 1), out_axes=(dq.SESolveResult.out_axes(), 0))(*restore(solution.ys))
+    return finish(*restore(solution.ys))
+
+
+def solve_ket_batch(solve: Callable[[bool], tuple[Any, Any]]) -> tuple[Any, Any]:
+    """A failed shared grid cannot identify a failed ket. Recover individual results and status."""
+    result, status = solve(True)
+    failed = status != dx.RESULTS.successful
+    if contains_tracer(failed):
+        return jax.lax.cond(jnp.any(failed), lambda: solve(False), lambda: (result, status))
+    return solve(False) if np.any(np.asarray(failed)) else (result, status)
 
 
 def finite_status(result: Any) -> Any:

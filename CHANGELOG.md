@@ -149,6 +149,9 @@ This file records notable user-visible changes to quchip.
 
 #### Performance
 
+- On dynamiqs, `simulate_batch()` can evolve several initial kets with
+  one Hamiltonian evaluation per adaptive stage. Each ket keeps its own
+  local error test. ([#284](https://github.com/quchip/quchip/pull/284))
 - On QuTiP, `VNA.sweep(..., when={q: 1})` batches direct solves over
   frequencies and reuses the jump map. In a CPU comparison with #280,
   building a transmon–readout pair and computing both 201-point reflection

@@ -2798,6 +2798,21 @@ lowers `F`. The solves leave out the defined collapse channels, and
 `dissipation=True` raises, and §9.5 gives the channel with them. On dynamiqs, the matrix and the fidelity are
 differentiable in chip and pulse parameters (§13).
 
+For closed systems with one Hamiltonian and several initial kets, dynamiqs
+can integrate the columns of `Ψ` together, with `dΨ/dt = -i H(t) Ψ` and
+`H` in rad/ns. For `Dopri8`, `Dopri5` and `Tsit5`, the adaptive controller
+uses the largest of the individual scaled errors. For a trial step from
+`Ψ` to `Ψ′` with embedded error estimate `δ`, this is
+
+```text
+e = max_j RMS_i(δ_ij / (atol + rtol max(|Ψ_ij|, |Ψ′_ij|)))
+```
+
+The RMS runs over basis states within a ket. Averaging over all `B` kets
+would reduce the estimate for one evolving ket among stationary kets by
+`√B`. The controller limits local error. It does not bound the accumulated
+phase error or the error in a derivative.
+
 ### 9.5 Subspace channels
 
 Sources: [`quchip/results/channel.py`](https://github.com/quchip/quchip/blob/main/quchip/results/channel.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py), [`quchip/dynamics/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/sequence.py)

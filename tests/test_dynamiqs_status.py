@@ -5,7 +5,34 @@ import numpy as np
 import pytest
 
 from quchip import Chip, DuffingTransmon, QuantumSequence
+from quchip.backend import BatchSolveError
 from quchip.dynamics.problems import SolveBatch
+
+
+def test_stationary_kets_do_not_dilute_the_phase_error_of_one_fast_ket():
+    import dynamiqs as dq
+
+    q = DuffingTransmon(freq=3.83, anharmonicity=-0.25, levels=2, label="q")
+    seq = QuantumSequence(Chip([q], backend="dynamiqs", frame="lab"))
+    fast = 11
+    inputs = [{"q": int(i == fast)} for i in range(16)]
+    axis = seq.vary("initial_state", inputs)
+    times = np.array([0., 0.84, 1.92])
+    kwargs = dict(tlist=times, states="all", e_ops={"n": q.number_operator()}, dissipation=False)
+    options = {"method": dq.method.Dopri8(rtol=1e-9, atol=1e-11)}
+    batch = seq.simulate_batch(axis, progress=False, options=options, **kwargs)
+    single = seq.simulate(initial_state=inputs[fast], partition=False, options=options, **kwargs)
+    expected = np.exp(-2j * np.pi * 3.83 * times)
+    actual = [state.to_jax()[1, 0] for state in batch.results[fast].states]
+    np.testing.assert_allclose(actual, expected, rtol=0., atol=1e-7)
+    # A single RMS over all 16 kets would relax this ket's tolerance fourfold.
+    isolated = single.final_state.to_jax()[1, 0]
+    assert abs(actual[-1] - isolated) < 2e-10 + 0.2 * abs(isolated - expected[-1])
+    np.testing.assert_allclose(batch.expect("n", reduce="last"), np.arange(16) == fast, atol=1e-7)
+
+    with pytest.raises(BatchSolveError) as exc:
+        seq.simulate_batch(axis, progress=False, options={"method": dq.method.Dopri8(max_steps=10)}, **kwargs)
+    assert exc.value.index == fast
 
 
 @pytest.mark.validation
