@@ -7,12 +7,14 @@ import pytest
 from scipy.linalg import expm, expm_frechet
 
 from quchip import (
-    AutoChoiceWarning, ChargeBasisTransmon, Chip, CollapseChannel, DuffingTransmon, Exact, ExcitationCutoff, Fluxonium,
-    Port, PortNetwork, QuantumSequence, Square,
+    AutoChoiceWarning, Capacitive, ChargeBasisTransmon, Chip, CollapseChannel, DuffingTransmon, EffectiveTerms, Exact,
+    ExcitationCutoff, Fluxonium, Port, PortNetwork, QuantumSequence, Resonator, RWA, Square, eliminate,
 )
+from quchip.chip.effective import OperatorProjection
 from quchip.control.field import CoherentInput
 from quchip.declarative import DeviceModel, parameter
 from quchip.engine.frames import IncompatibleFrameError
+from tests.extension_guide import CollectiveDecayCoupling
 
 
 class _Atom(DeviceModel):
@@ -66,6 +68,199 @@ N = np.diag([0., 1.])
 TIMES = [.137, .913]
 DT = TIMES[1] - TIMES[0]
 FRAME = {"q": .318}
+
+
+def _pair_map(matrix, *, changes=None):
+    labels, dims = ("a", "b"), (2, 2)
+    projection = OperatorProjection(labels, dims, labels, dims, matrix)
+    return EffectiveTerms(labels, dims, np.zeros((4, 4)), label="map", projection=projection,
+                          excitation_changes=changes)
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize("g", [0., .05])
+def test_elimination_keeps_the_population_reached_by_a_projected_collective_jump(g):
+    """A rotation of |00> and |11> lets a collective decay jump raise the bright state to |11>."""
+    a, b, c = (Resonator(freq=f, levels=2, label=name) for name, f in zip("abc", [5., 5.5, 7.]))
+    shared = CollectiveDecayCoupling(a, b, exchange_strength=0., decay_rate=.53, label="shared")
+    rotation = np.eye(4)
+    cosine, sine = np.cos(.3), np.sin(.3)
+    rotation[np.ix_([0, 3], [0, 3])] = [[cosine, -sine], [sine, cosine]]
+    source = Chip([a, b, c], [shared, Capacitive(b, c, g=g)], approximation=RWA(),
+                  effective_terms=(_pair_map(rotation),),
+                  frame="lab", backend="qutip")
+    reduced = eliminate(source, "c").chip
+    # The SW generator rotates |10> of b,c to cos(g/Δ)|10> + sin(g/Δ)|01>.
+    # The jump leaves c unchanged, so its two diagonal blocks add.
+    jump = np.array([[0, cosine, cosine, 0], [sine, 0, 0, cosine], [sine, 0, 0, cosine], [0, -sine, -sine, 0]])
+    angle = g / (5.5 - 7.)
+    vacuum = np.kron(np.eye(2), np.diag([1., np.cos(angle)]))
+    excited = np.kron(np.eye(2), np.sin(angle) * A)
+    jump = vacuum.T @ jump @ vacuum + excited.T @ jump @ excited
+    term, = reduced.resolve().collapse_terms
+    np.testing.assert_allclose(term.operator.to_dense(), jump, rtol=0, atol=1.e-14)
+    initial = np.array([0., 1., 1., 0.]) / np.sqrt(2)
+    frequency = 5.5 + g * angle
+    generator = _lindblad(np.diag([0., frequency, 5., 5. + frequency]), (jump, .53))
+    expected = expm(.247 * generator) @ np.kron(initial, initial)
+    assert expected[-1].real > .016
+    result = QuantumSequence(reduced).simulate(
+        [0., .247], initial_state=initial, partition=False, options={"atol": 1.e-13, "rtol": 1.e-12},
+    )
+    # Compare the whole lab density matrix, including the sector that the lowerer alone misses.
+    np.testing.assert_allclose(result.state(dm=True, frame="lab").full(), expected.reshape(4, 4, order="F"),
+                               rtol=0, atol=1.e-9)
+
+
+def _projected_port(matrix, *, explicit=False, backend="qutip", changes=None):
+    a, b = (Resonator(freq=2., levels=2, label=name) for name in "ab")
+    port = Port(a, label="p", rate=.25, operator=A if explicit else None)
+    return Chip([a, b], port_network=PortNetwork.from_ports([port]), approximation=RWA(),
+                effective_terms=(_pair_map(matrix, changes=changes),), backend=backend)
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize("backend", ["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])
+def test_projected_port_output_has_the_signed_carrier_of_the_other_device(backend):
+    """Swapping |00> and |11> carries a to b†. Its coherence rotates at +2π f_b and decays at κ/2."""
+    chip = _projected_port(np.eye(4)[[3, 1, 2, 0]], backend=backend)
+    plane = chip.port_network.external_port("p")
+    times = np.linspace(0., .25, 5)
+    initial = np.array([1., 1., 0., 0.]) / np.sqrt(2)
+    expected = .25 * np.exp((4j * np.pi - .125) * times)
+    options = {"method": "dop853", "atol": 1.e-13, "rtol": 1.e-12}
+    if backend == "dynamiqs":
+        options = {"method": pytest.importorskip("dynamiqs").method.Expm()}
+    for frame in ("lab", 2., {"a": .625, "b": 2.}):
+        result = QuantumSequence(chip).simulate(times, initial_state=initial, partition=False, frame=frame,
+                                                e_ops={plane: plane.output}, options=options)
+        np.testing.assert_allclose(result.output(plane).amplitude, expected, rtol=0, atol=1.e-10)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("explicit", [False, True])
+def test_projected_port_sets_the_signed_tone_on_its_retained_support(explicit):
+    """A positive carrier on a raising port sets a negative frequency on its new device."""
+    chip = _projected_port(np.eye(4)[[3, 1, 2, 0]], explicit=explicit)
+    sequence = QuantumSequence(chip)
+    sequence.schedule(CoherentInput("p"), envelope=Square(duration=1., amplitude=.02), freq=.41)
+    resolved = sequence.resolve(frame="auto")
+    assert resolved.resolved_frame.frequencies["b"] == pytest.approx(-.41, abs=1.e-15)
+    assert resolved.collapse_terms[0].frame_frequency == pytest.approx(.41, abs=1.e-15)
+    # A number-conserving map can also change the device, even with an empty declaration.
+    swapped = _projected_port(np.eye(4)[[0, 2, 1, 3]], explicit=explicit, changes={})
+    assert swapped.resolve(frame={"a": 0., "b": .75}).collapse_terms[0].frame_frequency == .75
+
+
+@pytest.mark.unit
+def test_global_elimination_keeps_an_empty_conservation_record_and_the_moved_port():
+    """A separate bus elimination preserves the signed carrier on the new device."""
+    pair = _projected_port(np.eye(4)[[0, 2, 1, 3]], changes={})
+    c = Resonator(freq=7., levels=2, label="c")
+    chip = Chip([*pair.devices, c], port_network=pair.port_network, effective_terms=pair.effective_terms,
+                approximation=RWA())
+    reduced = eliminate(chip, "c").chip
+    assert reduced.effective_terms[-1].excitation_changes == {}
+    assert reduced.resolve(frame={"a": .625, "b": 2.}).collapse_terms[0].frame_frequency == 2.
+
+
+@pytest.mark.unit
+def test_projected_port_checks_even_a_weak_second_phase_before_solver_sector_reduction():
+    """A rotation below the Hamiltonian band threshold can still give a port a second phase."""
+    matrix = np.eye(4)
+    matrix[0, 3], matrix[3, 0] = 2.**-43, -2.**-43
+    chip = _projected_port(matrix)
+    with pytest.raises(IncompatibleFrameError, match="different phases"):
+        chip.resolve(frame=2.)
+    # At a physical one-excitation cutoff both |01><00| and |00><10| still survive.
+    with pytest.raises(IncompatibleFrameError, match="different phases"):
+        chip.with_space(ExcitationCutoff(1)).resolve(frame=2.)
+
+
+@pytest.mark.unit
+def test_port_carrier_uses_the_physical_cutoff_on_the_whole_retained_support():
+    """Swapping |10> and |11> gives |00><11| + |01><10|. Only the second term fits the cutoff."""
+    chip = _projected_port(np.eye(4)[[0, 1, 3, 2]])
+    frame = {"a": .25, "b": .75}
+    with pytest.raises(IncompatibleFrameError, match="different phases"):
+        chip.resolve(frame=frame)
+    truncated = chip.with_space(ExcitationCutoff(1)).resolve(frame=frame)
+    assert truncated.collapse_terms[0].frame_frequency == -.5
+
+
+@pytest.mark.validation
+def test_traced_projection_needs_proof_of_the_port_phase():
+    """The value of a traced rotation cannot establish a phase that holds throughout the trace."""
+    import jax
+    import jax.numpy as jnp
+
+    def resolve(angle):
+        matrix = jnp.eye(4).at[0, 0].set(jnp.cos(angle)).at[3, 3].set(jnp.cos(angle))
+        matrix = matrix.at[0, 3].set(jnp.sin(angle)).at[3, 0].set(-jnp.sin(angle))
+        return _projected_port(matrix).resolve(frame=2.).collapse_terms[0].frame_frequency
+
+    with pytest.raises(IncompatibleFrameError, match="different phases"):
+        jax.make_jaxpr(resolve)(0.)
+
+
+def _cascade(a, b, c, terms, *, raising=False):
+    network = PortNetwork(label="line")
+    upstream = network.port("p", target=a, rate=.25)
+    downstream = network.port("q", target=c, rate=.14, operator=A.T if raising else None)
+    network.cascade(upstream, downstream)
+    network.expose("feed", input=upstream.input, output=downstream.output)
+    return Chip([a, b, c], effective_terms=terms, port_network=network, approximation=Exact(),
+                space=ExcitationCutoff(2))
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("raising", [False, True])
+def test_cascade_uses_the_retained_port_to_connect_excitation_sectors(raising):
+    """The swap moves the first port to b†, giving pair creation with c and exchange with c†."""
+    a, b, c = (Resonator(label=x, freq=f, levels=2) for x, f in zip("abc", [5., 5.5, 7.]))
+    chip = _cascade(a, b, c, (_pair_map(np.eye(4)[[3, 1, 2, 0]]),), raising=raising)
+    structure = chip.excitation_structure()
+    pair, = (term for term in structure.terms if term.kind == "cascade")
+    assert pair.changes == ({0} if raising else {-2, 2})
+    assert structure.changes == ({0} if raising else {-2, 0, 2})
+    assert structure.classes(2) == (((0,), (1,), (2,)) if raising else ((0, 2), (1,)))
+    # The coupled doublet is |010>, |001> for exchange and |000>, |011> for pair creation.
+    gap = 7. - 5.5 if raising else 7. + 5.5
+    twice_element = np.sqrt(.25 * .14) / (2 * np.pi)
+    shift = (np.hypot(gap, twice_element) - gap) / 2
+    if raising:
+        assert chip.freq("b") == pytest.approx(5.5 - shift, abs=1.e-12)
+    else:
+        with pytest.warns(UserWarning, match="Virtual paths through level 2 of 'b'"):
+            assert chip.freq("b") == pytest.approx(5.5 + shift, abs=1.e-12)
+        vacuum = np.asarray(chip.backend.to_array(chip.state({}))).reshape(-1)
+        assert abs(vacuum[3]) == pytest.approx(np.sin(.5 * np.arctan(twice_element / gap)), abs=1.e-13)
+
+
+@pytest.mark.validation
+def test_cascade_after_a_coupling_reduction_matches_the_projected_lab_matrix():
+    """A public SW reduction leaves both signs of the first port in a later cascade."""
+    a, b, c = (Resonator(label=x, freq=f, levels=2) for x, f in zip("abc", [2., 6., 9.5]))
+    g = .25
+    source = Chip([a, b], [Capacitive(a, b, g=g, label="ab")], approximation=Exact())
+    reduced = eliminate(source, "ab").chip
+    chip = _cascade(*reduced.devices, c, reduced.effective_terms)
+    # SW rotates the even and odd doublets of a,b by g/(f_b + f_a) and g/(f_b - f_a).
+    generator = np.zeros((4, 4))
+    generator[3, 0], generator[2, 1] = g / 8., g / 4.
+    rotation = expm(generator - generator.T)
+    left = rotation.T @ np.kron(A, np.eye(2)) @ rotation
+    product = np.kron(left, A.T)
+    levels = np.array([0., 6., 2., 8.]) + g**2 * np.array([-.125, .25, -.25, .125])
+    lab = np.kron(np.diag(levels), np.eye(2)) + np.kron(np.eye(4), 9.5 * N)
+    lab = lab + np.sqrt(.25 * .14) * (product - product.T) / (4j * np.pi)
+    # The cutoff removes only |111>. The lowest state and the state overlapping |010> set the transition.
+    values, vectors = np.linalg.eigh(lab[:7, :7])
+    expected = values[np.argmax(abs(vectors[2]))] - values[0]
+    with pytest.warns(UserWarning, match="Virtual paths through level 2 of 'b'"):
+        assert chip.freq("b") == pytest.approx(expected, abs=1.e-12)
+    vacuum = np.asarray(chip.backend.to_array(chip.state({}))).reshape(-1)
+    np.testing.assert_allclose(abs(vacuum), np.r_[abs(vectors[:, 0]), 0.], rtol=0., atol=1.e-12)
 
 
 @pytest.mark.parametrize("backend", ["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])

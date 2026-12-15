@@ -640,7 +640,7 @@ class ChipAnalysis:
         from quchip.declarative.expr import is_energy_diagonal
         from quchip.engine.assembly import interaction_contributions
         from quchip.declarative.excitation import authored_excitation_changes
-        from quchip.engine.excitation import keeps_zero_total_only
+        from quchip.engine.excitation import keeps_zero_total_only, retained_pair_ports
 
         chip = self._chip
         position = {name: index for index, name in enumerate(self._device_labels())}
@@ -663,16 +663,11 @@ class ChipAnalysis:
         network = chip.port_network
         if network is not None:
             pairs = active_pairs(compiled_network(network).generated_pairs)
-            ports = {port.label: port for port in network.ports}
-            port_changes = {}
-            for label in {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}:
-                ((channel, _paths),) = ports[label]._collapse_channels_with_paths(chip)
-                port_changes[label] = authored_excitation_changes(
-                    channel.operator, ports[label].resolve_targets(chip), array_kernel(), bases)
+            ports = retained_pair_ports(chip, bases, pairs)
             for downstream, upstream, _ in pairs:
                 # A generated pair L_down^dagger L_up changes the total by up - down.
-                up, down = port_changes[upstream], port_changes[downstream]
-                add((*ports[downstream].resolve_targets(chip), *ports[upstream].resolve_targets(chip)),
+                (up_labels, up), (down_labels, down) = ports[upstream], ports[downstream]
+                add((*down_labels, *up_labels),
                     None if up is None or down is None else {u - d for u in up for d in down}, False)
         neighbors: list[set[int]] = [set() for _ in position]
         for support in supports:

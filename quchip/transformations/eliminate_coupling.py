@@ -66,7 +66,7 @@ def reduce_coupling(chip: "Chip", target: Any, method: str) -> EliminationResult
             ),
         )
 
-    survivor_lines, retarget_plan = plan_stranded_lines(equipment, classify, result_kind)
+    survivor_lines, retarget_plan = plan_stranded_lines(chip, equipment, classify, result_kind)
     approximation = chip.approximation
     source = chip.resolve(frame="lab", approximation=approximation)
     h, labels, dims = bare_hamiltonian(chip, approximation=approximation)

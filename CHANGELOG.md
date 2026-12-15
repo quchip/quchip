@@ -207,7 +207,9 @@ This file records notable user-visible changes to quchip.
 - `quchip.results.input_output._LazyDiagnostics` to `quchip.results.input_output.LazyDiagnostics`, so a result that quchip 0.5 pickled does not load
 - `quchip.SimulationResult.expect_values()` and `quchip.PartitionedSimulationResult.expect_values()` removed: use `expect()`, which they named a second time
 - `quchip.StaticZZResult` and `quchip.analysis.StaticZZResult` removed, with `analyze_static_zz()`
-- `quchip.transformations.retarget.lookup_retarget_rule()` to `quchip.transformations.retarget.retarget_rule()`, which takes the line and the eliminated target
+- `quchip.transformations.retarget.lookup_retarget_rule()` to `quchip.transformations.retarget.retarget_rule()`, which takes the line, the eliminated target, the result kind and the source chip ([#268](https://github.com/quchip/quchip/pull/268))
+- `quchip.transformations.plumbing.plan_stranded_lines()` takes the source chip as its first argument ([#268](https://github.com/quchip/quchip/pull/268))
+- `quchip.engine.channel_frames.local_port_bands()` takes the collapse contribution in place of the port and the carrier cutoff as its last argument ([#268](https://github.com/quchip/quchip/pull/268))
 - `quchip.viz.device` removed
 - `quchip.viz.plot_sparameters()` removed: plot `result.s(output, input)` with Matplotlib
 
@@ -501,6 +503,42 @@ This file records notable user-visible changes to quchip.
   where it took 0.92 s, with 74 single compilations where the trace had 2.
   A second compilation of the same function takes 97 ms where it took 75 ms,
   and a warm call does not change. ([#264](https://github.com/quchip/quchip/pull/264))
+- After a projection with no excitation-change record, a global
+  `eliminate()` now checks the bands of a retained channel when it resolves
+  a frame. The lab solve keeps the sectors reached by the projected jump.
+  A channel with two different phases raises the same frame error as on
+  the source chip. ([#268](https://github.com/quchip/quchip/pull/268))
+- Coherent inputs and output fields now use the signed carrier of the
+  projected port, even when it acts on another device. ([#268](https://github.com/quchip/quchip/pull/268))
+- After a port projection, dressed frequencies and states under an excitation
+  cutoff keep the sectors that the cascade couples. The truncation warning
+  also uses the projected ports. ([#268](https://github.com/quchip/quchip/pull/268))
+- `dJ_domega_c` and the gain of a converted flux line include every
+  second-order path through the coupler. On two transmons under `Exact()`,
+  the counter-rotating path changes the gain from 0.00145354 to 0.00149767.
+  A number-conserving Hamiltonian keeps its previous gain. The gain assumes
+  slow modulation of the coupler frequency at fixed matrix elements, even
+  for `method="exact"`. ([#268](https://github.com/quchip/quchip/pull/268))
+- At zero detuning a path with zero product contributes zero. A nonzero
+  product makes `dJ_domega_c` undefined, even on an edge with zero unit
+  exchange element. `method="exact"` reports NaN and adds a note. Converting
+  a flux line then raises `EliminationError` or gives a traced gain of NaN.
+  Opening a resonant path by varying a zero leg gives NaN in forward and
+  reverse mode. See `PHYSICS.md` §10.2 for the limits of that gradient. ([#268](https://github.com/quchip/quchip/pull/268))
+- `eliminate()` converts a `FluxDrive` only when its signal moves the
+  coupler's level spacings together. Unsupported lines, including a
+  fluxonium phase drive and a line on a charge-basis transmon, raise
+  `ValueError`. A label conflict with existing equipment or a pump missing
+  the required exchange element raises `EliminationError`. A traced
+  mismatch gives a nonzero pump a gain of NaN. See `PHYSICS.md` §11.2
+  for the conversion limits. ([#268](https://github.com/quchip/quchip/pull/268))
+- The notes of `eliminate()` now describe the second-order gain and the
+  survivor Lamb-shift modulation that a converted pump omits. ([#268](https://github.com/quchip/quchip/pull/268))
+- A frequency control still converts after an independent reduction when
+  its operator acts as the identity on the other devices. ([#268](https://github.com/quchip/quchip/pull/268))
+- `pickle` can save the results of `chip.dress()` and `eliminate()`.
+  A loaded result builds kets and computes pathway contributions on
+  request, just as the original does. ([#268](https://github.com/quchip/quchip/pull/268))
 - A write of `coupling_channel` or `collapse_rate_threshold` on a
   `Fluxonium`, a `ChargeBasisTransmon` or an `EigenbasisDevice` gets the
   checks of the constructor. Before, an `EigenbasisDevice` took any
