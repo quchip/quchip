@@ -86,6 +86,7 @@ def test_leaky_closed_channel_matches_the_propagator_fidelity():
 
     np.testing.assert_allclose(propagator.fidelity(Qobj(SY)), channel.fidelity(SY), rtol=0, atol=1e-15)
     np.testing.assert_allclose(channel.error(Qobj(SY)).superoperator, channel.error(SY).superoperator)
+    assert record(1e-20 * np.eye(4)).fidelity(np.eye(2)) == pytest.approx(1e-20, rel=1e-14, abs=0)
 
 
 @pytest.mark.unit

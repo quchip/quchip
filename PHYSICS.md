@@ -4138,12 +4138,13 @@ projects the columns of a factor `A` of `ρ = AA†` before taking their
 outer products. Near cancellation the relative error of the retained
 amplitudes still grows as their size decreases.
 
-Input checks allow rounding in single-precision kets, density matrices
-and gates. After checking the supplied values within eight single-precision
-machine epsilons, quchip restores unit norm for a ket and removes negative
+Input checks allow eight single-precision machine epsilons for single
+precision. For double precision they allow `1e-10` for states, `1e-9` for
+ideal circuit gates and `1e-8` for gate fidelity targets. After checking
+the input, quchip restores unit norm for a ket and removes negative
 roundoff eigenvalues before restoring trace one for a density matrix.
 One polar iteration reduces the gate's unitarity error to second order.
-These corrections apply only to inputs supplied in single precision.
+The measured output receives none of these corrections.
 
 For a measured state `ρ` and reference `σ`, the state fidelity is the square
 of the trace norm of `√σ √ρ`. It obeys `F(pρ, σ) = p F(ρ, σ)`, so the

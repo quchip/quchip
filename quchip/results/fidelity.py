@@ -35,14 +35,12 @@ def unitary_target(value: Any, dimension: int, *, tolerance: float = 1e-8) -> An
     residual = gram - xp.eye(dimension)
     raise_if(~xp.all(xp.abs(residual) <= tol),
              lambda: ValueError("The target must be a finite unitary matrix."))
-    if single:
-        # One polar iteration squares the residual before these columns enter a circuit in double precision.
-        matrix = matrix - 0.5 * (matrix @ residual)
-    return matrix
+    # One polar iteration squares the accepted residual before these columns enter a circuit.
+    return matrix - 0.5 * (matrix @ residual)
 
 
 def register_state(value: Any, dimension: int) -> Any:
-    """Check a register input or reference state and remove single-precision input roundoff."""
+    """Check a register input or reference state and remove accepted input roundoff."""
     state, single = _input(value)
     tol = _SINGLE_TOL if single else 1e-10
     xp = concrete_array_module(state)
@@ -52,19 +50,26 @@ def register_state(value: Any, dimension: int) -> Any:
         with np.errstate(invalid="ignore", over="ignore"):
             norm2 = xp.vdot(state, state).real
         raise_if(~(xp.abs(norm2 - 1) <= tol), lambda: ValueError("A register ket must be finite and have unit norm."))
-        if single:
-            state = state / xp.sqrt(norm2)
+        state = state / xp.sqrt(norm2)
     elif state.shape == (dimension, dimension):
         with np.errstate(invalid="ignore", over="ignore"):
             valid = xp.all(xp.abs(state - state.conj().T) <= tol) & (xp.abs(xp.trace(state) - 1) <= tol)
         raise_if(~valid, lambda: ValueError("A register density matrix must be finite and Hermitian with trace one."))
-        raise_if(~(xp.linalg.eigvalsh(state)[0] >= -tol),
+        state = (state + state.conj().T) / 2
+        minimum = xp.linalg.eigvalsh(state)[0]
+        raise_if(~(minimum >= -tol),
                  lambda: ValueError("A register density matrix must be positive semidefinite."))
-        if single:
-            # A rounded pure state can have a small negative eigenvalue. Remove only accepted input roundoff.
-            root = density_factor(state)
-            state = root @ root.conj().T
-            state = state / xp.trace(state).real
+
+        # A rounded pure state can have a small negative eigenvalue.
+        def positive(matrix: Any) -> Any:
+            factor = density_factor(matrix)
+            return factor @ factor.conj().T
+
+        if xp is jnp:
+            state = jax.lax.cond(minimum < 0, positive, lambda x: x, state)
+        elif minimum < 0:
+            state = positive(state)
+        state = state / xp.trace(state).real
     else:
         raise ValueError(f"The register state has shape {state.shape}. Expected a ket of length {dimension} "
                          f"or a density matrix of shape {(dimension, dimension)}.")
@@ -104,11 +109,15 @@ def _root(matrix: Any) -> Any:
 def density_factor(state: Any) -> Any:
     """Return A with AA† = ρ. Scale out the populations before resolving the numerical rank."""
     xp = concrete_array_module(state)
+    state = xp.asarray(state, dtype=complex)
     populations = xp.diag(state).real
     scale = xp.sqrt(xp.where(populations > 0, populations, 1))
-    # In a rounded state a coherence can exceed the Cauchy bound at a nearly empty level.
-    # Avoid magnifying that error by dividing it by a tiny population amplitude.
-    scale = xp.where(xp.any(xp.abs(state) > 2 * scale[:, None] * scale[None, :]), 1, scale)
+    # Even tiny negative eigenvalues can become large after diagonal scaling. Only resolve
+    # the rank in those coordinates if the scaled matrix is positive to working precision.
+    scale = xp.maximum(scale, xp.max(xp.abs(state), axis=1))
+    scaled = state / scale[:, None] / scale[None, :]
+    stable = xp.linalg.eigvalsh((scaled + scaled.conj().T) / 2)[0] >= -len(state) ** 2 * np.finfo(float).eps
+    scale = xp.where(stable, scale, 1)
     # Any fixed positive diagonal scaling gives a valid factor, including for a varying state.
     if xp is jnp:
         scale = jax.lax.stop_gradient(scale)

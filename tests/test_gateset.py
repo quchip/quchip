@@ -1607,6 +1607,11 @@ def test_circuit_inputs_and_targets_must_be_physical_register_states():
         gateset.run([("GLOBALPHASE", (), np.nan)])
     rounded = np.array([[0.1, 0.3], [0.3, 0.9]], dtype=np.float32)
     assert gateset.run([], rounded, qubits=["q0"]).fidelity() == pytest.approx(1.0, abs=1e-12)
+    # A small negative eigenvalue near a nearly empty level must not change a spectator population.
+    target = np.diag([0.5, 0.5 - 1e-12, 1e-12, 0.0])
+    target[:2, 2] = target[2, :2] = 0.9 * np.sqrt(0.5e-12)
+    pure = CircuitRun(state=np.eye(4)[0], probabilities={}, leakage=0.)
+    assert pure.fidelity(target) == pytest.approx(0.5, abs=1e-11)
 
 
 @pytest.mark.unit

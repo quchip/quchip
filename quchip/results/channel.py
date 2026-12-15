@@ -83,11 +83,13 @@ class SubspaceChannel:
         counts population that reaches labeled leakage levels and
         population that leaves the labels, such as an excited spectator.
         """
+        return 1.0 - self._survival()
+
+    def _survival(self) -> Any:
         xp = values_namespace(self.superoperator)
         computational = self._computational()
         populations = self._populations(xp)
-        kept = xp.sum(populations[np.ix_(computational, computational)])
-        return 1.0 - kept / len(computational)
+        return xp.sum(populations[np.ix_(computational, computational)]) / len(computational)
 
     def seepage(self) -> Any:
         """Return the seepage from the labeled leakage states: the average probability that they return.
@@ -123,7 +125,9 @@ class SubspaceChannel:
             Unitary target on the computational labels, in the frame and label
             order of this record.
         """
-        return 1.0 - self.infidelity(target)
+        # Subtracting infidelity from one erases a small but nonzero survival probability.
+        process, dimension = self._process_fidelity(target)
+        return (dimension * process + self._survival()) / (dimension + 1)
 
     def infidelity(self, target: Any) -> Any:
         """Return 1 − F_avg against a unitary target, in quchip's frame, with ideal preparation and measurement.
@@ -143,12 +147,16 @@ class SubspaceChannel:
             Unitary target on the computational labels, in the frame and label
             order of this record.
         """
+        process, dimension = self._process_fidelity(target)
+        return (dimension * (1.0 - process) + self.average_leakage()) / (dimension + 1)
+
+    def _process_fidelity(self, target: Any) -> tuple[Any, int]:
         target = array_kernel().to_array(target)
         xp = values_namespace(self.superoperator, target)
         block, dimension = self._block(xp)
         target = unitary_target(target, dimension)
         process = xp.real(xp.sum(xp.conj(_conjugation(xp, target)) * block)) / dimension**2
-        return (dimension * (1.0 - process) + self.average_leakage()) / (dimension + 1)
+        return process, dimension
 
     def eigenvalue_infidelity(self, target: Any) -> float:
         """Return the eigenvalue infidelity against a unitary target: a spectral score, not an operational fidelity.
