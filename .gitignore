@@ -29,6 +29,7 @@ examples/inspection/
 docs/_build/
 docs/generated/
 docs/.wrangler/
+docs/images/*-dark.svg
 
 # Local planning and release drafts
 /GUIDES_PLAN.md
