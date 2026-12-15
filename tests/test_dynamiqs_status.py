@@ -18,7 +18,7 @@ def test_stationary_kets_do_not_dilute_the_phase_error_of_one_fast_ket():
     inputs = [{"q": int(i == fast)} for i in range(16)]
     axis = seq.vary("initial_state", inputs)
     times = np.array([0., 0.84, 1.92])
-    kwargs = dict(tlist=times, states="all", e_ops={"n": q.number_operator()}, dissipation=False)
+    kwargs = dict(tlist=times, states="all", e_ops={"q": q.number_operator()}, dissipation=False)
     options = {"method": dq.method.Dopri8(rtol=1e-9, atol=1e-11)}
     batch = seq.simulate_batch(axis, progress=False, options=options, **kwargs)
     single = seq.simulate(initial_state=inputs[fast], partition=False, options=options, **kwargs)
@@ -28,10 +28,12 @@ def test_stationary_kets_do_not_dilute_the_phase_error_of_one_fast_ket():
     # A single RMS over all 16 kets would relax this ket's tolerance fourfold.
     isolated = single.final_state.to_jax()[1, 0]
     assert abs(actual[-1] - isolated) < 2e-10 + 0.2 * abs(isolated - expected[-1])
-    np.testing.assert_allclose(batch.expect("n", reduce="last"), np.arange(16) == fast, atol=1e-7)
+    np.testing.assert_allclose(batch.expect("q", reduce="last"), np.arange(16) == fast, atol=1e-7)
 
+    # Allow stationary kets to cross the interval even from a 1e-6 ns initial step.
+    limited = {"method": dq.method.Dopri8(rtol=1e-9, atol=1e-11, max_steps=16)}
     with pytest.raises(BatchSolveError) as exc:
-        seq.simulate_batch(axis, progress=False, options={"method": dq.method.Dopri8(max_steps=10)}, **kwargs)
+        seq.simulate_batch(axis, progress=False, options=limited, **kwargs)
     assert exc.value.index == fast
 
 
