@@ -137,7 +137,7 @@ def test_multiport_response_rejects_time_domain_fields_and_records_on_its_line()
     from dataclasses import replace
 
     from quchip import with_monitoring
-    from quchip.engine import solve_problem
+    from quchip.dynamics.solve import solve_problem
     from quchip.observables import OutputField
 
     reduced = eliminate(_hanger(probe=True), "r1").chip
@@ -166,8 +166,7 @@ def test_multiport_response_rejects_records_of_hidden_channels_on_the_removed_mo
     from dataclasses import replace
 
     from quchip import with_monitoring
-    from quchip.engine import solve_problem
-
+    from quchip.dynamics.solve import solve_problem
     base = _hanger(probe=True)
     # The q0-r1 coupling makes the later local reduction of r0 carry the channel of r1.
     chip = Chip(list(base.devices), [*base.couplings, Capacitive(base["q0"], base["r1"], g=.02)],

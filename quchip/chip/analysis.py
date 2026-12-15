@@ -1307,7 +1307,7 @@ class ChipAnalysis:
                 )
             device_index, device = self._chip.resolve_device_index(drive.device_label)
             from quchip.control.signal import AnalyticSignal
-            from quchip.engine.ir import Constant
+            from quchip.declarative.signals import Constant
             from quchip.declarative.expr import split_dynamic_hamiltonian
             from quchip.engine.assembly import project_on_support, retained_operator_on_support
 
@@ -1738,15 +1738,17 @@ class ChipAnalysis:
         # frame_info resolves the frame via the engine's own path
         # (`quchip.engine.frames.resolve_frame`). The assembler performs the
         # subtraction in `assembly._build_static_h0`.
-        from quchip.engine.frames import resolve_frame
-        from quchip.engine.problem import prepare_solve_problem_context
+        from quchip.engine.frames import choose_default_frame, resolve_for_operations, resolve_frame
 
         if self._chip.frame is not None:
             return dict(resolve_frame(self._chip, self._chip.frame).frequencies)
+
         # Collapse and port operators show whether a frame fits them only during assembly.
-        notes: list[Any] = []
-        context = prepare_solve_problem_context(self._chip, np.array([0.0, 1.0]), _default_frame_notes=notes)
-        return dict(context.resolved_frame.frequencies)
+        def resolve(frame: Any) -> tuple[Any, None]:
+            return resolve_for_operations(self._chip, [], frame=frame, solve_window=(0.0, 1.0)), None
+
+        _, _, (result, _) = choose_default_frame(self._chip, resolve, None)
+        return dict(result.resolved_frame.frequencies)
 
     def state(
         self,

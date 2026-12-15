@@ -10,6 +10,10 @@ This file records notable user-visible changes to quchip.
 
 #### Breaking changes
 
+- `quchip.analysis.PortTone` to `quchip.dynamics.vna.PortTone`
+- `quchip.analysis.VNA` to `quchip.dynamics.vna.VNA`
+- `quchip.analysis.vna` to `quchip.dynamics.vna`
+- `quchip.analysis.vna._PortTransfers` to `quchip.engine.port_response.PortTransfers`, so a resonance result that quchip 0.5 pickled does not load
 - `quchip.backend.Backend.eigenstates()` to `quchip.backend.Backend.eigensystem_data()`
 - `quchip.backend.Backend.ptrace_over_time()` to `quchip.backend.Backend.ptrace()` on each saved state
 - `quchip.backend.compute_two_body_permutation()` removed
@@ -22,10 +26,72 @@ This file records notable user-visible changes to quchip.
 - `quchip.backend.protocol.State` to `quchip.algebra.State`
 - `quchip.backend.State` to `quchip.algebra.State`
 - `quchip.backend.validate_two_body_indices` to `quchip.algebra.validate_two_body_indices`
+- `quchip.control.sequence._FrameShiftEntry` to `quchip.control.sequence.FrameShiftEntry`, so a sequence that quchip 0.5 pickled does not load
+- `quchip.control.sequence._PulseEntry` to `quchip.control.sequence.PulseEntry`, so a sequence that quchip 0.5 pickled does not load
+- `quchip.engine.build_engine_result()` to `quchip.engine.assembly.build_engine_result()`
+- `quchip.engine.build_problem()` to `quchip.dynamics.solve.build_problem()`
+- `quchip.engine.build_steadystate_problem()` to `quchip.dynamics.solve.build_steadystate_problem()`
 - `quchip.engine.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
+- `quchip.engine.Carrier` to `quchip.declarative.signals.Carrier`
 - `quchip.engine.dressing.assign_argmax()` removed
+- `quchip.engine.ir.Add` to `quchip.declarative.signals.Add`
+- `quchip.engine.ir.aggregate_batch_metadata()` to `quchip.dynamics.problems.aggregate_batch_metadata()`
 - `quchip.engine.ir.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
+- `quchip.engine.ir.Carrier` to `quchip.declarative.signals.Carrier`
+- `quchip.engine.ir.CarrierBand` to `quchip.declarative.signals.CarrierBand`
+- `quchip.engine.ir.CoefficientRef` to `quchip.declarative.signals.CoefficientRef`
+- `quchip.engine.ir.CoherenceResponseProblem` to `quchip.dynamics.problems.CoherenceResponseProblem`
+- `quchip.engine.ir.CoherentOp` to `quchip.control.ops.CoherentOp`
+- `quchip.engine.ir.Conjugate` to `quchip.declarative.signals.Conjugate`
+- `quchip.engine.ir.Constant` to `quchip.declarative.signals.Constant`
+- `quchip.engine.ir.ControlOp` to `quchip.control.ops.ControlOp`
+- `quchip.engine.ir.decompose_carrier_bands()` to `quchip.declarative.signals.decompose_carrier_bands()`
+- `quchip.engine.ir.DriveOp` to `quchip.control.ops.DriveOp`
+- `quchip.engine.ir.EngineResult.port_terms` removed
+- `quchip.engine.ir.EngineResult.with_applied_hamiltonian_terms()` to `quchip.dynamics.input_output.with_applied_hamiltonian_terms()`
+- `quchip.engine.ir.EnvelopeRef` to `quchip.declarative.signals.EnvelopeRef`
+- `quchip.engine.ir.evaluate_signal_program()` to `quchip.declarative.signals.evaluate_signal_program()`
+- `quchip.engine.ir.ImagPart` to `quchip.declarative.signals.ImagPart`
+- `quchip.engine.ir.Multiply` to `quchip.declarative.signals.Multiply`
+- `quchip.engine.ir.PolarScale` to `quchip.declarative.signals.PolarScale`
+- `quchip.engine.ir.RealPart` to `quchip.declarative.signals.RealPart`
+- `quchip.engine.ir.ScalarModulation` to `quchip.declarative.signals.ScalarModulation`
+- `quchip.engine.ir.Scale` to `quchip.declarative.signals.Scale`
+- `quchip.engine.ir.Shift` to `quchip.declarative.signals.Shift`
+- `quchip.engine.ir.signal_children()` to `quchip.declarative.signals.signal_children()`
+- `quchip.engine.ir.signal_window_bounds()` to `quchip.declarative.signals.signal_window_bounds()`
+- `quchip.engine.ir.SignalNode` to `quchip.declarative.signals.SignalNode`
+- `quchip.engine.ir.SignalPower` to `quchip.declarative.signals.SignalPower`
+- `quchip.engine.ir.SignalProgram` to `quchip.declarative.signals.SignalProgram`
+- `quchip.engine.ir.simplify_signal()` to `quchip.declarative.signals.simplify_signal()`
+- `quchip.engine.ir.SolveBatch` to `quchip.dynamics.problems.SolveBatch`
+- `quchip.engine.ir.SolveProblem` to `quchip.dynamics.problems.SolveProblem`
+- `quchip.engine.ir.StateStorage` to `quchip.dynamics.problems.StateStorage`
+- `quchip.engine.ir.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
+- `quchip.engine.ir.Window` to `quchip.declarative.signals.Window`
+- `quchip.engine.observables.BandMeta` to `quchip.dynamics.observables.BandMeta`
+- `quchip.engine.observables.BandWeight` to `quchip.dynamics.observables.BandWeight`
+- `quchip.engine.observables.collapse_number_operator()` to `quchip.dynamics.observables.collapse_number_operator()`
+- `quchip.engine.observables.decompose_eops()` to `quchip.dynamics.observables.decompose_eops()`
+- `quchip.engine.observables.DeviceLabels` to `quchip.dynamics.observables.DeviceLabels`
+- `quchip.engine.observables.EOpKey` to `quchip.dynamics.observables.EOpKey`
+- `quchip.engine.observables.OutputMeta` to `quchip.dynamics.observables.OutputMeta`
+- `quchip.engine.observables.require_eops_mapping()` to `quchip.dynamics.observables.require_eops_mapping()`
+- `quchip.engine.ScalarModulation` to `quchip.declarative.signals.ScalarModulation`
+- `quchip.engine.simulate()` to `quchip.dynamics.solve.simulate()`
+- `quchip.engine.solve_batch()` to `quchip.dynamics.solve.solve_batch()`
+- `quchip.engine.solve_many()` to `quchip.dynamics.solve.solve_many()`
+- `quchip.engine.solve_problem()` to `quchip.dynamics.solve.solve_problem()`
+- `quchip.engine.SolveBatch` to `quchip.dynamics.problems.SolveBatch`
+- `quchip.engine.SolveProblem` to `quchip.dynamics.problems.SolveProblem`
+- `quchip.engine.states.label_state()` to `quchip.dynamics.states.label_state()`
+- `quchip.engine.states.LabelTargets` to `quchip.dynamics.states.LabelTargets`, so a result that quchip 0.5 pickled does not load
+- `quchip.engine.steadystate()` to `quchip.dynamics.solve.steadystate()`
+- `quchip.engine.steadystate_batch()` to `quchip.dynamics.solve.steadystate_batch()`
+- `quchip.engine.SteadyStateProblem` to `quchip.dynamics.problems.SteadyStateProblem`
+- `quchip.engine.truncation` to `quchip.dynamics.truncation`
 - `quchip.interop.base.registered_mappings()` removed
+- `quchip.results.input_output._LazyDiagnostics` to `quchip.results.input_output.LazyDiagnostics`, so a result that quchip 0.5 pickled does not load
 
 #### Changes and migration
 
@@ -153,6 +219,37 @@ This file records notable user-visible changes to quchip.
   that parameter. A chip
   under `Exact()` with `T1=UNBOUND` on a device now returns its dressed
   frequencies, where it raised a `TypeError`. ([#258](https://github.com/quchip/quchip/pull/258))
+- Two vocabularies of `quchip.engine.ir` moved to the packages that own
+  them. The signal programs (`SignalNode`, `Constant` and the other signal
+  nodes, `ScalarModulation`, `CarrierBand`, `decompose_carrier_bands()` and
+  the other signal functions) are in `quchip.declarative.signals`. The control
+  operations `DriveOp`, `CoherentOp` and `ControlOp` are in
+  `quchip.control.ops`. ([#259](https://github.com/quchip/quchip/pull/259))
+- The time-domain solves moved to the new package `quchip.dynamics`. The solve
+  calls `simulate`, `build_problem`, `solve_problem`, `solve_batch`,
+  `solve_many`, `steadystate`, `steadystate_batch` and
+  `build_steadystate_problem` are in `quchip.dynamics.solve`, and the modules
+  `quchip.engine.problem`, `sampling`, `monitoring`, `truncation` and
+  `partitioned` are `quchip.dynamics.problem` and the others of the same name.
+  The root names, such as `quchip.simulate`, do not change. ([#259](https://github.com/quchip/quchip/pull/259))
+- The steady-state, VNA and measurement code moved to `quchip.dynamics`. The
+  modules `quchip.engine.steady_state`, `sector_stationary`,
+  `conditional_response`, `field_statistics` and `input_output` are
+  `quchip.dynamics.steady_state` and the others of the same name,
+  `quchip.analysis.vna` and `quchip.analysis.measurement` are
+  `quchip.dynamics.vna` and `quchip.dynamics.measurement`, and the
+  stationary route choice of `quchip.engine.routes` is in
+  `quchip.dynamics.routes`. The solve requests `SolveProblem`, `SolveBatch`,
+  `StateStorage`, `SteadyStateProblem` and `CoherenceResponseProblem` are in
+  `quchip.dynamics.problems`, and `LinearResponseProblem` stays in
+  `quchip.engine.ir`. The root names, such as `quchip.VNA`, do not change.
+  ([#259](https://github.com/quchip/quchip/pull/259))
+- The rest of the code that only a solve reads moved from `quchip.engine` to
+  `quchip.dynamics`: the decomposition of `e_ops` and the output observables
+  to `quchip.dynamics.observables`, the label states of a solve to
+  `quchip.dynamics.states`, and the batch metadata to
+  `quchip.dynamics.problems`. `quchip.engine` keeps the resolution of a chip.
+  ([#259](https://github.com/quchip/quchip/pull/259))
 
 #### New features
 

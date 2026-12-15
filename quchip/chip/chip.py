@@ -52,7 +52,8 @@ if TYPE_CHECKING:
     from quchip.backend.protocol import Backend
     from quchip.chip.partition import PartitionResult
     from quchip.engine.excitation import ExcitationStructure
-    from quchip.engine.ir import EngineResult, FrameSpec, SolveProblem
+    from quchip.engine.ir import EngineResult, FrameSpec
+    from quchip.dynamics.problems import SolveProblem
     from quchip.results.results import SimulationBatchResult, SimulationResult
     from quchip.results.steady_state import SteadyStateResult
     from quchip.gateset import CircuitRun, PulseGateSet
@@ -2487,8 +2488,7 @@ class Chip:
         problem : SolveProblem
             Prepared problem built for this chip.
         """
-        from quchip.engine import solve_problem
-
+        from quchip.dynamics.solve import solve_problem
         self._check_problem(problem)
         return solve_problem(problem)
 
@@ -2512,10 +2512,10 @@ class Chip:
             which honors ``LOKY_MAX_CPU_COUNT``, or fewer when the available
             memory cannot hold them. ``1`` solves in this process.
         """
-        # `quchip.engine.solve_many` owns the single SolveBatch / list
+        # `quchip.dynamics.solve.solve_many` owns the single SolveBatch / list
         # input-shape dispatch and the batching.
-        from quchip.engine import solve_many
-        from quchip.engine.ir import SolveBatch
+        from quchip.dynamics.solve import solve_many
+        from quchip.dynamics.problems import SolveBatch
 
         if isinstance(batch_or_problems, SolveBatch):
             if batch_or_problems.chip is not self:
@@ -2559,7 +2559,7 @@ class Chip:
         approximation : Approximation or None, default=None
             Solve approximation, or ``None`` to use the chip default.
         """
-        from quchip.engine.steady_state import steadystate
+        from quchip.dynamics.steady_state import steadystate
 
         return steadystate(
             self,
@@ -2595,7 +2595,7 @@ class Chip:
         progress : bool, default=True
             Show backend progress where supported.
         """
-        from quchip.engine.steady_state import steadystate_batch
+        from quchip.dynamics.steady_state import steadystate_batch
 
         return steadystate_batch(
             self,

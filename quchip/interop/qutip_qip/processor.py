@@ -15,7 +15,7 @@ from qutip_qip.device import ModelProcessor
 
 from quchip.algebra import algebra_context
 from quchip.backend import coerce_backend
-from quchip.engine.problem import build_solve_problem
+from quchip.dynamics.problem import build_solve_problem
 from quchip.gateset.gateset import DEFAULT_OPTIONS, _chip_fingerprint
 from quchip.results.propagator import _frame_phases, solver_levels
 

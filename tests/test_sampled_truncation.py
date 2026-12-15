@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from quchip import Chip, QuantumSequence, check_truncation, with_truncation
-from quchip.engine import solve_problem, solve_many
+from quchip.dynamics.solve import solve_problem, solve_many
 from quchip.declarative import DeviceModel, parameter
 
 
@@ -167,8 +167,7 @@ def test_projected_space_checks_its_retained_energy_boundary():
 
 
 def test_request_captures_boundary_before_source_changes():
-    from quchip.engine import solve_problem
-
+    from quchip.dynamics.solve import solve_problem
     q = DrivenLadder(label="q")
     chip = Chip([q], frame="lab")
     sequence = QuantumSequence(chip)

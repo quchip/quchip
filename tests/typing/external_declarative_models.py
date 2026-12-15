@@ -3,7 +3,7 @@
 from typing import Any
 
 from quchip import TrajectoryResult, check_truncation, with_monitoring, with_truncation
-from quchip.engine.ir import SolveProblem
+from quchip.dynamics.problems import SolveProblem
 
 from quchip import CouplingDrive, DeviceDrive, Envelope, TimeCoefficient
 from quchip.control import SignalTransform

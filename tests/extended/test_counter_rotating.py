@@ -173,7 +173,7 @@ class TestHamiltonianStructure:
 
     def test_rotating_frame_h0_excludes_cr_terms(self):
         """For detuned devices, engine H0 in rotating frame is diagonal (all coupling sectors are time-dependent)."""
-        from quchip.engine import build_engine_result
+        from quchip.engine.assembly import build_engine_result
         from quchip.engine.frames import resolve_frame
 
         chip_full = self._make_chip(approximation=Exact(), frame="rotating")
@@ -210,8 +210,7 @@ class TestPhysicsMatch:
         from quchip.devices.resonator import Resonator
         from quchip.chip.couplings import Capacitive
         from quchip.chip.chip import Chip
-        from quchip.engine import simulate
-
+        from quchip.dynamics.solve import simulate
         self._get_backend()
 
         # Lab frame
@@ -272,8 +271,7 @@ class TestPhysicsMatch:
         from quchip.devices.resonator import Resonator
         from quchip.chip.couplings import Capacitive
         from quchip.chip.chip import Chip
-        from quchip.engine import simulate
-
+        from quchip.dynamics.solve import simulate
         backend = self._get_backend()
         tlist = np.linspace(0, 200, 501)
 

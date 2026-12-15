@@ -3,7 +3,7 @@
 from dataclasses import replace
 from typing import Any, Mapping
 
-from quchip.engine.ir import SolveBatch
+from quchip.dynamics.problems import SolveBatch
 from quchip.engine.slh import channel_index
 from quchip.utils.jax_utils import maybe_concrete_scalar
 

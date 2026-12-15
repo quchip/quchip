@@ -15,7 +15,7 @@ from quchip.control.drive import ChargeDrive
 from quchip.control.envelopes import Square
 from quchip.control.sequence import QuantumSequence
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.engine.ir import evaluate_signal_program
+from quchip.declarative.signals import evaluate_signal_program
 
 
 @pytest.fixture

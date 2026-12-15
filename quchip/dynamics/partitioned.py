@@ -1,4 +1,4 @@
-"""Partition-aware dispatch for :func:`quchip.engine.simulate`.
+"""Partition-aware dispatch for :func:`quchip.dynamics.solve.simulate`.
 
 This module only orchestrates: decide, split, run one pipeline for each
 component, combine.
@@ -10,13 +10,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
-from quchip.engine.ir import StateStorage
-from quchip.engine.sampling import AutomaticTimeGrid
+from quchip.dynamics.problems import StateStorage
+from quchip.dynamics.sampling import AutomaticTimeGrid
 
 
 def _uses_field_boundary(drive_ops: list, e_ops: dict | None) -> bool:
     """Whether a solve needs the unsplit PortNetwork reference plane."""
-    from quchip.engine.ir import CoherentOp
+    from quchip.control.ops import CoherentOp
     from quchip.observables import is_output_field
 
     if any(isinstance(operation, CoherentOp) for operation in drive_ops):
@@ -86,8 +86,8 @@ def maybe_simulate_partitioned(
         return None
 
     from quchip.chip.partition import split_drive_ops, split_e_ops, split_state_mapping
-    from quchip.engine import solve_problem
-    from quchip.engine.problem import build_solve_problem
+    from quchip.dynamics.solve import solve_problem
+    from quchip.dynamics.problem import build_solve_problem
     from quchip.results.partitioned import PartitionedSimulationResult
 
     per_ops = split_drive_ops(part, chip, drive_ops)
@@ -109,7 +109,7 @@ def maybe_simulate_partitioned(
     ]
     if automatic:
         # All components need one grid for products of simultaneous observables.
-        from quchip.engine.sampling import automatic_tlist
+        from quchip.dynamics.sampling import automatic_tlist
 
         common_times = automatic_tlist(problems, combine=True)
         problems = [replace(problem, tlist=common_times) for problem in problems]

@@ -5,9 +5,7 @@ import warnings
 import pytest
 
 from quchip import Chip, DuffingTransmon, QuantumSequence, ChargeDrive, Square, solve_many
-from quchip.engine import solve_batch
-
-
+from quchip.dynamics.solve import solve_batch
 def _batch(*, grid=False, backend="qutip", amplitude=100.0):
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, label="q")
     chip = Chip([q], frame="rotating", backend=backend)

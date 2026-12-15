@@ -22,7 +22,7 @@ from quchip import (
 )
 from tests.extension_guide import CollectiveDecayCoupling
 from quchip.engine.frames import IncompatibleFrameError
-from quchip.engine.problem import DEFAULT_FRAME_WARNINGS
+from quchip.dynamics.problem import DEFAULT_FRAME_WARNINGS
 
 TIMES = np.linspace(0.0, 40.0, 5)
 ROTATING_DEFAULT_WARNING = DEFAULT_FRAME_WARNINGS["rotating"]

@@ -55,11 +55,8 @@ from quchip.backend.containers import (
 if TYPE_CHECKING:
     from quchip.algebra.canonical import CanonicalOperator
     from quchip.algebra.protocol import Operator, State
-    from quchip.engine.ir import (
-        EngineResult,
-        SolveBatch,
-        SolveProblem,
-    )
+    from quchip.engine.ir import EngineResult
+    from quchip.dynamics.problems import SolveBatch, SolveProblem
 
 
 class Backend(OperatorAlgebra):
@@ -957,7 +954,7 @@ class Backend(OperatorAlgebra):
         ``ScalarModulation``. The ``isinstance`` guard prevents a non-scalar
         modulation from contributing a malformed RHS.
         """
-        from quchip.engine.ir import ScalarModulation
+        from quchip.declarative.signals import ScalarModulation
 
         for term in description.dynamic_terms:
             td = term.time_dependence

@@ -11,10 +11,10 @@ import numpy as np
 import pytest
 
 import quchip.algebra.context as context_module
-import quchip.control.sequence as sequence_module
-import quchip.engine as engine_module
-import quchip.engine.problem as problem_module
-import quchip.engine.steady_state as steady_module
+import quchip.dynamics.sequence as sequence_module
+import quchip.dynamics.solve as engine_module
+import quchip.dynamics.problem as problem_module
+import quchip.dynamics.steady_state as steady_module
 from quchip import VNA, ChargeDrive, Chip, Exact, PortNetwork, QuantumSequence, Resonator
 from quchip.algebra import algebra_context
 from quchip.algebra.array import array_kernel
@@ -133,24 +133,24 @@ def _of_sequence(method: str, backend: bool = True, **arguments: Any) -> Callabl
 
 
 CASES: dict[str, Callable[[Any], tuple]] = {
-    "quchip.engine.simulate": _engine_simulate,
-    "quchip.engine.solve_problem": _solve_problem,
-    "quchip.engine.solve_batch": _solve_batch,
-    "quchip.engine.steady_state.build_steadystate_problem": _build_steadystate_problem,
-    "quchip.engine.steady_state.steadystate": _steadystate,
-    "quchip.engine.steady_state.solve_steadystate_problem": _solve_steadystate_problem,
-    "quchip.analysis.vna.VNA.sweep": _vna("sweep", frequencies=[6.001]),
-    "quchip.analysis.vna.VNA.resonances": _vna("resonances"),
-    "quchip.analysis.vna.VNA.finite_power": _vna("finite_power", frequencies=[6.001], amplitudes=[0.01]),
-    "quchip.analysis.vna.VNA.measure": _vna("measure", frequencies=[6.001], amplitudes=[0.01]),
-    "quchip.analysis.vna.VNA.output_spectrum": _vna("output_spectrum", output="port", frequencies=[6.0, 6.01]),
-    "quchip.analysis.vna.VNA.g1": _vna("g1", thermal_occupation=0.2, output="port", delays=[0.0, 5.0]),
-    "quchip.analysis.vna.VNA.g2": _vna("g2", thermal_occupation=0.2, output="port", delays=[0.0, 5.0]),
-    "quchip.engine.problem.prepare_solve_problem_context": _prepare_context,
-    "quchip.engine.problem.build_solve_batch_from_results": _batch_from_results,
-    "quchip.engine.problem.build_solve_problem": _build_solve_problem,
-    "quchip.engine.problem._problem_from_context": _from_context,
-    "quchip.engine.problem._solve_backend_problems": _backend_problems,
+    "quchip.dynamics.solve.simulate": _engine_simulate,
+    "quchip.dynamics.solve.solve_problem": _solve_problem,
+    "quchip.dynamics.solve.solve_batch": _solve_batch,
+    "quchip.dynamics.steady_state.build_steadystate_problem": _build_steadystate_problem,
+    "quchip.dynamics.steady_state.steadystate": _steadystate,
+    "quchip.dynamics.steady_state.solve_steadystate_problem": _solve_steadystate_problem,
+    "quchip.dynamics.vna.VNA.sweep": _vna("sweep", frequencies=[6.001]),
+    "quchip.dynamics.vna.VNA.resonances": _vna("resonances"),
+    "quchip.dynamics.vna.VNA.finite_power": _vna("finite_power", frequencies=[6.001], amplitudes=[0.01]),
+    "quchip.dynamics.vna.VNA.measure": _vna("measure", frequencies=[6.001], amplitudes=[0.01]),
+    "quchip.dynamics.vna.VNA.output_spectrum": _vna("output_spectrum", output="port", frequencies=[6.0, 6.01]),
+    "quchip.dynamics.vna.VNA.g1": _vna("g1", thermal_occupation=0.2, output="port", delays=[0.0, 5.0]),
+    "quchip.dynamics.vna.VNA.g2": _vna("g2", thermal_occupation=0.2, output="port", delays=[0.0, 5.0]),
+    "quchip.dynamics.problem.prepare_solve_problem_context": _prepare_context,
+    "quchip.dynamics.problem.build_solve_batch_from_results": _batch_from_results,
+    "quchip.dynamics.problem.build_solve_problem": _build_solve_problem,
+    "quchip.dynamics.problem._problem_from_context": _from_context,
+    "quchip.dynamics.problem._solve_backend_problems": _backend_problems,
     "quchip.control.sequence.QuantumSequence.build_batch": _of_sequence("build_batch", backend=False, tlist=TLIST),
     "quchip.control.sequence.QuantumSequence.simulate": _of_sequence("simulate", tlist=TLIST),
     "quchip.control.sequence.QuantumSequence.simulate_batch": _of_sequence(

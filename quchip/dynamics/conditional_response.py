@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from quchip.engine.ir import CoherenceResponseProblem, LinearResponseProblem
+from quchip.engine.ir import LinearResponseProblem
+from quchip.dynamics.problems import CoherenceResponseProblem
 from quchip.engine.linear_response import (
     UnsupportedLinearModel, _build_vacuum_response_problem, reference_transfers, sector_response_model,
 )
