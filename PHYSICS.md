@@ -2798,6 +2798,21 @@ lowers `F`. The solves leave out the defined collapse channels, and
 `dissipation=True` raises, and §9.5 gives the channel with them. On dynamiqs, the matrix and the fidelity are
 differentiable in chip and pulse parameters (§13).
 
+For closed systems with one Hamiltonian and several initial kets, dynamiqs
+can integrate the columns of `Ψ` together, with `dΨ/dt = -i H(t) Ψ` and
+`H` in rad/ns. For `Dopri8`, `Dopri5` and `Tsit5`, the adaptive controller
+uses the largest of the individual scaled errors. For a trial step from
+`Ψ` to `Ψ′` with embedded error estimate `δ`, this is
+
+```text
+e = max_j RMS_i(δ_ij / (atol + rtol max(|Ψ_ij|, |Ψ′_ij|)))
+```
+
+The RMS runs over basis states within a ket. Averaging over all `B` kets
+would reduce the estimate for one evolving ket among stationary kets by
+`√B`. The controller limits local error. It does not bound the accumulated
+phase error or the error in a derivative.
+
 ### 9.5 Subspace channels
 
 Sources: [`quchip/results/channel.py`](https://github.com/quchip/quchip/blob/main/quchip/results/channel.py), [`quchip/control/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/control/sequence.py), [`quchip/dynamics/sequence.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/sequence.py)
@@ -4119,11 +4134,10 @@ V = W_c^† e^{2πi F t1} U(t1, t0) e^{-2πi F t0} W_c,    F = Σ_i f_i ñ_i,
 
 with `f_i = chip.freq(i)` and `ñ_i` the dressed level label. This is the
 dressed frame of §9.4 without its ground-energy phase: `V` is the matrix of
-`subspace_propagator(qubits)` times `exp(-2πi E(0) (t1 - t0))`, from one solve
-instead of one solve per input. An idle interval leaves only the static ZZ
-phases. The part of each output column outside `W_c` is the leakage of that
-input. A chip that does not conserve the excitation number uses `chip.state()`
-on the product space for `W_c`.
+`subspace_propagator(qubits)` times `exp(-2πi E(0) (t1 - t0))`. An idle
+interval leaves only the static ZZ phases. The part of each output column
+outside `W_c` is the leakage of that input. A chip that does not conserve
+the excitation number uses `chip.state()` on the product space for `W_c`.
 
 Circuit inputs and reference states have unit weight. A register density
 matrix must be Hermitian, positive semidefinite and have trace one. A gate

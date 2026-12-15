@@ -146,9 +146,15 @@ This file records notable user-visible changes to quchip.
 - Sparse conversions and observable bands sum repeated entries before
   testing their magnitude. Padding outside the operator support contributes
   zero. ([#280](https://github.com/quchip/quchip/pull/280))
+- On dynamiqs, compiled initial-state batches accept string labels and
+  level mappings with different keys. A failed solve reports the original
+  label. ([#284](https://github.com/quchip/quchip/pull/284))
 
 #### Performance
 
+- On dynamiqs, `simulate_batch()` can evolve several initial kets with
+  one Hamiltonian evaluation per adaptive stage. Each ket keeps its own
+  local error test. ([#284](https://github.com/quchip/quchip/pull/284))
 - On QuTiP, `VNA.sweep(..., when={q: 1})` batches direct solves over
   frequencies and reuses the jump map. In a CPU comparison with #280,
   building a transmon–readout pair and computing both 201-point reflection

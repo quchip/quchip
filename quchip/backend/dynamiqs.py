@@ -279,6 +279,16 @@ class _DynamiqsBatchHamiltonian:
     dynamic_signals: tuple[Any, ...]
 
 
+def _same_hamiltonian(batch: Any) -> bool:
+    """A captured term includes its coefficient or signal. Matching operators alone is insufficient."""
+    first = batch.problems[0].engine_result
+    static = first._static_term_ids
+    dynamic = first.dynamic_terms
+    return all(p.engine_result._static_term_ids == static and
+               all(a is b for a, b in zip(dynamic, p.engine_result.dynamic_terms, strict=True))
+               for p in batch.problems[1:])
+
+
 def _require_dense_solve_memory(dimension: int, copies: int, solve: str) -> None:
     """Raise before a dense stationary solve whose D²×D² arrays cannot fit in memory."""
     require_memory(
@@ -302,7 +312,8 @@ class DynamiqsBackend(Backend):
       dynamic slot leaf by leaf along a leading batch axis, and raises
       :class:`ValueError` when a slot holds pytree structures that cannot be
       stacked or a time dependence other than ``ScalarModulation``.
-      :meth:`solve_batch` then solves the batch in one native dynamiqs vmap. It
+      :meth:`solve_batch` shares adaptive steps for initial kets with one
+      Hamiltonian and uses independent mapped solves for other batches. It
       raises :class:`RuntimeError`, with no fallback, when the batch is not
       structurally homogeneous: regroup such inputs through
       :func:`quchip.dynamics.solve.solve_many`. It accepts ``max_workers`` for
@@ -888,6 +899,7 @@ class DynamiqsBackend(Backend):
         self,
         *,
         batched: bool = False,
+        shared_steps: bool = False,
         point_e_ops: bool = False,
         solver_name: str,
         native_options: dict[str, Any],
@@ -898,13 +910,14 @@ class DynamiqsBackend(Backend):
         n_dynamic: int,
         n_c_ops: int,
     ) -> Any:
-        """Cache single or vmapped solves by static solver configuration and term counts.
+        """Cache single, shared-step or mapped solves by static solver configuration and term counts.
         JAX keys numerical arguments by pytree structure and shape. No physics values enter this key.
         Arrays that the method or gradient holds, e.g. the PRNG key of ``LowRank``, are arguments
         of the compiled solve."""
         arrays, (method_static, gradient_static) = eqx.partition((method_obj, gradient), eqx.is_array)
         key = (
             "batch" if batched else "single",
+            shared_steps,
             point_e_ops,
             solver_name,
             tuple(sorted(native_options.items())),
@@ -944,12 +957,16 @@ class DynamiqsBackend(Backend):
                 ops = list(observables) if has_e_ops else None
                 if batched:
                     from quchip.backend._dynamiqs_status import solve_with_status
-                    raw, status = solve_with_status(rhs, list(jumps), state, tarr, ops, solver=solver_name, **kwargs)
+                    raw, status = solve_with_status(rhs, list(jumps), state, tarr, ops, solver=solver_name,
+                                                    shared_steps=shared_steps, **kwargs)
                     return finish(raw), status
                 if solver_name == "mesolve":
                     return finish(dq.mesolve(rhs, list(jumps), state, tarr, exp_ops=ops, **kwargs))
                 return finish(dq.sesolve(rhs, state, tarr, exp_ops=ops, **kwargs))
 
+            if shared_steps:
+                signals = jtu.tree_map(lambda values: values[0], dynamic_payloads)
+                return solve_point(static_ops, static_coeffs, dynamic_ops, signals, c_ops, e_ops, state0, changes)
             if batched:
                 axes = (tuple(0 if op.ndim > 2 else None for op in static_ops),
                         tuple(0 if jnp.ndim(coeff) else None for coeff in static_coeffs),
@@ -1201,7 +1218,9 @@ class DynamiqsBackend(Backend):
         chip_dims = reference.engine_result.dims
         native_states = [self.coerce_state(s, dims=chip_dims) for s in batch.initial_states]
         stacked_state = self._stack_qarray_batch(native_states)
-        solve_fn = self._cached_jit_solve(
+        changes = self._batch_frame_sources(batch)
+        compiled = partial(
+            self._cached_jit_solve,
             batched=True,
             point_e_ops=point_e_ops is not None,
             solver_name=solver_name,
@@ -1214,20 +1233,21 @@ class DynamiqsBackend(Backend):
             n_c_ops=len(c_ops),
         )
 
-        batched_result, status = solve_fn(
-            hamiltonian.static_operators,
-            hamiltonian.static_coefficients,
-            hamiltonian.dynamic_operators,
-            hamiltonian.dynamic_signals,
-            c_ops,
-            e_ops if e_ops is not None else [],
-            stacked_state,
-            tlist_arr,
-            self._batch_frame_sources(batch),
-        )
+        def run(shared_steps: bool) -> tuple[Any, Any]:
+            return compiled(shared_steps=shared_steps)(
+                hamiltonian.static_operators, hamiltonian.static_coefficients,
+                hamiltonian.dynamic_operators, hamiltonian.dynamic_signals, c_ops,
+                e_ops if e_ops is not None else [], stacked_state, tlist_arr, changes,
+            )
 
-        from quchip.backend._dynamiqs_status import require_success
+        from quchip.backend._dynamiqs_status import require_success, solve_ket_batch
 
+        share = (batch.batch_size > 1 and solver_name == "sesolve" and not c_ops and not changes
+                 and point_e_ops is None and stacked_state.layout is dq.dense
+                 and stacked_state.ndim == 3 and stacked_state.shape[-1] == 1
+                 and type(method) in (dq.method.Dopri8, dq.method.Dopri5, dq.method.Tsit5)
+                 and _same_hamiltonian(batch))
+        batched_result, status = solve_ket_batch(run) if share else run(False)
         batched_result = require_success(batched_result, status,
             tuple(batch.params_at(i) for i in range(batch.batch_size)), traced_context=batch._failure_context)
         return self._split_batched_result(batched_result, solver=solver_name, count=batch.batch_size, options=opts)

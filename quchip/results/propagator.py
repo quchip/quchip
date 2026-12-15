@@ -14,7 +14,7 @@ where ``f_i`` are the integration-frame frequencies and ``n_i`` counts
 energy levels. In native coordinates the rotation acts in each device's
 energy basis. The integration frame therefore changes only cost and accuracy.
 A :class:`SubspacePropagator` holds the propagator on the dressed states of a
-product of levels, from one ket solve per input.
+product of levels, from a batch with one ket per input.
 """
 
 from __future__ import annotations

@@ -227,6 +227,16 @@ across worker processes, and dynamiqs vectorizes homogeneous batches. Numerical
 failure raises with the original point index and parameter values when available,
 and a failed batch does not return partial results.
 
+When only the initial ket changes, dynamiqs can share adaptive steps with
+`Dopri8`, `Dopri5` and `Tsit5`. For example, pass
+`seq.vary("initial_state", [{"q": 0}, {"q": 1}])` to `seq.simulate_batch()`
+for a closed system. All kets use the same Hamiltonian at each stage.
+The largest per-ket error determines the step size, so one rapidly evolving
+ket can slow the whole batch. Individual solves may take different steps
+and differ slightly at the same tolerances. If the shared integration fails,
+quchip solves the points independently to recover their results or identify
+the failing point. Pulse sweeps and master equations keep independent steps.
+
 A large QuTiP master equation splits each sparse product over up to four
 threads. `QUCHIP_NUM_THREADS` sets the count, and `OMP_NUM_THREADS` applies when
 it is unset. Batch worker processes use one thread unless `QUCHIP_NUM_THREADS`
