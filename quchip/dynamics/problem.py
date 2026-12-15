@@ -444,7 +444,7 @@ def _reframe_state(chip, state, result, frame, start):
 
 def _require_product_state(context, result):
     """Raise before a dissipative product-space solve evolves a density matrix that cannot fit."""
-    dissipative = context.dissipation and bool(result.slh.collapse_terms)
+    dissipative = context.dissipation and bool(result.slh.channels)
     if result.excitation_space is None and dissipative and context.solver in (None, "mesolve"):
         from math import prod
         from quchip.utils.memory import dense_bytes, require_memory
