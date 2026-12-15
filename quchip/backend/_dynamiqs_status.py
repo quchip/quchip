@@ -7,7 +7,7 @@ native integrators still own equations, saving, controllers and adjoints.
 from __future__ import annotations
 
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import diffrax as dx
@@ -119,26 +119,38 @@ def finite_status(result: Any) -> Any:
     return dx.RESULTS.where(finite, dx.RESULTS.successful, dx.RESULTS.nonfinite)
 
 
+def _trace_parameters(params: dict[str, Any]) -> dict[str, Any]:
+    """Use device labels in traced diagnostics. JAX sorts dictionary keys and devices have no ordering."""
+    return {
+        name: {getattr(key, "label", key): level for key, level in value.items()}
+        if isinstance(value, Mapping) else value
+        for name, value in params.items()
+    }
+
+
 def require_success(result: Any, status: Any, parameters: Any, *, traced_context: Any = (),
                     single: bool = False) -> Any:
     """Reject partial native solutions, retaining numerical context under JIT."""
+    traced = contains_tracer(status)
+
     def check(code, original_index, values):
         if bool(np.asarray(code != dx.RESULTS.successful)):
             if single:
                 raise RuntimeError(f"Integration failed: {dx.RESULTS[code]}")
-            params = jax.tree.map(lambda value: np.asarray(value).item() if eqx.is_array(value)
-                                  and value.ndim == 0 else value, values)
-            raise BatchSolveError(int(original_index), dx.RESULTS[code], params)
+            if traced:
+                values = jax.tree.map(lambda value: np.asarray(value).item() if eqx.is_array(value)
+                                      and value.ndim == 0 else value, values)
+            raise BatchSolveError(int(original_index), dx.RESULTS[code], values)
         return np.asarray(False)
 
     context = tuple(enumerate(parameters))
-    if not contains_tracer(status):
+    if not traced:
         failed = np.flatnonzero(np.asarray(status != dx.RESULTS.successful))
         if len(failed):
             concrete_index = int(failed[0])
             check(jax.tree.map(lambda leaf: leaf[concrete_index], status), *context[concrete_index])
         return result
-    context = traced_context or context
+    context = tuple((point, _trace_parameters(row)) for point, row in (traced_context or context))
     index = jnp.argmax(status != dx.RESULTS.successful)
     # Select one lane on device for numeric sweeps. String state labels and
     # sparse level mappings can differ in structure, even for identical kets.

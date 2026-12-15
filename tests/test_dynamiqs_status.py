@@ -43,12 +43,13 @@ def test_traced_initial_labels_preserve_the_excited_state_phase_gradient():
 
     def amplitude(freq):
         q = DuffingTransmon(freq=freq, anharmonicity=-0.25, levels=2, label="q")
-        chip = Chip([q], frame="lab", backend="dynamiqs")
-        chip.set_state_order(q)
+        r = DuffingTransmon(freq=1.7, anharmonicity=-0.22, levels=2, label="r")
+        chip = Chip([q, r], frame="lab", backend="dynamiqs")
+        chip.set_state_order(q, r)
         seq = QuantumSequence(chip)
-        axis = seq.vary("initial_state", [{}, "e", {"q": 0}])
+        axis = seq.vary("initial_state", [{}, "eg", {q: 0, "r": 1}])
         batch = seq.simulate_batch(axis, tlist=[0., 0.25], states="final", progress=False)
-        return batch.results[1].final_state.to_jax()[1, 0].real
+        return batch.results[1].final_state.to_jax()[2, 0].real
 
     # d cos(2π f t)/df at 1 GHz and 0.25 ns.
     assert jax.jit(jax.grad(amplitude))(1.) == pytest.approx(-np.pi / 2, abs=1e-7)
