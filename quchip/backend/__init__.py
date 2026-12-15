@@ -1,10 +1,7 @@
 """Backend selection and concrete backend implementations."""
-# Engine internals scope a backend to a single assembly pass with
-# `quchip.algebra.algebra_context`.
 
 from __future__ import annotations
 
-from quchip.algebra.context import scoped_algebra
 from quchip.backend.containers import (
     BatchSolveError,
     DeferredBatch,
@@ -81,10 +78,8 @@ def coerce_backend(backend: str | Backend) -> Backend:
 def get_default_backend() -> Backend:
     """Return the active default backend.
 
-    Returns, in this order, the backend of the nearest
-    :func:`~quchip.algebra.context.algebra_context`, the user-set default from
-    :func:`set_default_backend`, or the shared :class:`QuTiPBackend`, which
-    ``backend="qutip"`` also names.
+    Return the backend chosen by :func:`set_default_backend`, or the shared
+    :class:`QuTiPBackend` that ``backend="qutip"`` also names.
 
     Raises
     ------
@@ -92,10 +87,6 @@ def get_default_backend() -> Backend:
         The default is the QuTiP backend and QuTiP is not installed. The
         message gives the install line of the ``dynamics`` extra.
     """
-    override = scoped_algebra()
-    if isinstance(override, Backend):
-        return override
-
     if _default_backend is None:
         return coerce_backend("qutip")
     return _default_backend
@@ -115,8 +106,8 @@ def set_default_backend(backend: str | Backend) -> None:
     Parameters
     ----------
     backend : {"qutip", "dynamiqs"} or Backend
-        Backend name or instance. A chip-specific backend or a scoped
-        calculation override takes precedence. ``"dynamiqs"`` requires the
+        Backend name or instance. A chip-specific backend or a per-call
+        override takes precedence. ``"dynamiqs"`` requires the
         optional ``quchip[dynamiqs]`` dependencies.
 
     Raises

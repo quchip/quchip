@@ -8,9 +8,8 @@ import numpy as np
 import pytest
 
 from quchip import Capacitive, ChargeDrive, Chip, Coupling, DuffingTransmon, Exact, Resonator, eliminate
-from quchip.algebra import OperatorAlgebra, algebra_context
+from quchip.algebra import ArrayAlgebra
 from quchip.algebra.array import array_kernel
-from quchip.backend import coerce_backend
 
 pytestmark = pytest.mark.filterwarnings("ignore::quchip.AccuracyWarning")
 
@@ -18,8 +17,8 @@ DYNAMIQS = pytest.mark.optional_backend
 BACKENDS = ["qutip", pytest.param("dynamiqs", marks=DYNAMIQS)]
 
 
-def _coherent_projector(a: Any, b: Any, algebra: OperatorAlgebra) -> Any:
-    """|alpha><alpha| on the first mode for alpha = 1, built with the factories of the active algebra."""
+def _coherent_projector(a: Any, b: Any, algebra: ArrayAlgebra) -> Any:
+    """|alpha><alpha| on the first mode for alpha = 1, built with the factories of the kernel."""
     ket = algebra.coherent(2, 1.0)
     return algebra.tensor(algebra.matmul(ket, algebra.dag(ket)), algebra.identity(2))
 
@@ -43,21 +42,16 @@ def _transmon_pair(**options: Any) -> Chip:
 @pytest.mark.parametrize("backend", BACKENDS)
 @pytest.mark.parametrize("build", [_callback_chip, _transmon_pair], ids=["callback coupling", "transmon pair"])
 def test_dressed_eigensystem_diagonalizes_the_lab_frame_hamiltonian_of_the_backend(build: Any, backend: str) -> None:
-    """With U and E from chip.dress() and H in GHz as the solver backend assembles it, H U = U diag(E) to rounding."""
+    """With U and E from chip.dress() and H in GHz from the solver, H U = U diag(E) to rounding."""
     if backend == "dynamiqs":
         pytest.importorskip("dynamiqs")
     chip = build(backend=backend)
     dressed = chip.dress()
     vectors = np.asarray(dressed.eigenvector_matrix, dtype=complex)
     energies = np.asarray(dressed.eigenvalues, dtype=float)
-    # Inside the scope of the backend, resolve() builds on it and not on the kernel of the statics.
-    with algebra_context(chip.backend):
-        resolved = chip.resolve(frame="lab")
-        native = resolved.hamiltonian().matrix()
-    if backend == "dynamiqs":
-        # The kernel stores CSR. dynamiqs stores DIA, or a dense operator for the dense projector.
-        assert "csr" not in {term.operator.layout for term in resolved.static_terms}
-    hamiltonian = np.asarray(native, dtype=complex)
+    resolved = chip.resolve(frame="lab")
+    native = chip.backend.prepare_hamiltonian(resolved).rhs
+    hamiltonian = np.asarray(chip.backend.to_array(native), dtype=complex) / (2 * np.pi)
 
     np.testing.assert_allclose(hamiltonian @ vectors, vectors * energies[None, :], rtol=0, atol=1e-12)
 
@@ -67,9 +61,11 @@ def test_dressed_eigensystem_diagonalizes_the_lab_frame_hamiltonian_of_the_backe
 @pytest.mark.parametrize(("levels", "alpha"), [(3, 1.0j), (5, -1.3 + 0.8j)])
 def test_coherent_state_of_dynamiqs_is_that_of_the_kernel_and_of_qutip(levels: int, alpha: complex) -> None:
     """At 3 and 5 levels, coherent() of dynamiqs equals that of the kernel and of QuTiP to 1e-12."""
-    pytest.importorskip("dynamiqs")
-    states = [np.asarray(algebra.to_array(algebra.coherent(levels, alpha)), dtype=complex)
-              for algebra in (coerce_backend("dynamiqs"), array_kernel(), coerce_backend("qutip"))]
+    dq = pytest.importorskip("dynamiqs")
+    import qutip
+
+    states = [np.asarray(dq.coherent(levels, alpha).to_jax()), np.asarray(array_kernel().coherent(levels, alpha)),
+              qutip.coherent(levels, alpha).full()]
 
     np.testing.assert_allclose(states[0], states[1], rtol=0, atol=1e-12)
     np.testing.assert_allclose(states[0], states[2], rtol=0, atol=1e-12)

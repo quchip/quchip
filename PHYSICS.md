@@ -202,44 +202,49 @@ solver-facing `EngineResult` keeps the internal `2π`.
 `QuantumSequence.hamiltonian()` follows the same path and adds the sequence's
 scheduled drive and crosstalk terms.
 
-`Chip.resolve()`, `QuantumSequence.resolve()` and the Hamiltonian methods of
-this section build their operators on the array kernel
-(`quchip.algebra.ArrayAlgebra`), which needs no solver library. The resolved
-model stores numbers as NumPy arrays in the CSR layout, and traced values as
-JAX arrays in the DIA layout: the offsets of the diagonals are numbers that
-follow from the structure of the chip, and only the diagonals are traced. `.matrix()` of a Hamiltonian expression builds on the kernel
-too when the call names no backend and no scope is open. A solve resolves the
-same terms again on its own backend, in the CSR layout for QuTiP and in the
-DIA layout for dynamiqs. CSR and DIA are the layouts of the sparse terms, and
-some operators of a port network are dense on both backends. Every solve
-builds its model, its states and its observables in the scope of its solver
-backend. That backend is the one that the call names. Without it, it is the
-backend of the scope that is open around the call, when that scope selects a
-solver, then the backend of the chip, then the default. An open scope of the
-kernel yields to the solver, so a solve that runs inside
-`algebra_context(array_kernel())` still builds its model on its solver
-backend, and the statics inside a solve build on the kernel. This order holds
-when a solve is built from a chip. A prepared problem keeps the backend that
-built it. For a problem prepared on QuTiP, `solve_problem()` inside a
-dynamiqs scope runs on QuTiP and returns a `SimulationResult`. If the solve
-keeps the final state, `final_state` is a `Qobj`. The two models hold the
-same terms with the same frame, rates and phases. Their
-entries differ by rounding, and QuTiP removes an entry below its tidy-up
-tolerance of `1e-14`, which the kernel keeps, also in `.matrix()` with no
-backend argument (§9). `EngineResult.dress()` of either model
-diagonalizes the Hamiltonian of that model, in its frame and at the given
-time, with the eigensolver of §9. Its kets are of the algebra that built the
-model: kernel kets for `Chip.resolve()`, and the solver's kets for the model
-of a solve.
+The array kernel (`quchip.algebra.ArrayAlgebra`) builds the model for
+`Chip.resolve()`, `QuantumSequence.resolve()`, the Hamiltonian methods of
+this section and every solve. It stores numbers as NumPy arrays, with sparse
+operators in CSR, and traced values as JAX arrays, with sparse operators in
+DIA. The diagonal offsets follow from the structure of the chip. A solver
+converts the operators to its own format, CSR for sparse terms on QuTiP and
+DIA on dynamiqs. Some operators of a port network are dense. A call selects
+its backend, then falls back to the chip's backend and finally the default.
+A prepared problem keeps its backend. Its `engine_result.dress()` uses the
+model's frame at the requested time, the eigensolver of §9 and kernel kets.
+The states of a simulation result use the solver's types.
 
-A coupling or a device whose operators come from Python code, such as the
-callback of `Coupling(interaction=...)`, receives the kernel and its
-`ArrayOperator` objects in these calls, in the statics and in the reductions
-of §10, and the solver backend with its native operators during a solve. `algebra.tensor`,
-`algebra.dag`, `+`, a scalar factor and `@` give the same operator on each.
-`a * b` of two operators is the matrix product on QuTiP, and dynamiqs raises
-for it (its elementwise product is `.elmul()`), so an `ArrayOperator` raises
-`TypeError` for it.
+A coupling callback such as `Coupling(interaction=...)` receives the array
+kernel as its third argument `bk`. Device methods such as
+`lowering_operator()` return `ArrayOperator` objects even during a solve.
+Use `bk.tensor(a, b)` for a tensor product, `a @ b` for a matrix product,
+`a.dag()` for an adjoint and `bk.to_array(a)` for the entries. A scalar
+factor can multiply an operator. Multiplying two operators with `*` raises
+`TypeError`.
+
+The kernel keeps entries below QuTiP's sparse tidy-up tolerance of
+`1e-14`. This matters even for a large final interaction. Let `X` exchange
+one excitation in one direction. With reference frequencies of 5 and 6 GHz,
+`1e-15 X + 1e-15 X†` selects an automatic frame of (5, 5) GHz. Assembly
+on QuTiP used to give (5, 6) GHz. With a coupling of 0.02 GHz,
+`1e15 (1e-15 X + 1e-15 X†)` gives a 0.02 GHz matrix element where it
+gave zero. A two-level device with `H/h = 5 a†a + 1e15 (1e-15 a + 1e-15 a†)`
+in GHz has energies `(5 ± √29)/2`, or −0.1925824 and 5.1925824 GHz, where
+it gave 0 and 5 GHz. The conversion also keeps weak rotating terms when
+forming the time-dependent QuTiP generator. For a static Hamiltonian and
+jumps including their rate factors, the generator on column-stacked
+density matrices is
+
+```text
+K = −i H − Σ_j L_j† L_j / 2,
+G = I ⊗ K + K* ⊗ I + Σ_j L_j* ⊗ L_j.
+```
+
+Here `H` is in rad/ns and a star denotes entrywise conjugation. The
+sparse sums and products preserve both quadratures without an absolute
+cutoff. Multiplying every frequency and rate by `s > 0` and dividing the
+time interval by `s` leaves the evolution unchanged. Resolving small
+amplitudes can require tighter integration tolerances.
 
 These methods return `PhysicsExpr`, the backend-neutral algebra for physics
 as defined and as resolved. It keeps the defined parameters, matrices, time-dependent
@@ -374,6 +379,8 @@ accepts `"flux"`, which selects phase. A relaxation time requires an explicit
 channel. A transition is kept when its concrete rate ratio
 `|<l|O|u>|² / |<0|O|1>|²` reaches `collapse_rate_threshold`, default `1e-8`.
 Traced ratios keep every transition, and a dark 0-to-1 element raises.
+Tracing only `T1` leaves the spectral ratios concrete, so the threshold
+still applies. Set it to zero to retain all transitions in this case.
 Thermal occupation `nbar` multiplies downward rates by `nbar+1` and upward
 rates by `nbar`. Without `T1`, this model adds no relaxation. The optional
 `"ladder"` model instead permits thermal channels with base rate `1/ns`.
@@ -424,6 +431,35 @@ coupling phase chosen so that `b_out=b_in+L`, and the dissipator uses `L_p`.
 For a single resonator, `external_quality_factor` gives
 `kappa_p = 2π * freq / Q_external`. Internal resonator loss and each port are
 separate collapse channels, so `kappa_total` is their sum.
+
+With `operator=None`, a port uses the lowering operator that the device
+defines in its native coordinates. The frame phase follows the signed band
+`column − row` in energy order. Reversing two energy levels changes a
+lowering port's frame frequency from `f` to `−f`. When the energy eigenstates
+mix the native levels, the operator can carry several phases. In that case
+use `frame="lab"` (§4).
+
+The carrier of a port is independent of the initial state's excitation
+sector. For an isolated port on one device with an excitation cutoff,
+the retained coupling is `P L P`. For a pair that generates a Hamiltonian
+the product is `P L₂† L₁ P`. Its intermediate state can lie outside the
+cutoff, so the carrier check uses both local operators before projection.
+For example, two raising ports can couple `|01⟩` and `|10⟩` through `|11⟩`
+even when the solver keeps only the one-excitation sector.
+
+The phase check includes every nonzero component of an explicit port.
+For example, `a + 1e-11 a†` used to pass as a pure lowering port. The two
+terms rotate in opposite directions, so a nonzero rotating frame cannot
+hold their sum fixed. Use `frame="lab"`. A small entry can have a finite
+effect. For a real ε, the jump `I + i ε a` at rate γ contributes an angular
+Hamiltonian `−γ ε (a + a†)/2` as well as damping at rate `γ ε²`.
+The Hamiltonian band threshold in §4.4 does not apply to this check.
+
+A scalar identity carries zero frequency in any basis. A matrix proportional
+to the local Hamiltonian also has zero frequency. For these matrices and
+transitions between two isolated eigenstates, quchip can verify a single
+phase by reconstructing every native entry exactly. For matrices with
+extra roundoff bands, use `frame="lab"`.
 
 A scheduled `input` on an external plane uses the envelope, phase, carrier and
 start-time grammar of a classical drive, with
@@ -479,6 +515,12 @@ before the engine converts the resolved SLH model to backend operators. Series, 
 feedback follow the rules of §3.3.3. An included block is a plain copy of
 template components and connections under a label prefix and adds no physics
 of its own.
+
+A boundary phase shift `u = exp(i θ)` after a single port multiplies
+both `S` and `L` by `u`, even when θ is small and the exposure keeps
+the port label. The drive through `S†L` is unchanged and the outgoing
+field rotates by θ. The routing tolerance in §4.4 applies to gains near
+zero. Only a gain exactly equal to one leaves the original coupling intact.
 
 For two equal-rate ports on one device,
 `network.cascade(near, network.phase_shift("phi", phase=phi), far)` gives an
@@ -540,7 +582,9 @@ Static composition of several quantum ports requires a common rotating-frame
 frequency. Different local carriers would make both the collective `L` and
 `Im(L2† S2 L1)` explicitly time dependent. quchip has no time-dependent
 collapse channels, so it rejects such a network and directs the model to the
-lab frame or a common frame.
+lab frame or a common frame. The carrier frequencies must agree exactly.
+Even a difference of 10⁻¹² GHz accumulates half a cycle in 5 × 10¹¹ ns.
+Under tracing, use the same traced frequency on both ports.
 
 `network.filter(...)` adds a two-sided passive reference section with complex
 transfer `H(f)`. Its `transfer(frequency, **parameters)` callable takes scalar
@@ -642,8 +686,11 @@ H_tilde = H + ((sum_j L_j† S_jy) g L_x - h.c.) / 2i.
 Hilbert space, and joined or closed legs need empty reference runs. A concrete
 loop with `1 - S_xy = 0` is singular and raises. If channel keys collide,
 concatenation requires `prefixes=`. Feedback from `x` to a different `y` gives
-the merged channel the key `x->y`. Hamiltonian corrections from composition
-are static terms of network origin.
+the merged channel the key `x->y`. Hamiltonian corrections from these
+operations are static terms of network origin. A nonzero correction stays
+at any rate. For `L₁ = L₂ = √γ a` and `S₂ = i`, the series product adds
+`γ n` in rad/ns. Closing a single port with `S = i` adds `γ n/2`. At
+`t = 1/γ` the phase advances by 1 and 1/2 rad per excitation, respectively.
 
 ### 3.4 Device local spaces and solver bases
 
@@ -656,9 +703,10 @@ solver-basis policy.
 
 `Chip(..., basis="native")` keeps each device's own coordinate basis and
 dimension. `basis="eigen"` diagonalizes each device's exact local Hamiltonian,
-as the device defines it, and then projects all Hamiltonians, coupling and drive operators,
-states, observables and collapse operators into the retained local energy
-subspace. A device can override the chip-wide policy with its own `basis` and
+as the device defines it. In that basis the Hamiltonian of the device is the
+diagonal matrix of its retained eigenvalues. Its other Hamiltonian terms,
+coupling and drive operators, states, observables and collapse operators are
+projected into the retained local energy subspace. A device can override the chip-wide policy with its own `basis` and
 select the retained energy dimension with `projection_levels`.
 
 A multi-device operator that is a sum of scalar-weighted single-device products
@@ -743,8 +791,8 @@ different phases in it, for example the jump that an eliminated bus carries
 onto two transmons (§10.4), a collective decay of two detuned devices, and a
 port network that composes ports at different frequencies. A solve on such a
 chip uses the frame that `"auto"` plans (§4.4), and the warning gives its
-frequencies and the reason. That frame gives one frequency to devices on one
-network cascade, and usually to devices that share an exchange coupling, so it
+frequencies and the reason. That frame gives one carrier to the ports on a
+network cascade and usually one frequency to devices that share an exchange coupling, so it
 fits an operator whose devices are tied in this way. When it does not fit
 either, the solve uses the lab frame. Both keep every band of the operator.
 The planned frame is usually the faster and more accurate one. Take two
@@ -759,6 +807,49 @@ so they do not need to fit its frame. On a chip with a collective decay
 channel, such a solve and `subspace_propagator()` use the rotating frame. Ports still need
 to fit, because drives through a port and the Hamiltonian that a cascade
 generates (§3.3.2) stay in a solve without dissipation.
+
+Even a jump on one device can have several phases. For a two-level system
+in energy order, the two entries of `X = a + a†` rotate in opposite
+directions. Replacing its rotating jump with a constant `X` changes the
+master equation. At `H/h = 0.467 n` GHz with rate `0.53` per ns in a
+`0.318` GHz frame, this changes an entry of the lab channel by 0.316 over
+the interval from 0.137 to 0.913 ns. An explicit incompatible frame raises
+`IncompatibleFrameError`. Use `frame="lab"` to keep both phases.
+
+For local channels outside the port network, quchip checks the retained
+bands on each device. A single band contributes a constant dissipator.
+Several jumps together can also give a constant dissipator, for example
+`D[X] + D[Y] = 2 D[a] + 2 D[a†]`. To check this, write `L_j = c_j I + B_j`
+where `tr B_j = 0`. The coefficients of the entries of `B_j` in different
+bands must be orthogonal under the weights `γ_j` of the jumps. The identity
+parts also contribute the commutator of the density matrix with a shift,
+
+```text
+[Σ_j γ_j (conj(c_j) B_j − c_j B_j†) / 2, ρ].
+```
+
+The shift must be diagonal. The check forms each pair of matrix entries
+before weighting their product by the rate. It uses exact zeros, so
+roundoff in a change of basis can rule out a frame. Channels defined
+directly between isolated energy levels already have known bands, as do
+the identity and a dephaser equal to the fixed local Hamiltonian.
+For a rank-one jump `L = |i><j|` supplied in native coordinates, quchip
+can also verify the two endpoints before rotating. On a fully retained,
+resolved spectrum it checks that `H L` and `L H` are each proportional
+to `L` using exact products of the supplied entries. A single transition
+frequency alone need not fix the index change `j − i`.
+
+For `L = H/h` with traced eigenvectors, an explicit rotating frame requires
+resolved gaps between the retained levels. At a tie the derivative of
+`L` can couple two coherences with different phases. Use `frame="lab"`
+for a sweep through a tie. The signed terms in a sum allow another proof.
+If each of `A` and `B` has one
+phase, then `D[A+B] + D[A−B] = 2 D[A] + 2 D[B]` is stationary, even for a
+traced coefficient in `B`. With traced parameters
+the proof has to hold as the operator, basis or rate varies. For example,
+varying just the rate of the `X` jump breaks the cancellation with `Y`,
+even when evaluating the derivative at equal rates. Use the lab frame
+whenever the phases cannot be established under tracing.
 
 The rotating frame also needs a dressed `0 -> 1` frequency for each device.
 Identical coupled devices, such as a resonant pair, have no reliable label
@@ -865,7 +956,9 @@ term, so no floating-point residue of about 1e-14 GHz separates them.
 
 For example, a two-photon cavity pump at 10.2 GHz sets
 `2 f_frame,cavity = 10.2 GHz` and pins the cavity frame to 5.1 GHz. Network
-cascades add coupling constraints. Dispersive and cross-Kerr terms have a zero
+cascades equate the signed carriers of the connected ports. Two ports with
+weights +1 and −1 on devices A and B require `f_frame,A = −f_frame,B`.
+Dispersive and cross-Kerr terms have a zero
 charge vector, so they do not constrain the frame.
 
 Drive constraints come from the signals that the control equipment delivers
@@ -927,7 +1020,7 @@ Hamiltonian. The known cases are:
   traced `z * bk.from_array(M)` plan the frames (5, 6) GHz with 2
   time-dependent terms. The traced `bk.from_array(z * M)` plans (5, 5) GHz
   with 6 terms, of which four are zero.
-- With numbers, a band whose Frobenius norm is at or below 1e-12 of the norm
+- With numbers, a Hamiltonian band whose Frobenius norm is at or below 1e-12 of the norm
   of its operator is no band. A traced operator keeps every band of its
   structure, also one whose value is zero while its derivative is not. For a
   static coupling under `RWA()`, the call with numbers drops the band, so
@@ -3450,9 +3543,9 @@ The engine does not hardcode transmon-specific or resonator-specific formulas,
 backend-native operator types, or device-specific noise models beyond asking
 each device for its collapse operators. Devices, couplings and drives supply
 the domain-specific physics, and the engine handles their shared frame and RWA
-bookkeeping. It builds every operator through the active operator algebra:
-the array kernel for the statics (§9), for the reductions (§10) and for the
-chip's own `resolve()` (§2.3), and the solver backend for a solve.
+bookkeeping. The array kernel builds the operators for the statics (§9),
+reductions (§10), resolved model (§2.3) and solves. Each backend converts
+the model to the format its solver accepts.
 
 Backends keep every carrier analytic. dynamiqs evaluates each envelope
 exactly. QuTiP interpolates each windowed envelope linearly on samples, with
@@ -3463,7 +3556,8 @@ solver's (default `1e-6`) and `max|f''|` estimated from second differences of
 the samples. The rate is never below 40 points/ns. For a Gaussian,
 `max|f''| / max|f| = 1/σ²`, so `h = σ sqrt(8 rtol)`. A window that would need
 more than 2,000,000 samples uses the exact envelope as a Python callable
-instead, and quchip warns. At `rtol = 1e-12`, the step `σ sqrt(8 rtol)` gives
+instead, and quchip warns. The same limit applies to the grid used to
+estimate the curvature. At `rtol = 1e-12`, the step `σ sqrt(8 rtol)` gives
 about 2.1 million samples for a Gaussian that spans ±3σ, and a flat 60 μs
 window needs 2.4 million at the base rate. Under JAX tracing of the times, QuTiP
 also uses the callable.
@@ -3489,6 +3583,37 @@ cannot define a unique eigenvector derivative at a degeneracy, and resolved
 small gaps keep their inverse-gap response, which can be large. Higher
 derivatives require nondegenerate eigensystems and stable phase pivots.
 
+For a retained block of unresolved levels the local Hamiltonian is diagonal,
+but its first-order change includes the off-diagonal entries of `V† dH V`.
+Here `V` contains the retained local energy vectors. For a resolved pair the
+change of basis cancels those entries. A derivative of the retained subspace
+requires a gap between retained and discarded levels.
+
+In a rotating frame the entry in row `i`, column `j` of that first-order
+change acquires the phase `exp(2πi (i−j) f t)` for reference frequency `f`
+in GHz and time `t` in ns. For deterministic dynamiqs evolution quchip
+transports this variation in either solver basis. The unperturbed local
+Hamiltonian stays constant. For a constant generator `A` and perturbation
+`B exp(i ω t)`, the propagator response from `t₀` to `t` is
+
+```text
+∫[t₀,t] exp(A(t−s)) B exp(A(s−t₀)) exp(i ω s) ds .
+```
+
+For `Expm` quchip computes this integral by differentiating a block
+exponential. Its dimension is twice that of the generator, hence `2d`
+for kets or `2d²` for density matrices of a `d`-dimensional system. The
+derivative can exceed the available memory even when the solve fits.
+For adaptive integration a stationary initial ket can hide rapid oscillations
+of the variation from the error estimator. At a retained tie the derivative
+uses the same method with an auxiliary, uncoupled oscillation. Its frequency
+accounts for the frame, explicit carriers, Hamiltonian and collapse rates at
+the solver stages. This can increase the step count. An arbitrary envelope
+can still vary between stages. Check convergence for the derivative itself.
+Fixed steps and low-rank solves carry the phase at their own integration
+stages. These rules cover deterministic solves and propagators. A static
+snapshot alone does not encode the time-dependent variation.
+
 When the algebra that the device defines proves that a local Hamiltonian is diagonal, the
 coordinate axes are its energy vectors. Plain evaluation sorts the diagonal
 energies, and equal energies keep the order that the device defines. Concrete device values
@@ -3507,21 +3632,23 @@ skipped under tracing, and a finite derivative alone does not establish
 accuracy. Other engine paths avoid implicit conversion to host arrays.
 
 `Chip.resolve()`, `Chip.hamiltonian()` and their sequence forms accept traced
-values for a chip on every backend, because the array kernel builds them
-(§2.3). `.matrix()` of their expressions does too when the call names no
-backend and runs outside every `algebra_context`, or inside the scope of an
-algebra that accepts traced values (the kernel or a backend on JAX). Inside a
-JAX transformation, numbers stay numbers in one case: `.matrix()` with no
-backend argument, outside every scope, of an expression that already holds
-numbers, at a `t` that is a number. In every other case (an expression that
-is built inside the transformation, an open scope, a backend argument) the
-matrix can hold numbers or traced values with the same entries, because JAX
-traces what it computes inside a transformation. A
-`ChargeBasisTransmon(basis="eigen")` chip built inside `jax.jit` is an
-example: NumPy computes the eigenvalues and eigenvectors of the device as
-numbers, JAX traces the projection `V† H V` that follows, and
-`chip.hamiltonian().matrix()` is traced, where v0.5.0 raised while QuTiP was
-the default backend. A solve with traced values needs a backend on JAX.
+values on every backend. With no `backend` argument, `.matrix()` of a fixed
+expression at a fixed time returns a NumPy array inside `jax.jit`,
+`jax.vmap` and `jax.grad`. For a driven expression, tracing the evaluation
+time `t` instead gives a JAX matrix. A chip parameter works the same way.
+For example, with a fixed frequency `f` the energy of the first excitation
+of `H/h = f n` is a number, and tracing `f` gives a slope of one. Tracing
+a solve requires dynamiqs.
+
+Check the convergence of derivatives independently of the state. Adaptive
+step selection can miss a rapidly oscillating derivative when the state
+itself is stationary. For example, evolve the ground state of a two-level
+system with `H/h = n + g X` in GHz. At `g = 0` the derivative with respect
+to `g` of the imaginary part of the excited amplitude is `−sin(2πt)` per
+GHz. At 1 and 3 ns it vanishes. In a dynamiqs calculation, Tsit5 gave
+4.28151 and −107376, and Dopri8 gave 0.00461949 and 3944. For a constant
+generator prefer `Expm`, which gave 2.23e−14 and 1.54e−9 here. Tightening
+the tolerance on the state alone can leave a large derivative error.
 
 ## 14. Audit pointers
 
@@ -3587,7 +3714,9 @@ sqrt(1-eta) L, whose dissipators sum to D[L]. dynamiqs receives L and eta throug
 its native SME interface. Pure SSE cannot omit unobserved loss.
 
 Native measurement records describe the selected `L` in the integration frame,
-without the coherent incident `beta` or downstream receiver noise. Native
+without the coherent incident `beta` or downstream receiver noise. Each
+labelled jump must carry one phase. Even at equal rates, a trajectory
+that records `X` and `Y` separately needs the lab frame (§4). Native
 weighted jump averages include deterministic no-click paths. Truncation checks
 are explicit and cover the available samples, and final-only coverage is
 identified separately.
@@ -3634,10 +3763,21 @@ Sources: [`quchip/results/propagator.py`](https://github.com/quchip/quchip/blob/
 `U(t1, t0)` on solver coordinates from one solve, also when the solve runs in
 the rotating frame: `U_lab = R(t1) U_solver R(t0)^†` with
 `R(t) = exp(-2πi t Σ_i f_frame,i n_i)`, with the integration-frame
-frequencies `f_frame,i` of §4.1. With collapse channels it returns the
-superoperator on column-stacked density matrices. The gate set projects the
-propagator on the dressed computational states `W_c` of `chip.state()` and
-removes each device's dressed precession:
+frequencies `f_frame,i` of §4.1. In native coordinates the rotation of
+device i is `V_i diag(exp(-2πi t f_frame,i n)) V_i^†`, where the columns of
+`V_i` are its energy eigenstates. With collapse channels the same endpoint
+rule applies to the superoperator on column-stacked density matrices,
+with `R* ⊗ R` in place of `R`. For selected columns the solver receives
+the lab inputs rotated into the integration frame at `t0`, and the output
+rotates back to the lab at `t1`.
+
+A compact space uses energy labels. When a gate or a layer of parallel
+gates runs on the product space, each local energy ket is expressed in the
+device's solver basis. The same map embeds compact states into the product
+space. Its adjoint projects the result back into the compact space.
+
+The gate set projects the propagator on the dressed computational states
+`W_c` of `chip.state()` and removes each device's dressed precession,
 
 ```text
 V = W_c^† e^{2πi F t1} U(t1, t0) e^{-2πi F t0} W_c,    F = Σ_i f_i ñ_i,

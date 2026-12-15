@@ -1,11 +1,14 @@
-"""The eigensystem record that every operator algebra returns."""
-# An `EigensystemData` defers per-column ket materialization, so the dressing /
-# sweep hot path never pays for allocations it does not use.
+"""Operator and state types and the eigensystem of the kernel."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Callable
+
+
+# The kernel and the solver libraries each use their own matrix type.
+Operator = Any
+State = Any
 
 
 @dataclass
@@ -15,12 +18,7 @@ class EigensystemData:
     ``eigenvalues`` is ascending. ``eigenvector_matrix`` stacks the
     eigenvectors as columns in the bare-product basis used for the
     diagonalization. The :attr:`eigenstates` property gives the per-column
-    backend-native kets lazily.
-
-    Backends populate ``_states_builder``, a callable that builds the ket
-    list on demand. Alternatively, backends prime ``_states_cache`` directly
-    when the diagonalizer already produced the kets, for example QuTiP's
-    ``Qobj.eigenstates``.
+    kets of the kernel on first access.
 
     Attributes
     ----------
@@ -30,7 +28,7 @@ class EigensystemData:
         Eigenvectors as columns in the input operator basis.
     """
     # The dressing / sweep hot path reads only `eigenvalues` +
-    # `eigenvector_matrix` + labeling, so it skips unused `D` backend-ket
+    # `eigenvector_matrix` + labeling, so it skips unused `D` ket
     # allocations and a second `O(D**2)` densification.
 
     eigenvalues: Any
@@ -41,7 +39,7 @@ class EigensystemData:
 
     @property
     def eigenstates(self) -> list[Any]:
-        """Return per-column backend-native eigenstate kets (built on first access).
+        """Return per-column eigenstate kets (built on first access).
 
         Memoizes only when the built kets are tracer-free. Concrete
         states are cached.

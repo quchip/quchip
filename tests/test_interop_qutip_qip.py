@@ -15,6 +15,7 @@ from qutip_qip.operations.gates import CX, H, IDLE, ISWAP, PHASE, RZ, SQRTX, SQR
 from qutip_qip.operations.measurement import Mz  # noqa: E402
 
 from quchip import AutoChoiceWarning, Capacitive, ChargeDrive, Chip, DuffingTransmon, Qubit, Resonator  # noqa: E402
+from quchip.declarative import DeviceModel  # noqa: E402
 from quchip.gateset import PulseGateSet, drag_sx  # noqa: E402
 from quchip.interop.qutip_qip import from_qutip_qip, to_qutip_qip  # noqa: E402
 from quchip.interop.qutip_qip.processor import ChipCompiler  # noqa: E402
@@ -102,6 +103,96 @@ def test_processor_runs_circuits_like_the_gate_set():
         processor.run_state("012", qc=virtual)
     with pytest.raises(ValueError, match="dimensions"):
         processor.run_state(qutip.basis(5, 0), qc=virtual)
+
+
+@pytest.mark.e2e
+def test_processor_rotates_a_native_state_before_register_readout():
+    """A quarter turn gives the upper energy state a phase of −i in the lab frame."""
+    class Atom(DeviceModel):
+        def local_hamiltonian(self, op, p):
+            return .2 * op.sigma_y
+
+    q = Atom(label="q", levels=2)
+    chip = Chip([q], basis="native")
+    chip.wire(ChargeDrive(q))
+    processor = to_qutip_qip(PulseGateSet(chip, ["q"], frame={"q": 1.}))
+    compiler = ChipCompiler(processor.num_qubits, processor.params)
+    circuit = QubitCircuit(1)
+    circuit.add_gate(IDLE(.25), targets=0)
+    processor.load_circuit(circuit, compiler=compiler)
+    upper = np.array([1., 1j]) / np.sqrt(2)
+    rotation = np.eye(2) - (1 + 1j) * np.outer(upper, upper.conj())
+    state = qutip.basis(2, 0)
+    expected = compiler.chip_to_register @ rotation @ state.full()
+    np.testing.assert_allclose(processor.get_final_circuit_state(state).full(), expected, atol=2e-14, rtol=0)
+    density = processor.get_final_circuit_state(state.proj())
+    np.testing.assert_allclose(density.full(), expected @ expected.conj().T, atol=2e-14, rtol=0)
+
+
+@pytest.mark.e2e
+def test_processor_embeds_a_compact_state_after_calibration_in_native_coordinates(monkeypatch):
+    """Kets and densities prepared before calibration survive an idle after the cutoff rises."""
+    from quchip import QuantumSequence, Square
+    from quchip.gateset import Knob, NativeGate
+
+    class Atom(DeviceModel):
+        def local_hamiltonian(self, op, p):
+            return .4 * op.n + .12 * op.sigma_y
+
+        def charge_coupling_operator(self):
+            return self.lowering_operator() + self.raising_operator()
+
+    monkeypatch.setattr("quchip.gateset.gateset.AUTO_CUTOFF_DIMENSION", 1)
+    q = Atom(label="q", levels=4)
+    chip = Chip([q], basis="native")
+    chip.wire(ChargeDrive(q, label="xy"))
+    seq = QuantumSequence(chip)
+    pulse = seq.schedule("xy", envelope=Square(duration=.7, amplitude=.3), freq=chip.freq("q"))
+    gates = PulseGateSet(chip, ["q"], frame="lab", cutoff_tolerance=1e-10)
+    gates.add(NativeGate("SX", ("q",), seq, knobs={"amplitude": Knob(pulse, "amplitude")}, ideal="SX"))
+    processor = to_qutip_qip(gates)
+    ket = qutip.Qobj(np.array([1., 2j]) / np.sqrt(5))
+    earlier = processor.generate_init_processor_state(ket)
+    assert earlier.shape == (3, 1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        gates.calibrate(max_nfev=0, progress=False)
+    assert gates.cutoff is None
+    idle = QubitCircuit(1)
+    idle.add_gate(IDLE(.25), targets=0)
+    processor.load_circuit(idle)
+    target = ket.proj().full()
+    for initial in (earlier, earlier.proj(), ket, ket.proj()):
+        result = processor.run_state(initial, options={"rtol": 1e-10, "atol": 1e-12})
+        final = processor.get_final_circuit_state(result.states[-1])
+        observed = final.proj() if final.isket else final
+        np.testing.assert_allclose(observed.full(), target, rtol=0, atol=3e-9)
+
+
+@pytest.mark.e2e
+def test_processor_can_run_without_noise_when_a_jump_needs_the_lab_frame():
+    """An idle preserves an excited state without loss, even if its noisy solve needs another frame."""
+    from quchip import CollapseChannel
+    from quchip.engine.frames import IncompatibleFrameError
+
+    class Atom(DeviceModel):
+        def local_hamiltonian(self, op, p):
+            return .467 * op.n
+
+        def dissipation(self, op, p):
+            return (CollapseChannel(op.sigma_x, .53, "flip"),)
+
+    q = Atom(label="q", levels=2)
+    chip = Chip([q])
+    chip.wire(ChargeDrive(q))
+    circuit = QubitCircuit(1)
+    circuit.add_gate(IDLE(.25), targets=0)
+    processor = to_qutip_qip(PulseGateSet(chip, ["q"], frame={"q": .318}))
+    processor.load_circuit(circuit)
+    state = processor.run_state("1", noisy=False).states[-1]
+    assert abs(state.full()[1, 0]) == pytest.approx(1., abs=1e-7)
+    with pytest.raises(IncompatibleFrameError, match="lab"):
+        processor.run_state("1", noisy=True)
 
 
 @pytest.mark.e2e

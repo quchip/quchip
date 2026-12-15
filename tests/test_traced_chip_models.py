@@ -593,7 +593,7 @@ def test_statics_gradient_of_two_resonators_through_the_diagonal_layout() -> Non
 
 @pytest.mark.validation
 def test_statics_gradient_builds_local_terms_and_one_dense_matrix(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Under jax.grad, Exact statics of three transmons read dense terms on two devices only, and diagonalize once."""
+    """The traced coupling stays in diagonals through embedding and the full matrix is diagonalized once."""
     devices = [DuffingTransmon(freq=5.0 + 0.3 * index, anharmonicity=-0.25, levels=3, label=f"q{index}")
                for index in range(3)]
     links = [Capacitive(devices[index], devices[index + 1], g=0.02, label=f"g{index}") for index in range(2)]
@@ -609,7 +609,7 @@ def test_statics_gradient_builds_local_terms_and_one_dense_matrix(monkeypatch: p
         return jnp.real(chip.with_params({"g0.g": g}).freq("q0"))
 
     slope = float(jax.grad(frequency)(0.02))
-    assert dense and set(dense) == {(9, 9)} and solved == [(27, 27)]
+    assert dense == [] and solved == [(27, 27)]
     monkeypatch.undo()
     step = 1e-6
     assert slope == pytest.approx(float(frequency(0.02 + step) - frequency(0.02 - step)) / (2 * step), abs=1e-7)

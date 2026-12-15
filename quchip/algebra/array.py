@@ -1,10 +1,4 @@
-"""The array kernel: the operator algebra of the core on NumPy, SciPy and JAX.
-
-:class:`ArrayAlgebra` implements :class:`~quchip.algebra.protocol.OperatorAlgebra`
-with no solver library. Its operators and states are :class:`ArrayOperator`
-objects, which hold a matrix and the subsystem dimensions of its rows and
-columns.
-"""
+"""The array kernel builds operators and states on NumPy, SciPy and JAX."""
 # Concrete operands combine on the host, so a constant operator compiles no XLA
 # program. Traced operands stay in JAX, in the diagonal layout of quchip.algebra.diagonals.
 
@@ -25,10 +19,9 @@ from scipy.linalg.blas import dznrm2
 
 from quchip.algebra import diagonals
 from quchip.algebra.canonical import CanonicalOperator
-from quchip.algebra.containers import EigensystemData
+from quchip.algebra.containers import EigensystemData, Operator, State
 from quchip.algebra.diagonals import Diagonals
 from quchip.algebra.dims import embed_array, validate_two_body_indices
-from quchip.algebra.protocol import Operator, OperatorAlgebra, State
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer
 
 __all__ = ["ArrayAlgebra", "ArrayOperator"]
@@ -393,7 +386,24 @@ def _matmul(left: ArrayOperator, right: ArrayOperator) -> ArrayOperator:
     return ArrayOperator(a @ b, left.dims, right.column_dims)
 
 
-class ArrayAlgebra(OperatorAlgebra):
+def sum_scaled(terms: Sequence[tuple[Any, Operator]]) -> Operator:
+    """Add scaled operators in order, in their existing kernel or solver representation.
+
+    Parameters
+    ----------
+    terms : sequence of (scalar, Operator)
+        At least one coefficient and operator pair on a common space.
+    """
+    total = None
+    for coefficient, op in terms:
+        term = op if type(coefficient) in (int, float) and coefficient == 1 else coefficient * op
+        total = term if total is None else total + term
+    if total is None:
+        raise ValueError("linear_combination needs at least one term.")
+    return total
+
+
+class ArrayAlgebra:
     r"""Operator algebra on NumPy, SciPy and JAX arrays, with no solver library.
 
     A local operator is a dense NumPy array. A product-space operator with
@@ -404,10 +414,8 @@ class ArrayAlgebra(OperatorAlgebra):
     embedding gives it a sparse structure. A gradient passes through every
     method.
 
-    Each method gives the result of the QuTiP and the dynamiqs backends. The
-    native operator is :class:`ArrayOperator`, whose arithmetic raises where
-    those two disagree, so a callback that combines native operators gets the
-    same operator on every algebra or an error.
+    Every callback receives this kernel. Its :class:`ArrayOperator` objects
+    carry the tensor dimensions and use ``@`` for matrix products.
 
     The eigensystem of numbers comes from ``scipy.linalg.eigh``, always the
     Hermitian solver, which reads the lower triangle. Each eigenvector is
@@ -535,7 +543,7 @@ class ArrayAlgebra(OperatorAlgebra):
             return ArrayOperator(Diagonals((0,), entries[None, :]), rows, columns)
         return ArrayOperator(xp.diag(entries), rows, columns)
 
-    def compact_operator(self, rows: Any, columns: Any, values: Any, size: int) -> Operator:
+    def compact_operator(self, rows: Any, columns: Any, values: Any, size: int, *, dense: bool = False) -> Operator:
         r"""Construct an operator on ``size`` compact excitation states from its entries.
 
         Repeated entries add. Numbers give a CSR array. Traced values give the
@@ -551,14 +559,42 @@ class ArrayAlgebra(OperatorAlgebra):
             Value of each entry.
         size : int
             Number of compact states.
+        dense : bool, default False
+            Allocate the dense matrix that a solver requires, after a memory check.
         """
-        if not self.sparse:
-            return super().compact_operator(rows, columns, values, size)
+        if dense or not self.sparse:
+            from quchip.utils.memory import dense_bytes, require_memory
+
+            require_memory(dense_bytes(size, size, copies=2), task=f"A dense compact operator (dimension {size})",
+                           remedy="Reduce the model, initial excitation support, or excitation cutoff.")
+            xp = concrete_array_module(values)
+            result = xp.zeros((size, size), dtype=complex)
+            if xp is np:
+                np.add.at(result, (rows, columns), values)
+            else:
+                result = result.at[rows, columns].add(values)
+            return self.from_array(result, dims=[[size], [size]])
         if contains_tracer(values):
             return ArrayOperator(diagonals.from_entries(rows, columns, jnp.asarray(values), size))
         matrix = sparse.csr_array((np.asarray(values, dtype=complex), (rows, columns)), shape=(size, size))
         matrix.eliminate_zeros()
         return ArrayOperator(matrix)
+
+    def compact_operators_fit(self, size: int, count: int) -> bool:
+        r"""Return whether ``count`` compact operators on ``size`` states fit in the available memory.
+
+        This estimate assumes a dense matrix for each operator.
+
+        Parameters
+        ----------
+        size : int
+            Number of compact states.
+        count : int
+            Number of operators that exist at the same time.
+        """
+        from quchip.utils.memory import dense_bytes, fits_memory
+
+        return fits_memory(dense_bytes(size, size, copies=count))
 
     def to_canonical_operator(self, op: Operator) -> CanonicalOperator:
         r"""Convert a square kernel operator to the canonical form: CSR, diagonals or dense, as it is stored.
@@ -642,13 +678,13 @@ class ArrayAlgebra(OperatorAlgebra):
         """
         if not self.sparse or not any(isinstance(getattr(op, "data", op), _TRACED) or isinstance(coefficient, Tracer)
                                       for coefficient, op in terms):
-            return super().linear_combination(terms)
+            return sum_scaled(terms)
         pairs = [(coefficient, self.coerce_operator(op)) for coefficient, op in terms]
         first = pairs[0][1]
         if not (_keeps_layout(*(op.data for _, op in pairs)) and first.isoper
                 and all(op.dims == first.dims and op.column_dims == first.column_dims and _is_scalar(coefficient)
                         for coefficient, op in pairs)):
-            return super().linear_combination(pairs)
+            return sum_scaled(pairs)
         return first._with_data(diagonals.combination([(c, _layout(op.data)) for c, op in pairs]))
 
     def eigenenergies(self, op: Operator) -> Any:
@@ -771,9 +807,6 @@ class ArrayAlgebra(OperatorAlgebra):
 
     def embed(self, op: Operator, device_index: int, dims: Sequence[int]) -> Operator:
         local = self.coerce_operator(op)
-        # A traced dense operator has every diagonal, which the full space must hold in fewer rows than it has.
-        if not self.sparse or (isinstance(local.data, Tracer) and 2 * local.shape[0] - 1 >= prod(dims)):
-            return super().embed(local, device_index, dims)
         count = len(dims)
         if device_index < 0 or device_index >= count:
             raise ValueError(f"device_index {device_index} out of range for {count} devices")
@@ -781,6 +814,9 @@ class ArrayAlgebra(OperatorAlgebra):
             raise ValueError(
                 f"Operator dimension {local.shape[0]} does not match dims[{device_index}] = {dims[device_index]}"
             )
+        # A traced dense operator can occupy every diagonal of its local space.
+        if not self.sparse or (isinstance(local.data, Tracer) and 2 * local.shape[0] - 1 >= prod(dims)):
+            return self.tensor(*(local if i == device_index else self.identity(d) for i, d in enumerate(dims)))
         if isinstance(local.data, _TRACED):
             return ArrayOperator(diagonals.embedded(_layout(local.data), (device_index,), dims), tuple(dims))
         return ArrayOperator(_embedded_csr(local.data, (device_index,), dims), tuple(dims))
@@ -809,6 +845,16 @@ class ArrayAlgebra(OperatorAlgebra):
         vector[k, 0] = 1.0
         return ArrayOperator(vector)
 
+    def tensor_states(self, *states: State) -> State:
+        r"""Return the tensor product of states (defaults to :meth:`tensor`).
+
+        Parameters
+        ----------
+        *states : State
+            Factors in tensor-product order.
+        """
+        return self.tensor(*states)
+
     def coherent(self, n: int, alpha: Any) -> State:
         r"""Build the coherent state :math:`|\alpha\rangle` of an *n*-level mode: the displacement of the vacuum.
 
@@ -824,14 +870,16 @@ class ArrayAlgebra(OperatorAlgebra):
         alpha : complex
             Dimensionless coherent-state amplitude. A traced value stays traced.
         """
+        lowering = np.diag(np.sqrt(np.arange(1.0, n)), 1)
         if contains_tracer(alpha):
             from jax.scipy.linalg import expm
 
-            lowering = np.diag(np.sqrt(np.arange(1.0, n)), 1)
             amplitude = jnp.asarray(alpha, dtype=complex)
             generator = amplitude * lowering.T - jnp.conj(amplitude) * lowering
             return ArrayOperator(expm(generator)[:, :1])
-        return super().coherent(n, alpha)
+        scalar = complex(alpha)
+        displacement = scipy.linalg.expm(scalar * lowering.T - scalar.conjugate() * lowering)
+        return self.from_array(np.ascontiguousarray(displacement[:, :1]))
 
     def state_to_dm(self, state: State) -> State:
         native = self.coerce_operator(state)
@@ -841,6 +889,15 @@ class ArrayAlgebra(OperatorAlgebra):
         shape = tuple(state.shape)
         return len(shape) == 1 or (len(shape) == 2 and shape[1] == 1)
 
+    def as_density_matrix(self, state: State) -> State:
+        r"""Promote a ket to its density matrix, and pass a density matrix through unchanged.
+
+        Parameters
+        ----------
+        state : State
+            Ket or density matrix to inspect or convert.
+        """
+        return self.state_to_dm(state) if self.is_ket(state) else state
 
 
 _KERNEL = ArrayAlgebra()

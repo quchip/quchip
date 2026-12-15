@@ -25,16 +25,17 @@ from __future__ import annotations
 import itertools
 import warnings
 from dataclasses import dataclass, field, replace
-from functools import partial
+from fractions import Fraction
 from math import prod
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence, cast
+from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, cast
 
 import jax
 import numpy as np
 from scipy import sparse
 
 from quchip.approximations import Approximation, RWA, require_approximation
-from quchip.algebra import Operator, OperatorAlgebra, active_algebra, algebra_context
+from quchip.algebra import Operator, ArrayAlgebra, diagonals
+from quchip.algebra.array import array_kernel
 from quchip.utils.memory import INDEX_BYTES, dense_bytes, require_memory
 from quchip.control.drive import BaseDrive, CouplingDrive
 from quchip.chip.effective import EffectiveTerms, retained_operator
@@ -60,7 +61,6 @@ from quchip.engine.ir import (
     EngineResult,
     HamiltonianProgram,
     ResolvedSLH,
-    _ResolvedDressingContext,
     ResolvedFrame,
     StaticTerm,
     TermOrigin,
@@ -83,8 +83,8 @@ from quchip.engine.reference import carrier_transfer, has_filter, time_shift
 from quchip.engine.network import cascade_supports, compiled_network, composed_slh, fed_ports, generated_hamiltonian
 from quchip.engine.basis import (
     BasisRecord,
+    _resolve_local_eigensystem,
     product_map,
-    resolve_local_basis,
 )
 from quchip.engine.solver_hints import _solver_hint_metadata, static_spectral_span
 from quchip.utils.constants import TWO_PI
@@ -108,6 +108,7 @@ from quchip.utils.warning_categories import AccuracyWarning
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
+    from quchip.engine.dressing import BareProductReference
     from quchip.engine.slh import CompiledNetwork
     from quchip.control.ops import ControlOp
 
@@ -121,6 +122,7 @@ class _SystemResolution:
     hamiltonians: tuple[Operator, ...]
     dims: tuple[int, ...]
     network: CompiledNetwork | None
+    local_variations: dict[str, Any]
     space: Any = None
     # Excitation records keyed by approximation. They do not depend on the
     # solver space, so a copy with another space shares them.
@@ -135,6 +137,24 @@ class _SystemResolution:
             return _embed_product(backend, operator, support, self.dims)
         return self.space.embed(backend, operator, support)
 
+    def port_levels(self, chip, port, label):
+        """Levels that set a local port's carrier, independent of the initial state.
+
+        An isolated coupling uses P L P at the requested excitation cutoff.
+        A generated Hamiltonian uses P L₂† L₁ P and can pass through a level
+        above it. Neither carrier depends on the solver's reached sectors.
+        """
+        from quchip.engine.network import active_pairs
+
+        levels = self.bases[label].resolved_dim
+        if chip.space is None or levels <= chip.space.max_total + 1:
+            return levels
+        if self.network is not None and any(
+            port.label in (first, second) for first, second, _ in active_pairs(self.network.generated_pairs)
+        ):
+            return levels
+        return chip.space.max_total + 1
+
 
 def support_semantic_transform(labels: Sequence[str], bases: Mapping[str, BasisRecord]) -> Any | None:
     """Return the energy-to-solver map of the devices ``labels`` in tensor order, or None for the identity."""
@@ -144,10 +164,11 @@ def support_semantic_transform(labels: Sequence[str], bases: Mapping[str, BasisR
     return product_map(concrete_array_module(transforms), transforms, [bases[label].resolved_dim for label in labels])
 
 
-def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
+def resolve_system(chip: "Chip", backend: ArrayAlgebra) -> _SystemResolution:
     """Resolve each device's local basis and Hamiltonian, and the chip's retained space and port network."""
     bases: dict[str, BasisRecord] = {}
     hamiltonians: list[Operator] = []
+    variations: dict[str, Any] = {}
     dims: list[int] = []
     for device in chip.devices:
         policy = chip.resolve_basis(device)
@@ -156,37 +177,37 @@ def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
         with jax.ensure_compile_time_eval():
             authored = device.unresolved_hamiltonian()
             matrix = materialize_array(authored)
-            record = resolve_local_basis(matrix, basis=policy, levels=levels, authored_hamiltonian=authored)
+            record, upper = _resolve_local_eigensystem(
+                matrix, basis=policy, levels=levels, authored_hamiltonian=authored)
         bases[device.label] = record
+        if upper is not None and record.resolved_dim > 1:
+            variations[device.label] = upper
         dims.append(record.resolved_dim)
         if record.kind == "native":
             hamiltonians.append(materialize_expr(authored, backend))
-        else:
+        elif upper is None:
             hamiltonians.append(
-                backend.from_array(
-                    record.transform_operator(matrix),
-                    dims=[[record.resolved_dim], [record.resolved_dim]],
-                )
+                backend.diag(record.energies, dims=[[record.resolved_dim], [record.resolved_dim]])
             )
+        else:
+            # A traced eigensolve can have a tie anywhere. Keep the same offsets throughout a sweep.
+            size = record.resolved_dim
+            main = np.arange(size)
+            rows, cols = np.triu_indices(size, 1)
+            entries = upper[0]
+            values = array_namespace(entries).concatenate((record.energies, entries, entries.conj()))
+            bands = diagonals.from_entries(np.r_[main, rows, cols], np.r_[main, cols, rows], values, size)
+            hamiltonians.append(backend.from_canonical_operator(CanonicalOperator.from_dia(
+                bands.values, np.asarray(bands.offsets), shape=(size, size), dims=(size,),
+                subsystem_labels=(device.label,),
+            )))
     return _SystemResolution(
         bases=bases,
         hamiltonians=tuple(hamiltonians),
         dims=tuple(dims),
         network=None if chip.port_network is None else compiled_network(chip.port_network),
+        local_variations=variations,
     )
-
-
-def resolution_on(resolution: _SystemResolution, algebra: OperatorAlgebra) -> _SystemResolution:
-    """Return a resolution whose local Hamiltonians are operators of *algebra*.
-
-    The basis records, the retained space, the compiled network and the
-    excitation records hold arrays and no native operator, so both
-    resolutions share them.
-    """
-    hamiltonians = tuple(algebra.coerce_operator(local) for local in resolution.hamiltonians)
-    if all(new is old for new, old in zip(hamiltonians, resolution.hamiltonians, strict=True)):
-        return resolution
-    return replace(resolution, hamiltonians=hamiltonians)
 
 
 def prepare_engine_assembly(
@@ -199,7 +220,7 @@ def prepare_engine_assembly(
     """Resolve local bases once, then use that static resolution to resolve the frame."""
     from quchip.engine.frames import resolve_frame, resolve_reference_frequencies
 
-    resolution = resolve_system(chip, active_algebra()) if resolution is None else resolution
+    resolution = resolve_system(chip, array_kernel()) if resolution is None else resolution
     references = resolve_reference_frequencies(chip, local_resolution=resolution)
     return resolution, resolve_frame(
         chip,
@@ -210,7 +231,7 @@ def prepare_engine_assembly(
     )
 
 
-def retained_operator_on_support(chip: "Chip", operator: Any, support: tuple[int, ...], backend: OperatorAlgebra,
+def retained_operator_on_support(chip: "Chip", operator: Any, support: tuple[int, ...], backend: ArrayAlgebra,
                        owner_key: str | None = None, *,
                        bases: Mapping[str, BasisRecord] | None = None) -> tuple[Any, tuple[int, ...]]:
     """Apply a retained model's captured coordinates to a surviving physical operator.
@@ -232,7 +253,7 @@ def project_on_support(
     operator: Any,
     support: tuple[int, ...],
     bases: Mapping[str, BasisRecord],
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
 ) -> Operator:
     """Build and project a local operator into the resolved support basis.
 
@@ -295,7 +316,7 @@ _BOOKKEEPING_BYTES = 2**20
 
 
 def _embed_product(
-    backend: OperatorAlgebra, operator: Operator, support: tuple[int, ...], dims: tuple[int, ...]
+    backend: ArrayAlgebra, operator: Operator, support: tuple[int, ...], dims: tuple[int, ...]
 ) -> Operator:
     """Embed a local operator in the product space after checking its storage and one state.
 
@@ -308,8 +329,15 @@ def _embed_product(
             operator_bytes = 3 * _ENTRY_BYTES * dimension**2
         else:
             local = prod(dims[index] for index in support)
-            matrix = backend.to_array(operator)
-            stored = local**2 if contains_tracer(matrix) else int(np.count_nonzero(np.asarray(matrix)))
+            matrix = backend.coerce_operator(operator).data
+            if isinstance(matrix, diagonals.Diagonals):
+                # Count padded rows. A two-device offset can split into two
+                # offsets when carrying across the second device's stride.
+                stored = len(matrix.offsets) * local * len(support)
+            elif sparse.issparse(matrix):
+                stored = matrix.nnz
+            else:
+                stored = local**2 if contains_tracer(matrix) else int(np.count_nonzero(np.asarray(matrix)))
             operator_bytes = _SPARSE_ENTRY_BYTES * stored * (dimension // local)
         require_memory(
             operator_bytes + _ENTRY_BYTES * dimension,
@@ -528,7 +556,7 @@ def _project_dense(
     operator: Any,
     labels: tuple[str, ...],
     bases: Mapping[str, BasisRecord],
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
 ) -> Any:
     """Project an operator through its dense native product space.
 
@@ -548,7 +576,7 @@ def _project_dense(
 def _build_static_h0(
     chip: "Chip",
     resolved_frame: "ResolvedFrame",
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     resolution: _SystemResolution,
     static_couplings: list[Operator],
 ) -> Operator:
@@ -573,15 +601,14 @@ def _build_static_h0(
         concrete_omega = maybe_concrete_scalar(omega_ref)
         if concrete_omega is not None and concrete_omega == 0.0:
             continue
-        with algebra_context(backend):
-            record = resolution.bases[dev.label]
-            level_operator = _resolved_frame_operator(record, backend)
-            n_emb = resolution.embed(backend, level_operator, (idx,))
+        record = resolution.bases[dev.label]
+        level_operator = _resolved_frame_operator(record, backend)
+        n_emb = resolution.embed(backend, level_operator, (idx,))
         terms.append((-angular(omega_ref), n_emb))
     return backend.linear_combination(terms)
 
 
-def _resolved_frame_operator(record: BasisRecord, backend: OperatorAlgebra) -> Operator:
+def _resolved_frame_operator(record: BasisRecord, backend: ArrayAlgebra) -> Operator:
     """Return one device's frame generator in its resolved solver basis."""
     if record.energy_to_solver() is None:
         return backend.number(record.resolved_dim)
@@ -591,7 +618,45 @@ def _resolved_frame_operator(record: BasisRecord, backend: OperatorAlgebra) -> O
     )
 
 
-def angular(value: Any, backend: OperatorAlgebra | None = None) -> Any:
+def _rotating_variations(resolution: _SystemResolution, frame: ResolvedFrame, backend: ArrayAlgebra,
+                         labels: tuple[str, ...]) -> tuple[tuple[CanonicalOperator, Any, Any], ...]:
+    """Keep each potentially unresolved upper band and its angular frame frequency.
+
+    The static matrix already includes these entries at time zero. Only
+    their derivatives can be nonzero. A native solver basis needs the
+    same change of coordinates as its frame generator.
+    """
+    terms = []
+    for label, (upper, limit) in resolution.local_variations.items():
+        frequency = frame.frequencies.get(label, 0.0)
+        if maybe_concrete_scalar(frequency) == 0.0:
+            continue
+        record = resolution.bases[label]
+        size = record.resolved_dim
+        axis = tuple(resolution.bases).index(label)
+        rows, cols = np.triu_indices(size, 1)
+        active = (abs(frequency) > 0) & (array_namespace(upper).diff(record.energies) <= limit).any()
+        for offset in range(1, size):
+            band = cols - rows == offset
+            # A traced reference can vanish. Keep such a device's
+            # unmodulated tangent in the ordinary static solve.
+            values = upper[band] * active
+            if record.kind == "native":
+                v = record.energy_vectors
+                local = backend.from_array((v[:, :-offset] * values) @ v[:, offset:].conj().T)
+            else:
+                layout = diagonals.from_entries(rows[band], cols[band], values, size)
+                local = backend.from_canonical_operator(CanonicalOperator.from_dia(
+                    layout.values, np.asarray(layout.offsets), shape=(size, size), dims=(size,),
+                    subsystem_labels=(label,)
+                ))
+            operator = _apply_2pi_canonical(backend, resolution.embed(backend, local, (axis,)),
+                                            dims=resolution.operator_dims, labels=labels, tag="frame")
+            terms.append((operator, -angular(offset * frequency), active))
+    return tuple(terms)
+
+
+def angular(value: Any, backend: ArrayAlgebra | None = None) -> Any:
     """Return a Hamiltonian, one of its blocks or its coefficient in GHz times 2π.
 
     The engine and the dynamics give a Hamiltonian its 2π factor here and nowhere else. With ``backend``,
@@ -600,7 +665,7 @@ def angular(value: Any, backend: OperatorAlgebra | None = None) -> Any:
     return TWO_PI * value if backend is None else backend.linear_combination([(TWO_PI, value)])
 
 
-def _apply_2pi_canonical(backend: OperatorAlgebra, embedded: Operator, *, dims, labels, tag: str) -> CanonicalOperator:
+def _apply_2pi_canonical(backend: ArrayAlgebra, embedded: Operator, *, dims, labels, tag: str) -> CanonicalOperator:
     """Scale an embedded lab-frame operator in GHz by 2π and return it canonical and tagged."""
     return backend.to_canonical_operator(angular(embedded, backend)).with_metadata(
         dims=dims,
@@ -612,12 +677,12 @@ def _apply_2pi_canonical(backend: OperatorAlgebra, embedded: Operator, *, dims, 
 def _collect_collapse_terms(
     chip: "Chip",
     resolved_frame: "ResolvedFrame",
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     resolution: _SystemResolution,
     *,
-    check_frames: bool = True,
+    check_frames: bool | Literal["fallback"] = True,
     owners: Sequence[Any] | None = None,
-) -> tuple[tuple[CollapseTerm, ...], tuple[tuple[str, ...], ...]]:
+) -> tuple[tuple[CollapseTerm, ...], tuple[tuple[str, ...], ...], str | None]:
     """Canonicalize every collapse channel and attach accessible-port metadata.
 
     ``check_frames=False`` skips the frame check of channels that a solve
@@ -628,87 +693,92 @@ def _collect_collapse_terms(
     labels = tuple(device.label for device in chip.devices)
     terms: list[CollapseTerm] = []
     supports: list[tuple[str, ...]] = []
+    from quchip.engine.channel_frames import check_local_channels
+
+    local_channels: dict[int, list[Any]] = {}
     ports_by_id = {id(port): port for port in chip.ports}
     port_counts = dict.fromkeys(ports_by_id, 0)
-    with algebra_context(backend):
-        for contribution in chip.collapse_records(resolution.bases, owners):
-            operator, rate, support = contribution.operator, contribution.rate, contribution.support
-            source, channel = contribution.source_label, contribution.channel_name
-            parameter_paths, owner = contribution.parameter_paths, contribution.owner
-            compact = (None if resolution.space is None else
-                       resolution.space.authored(backend, operator, support))
-            local = (None if compact is not None else
-                     project_on_support(chip, operator, support, resolution.bases, backend))
-            resolved_rate = materialize_expr(rate, backend)
-            retained_coordinates = isinstance(owner, EffectiveTerms) or any(
-                terms.projection is not None for terms in chip.effective_terms
-            )
-            # A static collapse operator is only frame-invariant up to one global
-            # phase; multi-device channels (custom couplings, shared ports) can
-            # beat between unequal device frames, so they get the same check as
-            # retained-coordinate effective channels.
-            # A support-free channel spans the whole chip.
-            check_support = support or tuple(range(len(labels)))
-            if (check_frames and (retained_coordinates or len(check_support) > 1)
-                    and not _is_concrete_zero(resolved_rate)):
-                frequencies = tuple(resolved_frame.frequencies[labels[index]] for index in check_support)
-                if not all(maybe_concrete_scalar(frequency) == 0.0 for frequency in frequencies):
-                    from quchip.declarative.excitation import authored_excitation_changes
-                    weights = authored_excitation_changes(operator, tuple(labels[i] for i in check_support),
-                                                          backend, resolution.bases)
-                    common = all(maybe_concrete_scalar(f) == maybe_concrete_scalar(frequencies[0])
-                                 and maybe_concrete_scalar(f) is not None for f in frequencies)
-                    devices = tuple(labels[index] for index in check_support)
-                    frame_weights: tuple[tuple[int, ...], ...]
-                    # One total change has one phase in a common frame. A larger structural
-                    # bound needs the decomposition, which drops bands that are exactly zero.
-                    if common and weights is not None and len(weights) <= 1:
-                        frame_weights = ((next(iter(weights), 0),),)
-                        frequencies = (frequencies[0],)
-                        devices = devices[:1]
-                    else:
-                        if local is None:
-                            local = project_on_support(chip, operator, support, resolution.bases, backend)
-                        frame_weights = tuple(_authored_bands(
-                            chip, operator, local, check_support, resolution.bases, backend))
-                    kind = "Effective channel" if retained_coordinates else "Collapse channel"
-                    _common_band_frame_frequency(frame_weights, frequencies, devices=devices,
-                                                 source=f"{kind} {source!r}/{channel!r}")
-            if len(support) > 1 and not _is_concrete_zero(resolved_rate):
-                resolved_support = tuple(labels[index] for index in support)
-                if resolved_support not in supports:
-                    supports.append(resolved_support)
-            embedded = compact if compact is not None else resolution.embed(backend, local, support)
-            canonical = backend.to_canonical_operator(embedded).with_metadata(
-                dims=resolution.operator_dims,
-                subsystem_labels=labels if resolution.space is None else ("excitation",),
-                tag=f"collapse:{source}:{channel}",
-            )
-            port = ports_by_id.get(id(owner))
-            term = CollapseTerm(
-                operator=canonical,
-                rate=resolved_rate,
-                source=source,
-                channel=channel,
-                parameter_paths=parameter_paths,
-                phase=port.phase if port is not None else None,
-                frame_frequency=(
-                    resolved_frame.frequencies[port.resolve_targets(chip)[0]]
-                    if port is not None and port.operator is None
-                    else _port_frame_frequency(chip, port, resolved_frame, backend, resolution)
-                    if port is not None
-                    else None
-                ),
-            )
-            terms.append(term)
-            if port is not None:
-                port_counts[id(port)] += 1
+    for contribution in chip.collapse_records(resolution.bases, owners):
+        operator, rate, support = contribution.operator, contribution.rate, contribution.support
+        source, channel = contribution.source_label, contribution.channel_name
+        parameter_paths, owner = contribution.parameter_paths, contribution.owner
+        compact = (None if resolution.space is None else
+                   resolution.space.authored(backend, operator, support))
+        local = (None if compact is not None else
+                 project_on_support(chip, operator, support, resolution.bases, backend))
+        resolved_rate = materialize_expr(rate, backend)
+        retained_coordinates = isinstance(owner, EffectiveTerms) or any(
+            terms.projection is not None for terms in chip.effective_terms
+        )
+        # A static collapse operator is only frame-invariant up to one global
+        # phase; multi-device channels (custom couplings, shared ports) can
+        # beat between unequal device frames, so they get the same check as
+        # retained-coordinate effective channels.
+        # A support-free channel spans the whole chip.
+        check_support = support or tuple(range(len(labels)))
+        port = ports_by_id.get(id(owner))
+        if (check_frames and port is None and not retained_coordinates and len(check_support) == 1
+                and not _is_concrete_zero(resolved_rate)
+                and not _is_concrete_zero(resolved_frame.frequencies[labels[check_support[0]]])):
+            local_channels.setdefault(check_support[0], []).append((contribution, resolved_rate, local))
+        if (check_frames and (retained_coordinates or len(check_support) > 1)
+                and not _is_concrete_zero(resolved_rate)):
+            frequencies = tuple(resolved_frame.frequencies[labels[index]] for index in check_support)
+            if not all(maybe_concrete_scalar(frequency) == 0.0 for frequency in frequencies):
+                from quchip.declarative.excitation import authored_excitation_changes
+                weights = authored_excitation_changes(operator, tuple(labels[i] for i in check_support),
+                                                      backend, resolution.bases)
+                common = all(maybe_concrete_scalar(f) == maybe_concrete_scalar(frequencies[0])
+                             and maybe_concrete_scalar(f) is not None for f in frequencies)
+                devices = tuple(labels[index] for index in check_support)
+                frame_weights: tuple[tuple[int, ...], ...]
+                # One total change has one phase in a common frame. A larger structural
+                # bound needs the decomposition, which drops bands that are exactly zero.
+                if common and weights is not None and len(weights) <= 1:
+                    frame_weights = ((next(iter(weights), 0),),)
+                    frequencies = (frequencies[0],)
+                    devices = devices[:1]
+                else:
+                    if local is None:
+                        local = project_on_support(chip, operator, support, resolution.bases, backend)
+                    frame_weights = tuple(_authored_bands(
+                        chip, operator, local, check_support, resolution.bases, backend))
+                kind = "Effective channel" if retained_coordinates else "Collapse channel"
+                _common_band_frame_frequency(frame_weights, frequencies, devices=devices,
+                                             source=f"{kind} {source!r}/{channel!r}")
+        if len(support) > 1 and not _is_concrete_zero(resolved_rate):
+            resolved_support = tuple(labels[index] for index in support)
+            if resolved_support not in supports:
+                supports.append(resolved_support)
+        embedded = compact if compact is not None else resolution.embed(backend, local, support)
+        canonical = backend.to_canonical_operator(embedded).with_metadata(
+            dims=resolution.operator_dims,
+            subsystem_labels=labels if resolution.space is None else ("excitation",),
+            tag=f"collapse:{source}:{channel}",
+        )
+        term = CollapseTerm(
+            operator=canonical,
+            rate=resolved_rate,
+            source=source,
+            channel=channel,
+            parameter_paths=parameter_paths,
+            phase=port.phase if port is not None else None,
+            frame_frequency=(
+                _port_frame_frequency(chip, port, resolved_frame, backend, resolution)
+                if port is not None
+                else None
+            ),
+        )
+        terms.append(term)
+        if port is not None:
+            port_counts[id(port)] += 1
     wanted = chip.ports if owners is None else [port for port in chip.ports if any(port is owner for owner in owners)]
     assert all(port_counts[id(port)] == 1 for port in wanted), "each port resolves to one collapse term"
-    return tuple(terms), tuple(supports)
+    restriction = check_local_channels(chip, resolution, local_channels, fallback=check_frames == "fallback")
+    return tuple(terms), tuple(supports), restriction
 
 
-def _compact_network_hamiltonian(chip: "Chip", resolution: _SystemResolution, backend: OperatorAlgebra) -> Any | None:
+def _compact_network_hamiltonian(chip: "Chip", resolution: _SystemResolution, backend: ArrayAlgebra) -> Any | None:
     """Return the Hamiltonian of cascaded port pairs on a compact space, in angular units.
 
     Products of port operators that are already restricted to the space drop
@@ -725,17 +795,16 @@ def _compact_network_hamiltonian(chip: "Chip", resolution: _SystemResolution, ba
         return None
     wanted = {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}
     ports: dict[str, tuple[Any, tuple[int, ...]]] = {}
-    with algebra_context(backend):
-        for contribution in chip.collapse_records(resolution.bases, [p for p in chip.ports if p.label in wanted]):
-            operator, rate, support = contribution.operator, contribution.rate, contribution.support
-            owner = contribution.owner
-            local = backend.to_array(project_on_support(chip, operator, support, resolution.bases, backend))
-            resolved_rate = materialize_expr(rate, backend)
-            xp = concrete_array_module(local, resolved_rate, owner.phase)
-            scale = xp.sqrt(xp.asarray(resolved_rate))
-            if owner.phase is not None:
-                scale = xp.exp(1j * xp.asarray(owner.phase)) * scale
-            ports[owner.label] = (scale * xp.asarray(local), support)
+    for contribution in chip.collapse_records(resolution.bases, [p for p in chip.ports if p.label in wanted]):
+        operator, rate, support = contribution.operator, contribution.rate, contribution.support
+        owner = contribution.owner
+        local = backend.to_array(project_on_support(chip, operator, support, resolution.bases, backend))
+        resolved_rate = materialize_expr(rate, backend)
+        xp = concrete_array_module(local, resolved_rate, owner.phase)
+        scale = xp.sqrt(xp.asarray(resolved_rate))
+        if owner.phase is not None:
+            scale = xp.exp(1j * xp.asarray(owner.phase)) * scale
+        ports[owner.label] = (scale * xp.asarray(local), support)
     entries = []
     for term, joint in generated_products(ports, pairs, resolution.dims):
         local_dims = [resolution.dims[index] for index in joint]
@@ -743,7 +812,7 @@ def _compact_network_hamiltonian(chip: "Chip", resolution: _SystemResolution, ba
         entries.append(resolution.space.entries(backend, local, joint))
     size = resolution.space.size
     # Products of different pairs can share entries, which the sum adds.
-    if backend.array_module is np:
+    if resolution.space.dense is False:
         return sum((sparse.csr_matrix((values, (rows, columns)), shape=(size, size))
                     for rows, columns, values in entries), start=sparse.csr_matrix((size, size), dtype=complex))
     xp = concrete_array_module(*(values for *_, values in entries))
@@ -759,7 +828,7 @@ def _compact_network_hamiltonian(chip: "Chip", resolution: _SystemResolution, ba
 def _static_network_terms(
     chip: "Chip",
     resolved_frame: "ResolvedFrame",
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     resolution: _SystemResolution,
 ) -> tuple[StaticTerm, ...]:
     """Return the Hamiltonian term that the port network generates, without the other channels.
@@ -774,7 +843,7 @@ def _static_network_terms(
     if network is None or not pairs:
         return ()
     wanted = {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}
-    collapse_terms, _ = _collect_collapse_terms(
+    collapse_terms, _, _ = _collect_collapse_terms(
         chip, resolved_frame, backend, resolution, owners=[port for port in chip.ports if port.label in wanted])
     channels = ResolvedSLH.from_terms(static_terms=(), dynamic_terms=(), collapse_terms=collapse_terms).channels
     operators = {channel.collapse.label: channel.coupling for channel in channels}
@@ -783,71 +852,38 @@ def _static_network_terms(
     return () if generated is None else (StaticTerm(operator=generated, origin="network"),)
 
 
-def _concrete_port_resolution(
-    chip: "Chip",
-    port: Any,
-    backend: OperatorAlgebra,
-    resolution: _SystemResolution,
-) -> CanonicalOperator:
-    """Build one explicit port in its semantic product basis."""
+def _port_bands(
+    chip: "Chip", port: Any, backend: ArrayAlgebra, resolution: _SystemResolution
+) -> dict[tuple[int, ...], float | None]:
+    """Charges and strengths of a port in energy order, without Hamiltonian band pruning."""
+    from quchip.engine.channel_frames import local_port_bands, port_operator
+
     labels = port.resolve_targets(chip)
+    if len(labels) == 1:
+        return {(k,): value for k, value in local_port_bands(chip, port, resolution).items()}
     support = tuple(chip.device_index(label) for label in labels)
     records = resolution.bases
-    traced = contains_tracer(
-        tuple(value for record in records.values() for value in (record.vectors, record.energy_vectors))
-    )
-    with jax.ensure_compile_time_eval(), backend.eager_operators(), algebra_context(backend):
-        if traced:
-            concrete_records: dict[str, BasisRecord] = {}
-            for device in chip.devices:
-                authored = device.unresolved_hamiltonian()
-                matrix = materialize_array(authored)
-                policy = chip.resolve_basis(device)
-                levels = device.resolved_dimension(chip.basis) if policy == "eigen" else None
-                concrete_records[device.label] = resolve_local_basis(
-                    matrix,
-                    basis=policy,
-                    levels=levels,
-                    authored_hamiltonian=authored,
-                )
-            records = concrete_records
-        operator = project_on_support(
-            chip,
-            port._authored_operator(chip),
-            support,
-            records,
-            backend,
-        )
-        payload = backend.to_array(operator)
-        transform = support_semantic_transform(labels, records)
-        # A port transformed inside jit or grad keeps a traced payload. Its
-        # band decomposition then keeps every candidate the declared
-        # excitation changes allow, so it is not pruned here.
-        xp = concrete_array_module(payload)
-        values = xp.asarray(payload, dtype=complex)
-        if transform is not None:
-            concrete_transform = np.asarray(transform, dtype=complex)
-            values = concrete_transform.conj().T @ values @ concrete_transform
-    if xp is np:
-        norm = float(np.linalg.norm(values))
-        if norm > 0.0:
-            values = np.where(np.abs(values) > 1e-10 * norm, values, 0.0)
-    return CanonicalOperator.from_dense(
-        values,
-        dims=tuple(records[label].resolved_dim for label in labels),
-        subsystem_labels=labels,
-        tag=f"port:{port.label}",
-    )
-
-
-def _port_bands(
-    chip: "Chip", port: Any, backend: OperatorAlgebra, resolution: _SystemResolution
-) -> dict[tuple[int, ...], CanonicalOperator]:
-    """Excitation-change bands of one explicit port operator in its semantic product basis."""
-    canonical = _concrete_port_resolution(chip, port, backend, resolution)
-    return _decompose_product_canonical_bands(
-        canonical, canonical.dims, total_changes=declared_excitation_changes(port.operator),
-    )
+    authored = port._authored_operator(chip)
+    _, identity = port_operator(authored, records)
+    if identity is not None:
+        return {(0,) * len(labels): identity}
+    with jax.ensure_compile_time_eval():
+        operator = project_on_support(chip, authored, support, records, backend)
+        values = energy_operator(operator, labels, records, backend)
+    dims = tuple(records[label].resolved_dim for label in labels)
+    if contains_tracer(values):
+        changes = declared_excitation_changes(port.operator)
+        candidates = itertools.product(*(range(1 - d, d) for d in dims))
+        return {weights: None for weights in candidates if changes is None or sum(weights) in changes}
+    rows, cols = np.nonzero(values)
+    if not len(rows):
+        raise ValueError(f"Port {port.label!r} requires a nonzero coupling operator.")
+    charges = np.stack(np.unravel_index(cols, dims)) - np.stack(np.unravel_index(rows, dims))
+    bands: dict[tuple[int, ...], float] = {}
+    for charge, amplitude in zip(charges.T, np.abs(values[rows, cols])):
+        key = tuple(int(k) for k in charge)
+        bands[key] = max(bands.get(key, 0.), float(amplitude))
+    return dict(sorted(bands.items()))
 
 
 def _frequency_groups(frequencies: tuple[Any, ...]) -> tuple[tuple[int, ...], ...]:
@@ -888,18 +924,15 @@ def _port_frame_frequency(
     chip: "Chip",
     port: Any,
     resolved_frame: "ResolvedFrame",
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     resolution: _SystemResolution,
 ) -> Any:
-    """Return the common frame phase of every band in one explicit port."""
+    """Return the common frame phase of every band in one port."""
     labels = port.resolve_targets(chip)
     frequencies = tuple(resolved_frame.frequencies[label] for label in labels)
     if all(maybe_concrete_scalar(frequency) == 0.0 for frequency in frequencies):
         return 0.0
     bands = _port_bands(chip, port, backend, resolution)
-    if not bands:
-        raise ValueError(f"Port {port.label!r} requires a nonzero coupling operator.")
-
     return _common_band_frame_frequency(tuple(bands), frequencies, devices=labels, source=f"Port {port.label!r}")
 
 
@@ -940,7 +973,7 @@ def _common_band_frame_frequency(bands: tuple[Any, ...], frequencies: tuple[Any,
     if not bands:
         return 0.0
     groups = _frequency_groups(frequencies)
-    signatures: list[tuple[float, tuple[float, ...]]] = []
+    signatures: list[tuple[Fraction, tuple[int, ...]]] = []
     traced_groups: list[tuple[tuple[int, ...], Any]] = []
     for group in groups:
         representative = frequencies[group[0]]
@@ -948,26 +981,24 @@ def _common_band_frame_frequency(bands: tuple[Any, ...], frequencies: tuple[Any,
         if concrete is None:
             traced_groups.append((group, representative))
     for band in bands:
-        constant = 0.0
-        traced_coefficients: list[float] = []
+        # Even a very small frequency difference can sweep a full turn over
+        # a long solve. Compare the integer combinations before rounding.
+        constant = Fraction(0)
+        traced_coefficients: list[int] = []
         for group in groups:
-            coefficient = float(sum(band[index] for index in group))
+            coefficient = int(sum(band[index] for index in group))
             representative = frequencies[group[0]]
             concrete = maybe_concrete_scalar(representative)
             if concrete is None:
                 traced_coefficients.append(coefficient)
             else:
-                constant += coefficient * concrete
+                constant += coefficient * Fraction(float(concrete))
         signatures.append((constant, tuple(traced_coefficients)))
 
     reference = signatures[0]
-    if any(
-        not np.isclose(constant, reference[0], atol=1e-10, rtol=1e-10)
-        or not np.allclose(coefficients, reference[1], atol=1e-10, rtol=1e-10)
-        for constant, coefficients in signatures[1:]
-    ):
+    if any(signature != reference for signature in signatures[1:]):
         raise _band_phase_error(source, bands, frequencies, devices)
-    frequency: Any = reference[0]
+    frequency: Any = float(reference[0])
     has_term = frequency != 0.0
     for coefficient, (_, representative) in zip(reference[1], traced_groups, strict=True):
         if coefficient == 0.0:
@@ -979,7 +1010,7 @@ def _common_band_frame_frequency(bands: tuple[Any, ...], frequencies: tuple[Any,
 
 
 def _dynamic_term(
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     embedded: Operator,
     *,
     dims,
@@ -1031,7 +1062,7 @@ def _authored_bands(
     operator: Operator,
     support: tuple[int, ...],
     bases: Mapping[str, BasisRecord],
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     *,
     tag: str | None = None,
 ) -> dict[tuple[int, ...], CanonicalOperator]:
@@ -1064,17 +1095,11 @@ class _Interaction:
         return self.retained or not approximation.filters_terms or approximation.keeps_operator_band(weights)
 
 
-def _authored_interaction(coupling: Any, backend: OperatorAlgebra) -> Any:
-    """Read the operator that a coupling defines, with the chip's backend as the default."""
-    with algebra_context(backend):
-        return coupling.interaction_hamiltonian()
-
-
 def interaction_contributions(chip: "Chip", effective_terms: Sequence[EffectiveTerms] | None = None):
     """Yield the static interaction of each coupling, then each retained effective contribution."""
     for coupling in chip.couplings:
         yield _Interaction(coupling.label, (coupling.device_a_label, coupling.device_b_label),
-                           partial(_authored_interaction, coupling, active_algebra()))
+                           coupling.interaction_hamiltonian)
     for terms in chip.effective_terms if effective_terms is None else effective_terms:
         yield _Interaction(terms.label, terms.labels, terms.expression, retained=True)
 
@@ -1087,7 +1112,7 @@ class _ResolvedInteraction:
     operator: Any
 
 
-def _resolved_interactions(chip: "Chip", resolution: _SystemResolution, backend: OperatorAlgebra,
+def _resolved_interactions(chip: "Chip", resolution: _SystemResolution, backend: ArrayAlgebra,
                            effective_terms: Sequence[EffectiveTerms] | None = None):
     """Project local interactions once, before choosing a global or sector representation."""
     for contribution in interaction_contributions(chip, effective_terms):
@@ -1098,7 +1123,7 @@ def _resolved_interactions(chip: "Chip", resolution: _SystemResolution, backend:
 
 
 def energy_operator(
-    operator: Any, labels: Sequence[str], bases: Mapping[str, BasisRecord], backend: OperatorAlgebra
+    operator: Any, labels: Sequence[str], bases: Mapping[str, BasisRecord], backend: ArrayAlgebra
 ) -> Any:
     """Express a projected operator on the devices ``labels``, in tensor order, in isolated energy coordinates."""
     matrix = backend.to_array(operator)
@@ -1114,9 +1139,9 @@ def resolved_energy_interactions(chip: "Chip", resolution: _SystemResolution, ap
                                   advisories: list[str] | None = None,
                                   effective_terms: Sequence[EffectiveTerms] | None = None):
     """Yield kept static operators on their local supports in energy coordinates, in GHz."""
-    for resolved in _resolved_interactions(chip, resolution, active_algebra(), effective_terms):
+    for resolved in _resolved_interactions(chip, resolution, array_kernel(), effective_terms):
         contribution, support = resolved.contribution, resolved.support
-        operator = energy_operator(resolved.operator, contribution.labels, resolution.bases, active_algebra())
+        operator = energy_operator(resolved.operator, contribution.labels, resolution.bases, array_kernel())
         if approximation.filters_terms and not contribution.retained:
             dims = tuple(resolution.dims[index] for index in support)
             dimension = prod(dims)
@@ -1181,7 +1206,7 @@ def may_raise_ground(chip: "Chip", approximation: Approximation, bases: Mapping[
     return False
 
 
-def coupling_band_records(chip: "Chip", resolution: _SystemResolution, backend: OperatorAlgebra) -> list[BandRecord]:
+def coupling_band_records(chip: "Chip", resolution: _SystemResolution, backend: ArrayAlgebra) -> list[BandRecord]:
     """Return nonzero interaction bands for frame planning."""
     records: list[BandRecord] = []
     for resolved in _resolved_interactions(chip, resolution, backend):
@@ -1199,18 +1224,14 @@ def coupling_band_records(chip: "Chip", resolution: _SystemResolution, backend: 
 
 
 def port_band_records(
-    chip: "Chip", port: Any, resolution: _SystemResolution, backend: OperatorAlgebra
+    chip: "Chip", port: Any, resolution: _SystemResolution, backend: ArrayAlgebra
 ) -> list[BandRecord]:
     """Return the excitation-change bands of one quantum port's coupling ``sqrt(kappa) A``."""
     labels = tuple(port.resolve_targets(chip))
     rate = maybe_concrete_scalar(port.rate_value(chip))
     scale = None if rate is None else float(np.sqrt(abs(rate)))
-    if port.operator is None:
-        # The default lowering operator has weight column minus row = +1.
-        return [BandRecord(labels, (1,), scale, port.label)]
     records: list[BandRecord] = []
-    for charges, band in _port_bands(chip, port, backend, resolution).items():
-        amplitude = _concrete_amplitude(band.values)
+    for charges, amplitude in _port_bands(chip, port, backend, resolution).items():
         scaled = None if scale is None or amplitude is None else scale * amplitude
         records.append(BandRecord(labels, tuple(int(c) for c in charges), scaled, port.label))
     return records
@@ -1309,7 +1330,7 @@ def _report_advisory(message: str | None, advisories: list[str] | None) -> None:
 def _resolve_coupling_terms(
     chip: "Chip",
     resolved_frame: "ResolvedFrame",
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     resolution: _SystemResolution,
     approximation: Approximation,
     advisories: list[str] | None = None,
@@ -1436,7 +1457,7 @@ def _component_authored_terms(chip, resolution, backend):
 def _component_time_terms(
     chip: "Chip",
     resolved_frame: "ResolvedFrame",
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     resolution: _SystemResolution,
     approximation: Approximation,
 ) -> tuple[list[DynamicTerm], list[DroppedTerm], list[tuple[str, ...]]]:
@@ -1614,10 +1635,9 @@ class _ResolvedDriveBand:
     tag: str
 
 
-def _drive_authored_terms(chip, drive, target, backend):
+def _drive_authored_terms(chip, drive, target):
     probe = AnalyticSignal(program=Constant(1.0 + 0.0j))
-    with algebra_context(backend):
-        terms = split_dynamic_hamiltonian(drive.hamiltonian(target, probe))
+    terms = split_dynamic_hamiltonian(drive.hamiltonian(target, probe))
     pair = ((target.device_a_label, target.device_b_label) if isinstance(drive, CouplingDrive)
             else (target.label,))
     dims = tuple(chip[label].local_space().dimension for label in pair)
@@ -1632,7 +1652,7 @@ def drive_bands(
     target: Any,
     bases: Mapping[str, BasisRecord],
     dims: tuple[int, ...],
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     approximation: Approximation,
     *, space: Any = None, embed: bool = True,
 ) -> list[tuple[BandRecord, Operator, int, int]]:
@@ -1642,7 +1662,7 @@ def drive_bands(
     support = tuple(chip.device_index(label) for label in pair)
     local_dims = tuple(chip[label].local_space().dimension for label in pair)
     bands: list[tuple[BandRecord, Operator, int, int]] = []
-    for term_index, authored in _drive_authored_terms(chip, drive, target, backend):
+    for term_index, authored in _drive_authored_terms(chip, drive, target):
         local = project_on_support(chip, authored, support, bases, backend)
         for charges, band in _authored_bands(chip, authored, local, support, bases, backend).items():
             if not _keeps_drive_band(drive, approximation, charges):
@@ -1684,7 +1704,7 @@ def _resolved_drive_bands(
     *,
     bases: Mapping[str, BasisRecord],
     dims: tuple[int, ...],
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     approximation: Approximation,
     space: Any = None,
 ) -> list[_ResolvedDriveBand]:
@@ -1730,7 +1750,7 @@ def _compile_drive_terms(
     chip: "Chip",
     delivered_signals: Mapping[SignalKey, _DeliveredSignal],
     resolved_frame: "ResolvedFrame",
-    backend: OperatorAlgebra,
+    backend: ArrayAlgebra,
     *,
     bases: Mapping[str, BasisRecord],
     dims: tuple[int, ...],
@@ -2103,7 +2123,7 @@ def _template_from_engine_result(
         chip,
         delivered,
         resolved_frame,
-        active_algebra(),
+        array_kernel(),
         bases=base_result.bases,
         dims=dims,
         subsystem_labels=subsystem_labels,
@@ -2121,21 +2141,15 @@ def _template_from_engine_result(
     )
 
 
-def _resolved_dressing_context(
-    chip: "Chip",
-    resolution: _SystemResolution,
-) -> _ResolvedDressingContext:
+def _dressing_reference(chip: "Chip", resolution: _SystemResolution) -> "BareProductReference":
     """Freeze assembly-time basis references for ``EngineResult.dress()``."""
     from quchip.engine.dressing import BareProductReference
 
-    backend = active_algebra()
     if resolution.space is not None:
-        return _ResolvedDressingContext(backend=backend, reference=BareProductReference(resolution.operator_dims))
-    return _ResolvedDressingContext(
-        backend=backend,
-        reference=BareProductReference(dims=tuple(resolution.dims), local_vectors=tuple(
-            resolution.bases[device.label].energy_to_solver()
-            for device in chip.devices)),
+        return BareProductReference(resolution.operator_dims)
+    return BareProductReference(
+        dims=tuple(resolution.dims),
+        local_vectors=tuple(resolution.bases[device.label].energy_to_solver() for device in chip.devices),
     )
 
 
@@ -2148,7 +2162,7 @@ def compile_hamiltonian_template(
     _local_resolution: _SystemResolution | None = None,
     _base_result: EngineResult | None = None,
     _advisories: list[str] | None = None,
-    _check_collapse_frames: bool = True,
+    _check_collapse_frames: bool | Literal["fallback"] = True,
     _static_only: bool = False,
 ) -> HamiltonianTemplate:
     """Compile the invariant Hamiltonian skeleton (H₀, couplings, pre-embedded drive bands).
@@ -2172,7 +2186,7 @@ def compile_hamiltonian_template(
             resolved_frame,
         )
 
-    backend = active_algebra()
+    backend = array_kernel()
     resolution = resolve_system(chip, backend) if _local_resolution is None else _local_resolution
     dims = resolution.operator_dims
     subsystem_labels = tuple(d.label for d in chip.devices) if resolution.space is None else ("excitation",)
@@ -2252,11 +2266,12 @@ def compile_hamiltonian_template(
 
     collapse_terms: tuple[CollapseTerm, ...] = ()
     collapse_supports: tuple[tuple[str, ...], ...] = ()
+    trajectory_error = None
     if _static_only:
         # A static model has no collapse channel. It keeps the term that connected ports generate.
         static_terms = (*static_terms, *_static_network_terms(chip, resolved_frame, backend, resolution))
     else:
-        collapse_terms, collapse_supports = _collect_collapse_terms(
+        collapse_terms, collapse_supports, trajectory_error = _collect_collapse_terms(
             chip,
             resolved_frame,
             backend,
@@ -2288,17 +2303,20 @@ def compile_hamiltonian_template(
     static_spectral_bound_ghz = (
         resolved_static_span / TWO_PI if resolved_static_span is not None else None
     )
+    metadata: dict[str, Any] = {"static_spectral_bound_ghz": static_spectral_bound_ghz}
+    if trajectory_error is not None:
+        metadata["trajectory_frame_error"] = trajectory_error
     base_result = EngineResult(
         resolved_frame=resolved_frame,
         approximation=strategy,
         dims=dims,
         slh=slh,
         dropped_terms=_collect_dropped_terms(chip, resolved_frame) + tuple(coupling_dropped),
-        metadata={"static_spectral_bound_ghz": static_spectral_bound_ghz},
+        metadata=metadata,
         bases=resolution.bases,
-        # The chip's public method opens the kernel scope. The model of a solve keeps the algebra that builds it.
         authored=chip.unresolved_hamiltonian(),
-        _dressing_context=_resolved_dressing_context(chip, resolution),
+        _dressing_reference=_dressing_reference(chip, resolution),
+        _rotating_variations=_rotating_variations(resolution, resolved_frame, backend, subsystem_labels),
         excitation_space=resolution.space,
         dynamical_supports=dynamical_supports,
     )
@@ -2408,7 +2426,7 @@ def build_engine_result(
     _local_resolution: _SystemResolution | None = None,
     _base_result: EngineResult | None = None,
     _advisories: list[str] | None = None,
-    _check_collapse_frames: bool = True,
+    _check_collapse_frames: bool | Literal["fallback"] = True,
     _static_only: bool = False,
 ) -> EngineResult:
     """Compile the template and instantiate one engine-result variant.

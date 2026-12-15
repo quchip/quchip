@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import numpy as np
 import numpy.testing as npt
+import qutip
 
-from quchip.backend.protocol import Backend
 from quchip.chip.chip import Chip
 from quchip.devices.transmon.duffing import DuffingTransmon
 from quchip.dynamics.solve import simulate
+
+
 class TestSolverRouting:
     """Verify that simulate selects the correct solver branch."""
 
@@ -50,7 +52,7 @@ class TestDephasing:
     DURATION = 20_000  # 2 × T2
     N_POINTS = 51
 
-    def test_offdiag_decay_rate(self, backend: Backend) -> None:
+    def test_offdiag_decay_rate(self) -> None:
         """Off-diagonal |rho_01| decays at analytically predicted rate."""
         q = DuffingTransmon(
             freq=self.FREQ,
@@ -64,8 +66,8 @@ class TestDephasing:
         chip.set_frame("rotating")
 
         # Superposition |+⟩ = (|0⟩ + |1⟩) / √2
-        ket0 = backend.basis(self.LEVELS, 0)
-        ket1 = backend.basis(self.LEVELS, 1)
+        ket0 = qutip.basis(self.LEVELS, 0)
+        ket1 = qutip.basis(self.LEVELS, 1)
         psi_plus = (ket0 + ket1).unit()
 
         tlist = np.linspace(0, self.DURATION, self.N_POINTS)
@@ -96,7 +98,7 @@ class TestDephasing:
             ),
         )
 
-    def test_populations_preserved_under_dephasing(self, backend: Backend) -> None:
+    def test_populations_preserved_under_dephasing(self) -> None:
         """Pure dephasing does not change diagonal populations: P0, P1 stay near 0.5 from |+⟩."""
         q = DuffingTransmon(
             freq=self.FREQ,
@@ -109,8 +111,8 @@ class TestDephasing:
         chip = Chip([q])
         chip.set_frame("rotating")
 
-        ket0 = backend.basis(self.LEVELS, 0)
-        ket1 = backend.basis(self.LEVELS, 1)
+        ket0 = qutip.basis(self.LEVELS, 0)
+        ket1 = qutip.basis(self.LEVELS, 1)
         psi_plus = (ket0 + ket1).unit()
 
         tlist = np.linspace(0, self.DURATION, self.N_POINTS)

@@ -75,7 +75,6 @@ FACADES = frozenset(
         "quchip.control.sequence",
         "quchip.devices.base",
         "quchip.results.results",
-        "quchip.algebra.context",
         "quchip.gateset.gateset",
     }
 )
@@ -126,8 +125,8 @@ PACKAGE_OF_MODULE = {
     **_rows(
         "quchip.engine",
         "engine",
-        "__init__ approximations assembly bands basis dressing excitation field_noise frames output_network"
-        " pulse_space reference sectors slh solver_hints ir linear_response routes states observables"
+        "__init__ approximations assembly bands basis channel_frames dressing excitation field_noise frames"
+        " output_network pulse_space reference sectors slh solver_hints ir linear_response routes states observables"
         " network local chip_observables bare_states",
     ),
     **_rows(
@@ -310,7 +309,7 @@ def test_every_module_has_a_package():
     assert all(package_of(f"quchip.{package}.unplaced") is None for package in split_packages)
     packages = set(PACKAGE_OF_TREE.values()) | set(PACKAGE_OF_MODULE.values())
     assert packages == CORE | set(EXTRAS)
-    assert FACADES - {"quchip.algebra.context"} <= set(quchip_modules())
+    assert FACADES <= set(quchip_modules())
 
 
 def test_imports_follow_the_layering_rules():
