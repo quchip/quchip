@@ -86,6 +86,22 @@ def reference_amplitudes(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:
     return apply_local_maps(xp, amplitudes, reference.local_vectors, adjoint=True).reshape(evecs.shape)
 
 
+def label_weights(reference: Any, evecs: Any, row: int, columns: Sequence[int] | None = None) -> np.ndarray:
+    """Return ``|<ref_row|psi_j>|**2`` of one bare product with the columns of concrete ``evecs``.
+
+    ``row`` is the position of the bare product in ``reference.keys``, and
+    ``columns`` selects columns, all by default. The values equal those of
+    :func:`compute_overlaps`, without the full matrix.
+    """
+    levels = np.unravel_index(row, reference.dims)
+    local = reference.local_vectors or (None,) * len(reference.dims)
+    bare = np.ones(1, dtype=complex)
+    for level, dimension, vectors in zip(levels, reference.dims, local):
+        bare = np.kron(bare, np.eye(dimension)[level] if vectors is None else np.asarray(vectors)[:, level])
+    matrix = np.asarray(evecs)
+    return np.abs(bare.conj() @ (matrix if columns is None else matrix[:, list(columns)])) ** 2
+
+
 def compute_overlaps(reference: Any, evecs: jnp.ndarray) -> jnp.ndarray:
     """``|<ref_k | psi_j>|**2`` matrix, shape ``(n_labels, n_dressed)``."""
     amplitudes = reference_amplitudes(reference, evecs)
@@ -196,6 +212,10 @@ def _labeling_arrays(
 WEAK_OVERLAP = 0.9
 AMBIGUOUS_OVERLAP = 0.5
 AMBIGUOUS_MARGIN = 1e-8
+# A value that adds labelled energies with coefficients warns when a label it reads keeps more than this bare
+# weight in dressed states whose labels enter with another coefficient, since the value can then depend on
+# which of those states carries the label.
+LABEL_WEIGHT_LIMIT = 0.1
 
 
 def ambiguous_assignment(overlap: Any, margin: Any) -> str | None:
@@ -395,7 +415,6 @@ def materialize_dressed_result(
     *,
     overlap_threshold: float,
     labeling: str,
-    warning_stacklevel: int,
 ) -> DressedResult:
     """Build the eager label-keyed result shared by chip and resolved dressing."""
     if contains_tracer((kernel_labeling.indices, kernel_labeling.overlaps)):
@@ -427,7 +446,7 @@ def materialize_dressed_result(
             "Some dressed labels keep less than overlap_threshold of their bare product state; "
             "DressedResult.hybridized_labels lists them.",
             AccuracyWarning,
-            stacklevel=warning_stacklevel,
+            stacklevel=user_stacklevel(),
         )
 
     return DressedResult(
@@ -482,7 +501,6 @@ def dress_engine_result(
         kernel_labeling,
         overlap_threshold=float(overlap_threshold),
         labeling=labeling,
-        warning_stacklevel=4,
     )
 
 
