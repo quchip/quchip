@@ -903,14 +903,11 @@ class ChipAnalysis:
         solver Hamiltonian and degenerate cascaded modes dress into superpositions. The assignment
         uses the ``label_eigensystem`` kernel (:mod:`quchip.engine.dressing`) with
         ``assign_rowwise_greedy``, i.e. confidence-ordered row-greedy matching as a pure
-        ``lax.scan``. Its cost is ``O(D**2)`` in the Hilbert dimension, versus ``O(D**3)`` for the
-        global variant.
+        ``lax.scan``. Its cost is ``O(D**2)`` in the Hilbert dimension.
 
-        The result is identical to ``assign_global_greedy`` in the dispersive or weak-hybridization
-        regime. It can differ only on strongly hybridized chips, where the assignment is already
-        approximate and the labels are flagged. Bare labels whose best match is below
-        ``overlap_threshold`` are flagged in :attr:`DressedResult.hybridized_labels` and trigger a
-        user warning.
+        On strongly hybridized chips the assignment is approximate. Bare labels whose best match is
+        below ``overlap_threshold`` are flagged in :attr:`DressedResult.hybridized_labels` and
+        trigger a user warning.
 
         :class:`DressedResult` is the eager result, built as dicts. Building
         it makes the assignment indices concrete and is not traceable. In

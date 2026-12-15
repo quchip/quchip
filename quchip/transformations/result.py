@@ -1,6 +1,5 @@
 """Result and typing layer for :mod:`quchip.transformations`.
 
-:class:`ChipTransform` is the structural protocol that every transformation result satisfies.
 :class:`EliminationResult` is :func:`~quchip.transformations.dispatch.eliminate`'s return
 type. :class:`LazyEffectiveParams` is the deferred-``chi`` dict in which the result stores its
 per-survivor entries. Reduction maps capture numerical coordinates independently of the source
@@ -13,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from math import prod
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any
 
 from quchip.utils.jax_utils import concrete_array_module
 from quchip.utils.values import DeferredValue
@@ -21,14 +20,6 @@ from quchip.utils.values import DeferredValue
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
-
-
-@runtime_checkable
-class ChipTransform(Protocol):
-    """Structural protocol for any transformation result that yields a chip."""
-
-    @property
-    def chip(self) -> "Chip": ...
 
 
 @dataclass(frozen=True)
@@ -199,7 +190,7 @@ class EliminationResult:
         gives the smallest ``margin``, the ``gram_min_eigenvalue`` of the kept
         overlap matrix, and the orthonormalization ``residual`` with its
         ``residual_margin`` to ``residual_threshold`` ``1e-9`` (PHYSICS.md
-        §10.4). A failed check raises
+        §10.3). A failed check raises
         :class:`~quchip.analysis.sw.EliminationError` instead.
     notes
         Approximation order, omitted physics and control retargeting.
@@ -227,7 +218,7 @@ class EliminationResult:
         devices are in their ground state, and ``initial`` defaults to
         ``final``, the diagonal element. Each pathway pairs an intermediate
         bare product state of the source chip, as an occupation tuple in its
-        device order, with its contribution in GHz (PHYSICS.md §10.3). The
+        device order, with its contribution in GHz (PHYSICS.md §10.2). The
         contributions sum to the second-order part of the element. Under
         tracing, every intermediate state is listed, with exact zeros.
 

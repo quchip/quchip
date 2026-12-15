@@ -1,4 +1,4 @@
-"""Default order of a chain of device eliminations (PHYSICS.md §10.8).
+"""Default order of a chain of device eliminations (PHYSICS.md §10.7).
 
 Each step of a chain is a second-order reduction, so the order sets which
 fourth-order terms the chain keeps and how far the operators of kept devices
@@ -43,7 +43,7 @@ def _concrete(value: Any, label: str, caller: str) -> complex:
 class EliminationOrder:
     """Choose each spectator of a chain of eliminations, and follow the patches of the chain.
 
-    The model starts from the rules of the local patch (PHYSICS.md §10.7) on
+    The model starts from the rules of the local patch (PHYSICS.md §10.6) on
     the source chip. Each step links the survivors of its patch, as the
     effective terms of the step do, and moves each kept device's operator
     support onto the patch survivors. When the step reads a level-dependent
@@ -259,7 +259,7 @@ def omitted_shifts(target: str, kept: Iterable[str], energies: dict[str, float],
     ``J = sum_u x_ku x_uv (1/(E_k - E_u) + 1/(E_v - E_u)) / 2`` between them.
     The step folds ``v`` against ``u`` alone, so the chain omits the leading
     enhanced fourth-order shift ``|J|^2 / (E_k - E_v)`` of ``k``
-    (PHYSICS.md §10.8). ``energies`` holds the current diagonal transition
+    (PHYSICS.md §10.7). ``energies`` holds the current diagonal transition
     energies of every device on the chip and ``elements`` the exchange
     elements of device pairs in chip order, as concrete values in GHz.
 

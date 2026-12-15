@@ -2,10 +2,7 @@
 
 A transformation consumes a chip and produces a new one, so transformations
 compose through ``Chip`` (for example
-``eliminate(fit_a_dress(chip).chip, "r").chip``). :class:`ChipTransform` is a
-thin structural protocol that captures only the ``.chip`` output that every
-transformation result exposes.
-:class:`~quchip.inverse_design.types.FitADressResult` already satisfies it.
+``eliminate(fit_a_dress(chip).chip, "r").chip``).
 
 ``eliminate`` removes a mode or edge, or diagonalizes effective terms, and
 keeps its calculated correction in ``EffectiveTerms``. The surviving
@@ -162,7 +159,7 @@ def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw
         the order of the steps sets its size. If every coupler of a ring
         goes first, a drive on one transmon spreads over all of them.
         :func:`~quchip.transformations.eliminate_spectators` chooses an
-        order (PHYSICS.md §10.8). Each local step reports its widest operator
+        order (PHYSICS.md §10.7). Each local step reports its widest operator
         support in ``notes`` and warns when one dense copy of that operator
         needs 256 MiB or more.
 

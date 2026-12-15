@@ -1,4 +1,4 @@
-"""JAX traceability of :func:`quchip.analysis.analyze_static_zz` (needs the dynamiqs backend)."""
+"""JAX traceability of :func:`quchip.analysis.effective_hamiltonian` (needs the dynamiqs backend)."""
 
 from __future__ import annotations
 

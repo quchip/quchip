@@ -39,12 +39,8 @@ del _metadata
 import quchip.chip  # noqa: E402,F401
 from quchip.analysis import (  # noqa: E402
     CRSusceptibilityResult,
-    DispersiveReadoutResult,
     EffectiveHamiltonianResult,
-    StaticZZResult,
     analyze_cr_susceptibility,
-    analyze_dispersive_readout,
-    analyze_static_zz,
     effective_hamiltonian,
 )
 from quchip.analysis.chip_analysis import KerrMatrix  # noqa: E402
@@ -122,7 +118,6 @@ from quchip.engine.states import CompactState
 from quchip.sweep import SpectrumSweep, Sweep, ZippedSweep
 from quchip.transformations import (
     ActivePatchResult,
-    ChipTransform,
     EliminationError,
     EliminationResult,
     ReductionMap,
@@ -174,11 +169,10 @@ if TYPE_CHECKING:
     from quchip.results.receiver import IQReceiver
     from quchip.results.terminal import IQReadout, StateMeasurement, StateSamples
     from quchip.results.trajectories import TrajectoryResult
-    from quchip.viz.chip import plot_energy_levels, plot_graph
+    from quchip.viz.chip import plot_graph
     from quchip.viz.control import plot_sequence
-    from quchip.viz.device import plot_wavefunction
     from quchip.viz.network import plot_port_network
-    from quchip.viz.results import plot_expectation, plot_populations, plot_state, plot_wigner
+    from quchip.viz.results import plot_expectation, plot_populations
     from quchip.interop.scqubits import from_scqubits, to_scqubits
     from quchip.interop.qutip_qip import from_qutip_qip, to_qutip_qip
 
@@ -228,11 +222,10 @@ _FIRST_USE: dict[str, tuple[str, tuple[str, ...]]] = {
     "quchip.results.receiver": ("dynamics", ("IQReceiver",)),
     "quchip.results.terminal": ("dynamics", ("IQReadout", "StateMeasurement", "StateSamples")),
     "quchip.results.trajectories": ("dynamics", ("TrajectoryResult",)),
-    "quchip.viz.chip": ("viz", ("plot_energy_levels", "plot_graph")),
+    "quchip.viz.chip": ("viz", ("plot_graph",)),
     "quchip.viz.control": ("viz", ("plot_sequence",)),
-    "quchip.viz.device": ("viz", ("plot_wavefunction",)),
     "quchip.viz.network": ("viz", ("plot_port_network",)),
-    "quchip.viz.results": ("viz", ("plot_expectation", "plot_populations", "plot_state", "plot_wigner")),
+    "quchip.viz.results": ("viz", ("plot_expectation", "plot_populations")),
     "quchip.interop.scqubits": ("scqubits", ("from_scqubits", "to_scqubits")),
     "quchip.interop.qutip_qip": ("qutip-qip", ("from_qutip_qip", "to_qutip_qip")),
 }
@@ -315,7 +308,6 @@ __all__ = [
     "PortNetwork",
     "ComponentPort",
     "NetworkPort",
-    "ChipTransform",
     "EliminationError",
     "EliminationResult",
     "ReductionMap",
@@ -368,13 +360,9 @@ __all__ = [
     "ObservableReport",
     # Analysis
     "analyze_cr_susceptibility",
-    "analyze_dispersive_readout",
-    "analyze_static_zz",
     "effective_hamiltonian",
     "CRSusceptibilityResult",
-    "DispersiveReadoutResult",
     "EffectiveHamiltonianResult",
-    "StaticZZResult",
     # Third-party interop
     "ModelMapping",
     "EigenbasisDevice",
@@ -429,15 +417,11 @@ if _installed("dynamics"):
     ]
 if _installed("viz"):
     __all__ += [
-        "plot_energy_levels",
         "plot_expectation",
         "plot_graph",
         "plot_populations",
         "plot_port_network",
         "plot_sequence",
-        "plot_state",
-        "plot_wavefunction",
-        "plot_wigner",
     ]
 if _installed("scqubits"):
     __all__ += [
