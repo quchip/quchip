@@ -118,29 +118,6 @@ class Capacitive(CouplingModel, type_key="quchip.chip.couplings.Capacitive"):
         """Return a compact endpoint/coupling summary."""
         return f"Capacitive('{self.device_a_label}' <-> '{self.device_b_label}', g={self.g})"
 
-    @classmethod
-    def from_dict(
-        cls,
-        d: dict[str, Any],
-        device_a: BaseDevice,
-        device_b: BaseDevice,
-    ) -> "Capacitive":
-        """Reconstruct a capacitive coupling from serialized state.
-
-        Parameters
-        ----------
-        d : dict[str, Any]
-            Serialized coupling fields.
-        device_a, device_b : BaseDevice
-            Resolved endpoint devices.
-        """
-        return cls(
-            device_a=device_a,
-            device_b=device_b,
-            g=d["g"],
-            label=cast(str, d.get("label")),
-        )
-
 
 class TunableCapacitive(CouplingModel, type_key="quchip.chip.couplings.TunableCapacitive"):
     r"""Capacitive coupling with a scheduled parametric pump.

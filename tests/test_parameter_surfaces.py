@@ -157,24 +157,22 @@ def test_rebinding_runs_custom_device_joint_validation() -> None:
     assert chip["q"].low == 1.0
 
 
-def test_grouped_rebinding_preserves_slotted_extension_parameters() -> None:
-    """Grouped writes commit numerical values stored in extension slots."""
+def test_binding_a_tunable_name_that_is_no_parameter_field_says_how_to_define_it() -> None:
+    """Binding a tunable name that is no parameter() field raises TypeError that names the parameter() definition."""
     from quchip.devices.base import BaseDevice
 
-    class SlottedDevice(BaseDevice):
-        __slots__ = ("freq",)
+    class PlainDevice(BaseDevice):
         tunable_param_names = ("freq",)
 
-        def __init__(self):
+        def __init__(self) -> None:
             super().__init__(levels=3, label="q")
             self.freq = 5.0
 
         def unresolved_hamiltonian(self):
             return self.freq * self.number_operator()
 
-    q = SlottedDevice()
-    q.set_parameter_values({"freq": 6.0})
-    assert q.freq == 6.0
+    with pytest.raises(TypeError, match=r"'freq' is no parameter\(\) field.*`freq: Scalar = parameter\(\)`"):
+        Chip([PlainDevice()]).with_params({"q.freq": 6.0})
 
 
 def test_sequence_parameters_rebind_chip_and_pulse_values_directly(monkeypatch) -> None:
@@ -397,6 +395,42 @@ def test_transform_relations_validate_after_joint_rebinding() -> None:
         assert chip.parameters["control.0.lower"] == 0.
     with pytest.raises(ValueError, match="lower"):
         chip.with_params({"control.0.lower": 2.})
+
+
+def test_chip_binds_network_values_in_path_order_and_rejects_an_ambiguous_path() -> None:
+    """with_params() rebinds a port rate and a mode response, and two components that share one path raise."""
+    from quchip import PortNetwork
+
+    readout = Resonator(freq=6.5, levels=2, label="r")
+    network = PortNetwork(label="hanger")
+    network.expose("right", at=network.port("r_right", target=readout, rate=0.006))
+    network.expose("left", at=network.port("r_left", target=readout, rate=0.004, phase=0.3))
+    data = network.to_dict()
+    data["mode_responses"] = [
+        {"label": "m", "ports": ["r_right", "r_left"], "freq": 6.502, "weight": 0.8, "internal_rate": 0.001}]
+    chip = Chip([readout], port_network=PortNetwork.from_dict(data))
+
+    paths = list(chip.parameters)
+    assert paths[:1] == ["r.freq"] and paths[-3:] == [
+        "network.response.m.freq", "network.response.m.weight", "network.response.m.internal_rate"]
+    assert [path for path in paths if path.startswith("port.")][:2] == ["port.r_right.rate", "port.r_right.phase"]
+    rebound = chip.with_params({"network.response.m.weight": 0.5, "port.r_left.rate": 0.002, "r.freq": 6.4})
+    assert rebound.parameters["network.response.m.weight"] == 0.5
+    assert rebound.parameters["port.r_left.rate"] == 0.002
+    assert rebound.parameters["r.freq"] == 6.4
+    assert chip.parameters["network.response.m.weight"] == 0.8 and chip.parameters["port.r_left.rate"] == 0.004
+
+    from quchip.declarative import DeviceModel, Scalar, parameter
+
+    class RateMode(DeviceModel):
+        rate: Scalar = parameter()
+
+        def local_hamiltonian(self, op, p):
+            return p.rate * op.n
+
+    shadow = RateMode(rate=5.0, levels=2, label="port.r_right")
+    with pytest.raises(ValueError, match="'port.r_right.rate' is ambiguous"):
+        Chip([readout, shadow], port_network=PortNetwork.from_dict(data)).parameters
 
 
 def test_chip_parameter_inventory_includes_drive_and_control_owners() -> None:

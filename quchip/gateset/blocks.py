@@ -109,7 +109,7 @@ def computational_states(
         mapping = {**background, **dict(zip(qubits, bits))}
         if not conserving:
             # Without excitation conservation, the dressed state spans the whole product space.
-            columns.append(xp.asarray(np.asarray(chip.state(mapping).full()).reshape(-1)))
+            columns.append(xp.asarray(np.asarray(chip.state(mapping)).reshape(-1)))
             energies.append(sum(_frequency(chip, label) * level for label, level in mapping.items()))
             continue
         state = chip.compact_state(mapping, dressed=True)

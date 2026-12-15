@@ -36,7 +36,7 @@ from qutip.solver.sesolve import SESolver
 from scipy import sparse
 
 from quchip.utils.memory import dense_bytes, fits_memory, require_memory, sparse_lu_bytes
-from quchip.backend._response import coherence_response, linear_response, stationary_condition_number
+from quchip.backend._response import stationary_condition_number
 from quchip.utils.values import DeferredValue
 from quchip.algebra.dims import (
     default_solver_steps,
@@ -48,8 +48,6 @@ from quchip.backend.containers import (
     DeferredBatch,
     PreparedHamiltonian,
     PreparedStationary,
-    LinearResponseSolverResult,
-    CoherenceResponseSolverResult,
     SolverResult,
     SteadyStateSolverResult,
 )
@@ -248,6 +246,11 @@ _WINDOWED_COEFFICIENT_ORDER = 1
 _DENSE_SUPEROPERATOR_PEAK_COPIES = 6
 _DENSE_SUPEROPERATOR_COPIES_PER_PART = 4
 _SPARSE_SUPEROPERATOR_PEAK_COPIES = 3
+
+
+def _trace_product(observable: Qobj, response: Qobj) -> Any:
+    """Return the trace of the product of two QuTiP operators."""
+    return (observable * response).tr()
 
 
 def _operator_parts(operator: Any) -> list[Qobj]:
@@ -907,12 +910,6 @@ class QuTiPBackend(Backend):
             return np.asarray(op.to_jax(), dtype=complex)
         return np.asarray(op, dtype=complex)
 
-    def overlap(self, a: State, b: State) -> complex:
-        value = a.dag() @ b
-        if isinstance(value, Qobj):
-            return complex(value.full()[0, 0])
-        return complex(value)
-
     def norm(self, state_or_op: State | Operator) -> float:
         r"""Return the native QuTiP norm.
 
@@ -920,9 +917,6 @@ class QuTiPBackend(Backend):
         or bra, and the trace norm for a matrix.
         """
         return float(state_or_op.norm())
-
-    def trace(self, op: Operator) -> complex:
-        return complex(op.tr())
 
     # ------------------------------------------------------------------
     # Operator / state factories — defer to QuTiP's own constructors
@@ -962,7 +956,7 @@ class QuTiPBackend(Backend):
         matrix = sparse.csr_matrix((np.asarray(values, dtype=complex), (rows, columns)), shape=(size, size))
         matrix.eliminate_zeros()
         return self.from_canonical_operator(CanonicalOperator.from_csr(
-            matrix.data, matrix.indices, matrix.indptr, shape=matrix.shape, dims=(size,), basis="fock",
+            matrix.data, matrix.indices, matrix.indptr, shape=matrix.shape, dims=(size,),
             subsystem_labels=("0",),
         ))
 
@@ -988,16 +982,16 @@ class QuTiPBackend(Backend):
                 csr = op.to("CSR").data_as("csr_matrix")
                 return CanonicalOperator.from_csr(
                     csr.data, csr.indices, csr.indptr,
-                    shape=op.shape, dims=dims, basis="fock", subsystem_labels=labels,
+                    shape=op.shape, dims=dims, subsystem_labels=labels,
                 )
             return CanonicalOperator.from_dense(
                 np.asarray(op.full(), dtype=complex),
-                dims=dims, basis="fock", subsystem_labels=labels,
+                dims=dims, subsystem_labels=labels,
             )
 
         arr = np.asarray(op, dtype=complex)
         return CanonicalOperator.from_dense(
-            arr, dims=(arr.shape[0],), basis="fock", subsystem_labels=("0",),
+            arr, dims=(arr.shape[0],), subsystem_labels=("0",),
         )
 
     def from_canonical_operator(self, canonical: Any) -> Operator:
@@ -1417,11 +1411,7 @@ class QuTiPBackend(Backend):
         nullity is not computed, and ``None`` means unchecked, not a unique state.
         """
         liouvillian = self.prepare_stationary(problem.engine_result, prepared=prepared).liouvillian
-        options = dict(problem.options)
-        rank_tolerance = options.pop("rank_tolerance", None)
-        diagnostic_max_dimension = int(options.pop("diagnostic_max_dimension", 16))
-        if diagnostic_max_dimension < 0:
-            raise ValueError("diagnostic_max_dimension must be non-negative.")
+        options, rank_tolerance, diagnostic_max_dimension = self._stationary_options(problem)
         method = options.pop("method", "direct")
         solver = options.pop("solver", None)
         sparse_liouvillian = self._scipy_liouvillian(liouvillian)
@@ -1440,28 +1430,11 @@ class QuTiPBackend(Backend):
         nullity = None
         if dimension <= diagnostic_max_dimension:
             dense_liouvillian = np.asarray(sparse_liouvillian.toarray(), dtype=complex)
-            singular_values = np.linalg.svd(dense_liouvillian, compute_uv=False)
-            if rank_tolerance is None:
-                scale = singular_values[0] if singular_values.size else 0.0
-                rank_tolerance = max(dense_liouvillian.shape) * np.finfo(float).eps * scale
-            nullity = int(np.count_nonzero(singular_values <= rank_tolerance))
-        expectations = None
-        if isinstance(problem.e_ops, list):
-            expectations = [qutip.expect(operator, state) for operator in problem.e_ops]
-
-        return SteadyStateSolverResult(
-            state=state,
-            expect=expectations,
-            stats={
-                "method": method,
-                "solver": solver,
-                "uniqueness_checked": nullity is not None,
-                "diagnostic_max_dimension": diagnostic_max_dimension,
-                "guess_reused": reused,
-            },
-            residual=residual,
-            nullity=nullity,
-            _condition_number=(
+            nullity = int(self._stationary_nullity(dense_liouvillian, rank_tolerance, np))
+        return self._stationary_result(
+            problem, state, residual=residual, nullity=nullity, diagnostic_max_dimension=diagnostic_max_dimension,
+            stats={"method": method, "solver": solver, "guess_reused": reused},
+            condition_number=(
                 DeferredValue(partial(self._stationary_condition_number, problem.engine_result))
                 if dimension <= diagnostic_max_dimension else None
             ),
@@ -1473,12 +1446,6 @@ class QuTiPBackend(Backend):
     def _stationary_condition_number(self, engine_result: Any) -> float:
         liouvillian = self._scipy_liouvillian(self._stationary_liouvillian(engine_result)).toarray()
         return float(stationary_condition_number(liouvillian, math.prod(engine_result.dims), xp=np))
-
-    def linear_response(self, problem: Any) -> LinearResponseSolverResult:
-        return linear_response(problem, xp=np)
-
-    def coherence_response(self, problem: Any) -> CoherenceResponseSolverResult:
-        return coherence_response(problem, xp=np)
 
     def stationary_resolvent(
         self,
@@ -1505,26 +1472,17 @@ class QuTiPBackend(Backend):
         base = keep @ matrix + trace_row
         # The frequency shift adds only diagonal entries, which every envelope holds.
         _require_lu_memory(base)
-        native_observables = tuple(
-            (label, self.from_canonical_operator(operator))
-            for label, operator in observables
-        )
-        values: dict[tuple[str, str], list[Any]] = {
-            (source_label, label): [] for source_label, _ in sources for label, _ in observables
-        }
 
-        for frequency in np.atleast_1d(np.asarray(frequencies, dtype=float)):
+        def solve(frequency: Any) -> Any:
             constrained = (base + 1j * (2.0 * np.pi) * frequency * keep).tocsc()
             solutions = sparse.linalg.splu(constrained).solve(targets)
-            for column, (source_label, _) in enumerate(native_sources):
-                response = Qobj(
-                    solutions[:, column].reshape((dimension, dimension), order="F"),
-                    dims=dims,
-                )
-                for label, observable in native_observables:
-                    values[(source_label, label)].append((observable * response).tr())
+            return (Qobj(solutions[:, column].reshape((dimension, dimension), order="F"), dims=dims)
+                    for column in range(len(native_sources)))
 
-        return {key: np.asarray(items) for key, items in values.items()}
+        return self._stationary_traces(
+            np.atleast_1d(np.asarray(frequencies, dtype=float)), solve, [label for label, _ in sources],
+            self._native_observables(observables), _trace_product, np.asarray,
+        )
 
     def stationary_propagate(
         self,
@@ -1540,22 +1498,17 @@ class QuTiPBackend(Backend):
         initial_operator = self.from_canonical_operator(initial)
         initial_vector = initial_operator.full().reshape(-1, order="F")
         dimension = initial_operator.shape[0]
-        native_observables = tuple(
-            (label, self.from_canonical_operator(operator))
-            for label, operator in observables
-        )
-        values: dict[str, list[Any]] = {label: [] for label, _ in observables}
 
-        for time in np.atleast_1d(np.asarray(times, dtype=float)):
-            evolved_vector = sparse.linalg.expm_multiply(matrix * time, initial_vector)
-            evolved = Qobj(
-                evolved_vector.reshape((dimension, dimension), order="F"),
-                dims=initial_operator.dims,
-            )
-            for label, observable in native_observables:
-                values[label].append((observable * evolved).tr())
+        def evolve(time: Any) -> Any:
+            evolved = sparse.linalg.expm_multiply(matrix * time, initial_vector)
+            return (Qobj(evolved.reshape((dimension, dimension), order="F"), dims=initial_operator.dims),)
 
-        return {label: np.asarray(items) for label, items in values.items()}
+        traces = self._stationary_traces(np.atleast_1d(np.asarray(times, dtype=float)), evolve, (None,),
+                                         self._native_observables(observables), _trace_product, np.asarray)
+        return {label: value for (_, label), value in traces.items()}
+
+    def _native_observables(self, observables: tuple[tuple[str, Any], ...]) -> tuple[tuple[str, Qobj], ...]:
+        return tuple((label, self.from_canonical_operator(operator)) for label, operator in observables)
 
     @staticmethod
     def _runner_options(options: dict[str, Any] | None) -> dict[str, Any]:
@@ -1592,42 +1545,6 @@ class QuTiPBackend(Backend):
             point_bytes=max(self._point_bytes(problem) for problem in problems),
             progress=progress,
             desc="Sweep (independent)",
-        )
-
-    def batched_sesolve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        return self._batched_solve(problems, solver_fn="sesolve", n_jobs=n_jobs, progress=progress)
-
-    def batched_mesolve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        return self._batched_solve(problems, solver_fn="mesolve", n_jobs=n_jobs, progress=progress)
-
-    def _batched_solve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        solver_fn: str,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        """Dispatch each problem dict through :meth:`sesolve` / :meth:`mesolve` in parallel."""
-        solve = getattr(self, solver_fn)
-        return self._parallel_map(
-            task=lambda problem: solve(**problem),
-            items=problems,
-            max_workers=None if n_jobs in (-1, None) else n_jobs,
-            progress=progress,
-            desc=f"Sweep ({solver_fn})",
         )
 
     # ------------------------------------------------------------------

@@ -1,7 +1,7 @@
 """Bare states, dressed eigenstates, and normalized superpositions for chips.
 
 String shorthand such as ``"eg1"`` uses the device order and level symbols that
-:func:`set_state_order` sets. Dressed-state selection uses the assigned
+:meth:`~quchip.Chip.set_state_order` sets. Dressed-state selection uses the assigned
 eigenvector column and stays JAX-traceable on a fixed assignment.
 """
 
@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Mapping
 
-from quchip.algebra import State
+from quchip.algebra import State, active_algebra
 from quchip.utils.jax_utils import maybe_concrete_scalar
-from quchip.utils.labeling import merge_labeled_values, resolve_label
+from quchip.utils.labeling import merge_labeled_values
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
@@ -21,32 +21,8 @@ if TYPE_CHECKING:
 # Default letter → energy-level map for ``chip.bare_state("eg1")`` shorthand.
 # Covers the ``g``/``e``/``f``/``h`` bra-ket convention common in
 # superconducting-qubit papers. Users may pass their own via
-# :func:`set_state_order` (``levels=...``).
+# :meth:`~quchip.Chip.set_state_order` (``levels=...``).
 _DEFAULT_LEVEL_SYMBOLS: dict[str, int] = {"g": 0, "e": 1, "f": 2, "h": 3}
-
-
-def set_state_order(
-    chip: "Chip",
-    *devices: "str | BaseDevice",
-    levels: Mapping[str, int] | None = None,
-) -> None:
-    """Set the device order that parses string-state shorthands."""
-    order = tuple(resolve_label(d) for d in devices)
-    available = list(chip._device_map.keys())
-    unknown = [lbl for lbl in order if lbl not in chip._device_map]
-    if unknown:
-        raise ValueError(f"Unknown device(s) in state order: {unknown}. Available: {available}")
-    if len(set(order)) != len(order):
-        raise ValueError(f"Duplicate device in state order: {order}")
-    missing = sorted(set(available) - set(order))
-    if missing:
-        raise ValueError(
-            f"set_state_order must name every device; missing {missing}. "
-            f"Available: {available}"
-        )
-    chip._state_order = order
-    if levels is not None:
-        chip._level_symbols = dict(levels)
 
 
 def copy_state_configuration(source: "Chip", target: "Chip") -> None:
@@ -103,35 +79,6 @@ def normalize_device_state_mapping(
     return merge_labeled_values(mapping, keyword_states)
 
 
-def superposition(
-    chip: "Chip",
-    *components: Mapping[str | "BaseDevice", int] | str | tuple[Any, Any],
-) -> State:
-    """Normalized superposition of the dressed states of level labels.
-
-    Each component is a level label or an ``(amplitude, label)`` pair. A label
-    is a dict keyed by device or label, or a string after you call
-    :func:`set_state_order`, and names the dressed state that
-    :meth:`~quchip.Chip.state` returns. The weights are uniform by default,
-    and the result is normalized to unit norm. :meth:`~quchip.Chip.bare_state` takes the
-    same components for a superposition of bare products.
-
-    Examples
-    --------
-    >>> import numpy as np
-    >>> from quchip import DuffingTransmon, Resonator, Chip
-    >>> qb = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="qb")
-    >>> cr = Resonator(freq=7.0, levels=4, label="cr")
-    >>> chip = Chip([qb, cr])
-    >>> _ = chip.superposition({qb: 0}, {qb: 1})  # equal |00> + |10>
-    >>> _ = chip.superposition(                   # weighted mix
-    ...     (np.sqrt(0.3), {qb: 1, cr: 0}),
-    ...     (np.sqrt(0.7), {qb: 1, cr: 1}),
-    ... )
-    """
-    return normalized_superposition(chip, components, chip.state)
-
-
 def normalized_superposition(chip: "Chip", components: tuple[Any, ...], prepare: Any) -> State:
     """Return the normalized sum of the states that ``prepare`` gives for each component."""
     if not components:
@@ -153,7 +100,7 @@ def normalized_superposition(chip: "Chip", components: tuple[Any, ...], prepare:
     psi = amps[0] * kets[0]
     for amp, ket in zip(amps[1:], kets[1:]):
         psi = psi + amp * ket
-    backend = chip.backend
+    backend = active_algebra()
     norm = backend.norm(psi)
     # Backend.norm may return a traced 0-d array (dynamiqs). A concrete zero
     # norm raises. Otherwise the divisor itself must be guarded: xp.where

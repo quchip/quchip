@@ -8,6 +8,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+import qutip
 
 from quchip import (
     RWA,
@@ -22,11 +23,11 @@ from quchip import (
     eliminate,
     eliminate_spectators,
 )
-from quchip.algebra import ArrayAlgebra, active_algebra, algebra_context
+from quchip.algebra import ArrayAlgebra, ArrayOperator, active_algebra, algebra_context
 from quchip.algebra.array import array_kernel
 from quchip.backend import coerce_backend, reset_default_backend, set_default_backend
 from quchip.control.envelopes import Gaussian
-from quchip.dynamics.solve import build_steadystate_problem
+from quchip.dynamics.steady_state import build_steadystate_problem
 from tools import write_refactor_references as references
 
 pytest.importorskip("dynamiqs")
@@ -80,22 +81,22 @@ def _layouts(resolved) -> set[str]:
 
 @pytest.mark.unit
 def test_chip_backend_follows_the_call_the_chip_the_selected_default_and_qutip() -> None:
-    """chip.backend is the scoped override, then the chip's backend, then the selected default, then QuTiP."""
+    """chip.backend is the scoped solver, then the chip's backend, then the selected default, then QuTiP."""
     qutip, dynamiqs, kernel = coerce_backend("qutip"), coerce_backend("dynamiqs"), array_kernel()
     plain, _ = _pair()
     on_dynamiqs, _ = _pair(backend="dynamiqs")
-    assert plain.backend is qutip and active_algebra() is qutip
+    assert plain.backend is qutip and active_algebra() is kernel
     assert on_dynamiqs.backend is dynamiqs
     try:
         set_default_backend("dynamiqs")
-        assert plain.backend is dynamiqs and active_algebra() is dynamiqs
+        assert plain.backend is dynamiqs and active_algebra() is kernel
         assert _pair(backend="qutip")[0].backend is qutip
     finally:
         reset_default_backend()
     with algebra_context(kernel):
-        assert on_dynamiqs.backend is kernel and active_algebra() is kernel
+        assert on_dynamiqs.backend is dynamiqs and active_algebra() is kernel
     with algebra_context(qutip):
-        assert on_dynamiqs.backend is qutip
+        assert on_dynamiqs.backend is qutip and active_algebra() is qutip
 
 
 @pytest.mark.unit
@@ -124,7 +125,7 @@ def test_solve_builds_its_model_in_the_layout_of_its_backend(backend: str) -> No
     own = chip.resolve()
     problem = sequence.build_problem(tlist=tlist)
     stationary = build_steadystate_problem(chip)
-    assert _layouts(own) == {"csr"} and chip.resolve() is own
+    assert _layouts(own) == {"csr"}
     assert type(problem.backend) is type(coerce_backend(backend)) and stationary.backend is problem.backend
     for model in (problem.engine_result, stationary.engine_result, reference.engine_result):
         assert _layouts(model) == {NATIVE_LAYOUT[backend]}
@@ -159,6 +160,30 @@ def test_problems_built_inside_the_kernel_scope_are_those_built_outside_it(backe
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
+def test_solve_accepts_the_kernel_objects_that_a_chip_hands_out(backend: str) -> None:
+    """simulate() with a handed-out ket and handed-out observables equals the solve with the solver's own objects."""
+    chip, sequence = _pair(backend=backend)
+    q, solver, tlist = chip["q"], coerce_backend(backend), np.linspace(0.0, 10.0, 5)
+    kets = {"state": chip.state({"q": 1}), "bare_state": chip.bare_state(q=1), "dress": chip.dress().eigenstates[2]}
+    observables = [q.lowering_operator(), q.basis_state(1) @ q.basis_state(1).dag()]
+    assert all(isinstance(value, ArrayOperator) for value in (*kets.values(), *observables))
+    native = [solver.from_array(np.asarray(operator), dims=[[3], [3]]) for operator in observables]
+    populations = {}
+    for name, ket in kets.items():
+        ours = sequence.simulate(tlist=tlist, initial_state=ket, e_ops={"q": observables})
+        own = solver.from_array(np.asarray(ket), dims=[[3, 4], [1, 1]])
+        reference = sequence.simulate(tlist=tlist, initial_state=own, e_ops={"q": native})
+        assert type(ours.final_state) is type(reference.final_state) and not isinstance(ours.final_state, ArrayOperator)
+        for index in range(2):
+            np.testing.assert_allclose(np.asarray(ours.expect("q", index=index)),
+                                       np.asarray(reference.expect("q", index=index)), atol=1e-10, err_msg=name)
+        np.testing.assert_allclose(np.asarray(ours.overlap(ket)), np.asarray(reference.overlap(own)), atol=1e-10)
+        populations[name] = np.asarray(ours.expect("q", index=1))[0]
+    assert populations["bare_state"] == pytest.approx(1.0, abs=1e-12)
+
+
+@pytest.mark.e2e
 def test_solve_on_qutip_builds_a_callback_coupling_with_the_operators_of_qutip() -> None:
     """A callback that uses QuTiP's operator product runs in simulate(): P_a(1 ns) = exp(-1/50) = 0.98019867."""
     a = Resonator(freq=5.0, levels=2, label="a", T1=50.0)
@@ -170,7 +195,8 @@ def test_solve_on_qutip_builds_a_callback_coupling_with_the_operators_of_qutip()
         return algebra.tensor(algebra.dag(first.lowering_operator()) * first.lowering_operator(), algebra.identity(2))
 
     chip = Chip([a, b], [Coupling(a, b, g=0.1, interaction=interaction, label="ab")], approximation=Exact())
-    result = QuantumSequence(chip).simulate(tlist=np.array([0.0, 1.0]), initial_state=chip.bare_state(a=1),
+    # A ket of QuTiP, because chip.bare_state() resolves the chip on the kernel, where the callback raises.
+    result = QuantumSequence(chip).simulate(tlist=np.array([0.0, 1.0]), initial_state=qutip.basis([2, 2], [1, 0]),
                                             frame="lab", e_ops={"a": "n"})
 
     assert float(np.real(np.asarray(result.expect("a"))[-1])) == pytest.approx(0.98019867, abs=1e-7)
@@ -192,8 +218,8 @@ def test_matrix_with_no_backend_argument_is_differentiable_on_every_chip(options
 
 
 @pytest.mark.e2e
-def test_matrix_with_no_backend_argument_has_the_array_type_of_the_selected_default() -> None:
-    """.matrix() returns a NumPy array, and after set_default_backend("dynamiqs") a JAX array that is no tracer."""
+def test_matrix_with_no_backend_argument_is_a_numpy_array_under_every_default() -> None:
+    """.matrix() returns a NumPy array, also after set_default_backend("dynamiqs") and inside jax.jit."""
     chip, _ = _pair()
     numbers = chip.hamiltonian().matrix()
     assert isinstance(numbers, np.ndarray)
@@ -205,20 +231,19 @@ def test_matrix_with_no_backend_argument_has_the_array_type_of_the_selected_defa
         inside(1.0)
     finally:
         reset_default_backend()
-    assert isinstance(selected, jax.Array) and isinstance(kept[0], jax.Array)
-    assert not isinstance(kept[0], jax.core.Tracer)
+    assert isinstance(selected, np.ndarray) and isinstance(kept[0], np.ndarray)
     np.testing.assert_array_equal(np.asarray(selected), numbers)
     np.testing.assert_array_equal(np.asarray(kept[0]), numbers)
     assert isinstance(chip.hamiltonian().matrix(), np.ndarray)
 
 
 @pytest.mark.e2e
-def test_results_keep_the_backend_selection_of_the_call_that_built_them() -> None:
-    """A reduction map and a DressedResult built with no selection return Qobj after dynamiqs becomes the default."""
+def test_results_hold_kernel_objects_under_every_default() -> None:
+    """A reduction map and a DressedResult return kernel objects before and after dynamiqs becomes the default."""
     chip, _ = _pair()
     mapping, state = eliminate(chip, "r").mapping, chip.state({"q": 1})
     used_map, used_state = eliminate(chip, "r").mapping, chip.state({"q": 1})
-    assert type(used_map.project_state(used_state)).__name__ == "Qobj"
+    assert type(used_map.project_state(used_state)).__name__ == "ArrayOperator"
     dressed, resolved_dressed = chip.dress(), chip.resolve().dress()
     # A chain of eliminations with one step, and one with no step, whose map is the identity.
     one = Chip([Resonator(freq=5.0, levels=2, label="a")], approximation=Exact())
@@ -235,16 +260,17 @@ def test_results_keep_the_backend_selection_of_the_call_that_built_them() -> Non
         selected_no_step = eliminate_spectators(one, ["a"])
     finally:
         reset_default_backend()
-    assert kinds == ["Qobj"] * 6
-    assert type(selected.eigenstates[0]).__name__ == "MaterializedQArray"
-    assert type(selected_map.project_state(state)).__name__ == "MaterializedQArray"
-    assert type(selected_no_step.mapping.lift_state(one_state)).__name__ == "MaterializedQArray"
+    assert kinds == ["ArrayOperator"] * 6
+    assert type(selected.eigenstates[0]).__name__ == "ArrayOperator"
+    assert type(selected_map.project_state(state)).__name__ == "ArrayOperator"
+    assert type(selected_no_step.mapping.lift_state(one_state)).__name__ == "ArrayOperator"
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("backend, ket", [("qutip", "Qobj"), ("dynamiqs", "MaterializedQArray")])
-def test_dress_of_a_kernel_model_returns_the_kets_of_the_chip_backend(backend: str, ket: str) -> None:
-    """dress(at_time=t) of a kernel model equals the one of the backend model, with kets of the chip's backend."""
+@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
+def test_dress_of_a_kernel_model_returns_kernel_kets(backend: str) -> None:
+    """dress(at_time=t) of a kernel model equals the one of the backend model, with kets of the kernel."""
+    ket = "ArrayOperator"
     chip, sequence = _pair(backend=backend)
     on_kernel = sequence.resolve()
     with algebra_context(coerce_backend(backend)):

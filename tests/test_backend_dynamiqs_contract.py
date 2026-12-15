@@ -14,6 +14,7 @@ import pytest
 # Establishes the quchip module import graph before quchip.results/quchip.chip.partition
 # are imported directly — importing those first hits a circular-import ordering issue.
 from quchip.chip.chip import Chip  # noqa: F401
+from quchip.algebra import active_algebra
 
 
 pytestmark = pytest.mark.optional_backend
@@ -26,32 +27,6 @@ def dynamiqs_backend():
     from quchip.backend.dynamiqs import DynamiqsBackend
 
     return DynamiqsBackend()
-
-
-class TestDynamiqsOverlapContract:
-    """DynamiqsBackend.overlap must return the complex ⟨a|b⟩, not dq.overlap's |.|**2."""
-
-    def test_overlap_matches_qutip_for_nonorthogonal_phased_states(self, dynamiqs_backend) -> None:
-        """A relative-phase overlap agrees with QuTiPBackend.overlap and is complex-valued."""
-        from quchip.backend.qutip import QuTiPBackend
-
-        # Two non-orthogonal, non-identical states with a nontrivial relative phase.
-        a_coeffs = np.array([0.6, 0.8j], dtype=complex)
-        b_raw = np.array([0.5, 0.5 * np.exp(1j * np.pi / 3)], dtype=complex)
-        b_coeffs = b_raw / np.linalg.norm(b_raw)
-
-        qutip_backend = QuTiPBackend()
-        a_qutip = qutip_backend.from_array(a_coeffs.reshape(-1, 1))
-        b_qutip = qutip_backend.from_array(b_coeffs.reshape(-1, 1))
-        a_dq = dynamiqs_backend.from_array(a_coeffs.reshape(-1, 1))
-        b_dq = dynamiqs_backend.from_array(b_coeffs.reshape(-1, 1))
-
-        overlap_qutip = qutip_backend.overlap(a_qutip, b_qutip)
-        overlap_dq = complex(dynamiqs_backend.overlap(a_dq, b_dq))
-
-        # The pre-fix dq.overlap() returned the real-valued |<a|b>|**2, collapsing the phase.
-        assert abs(overlap_qutip.imag) > 1e-6, "test fixture must carry a nontrivial phase"
-        npt.assert_allclose(overlap_dq, overlap_qutip, atol=1e-10)
 
 
 class TestDynamiqsNormTraceability:
@@ -83,7 +58,7 @@ class TestDynamiqsNormTraceability:
         @jax.jit
         def normalized_norm(amp):
             psi = chip.superposition((amp, {"q": 0}), (1.0, {"q": 1}))
-            return jnp.real(chip.backend.norm(psi))
+            return jnp.real(active_algebra().norm(psi))
 
         value = normalized_norm(jnp.asarray(0.6))
         npt.assert_allclose(value, 1.0, atol=1e-6)
@@ -106,7 +81,7 @@ class TestDynamiqsNormTraceability:
         @jax.jit
         def zero_amplitude_state(amp):
             psi = chip.superposition((amp, {"q": 0}))
-            return chip.backend.to_array(psi)
+            return psi.to_array()
 
         value = zero_amplitude_state(jnp.asarray(0.0))
         assert not bool(jnp.any(jnp.isnan(value))), f"expected the zero state, got {value!r}"

@@ -202,16 +202,13 @@ RWA
 Backend
 BatchSolveError
 DeferredBatch
-EagerBatch
 get_default_backend
-PreparedBatch
 PreparedHamiltonian
 QuTiPBackend  first-use  extra=dynamics
 reset_default_backend
 set_default_backend
 SolverResult
 SteadyStateSolverResult
-VmappedBatch
 
 [quchip.chip]
 Capacitive
@@ -370,7 +367,6 @@ eliminate
 eliminate_spectators
 EliminationError
 EliminationResult
-EliminationTarget
 ReductionMap
 SpectatorEliminationResult
 

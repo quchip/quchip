@@ -39,6 +39,7 @@ from quchip.control.envelopes import Envelope
 from quchip.control.field import CoherentInput, ControlEndpoint
 from quchip.devices.base import BaseDevice
 from quchip.control.ops import CoherentOp, ControlOp, DriveOp
+from quchip.utils.batching import axis_members
 from quchip.utils.jax_utils import (
     array_namespace,
     is_jax_array as _is_traced,
@@ -395,7 +396,7 @@ class QuantumSequence:
         frame: str | BaseDevice | None = None,
         detuning: float | None = None,
     ) -> PulseHandle:
-        exposures = [channel.key for channel in self._chip._resolve().slh.external_channels]
+        exposures = [channel.key for channel in self._chip.resolve().slh.external_channels]
         if coherent_input.exposure not in exposures:
             raise ValueError(
                 f"Unknown coherent-input exposure {coherent_input.exposure!r}. "
@@ -988,11 +989,10 @@ class QuantumSequence:
         """
         from quchip.dynamics.sequence import build_problem
 
-        return build_problem(
-            self, tlist=tlist, solver=solver, options=options, e_ops=e_ops, initial_state=initial_state,
-            approximation=approximation, frame=frame, states=states, dissipation=dissipation, run_args=run_args,
-            duration=duration,
-        )
+        return build_problem(self, tlist, duration, dict(
+            solver=solver, options=options, e_ops=e_ops, initial_state=initial_state, approximation=approximation,
+            frame=frame, states=states, dissipation=dissipation, run_args=run_args,
+        ))
     def resolve(
         self,
         *,
@@ -1016,20 +1016,18 @@ class QuantumSequence:
         on the array kernel, as :meth:`Chip.resolve <quchip.Chip.resolve>`
         does, so it needs no solver library.
         """
-        from quchip.algebra.context import kernel_scope
         from quchip.engine.assembly import build_engine_result
         from quchip.engine.frames import resolve_for_operations
 
         drive_ops = self._materialize_drive_ops()
-        with kernel_scope():
-            base_result = resolve_for_operations(self._chip, drive_ops, frame=frame, approximation=approximation)
-            return build_engine_result(
-                self._chip,
-                drive_ops,
-                resolved_frame=base_result.resolved_frame,
-                approximation=base_result.approximation,
-                _base_result=base_result,
-            )
+        base_result = resolve_for_operations(self._chip, drive_ops, frame=frame, approximation=approximation)
+        return build_engine_result(
+            self._chip,
+            drive_ops,
+            resolved_frame=base_result.resolved_frame,
+            approximation=base_result.approximation,
+            _base_result=base_result,
+        )
 
     def hamiltonian(self) -> PhysicsExpr:
         """Return this sequence's canonical time-dependent Hamiltonian."""
@@ -1111,8 +1109,7 @@ class QuantumSequence:
         seen_names: set[str] = set()
         seen_targets: set[tuple[int | None, str]] = set()
         for axis in axes:
-            members = axis.axes if isinstance(axis, ZippedBatchAxis) else (axis,)
-            for member in members:
+            for member in axis_members(axis):
                 if member.owner is not self:
                     raise ValueError("All batch axes must belong to this QuantumSequence")
                 if member.name in seen_names:
@@ -1187,10 +1184,10 @@ class QuantumSequence:
         """
         from quchip.dynamics.sequence import build_batch
 
-        return build_batch(
-            self, *axes, tlist=tlist, solver=solver, options=options, e_ops=e_ops, initial_state=initial_state,
-            approximation=approximation, states=states, dissipation=dissipation, run_args=run_args, duration=duration,
-        )
+        return build_batch(self, axes, tlist, duration, dict(
+            solver=solver, options=options, e_ops=e_ops, initial_state=initial_state, approximation=approximation,
+            states=states, dissipation=dissipation, run_args=run_args,
+        ))
     def _auto_frames_differ(
         self, expanded: Any, tlist: Any, approximation: Approximation | None, *, planned: bool = False
     ) -> bool:
@@ -1228,18 +1225,6 @@ class QuantumSequence:
     def _entry_overrides(overrides: Mapping[tuple[int | None, str], Any]) -> dict[tuple[int, str], Any]:
         """Return only the per-entry (non-shared) overrides of one batch point."""
         return {(index, field): value for (index, field), value in overrides.items() if index is not None}
-
-    @staticmethod
-    def _point_params(
-        axes: Sequence[BatchAxis | ZippedBatchAxis], coord: tuple[int, ...]
-    ) -> dict[str, Any]:
-        """Return public axis values at one Cartesian coordinate."""
-        point: dict[str, Any] = {}
-        for dim, axis in enumerate(axes):
-            members = axis.axes if isinstance(axis, ZippedBatchAxis) else (axis,)
-            for member in members:
-                point[member.name] = member.values[coord[dim]]
-        return point
 
     @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def simulate(
@@ -1289,8 +1274,9 @@ class QuantumSequence:
             ``chip.state()`` before the frame transform. At a nonzero rotating-frame start time,
             the frame transform is applied at ``tlist[0]``, so the state need not match the
             lab-frame vector returned by ``chip.state()``. ``chip.bare_state(...)`` gives a bare
-            product, and a mapping with a local ket raises. QuTiP ``Qobj`` and dynamiqs
-            ``QArray`` kets or density matrices use resolved solver coordinates. Arrays,
+            product, and a mapping with a local ket raises. Kernel objects, which the chip hands
+            out, QuTiP ``Qobj`` and dynamiqs ``QArray`` kets or density matrices use resolved solver
+            coordinates. Arrays,
             symbolic expressions, and callables are kets in the devices' own spaces, projected
             onto kept levels. A ``CompactState`` reuses captured excitation coordinates and requires the
             same local energy bases.
@@ -1351,11 +1337,10 @@ class QuantumSequence:
         """
         from quchip.dynamics.sequence import simulate
 
-        return simulate(
-            self, tlist=tlist, solver=solver, options=options, e_ops=e_ops, initial_state=initial_state,
-            backend=backend, partition=partition, approximation=approximation, states=states, dissipation=dissipation,
-            run_args=run_args, duration=duration, frame=frame,
-        )
+        return simulate(self, tlist, duration, dict(
+            solver=solver, options=options, e_ops=e_ops, initial_state=initial_state, partition=partition,
+            approximation=approximation, states=states, dissipation=dissipation, run_args=run_args, frame=frame,
+        ))
     @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def simulate_batch(
         self,
@@ -1416,11 +1401,10 @@ class QuantumSequence:
         """
         from quchip.dynamics.sequence import simulate_batch
 
-        return simulate_batch(
-            self, *axes, tlist=tlist, solver=solver, options=options, e_ops=e_ops, initial_state=initial_state,
-            backend=backend, progress=progress, approximation=approximation, states=states, dissipation=dissipation,
-            run_args=run_args, duration=duration, max_workers=max_workers,
-        )
+        return simulate_batch(self, axes, dict(
+            tlist=tlist, duration=duration, solver=solver, options=options, e_ops=e_ops, initial_state=initial_state,
+            approximation=approximation, states=states, dissipation=dissipation, run_args=run_args,
+        ), dict(progress=progress, max_workers=max_workers))
 
     @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def propagator(
@@ -1480,10 +1464,9 @@ class QuantumSequence:
         """
         from quchip.dynamics.sequence import propagator
 
-        return propagator(
-            self, tlist=tlist, columns=columns, frame=frame, options=options, approximation=approximation,
-            dissipation=dissipation, backend=backend, duration=duration,
-        )
+        return propagator(self, tlist, duration, columns, dict(
+            frame=frame, options=options, approximation=approximation, dissipation=dissipation,
+        ))
 
     def extend(self, other: "QuantumSequence") -> None:
         """Append the entries of another sequence on the same chip.
@@ -1592,11 +1575,9 @@ class QuantumSequence:
         """
         from quchip.dynamics.sequence import subspace_propagator
 
-        return subspace_propagator(
-            self, devices=devices, levels=levels, frame=frame, tlist=tlist, duration=duration, solver=solver,
-            options=options, backend=backend, approximation=approximation, dissipation=dissipation, progress=progress,
-            max_workers=max_workers,
-        )
+        return subspace_propagator(self, devices, levels, frame, dissipation, dict(
+            tlist=tlist, duration=duration, solver=solver, options=options, approximation=approximation,
+        ), dict(progress=progress, max_workers=max_workers))
 
     @on_solver("self", lambda sequence: sequence._chip, backend="backend")
     def subspace_channel(
@@ -1665,10 +1646,9 @@ class QuantumSequence:
         """
         from quchip.dynamics.sequence import subspace_channel
 
-        return subspace_channel(
-            self, devices=devices, levels=levels, frame=frame, tlist=tlist, duration=duration, solver=solver,
-            options=options, backend=backend, approximation=approximation, progress=progress, max_workers=max_workers,
-        )
+        return subspace_channel(self, devices, levels, frame, dict(
+            tlist=tlist, duration=duration, solver=solver, options=options, approximation=approximation,
+        ), dict(progress=progress, max_workers=max_workers))
 
     @staticmethod
     def _subspace_labels(devices: Any, levels: Sequence[int]) -> tuple[tuple[str, ...], tuple[tuple[int, ...], ...]]:

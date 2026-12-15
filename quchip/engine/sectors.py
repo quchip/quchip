@@ -24,6 +24,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from quchip.algebra import active_algebra
 from quchip.engine.dressing import (
     BareProductReference,
     Labeling,
@@ -32,6 +33,7 @@ from quchip.engine.dressing import (
 )
 from quchip.declarative.dissipation import CollapseContribution
 from quchip.declarative.expr import materialize_expr
+from quchip.engine.basis import apply_local_maps
 from quchip.engine.assembly import (
     energy_operator,
     resolved_energy_interactions,
@@ -243,7 +245,7 @@ class SectorModel:
                  approximation: Any = None) -> None:
         from quchip.cutoff import active_cutoff
 
-        resolution = resolve_system(chip, chip.backend) if resolution is None else resolution
+        resolution = resolve_system(chip, active_algebra()) if resolution is None else resolution
         self.chip = chip
         self.bases = resolution.bases
         self.dims = tuple(int(dimension) for dimension in resolution.dims)
@@ -312,7 +314,7 @@ class SectorModel:
         and ``support`` holds device indices in the operator's tensor order. An empty
         support denotes an operator on the whole chip.
         """
-        chip, backend = self.chip, self.chip.backend
+        chip, backend = self.chip, active_algebra()
         projected = project_on_support(chip, operator, support, self.bases, backend)
         labels = tuple(chip.devices[index].label for index in support or range(len(chip.devices)))
         return energy_operator(projected, labels, self.bases, backend)
@@ -323,7 +325,7 @@ class SectorModel:
         An empty support denotes the whole chip, and ``phase`` is the port phase in radians.
         """
         matrix = self.local_operator(operator, support)
-        rate = materialize_expr(rate, self.chip.backend)
+        rate = materialize_expr(rate, active_algebra())
         xp = concrete_array_module(matrix, rate, phase)
         scale = xp.sqrt(xp.asarray(rate))
         if phase is not None:
@@ -404,10 +406,7 @@ class SectorModel:
         transforms = [self.bases[device.label].energy_to_solver() for device in self.chip.devices]
         xp = concrete_array_module(vector, transforms)
         tensor = scatter(xp.zeros(dimension, dtype=complex), rows, vector).reshape(self.dims)
-        for axis, transform in enumerate(transforms):
-            if transform is not None:
-                tensor = xp.moveaxis(xp.tensordot(xp.asarray(transform), tensor, axes=([1], [axis])), 0, axis)
-        return tensor.reshape(-1)
+        return apply_local_maps(xp, tensor, transforms).reshape(-1)
 
     def labeled_subspace(self, labels: Sequence[tuple[int, ...]]) -> tuple[Any, Any, list[int], Any]:
         """Return the eigenpairs of the blocks that ``labels`` occupy and the labels' positions.

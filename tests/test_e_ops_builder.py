@@ -25,6 +25,28 @@ def test_unknown_operator_is_rejected_during_resolution(chip_qr):
         decompose_eops(chip.e_ops(q="bogus"), chip, get_default_backend())
 
 
+@pytest.mark.e2e
+def test_observable_index_rule_holds_for_traces_and_stationary_values():
+    """A list-valued observable needs an index, a single one refuses it, and a tuple of objects reads a joint key."""
+    from quchip import QuantumSequence
+
+    q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, label="q", T1=50.0)
+    r = Resonator(freq=6.0, levels=2, label="r", T1=50.0)
+    chip = Chip([q, r], backend="qutip", frame="rotating")
+    n = q.number_operator()
+    e_ops = {"q": [n, 2 * n], ("q", "r"): (n, r.number_operator())}
+    trace = QuantumSequence(chip).simulate([0.0, 0.1], initial_state={"q": 1}, states="none", e_ops=e_ops,
+                                              partition=False)
+    stationary = chip.steadystate(e_ops=e_ops)
+    for result, noun in ((trace, "trace"), (stationary, "value")):
+        with pytest.raises(ValueError, match=f"contains 2 {noun}s; specify index=0..1"):
+            result.expect(q)
+        with pytest.raises(ValueError, match=f"is a single {noun}"):
+            result.expect((q, r), index=0)
+        np.testing.assert_allclose(result.expect(q, index=1), 2 * np.asarray(result.expect("q", index=0)))
+        np.testing.assert_allclose(result.expect((q, r)), result.expect(("q", "r")))
+
+
 @pytest.mark.parametrize("backend", ["qutip", pytest.param("dynamiqs", marks=pytest.mark.validation)])
 def test_zero_observables_preserve_authored_coordinates(backend):
     from quchip import QuantumSequence, solve_many

@@ -247,8 +247,8 @@ def test_chip_state_traced_matches_eager_on_dynamiqs() -> None:
         r = Resonator(freq=7.1, levels=3, label="r")
         return Chip([q, r], [Capacitive(q, r, g=0.06)], backend="dynamiqs")
 
-    eager = np.asarray(make(5.02).state(q=1).to_jax()).ravel()
-    traced = np.asarray(jax.jit(lambda f: jnp.asarray(make(f).state(q=1).to_jax()))(jnp.asarray(5.02))).ravel()
+    eager = np.asarray(make(5.02).state(q=1).to_array()).ravel()
+    traced = np.asarray(jax.jit(lambda f: jnp.asarray(make(f).state(q=1).to_array()))(jnp.asarray(5.02))).ravel()
     np.testing.assert_allclose(traced, eager, atol=1e-10)
 
 
@@ -328,7 +328,6 @@ def test_dynamiqs_from_canonical_operator_accepts_traced_dia_offsets() -> None:
             jnp.asarray([offset], dtype=jnp.int64),
             shape=(2, 2),
             dims=(2,),
-            basis="fock",
             subsystem_labels=("q",),
         )
         return backend.to_array(backend.from_canonical_operator(canonical))
@@ -354,7 +353,6 @@ def test_dynamiqs_preserves_static_dia_structure_with_traced_values() -> None:
             np.asarray([1], dtype=int),
             shape=(2, 2),
             dims=(2,),
-            basis="fock",
             subsystem_labels=("q",),
         )
         native = backend.from_canonical_operator(canonical)

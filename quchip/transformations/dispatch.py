@@ -1,76 +1,25 @@
-"""Elimination target registry and the public ``eliminate`` dispatcher.
+"""The public ``eliminate`` function, which gives a target to its reduction.
 
-Each target *kind* is an :class:`EliminationTarget`: a pair of
-``(claims, reduce)`` closures. The dispatcher scans the registry and gives the
-target to the first kind that claims it, or raises a clear error if none does.
-
-A new reducible target kind registers here and does not change the handler
-modules or :mod:`quchip.analysis.sw`.
+The reductions are in the sibling modules
+(:mod:`quchip.transformations.eliminate_device`,
+:mod:`quchip.transformations.eliminate_coupling`,
+:mod:`quchip.transformations.eliminate_effective`). The generic P/Q
+partitioning physics is in :mod:`quchip.analysis.sw`.
 """
-# The unifying abstraction is the `Chip` type itself, not a base class.
-#
-# Elimination target kinds are registered in `_ELIMINATION_TARGETS`.
-#
-# The reductions are in the sibling handler modules
-# (`quchip.transformations.eliminate_device`,
-# `quchip.transformations.eliminate_coupling`,
-# `quchip.transformations.eliminate_effective`), which register at import
-# time. The generic P/Q partitioning physics is in `quchip.analysis.sw`. This module
-# owns only the registry and the dispatch.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-from quchip.algebra.context import kernel_scope
-from quchip.transformations.methods import reduction_method_names
+from quchip.transformations.eliminate_coupling import reduce_coupling
+from quchip.transformations.eliminate_device import reduce_device
+from quchip.transformations.eliminate_effective import reduce_effective_terms
+from quchip.transformations.methods import REDUCTION_METHODS
 from quchip.transformations.result import EliminationResult
 from quchip.utils.labeling import resolve_label
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
-
-
-@dataclass(frozen=True)
-class EliminationTarget:
-    """One registered elimination target kind: how it recognizes a target and reduces it.
-
-    Each shipped kind registers an instance at the bottom of its handler
-    module, which the package ``__init__`` imports for that side effect.
-
-    Attributes
-    ----------
-    kind
-        A short label for the target kind (``"device"``, ``"coupling"``,
-        ``"effective terms"``), for diagnostics.
-    claims
-        ``claims(chip, target) -> bool``: whether this kind owns ``target`` on
-        ``chip`` (for example, the label names a device, a coupling or
-        effective terms). Chip rejects colliding device, coupling and
-        effective-term labels, so at most one shipped kind claims a target.
-    reduce
-        ``reduce(chip, target, method) -> EliminationResult``: does the
-        reduction. ``method`` is the already validated route string. A handler
-        that has no concept of a route ignores it.
-    reduce_local
-        The same reduction read from a patch around the target, for
-        ``eliminate(..., local=True)``. ``None`` means the kind has no local
-        reduction.
-    """
-
-    kind: str
-    claims: Callable[[Any, Any], bool]
-    reduce: Callable[[Any, Any, str], EliminationResult]
-    reduce_local: Callable[[Any, Any, str], EliminationResult] | None = None
-
-
-_ELIMINATION_TARGETS: list[EliminationTarget] = []
-
-
-def _register_elimination_target(target: EliminationTarget) -> None:
-    """Register an elimination target kind."""
-    _ELIMINATION_TARGETS.append(target)
 
 
 def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw",
@@ -167,17 +116,19 @@ def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw
     from quchip.engine.routes import require_workflow
 
     require_workflow(chip, "eliminate()")
-    if method not in reduction_method_names():
-        expected = " or ".join(repr(n) for n in sorted(reduction_method_names()))
+    if method not in REDUCTION_METHODS:
+        expected = " or ".join(repr(n) for n in sorted(REDUCTION_METHODS))
         raise ValueError(f"Unknown method {method!r} for eliminate(); expected {expected}.")
-    for spec in _ELIMINATION_TARGETS:
-        if spec.claims(chip, target):
-            reduce = spec.reduce_local if local else spec.reduce
-            if reduce is None:
-                raise NotImplementedError(f"local=True does not support {spec.kind} targets.")
-            # The result holds a chip and numbers, so the reduction builds on the array kernel.
-            with kernel_scope():
-                return reduce(chip, target, method)
-    raise KeyError(
-        f"'{resolve_label(target)}' names no device, coupling or effective terms on chip '{chip.label}'."
-    )
+    # A chip rejects a label that two of these kinds share, so at most one kind holds the target.
+    label = resolve_label(target)
+    if label in chip.coupling_map:
+        kind, reduce = "coupling", reduce_coupling
+    elif label in chip.device_map:
+        return reduce_device(chip, target, method, local=local)
+    elif label in {terms.label for terms in chip.effective_terms}:
+        kind, reduce = "effective terms", reduce_effective_terms
+    else:
+        raise KeyError(f"'{label}' names no device, coupling or effective terms on chip '{chip.label}'.")
+    if local:
+        raise NotImplementedError(f"local=True does not support {kind} targets.")
+    return reduce(chip, target, method)

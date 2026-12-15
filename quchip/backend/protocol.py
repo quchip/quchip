@@ -26,24 +26,23 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
 import numpy as np
 
 from quchip.algebra.protocol import OperatorAlgebra
+from quchip.backend._response import coherence_response, linear_response
 from quchip.backend.containers import (
     _DEFAULT_SOLVE_OPTIONS,
     DeferredBatch,
-    EagerBatch,
-    PreparedBatch,
     PreparedHamiltonian,
     PreparedStationary,
     LinearResponseSolverResult,
     CoherenceResponseSolverResult,
     SolverResult,
     SteadyStateSolverResult,
-    VmappedBatch,
 )
 
 if TYPE_CHECKING:
     from quchip.algebra.canonical import CanonicalOperator
     from quchip.algebra.protocol import Operator, State
     from quchip.engine.ir import EngineResult
+    from quchip.utils.values import DeferredValue
     from quchip.dynamics.problems import SolveBatch, SolveProblem
 
 
@@ -207,37 +206,6 @@ class Backend(OperatorAlgebra):
         """
         ...
 
-    def batched_sesolve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        r"""Solve multiple sesolve problems, sequentially by default.
-
-        Backends that can vectorize (dynamiqs ``vmap``) or parallelize (QuTiP
-        with loky) override this method. Each problem dict carries the same
-        kwargs as :meth:`sesolve`. ``n_jobs=-1`` requests all CPUs, and the
-        sequential default ignores it. Results are in input order.
-        """
-        return [self.sesolve(**p) for p in problems]
-
-    def batched_mesolve(
-        self,
-        problems: list[dict[str, Any]],
-        *,
-        n_jobs: int = -1,
-        progress: bool = True,
-    ) -> list[SolverResult]:
-        r"""Solve multiple mesolve problems, sequentially by default.
-
-        Each problem dict carries the kwargs of :meth:`mesolve`. ``n_jobs=-1``
-        requests all CPUs, and the sequential default ignores it. Results are in
-        input order.
-        """
-        return [self.mesolve(**p) for p in problems]
-
     # ------------------------------------------------------------------
     # IR lowering
     # ------------------------------------------------------------------
@@ -256,6 +224,7 @@ class Backend(OperatorAlgebra):
         """
         raise NotImplementedError(f"{type(self).__name__} must implement prepare_hamiltonian()")
 
+    @abstractmethod
     def resolve_solver_options(
         self,
         options: dict[str, Any],
@@ -263,14 +232,10 @@ class Backend(OperatorAlgebra):
         metadata: dict[str, Any],
         tlist: Any,
     ) -> dict[str, Any]:
-        r"""Merge user options with backend-side defaults and metadata heuristics.
+        """Return a copy of the solve options, with the step budgets that the backend derives from ``metadata``.
 
-        The default is a shallow copy. Concrete backends use *metadata* (for
-        example, ``spectral_bound_ghz``) to fill in integrator step budgets the
-        user did not specify. The bounds of ``metadata`` are in ordinary GHz and
-        ``tlist`` is in ns. The input mapping is not changed.
+        The bounds of ``metadata`` are in ordinary GHz and ``tlist`` is in ns.
         """
-        return dict(options)
 
     def _resolve_automatic_solver_options(
         self,
@@ -291,19 +256,13 @@ class Backend(OperatorAlgebra):
         _ = user_options, engine_result, solver_name, tlist
         return dict(options)
 
+    @abstractmethod
     def coerce_state(self, state: State, dims: tuple[int, ...] | None = None) -> State:
-        r"""Convert a foreign-native *state* into this backend's native form.
+        """Convert a state of another backend or of the array kernel into this backend's native form.
 
-        The solve boundary calls this method so that a per-call ``backend=``
-        override (see :meth:`QuantumSequence.simulate`) accepts initial states
-        built under another backend, for example a QuTiP ``Qobj`` from
-        ``chip.state(...)`` given to a dynamiqs gradient solve. Default: pass
-        through unchanged. ``dims`` are the chip's subsystem levels, for
-        backends whose state type carries tensor structure, and ``None`` lets the
-        backend infer them.
+        ``dims`` are the chip's subsystem levels, and ``None`` lets the backend
+        infer them.
         """
-        _ = dims
-        return state
 
     def _prepare_problem_hamiltonian(self, problem: "SolveProblem") -> "PreparedHamiltonian":
         """Build one problem's native Hamiltonian. A backend whose build reads solver options overrides this."""
@@ -399,9 +358,9 @@ class Backend(OperatorAlgebra):
             raise ValueError("Stationary preparation belongs to a different backend or operating point.")
         return prepared
 
-    def stationary_bytes(self, engine_result: "EngineResult") -> int | None:
-        """Return the estimated peak bytes of a stationary solve of a static model, or ``None``."""
-        return None
+    @abstractmethod
+    def stationary_bytes(self, engine_result: "EngineResult") -> int:
+        """Return the estimated peak bytes of a stationary solve of a static model."""
 
     def steadystate(
         self, problem: Any, *, prepared: PreparedStationary | None = None, guess: State | None = None,
@@ -418,13 +377,53 @@ class Backend(OperatorAlgebra):
         """
         raise NotImplementedError(f"{type(self).__name__} must implement steadystate()")
 
+    @staticmethod
+    def _stationary_options(problem: Any) -> tuple[dict[str, Any], Any, int]:
+        """Return the native options of a stationary request, its rank tolerance and its diagnostic dimension."""
+        options = dict(problem.options)
+        rank_tolerance = options.pop("rank_tolerance", None)
+        diagnostic_max_dimension = int(options.pop("diagnostic_max_dimension", 16))
+        if diagnostic_max_dimension < 0:
+            raise ValueError("diagnostic_max_dimension must be non-negative.")
+        return options, rank_tolerance, diagnostic_max_dimension
+
+    @staticmethod
+    def _stationary_nullity(liouvillian: Any, rank_tolerance: Any, xp: Any) -> Any:
+        """Count the singular values of a dense Liouvillian at or below the rank tolerance.
+
+        The default tolerance is the largest dimension times the precision
+        times the largest singular value.
+        """
+        singular_values = xp.linalg.svd(liouvillian, compute_uv=False)
+        if rank_tolerance is None:
+            rank_tolerance = max(liouvillian.shape) * xp.finfo(xp.float64).eps * singular_values[0]
+        return xp.sum(singular_values <= rank_tolerance)
+
+    def _stationary_result(
+        self, problem: Any, state: State, *, residual: Any, nullity: Any, diagnostic_max_dimension: int,
+        stats: dict[str, Any], condition_number: DeferredValue | None,
+    ) -> SteadyStateSolverResult:
+        """Wrap a stationary state with its expectation values and diagnostics."""
+        expectations = None
+        if isinstance(problem.e_ops, list):
+            expectations = [self.expect(operator, state) for operator in problem.e_ops]
+        return SteadyStateSolverResult(
+            state=state,
+            expect=expectations,
+            stats={**stats, "uniqueness_checked": nullity is not None,
+                   "diagnostic_max_dimension": diagnostic_max_dimension},
+            residual=residual,
+            nullity=nullity,
+            _condition_number=condition_number,
+        )
+
     def linear_response(self, problem: Any) -> LinearResponseSolverResult:
         r"""Solve one passive-linear input-output problem in the backend's native arrays.
 
         ``problem`` is a ``LinearResponseProblem``: the captured passive-linear
         model, the selected ports, the probe frequencies and the incident amplitudes.
         """
-        raise NotImplementedError(f"{type(self).__name__} must implement linear_response()")
+        return linear_response(problem, xp=self.array_module)
 
     def coherence_response(self, problem: Any) -> CoherenceResponseSolverResult:
         """Solve a frequency response on adjacent excitation-sector coherences.
@@ -432,48 +431,7 @@ class Backend(OperatorAlgebra):
         ``problem`` is a ``CoherenceResponseProblem``: the sector Hamiltonians,
         the channels and the frozen-reference probe sources.
         """
-        raise NotImplementedError(f"{type(self).__name__} must implement coherence_response()")
-
-    def sector_generator(self, sizes: Sequence[int], hamiltonian: Any, lowering: Sequence[Any],
-                         conserving: Sequence[Any]) -> Any:
-        r"""Return the truncated Lindblad generator of a conserving model on the totals ``N <= K``.
-
-        The generator solves stationary states, resolvents and regression
-        propagations matrix-free on excitation sectors. This default solves on
-        host NumPy and SciPy arrays for every backend, so it needs concrete
-        values. ``sizes`` holds the dimension of each sector ``N = 0..K``, and the
-        states are ordered by ``N``. The Hamiltonian is in rad/ns, in the lab frame
-        and relative to the vacuum energy, and the channel couplings, which lower
-        ``N`` by one or conserve it, are in ``1/sqrt(ns)``. All of them are SciPy
-        sparse matrices. The returned generator has ``stationary()``,
-        ``resolvent()`` and ``propagate()``.
-        """
-        from quchip.backend._sector_stationary import SectorGenerator
-
-        return SectorGenerator(sizes, hamiltonian, lowering, conserving)
-
-    def sector_solve_bytes(self, sizes: Sequence[int], *, smallest: bool = False) -> int:
-        """Return the estimated peak bytes of a stationary solve on excitation sectors.
-
-        ``sizes`` holds the dimension of each sector ``N = 0..K``. ``smallest``
-        estimates at the shortest Krylov restart, which is the least memory that a
-        solve can run with, instead of the default restart.
-        """
-        from quchip.backend._sector_stationary import _MINIMUM_RESTART, _RESTART, sector_solve_bytes
-
-        return sector_solve_bytes(sizes, _MINIMUM_RESTART if smallest else _RESTART)
-
-    def sector_unique(self, sizes: Sequence[int], lowering: Sequence[Any]) -> bool:
-        """Return whether the lowering channels prove one stationary state on the sectors ``N <= K``.
-
-        The proof holds whatever the Hamiltonian, a probe and the conserving
-        channels. Without a probe, that state is the vacuum. ``sizes`` holds the
-        dimension of each sector ``N = 0..K``, and the lowering couplings are in
-        ``1/sqrt(ns)``.
-        """
-        from quchip.backend._sector_stationary import has_dark_state
-
-        return not has_dark_state(sizes, lowering)
+        return coherence_response(problem, xp=self.array_module)
 
     def stationary_resolvent(
         self,
@@ -513,6 +471,20 @@ class Backend(OperatorAlgebra):
         """
         raise NotImplementedError(f"{type(self).__name__} must implement stationary_propagate()")
 
+    @staticmethod
+    def _stationary_traces(
+        points: Any, solve: Any, sources: Sequence[Any], observables: Sequence[tuple[str, Any]], trace: Any, stack: Any,
+    ) -> dict[tuple[Any, str], Any]:
+        """Trace each observable with the response of each source that ``solve`` returns at every point."""
+        values: dict[tuple[Any, str], list[Any]] = {
+            (source, label): [] for source in sources for label, _ in observables
+        }
+        for point in points:
+            for source, response in zip(sources, solve(point)):
+                for label, observable in observables:
+                    values[(source, label)].append(trace(observable, response))
+        return {key: stack(items) for key, items in values.items()}
+
     def parallel_solve_problems(
         self,
         problems: list["SolveProblem"],
@@ -529,87 +501,19 @@ class Backend(OperatorAlgebra):
         _ = problems, progress, max_workers
         return None
 
-    def prepare_batch(self, batch: "SolveBatch") -> "PreparedBatch":
-        r"""Convert each explicit batch problem into a prepared batch.
+    @abstractmethod
+    def prepare_batch(self, batch: "SolveBatch") -> DeferredBatch:
+        """Convert a :class:`SolveBatch` into the backend's deferred batch."""
 
-        The return type sets the batching strategy:
-        :class:`~quchip.backend.containers.EagerBatch` (one RHS per element),
-        :class:`~quchip.backend.containers.VmappedBatch` (one prebuilt native
-        RHS), or :class:`~quchip.backend.containers.DeferredBatch`
-        (backend-private data for an overridden :meth:`solve_batch`).
-        Default: converts each element independently with
-        :meth:`prepare_hamiltonian` into an :class:`EagerBatch`.
-        """
-        rhs_list: list[Any] = []
-        shared_metadata: dict[str, Any] = {}
-        for idx in range(batch.batch_size):
-            prepared = self.prepare_hamiltonian(batch.element(idx).engine_result, batch.tlist)
-            rhs_list.append(prepared.rhs)
-            if not shared_metadata:
-                shared_metadata = dict(prepared.metadata)
-
-        return EagerBatch(
-            rhs_list=rhs_list,
-            batch_size=batch.batch_size,
-            metadata=shared_metadata,
-            tlist=batch.tlist,
-        )
-
+    @abstractmethod
     def solve_batch(
         self, batch: "SolveBatch", *, progress: bool = True, max_workers: int | None = None,
     ) -> list[SolverResult]:
-        r"""Build the native operators of a :class:`SolveBatch` and solve it.
+        """Build the native operators of a :class:`SolveBatch` and solve it.
 
-        Default: prepares the batch, then dispatches each element's RHS through
-        :meth:`batched_sesolve` / :meth:`batched_mesolve`. Native backends
-        override this method to avoid the per-element unpack. ``max_workers=None``
-        lets the backend choose, and ``1`` solves in this process. Results are in
-        batch order.
+        ``max_workers=None`` lets the backend choose, and ``1`` solves in this
+        process. Results are in batch order.
         """
-        if batch.batch_size == 0:
-            return []
-
-        prepared = self.prepare_batch(batch)
-        if isinstance(prepared, DeferredBatch):
-            raise RuntimeError(
-                f"{type(self).__name__}.prepare_batch produced a DeferredBatch; "
-                "the default solve_batch cannot dispatch it. A backend that "
-                "defers RHS construction must override solve_batch to consume "
-                "its own deferred payload."
-            )
-
-        dict_problems: list[dict[str, Any]] = []
-        solver_names: list[str] = []
-        for idx in range(batch.batch_size):
-            problem = batch.element(idx)
-            rhs = prepared.rhs if isinstance(prepared, VmappedBatch) else prepared.rhs_list[idx]
-            tlist_arr = self.array_module.asarray(problem.tlist, dtype=float)
-            c_ops = self._collapse_operators(problem.engine_result)
-            solver_name = problem.solver_name(self)
-            solver_names.append(solver_name)
-            opts = self._resolve_problem_options(
-                problem,
-                metadata=problem.engine_result.metadata,
-                tlist=tlist_arr,
-                solver_name=solver_name,
-            )
-            dict_problems.append(
-                self._element_solver_kwargs(
-                    solver_name,
-                    rhs,
-                    self.coerce_state(problem.initial_state, dims=problem.engine_result.dims),
-                    tlist_arr,
-                    e_ops=problem.e_ops if isinstance(problem.e_ops, list) else None,
-                    c_ops=c_ops,
-                    options=dict(opts),
-                )
-            )
-
-        if len(set(solver_names)) != 1:
-            raise ValueError("Every SolveBatch point must resolve to the same solver.")
-        solver_name = solver_names[0]
-        runner = self.batched_mesolve if solver_name == "mesolve" else self.batched_sesolve
-        return runner(dict_problems, n_jobs=-1 if max_workers is None else max_workers, progress=progress)
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -736,35 +640,3 @@ class Backend(OperatorAlgebra):
             self.array_module.sqrt(term.rate) * self.from_canonical_operator(term.operator)
             for term in engine_result.collapse_terms
         ]
-
-    @staticmethod
-    def _element_solver_kwargs(
-        solver_name: str,
-        rhs: Any,
-        state: State,
-        tlist: Any,
-        *,
-        e_ops: list[Operator] | None,
-        c_ops: list[Operator],
-        options: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Assemble one batch element's solver kwargs (pure dict construction).
-
-        Selects the state key (``rho0`` for ``mesolve``, ``psi0`` for
-        ``sesolve``) and attaches ``c_ops`` only on the open-system path. No
-        backend native type is introduced here: *rhs* / *state* / *options*
-        are passed through unchanged.
-        """
-        kwargs: dict[str, Any] = {
-            "H": rhs,
-            "tlist": tlist,
-            "e_ops": e_ops,
-            "options": options,
-        }
-        if solver_name == "mesolve":
-            kwargs["rho0"] = state
-            if c_ops:
-                kwargs["c_ops"] = list(c_ops)
-        else:
-            kwargs["psi0"] = state
-        return kwargs

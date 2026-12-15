@@ -55,7 +55,9 @@ def test_solve_override_does_not_reuse_incompatible_dressing(approximation, over
     problem = QuantumSequence(chip).build_problem(tlist=np.array([0.0, 1.0]), approximation=override)
     dressed = problem.engine_result.dress()
     ground = dressed.eigenstates[dressed.state_map[(0, 0)]]
-    assert abs(chip.backend.overlap(ground, problem.initial_state)) == pytest.approx(1, abs=1e-12)
+    backend = chip.backend
+    overlap = np.vdot(np.asarray(backend.to_array(ground)), np.asarray(backend.to_array(problem.initial_state)))
+    assert abs(overlap) == pytest.approx(1, abs=1e-12)
     assert chip.freq(q) == frequency
 
 
