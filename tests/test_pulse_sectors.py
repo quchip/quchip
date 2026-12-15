@@ -606,3 +606,34 @@ def test_compact_replay_and_overlap_reject_changed_energy_bases(full, monkeypatc
         result.overlap(changed.compact_state({"q": 1}))
     with pytest.raises(ValueError, match="energy bases changed"):
         QuantumSequence(changed).build_problem([0, 0.01], initial_state=state, dissipation=False)
+
+
+def _native_transmon_pair():
+    from quchip import ChargeBasisTransmon
+
+    q = ChargeBasisTransmon(E_C=0.25, E_J=12, n_g=0.1, num_basis=7, basis="native", label="q")
+    r = Resonator(freq=5.3, levels=3, label="r")
+    return Chip([q, r], [Capacitive(q, r, g=0.03)], frame="lab", approximation=RWA())
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kind, lifts", [("ket", 0), ("density", 0), ("rotated", 11)])
+def test_populations_of_a_compact_history_lift_a_state_only_in_a_rotated_basis(monkeypatch, kind, lifts):
+    """Where the energy and the solver labels coincide, the population dictionary reads the saved diagonals."""
+    from quchip.engine.pulse_space import PulseSpace
+
+    loss = kind == "density"
+    chip = _native_transmon_pair() if kind == "rotated" else pair(loss=loss)
+    start = {"q": 1} if kind == "rotated" else chip.compact_state({"a": 1}, dressed=False)
+    result = QuantumSequence(chip).simulate(tlist=np.linspace(0, 0.2 if kind == "rotated" else 20, 11),
+                                            initial_state=start, dissipation=loss)
+    assert result.stats["excitation_reduction"]["dimension"] == (3 if loss else 2)
+    calls = []
+    lift = PulseSpace.lift
+    monkeypatch.setattr(PulseSpace, "lift", lambda *args: calls.append(1) or lift(*args))
+    populations = result.populations
+    assert len(calls) == lifts
+    states = np.stack([np.asarray(chip.backend.to_array(state)) for state in result.states])
+    expected = np.abs(states[..., 0]) ** 2 if states.shape[-1] == 1 else np.real(np.diagonal(states, axis1=1, axis2=2))
+    assert list(populations) == [(i, j) for i in range(chip.dims[0]) for j in range(chip.dims[1])]
+    np.testing.assert_allclose(np.stack(list(populations.values()), axis=1), expected, rtol=1e-14, atol=1e-18)

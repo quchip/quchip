@@ -465,6 +465,74 @@ def test_covariance_check_is_structural():
     covariant, reason, _, _ = covariance(ops, delivered, [0], model_check(problem))
     assert not covariant and "excitation number" in reason
 
+@pytest.mark.unit
+def test_model_check_reads_the_stored_entries_of_each_term(monkeypatch):
+    """The charge check of a gate placement builds no dense matrix, and its charges equal those of the dense matrix."""
+    import scipy.sparse as sp
+
+    from quchip.algebra.canonical import CanonicalOperator
+    from quchip.cutoff import ExcitationCutoff
+    from quchip.gateset.cache import _charges, _entries, model_check
+    from quchip.gateset.gateset import _static_problem
+
+    # Two two-level devices: a spectator-dependent diagonal, a mixed charge, the identity, a lowering operator.
+    total = np.array([0, 1, 1, 2])
+    lower = np.array([[0.0, 1.0], [0.0, 0.0]])
+    matrices = [np.diag([0.0, 1.0, 2.0, 5.0]), np.kron(lower, np.eye(2)) + np.kron(np.eye(2), np.diag([0.0, 1.0])),
+                np.eye(4), np.kron(np.eye(2), lower) * 1e-13 + np.kron(lower, np.eye(2))]
+    for matrix in matrices:
+        tolerance = 1e-12 * max(1.0, np.abs(matrix).max())
+        rows, cols = np.nonzero(np.abs(matrix) > tolerance)
+        expected = frozenset((total[rows] - total[cols]).tolist())
+        csr, dia = sp.csr_array(matrix.astype(complex)), sp.dia_array(matrix.astype(complex))
+        meta = {"dims": (2, 2), "subsystem_labels": ("a", "b")}
+        for operator in (CanonicalOperator.from_dense(matrix.astype(complex), **meta),
+                         CanonicalOperator.from_csr(csr.data, csr.indices, csr.indptr, shape=(4, 4), **meta),
+                         CanonicalOperator.from_dia(dia.data, dia.offsets, shape=(4, 4), **meta)):
+            assert _charges(*_entries(operator), total) == expected
+    # A repeated coordinate keeps the value that the dense matrix keeps, the last one.
+    repeated = CanonicalOperator.from_csr(np.array([1.0, 1e-20], dtype=complex), np.array([1, 1]),
+                                          np.array([0, 2, 2, 2, 2]), shape=(4, 4), dims=(2, 2),
+                                          subsystem_labels=("a", "b"))
+    dense = np.asarray(repeated.to_dense())
+    assert _charges(*_entries(repeated), total) == frozenset() and np.abs(dense).max() == 1e-20
+
+    densified = []
+    to_dense = CanonicalOperator.to_dense
+    monkeypatch.setattr(CanonicalOperator, "to_dense",
+                        lambda self: densified.append(int(np.prod(self.shape))) or to_dense(self))
+    resonator = Resonator(freq=7.0, levels=4, label="r")
+    for approximation, verdict in ((None, ""), (Exact(), "excitation number")):
+        chip = two_transmons(approximation=approximation, T1=20e3)
+        chip = Chip([*chip.devices, resonator], couplings=[*chip.couplings, Capacitive(chip.devices[0], resonator,
+                                                                                         g=0.05, label="gr")],
+                    **({} if approximation is None else {"approximation": approximation}))
+        problem = _static_problem(chip.with_space(ExcitationCutoff(max_total=2)), dissipation=True)
+        assert (verdict in model_check(problem)) and (bool(model_check(problem)) == bool(verdict))
+    assert densified == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("count", [1, 2, 3])
+def test_computational_states_look_up_each_clock_frequency_once(monkeypatch, count):
+    """The clock frequencies of the computational states call chip.freq once for each qubit and background label."""
+    from quchip.gateset.blocks import computational_states
+    from quchip.gateset.gateset import _static_problem
+    from quchip.results.propagator import solver_levels
+
+    devices = [DuffingTransmon(freq=5.0 + 0.1 * i, anharmonicity=-0.33, levels=2, label=f"q{i}")
+               for i in range(count + 1)]
+    chip = Chip(devices, couplings=[Capacitive(a, b, g=0.003, label=f"J{i}")
+                                    for i, (a, b) in enumerate(zip(devices, devices[1:]))])
+    problem = _static_problem(chip)
+    levels = solver_levels(problem.engine_result)
+    qubits = [f"q{i}" for i in range(count)]
+    calls = []
+    freq = Chip.freq
+    monkeypatch.setattr(Chip, "freq", lambda self, label, *args, **kwargs: calls.append(label) or freq(
+        self, label, *args, **kwargs))
+    computational_states(problem, qubits, levels, {f"q{count}": 1})
+    assert sorted(calls) == [*qubits, f"q{count}"]
 
 @pytest.mark.unit
 def test_rotary_seeds_turn_the_target_where_its_zz_with_a_spectator_averages_out():
@@ -1041,6 +1109,32 @@ def test_automatic_cutoff_recalibrates_until_the_gate_converges():
     assert gateset.cutoff is None or gateset.cutoff >= 3
     assert calibration.cutoff_difference is None or calibration.cutoff_difference <= gateset.cutoff_tolerance
 
+
+@pytest.mark.unit
+def test_cutoff_trials_reuse_the_block_at_the_larger_cutoff(monkeypatch):
+    """m cutoff comparisons propagate a block m + 1 times for each background, and keep the accepted cutoff."""
+    from quchip import Square
+
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.01, levels=4, label="q")
+    spectator = DuffingTransmon(freq=5.2, anharmonicity=-0.3, levels=2, label="s")
+    chip = Chip([qubit, spectator, Resonator(freq=7.0, levels=9, label="r")])
+    chip.wire(ChargeDrive(qubit, label="xy"))
+    element = complex(chip.drive_matrix_elements("q")["xy"])
+    seq = QuantumSequence(chip)
+    pulse = seq.schedule("xy", envelope=Square(duration=2.0, amplitude=1.0), freq=chip.freq("q"),
+                         phase=-float(np.angle(element)))
+    gateset = PulseGateSet(chip, ["q", "s"], spectators="none")
+    gateset.add(NativeGate("SX", ("q",), seq, knobs={"amplitude": Knob(pulse, "amplitude", scale=0.1)}, ideal="SX",
+                           free_z=("q",)))
+    cutoffs = []
+    block = PulseGateSet._block
+    monkeypatch.setattr(PulseGateSet, "_block", lambda self, *args, chip=None, **kwargs: cutoffs.append(
+        chip.space.max_total) or block(self, *args, chip=chip, **kwargs))
+    start = gateset.cutoff
+    with pytest.warns(UserWarning, match=r"ExcitationCutoff\(max_total=4\)"):
+        gateset._check_cutoff([("SX", ("q",))])
+    comparisons = gateset.cutoff - start + 1
+    assert comparisons == 2 and sorted(cutoffs) == [3, 3, 4, 4, 5, 5]
 
 @pytest.mark.parametrize("spectators", ["all", "none"])
 def test_cutoff_checks_include_excited_spectators(spectators):

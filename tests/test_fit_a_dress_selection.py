@@ -171,10 +171,10 @@ def test_jax_backed_selection_gets_exact_jacobian_sized_to_the_reduced_vector(
 ) -> None:
     """A JAX-native backend keeps the exact Jacobian path, sized to the vary-reduced vector."""
     pytest.importorskip("dynamiqs")
+    import scipy.optimize
     from scipy.optimize import least_squares as scipy_least_squares
 
     from quchip.backend.dynamiqs import DynamiqsBackend
-    from quchip.inverse_design import fit as fit_module
 
     checked = False
 
@@ -194,7 +194,7 @@ def test_jax_backed_selection_gets_exact_jacobian_sized_to_the_reduced_vector(
         checked = True
         return scipy_least_squares(fun, *args, **kwargs)
 
-    monkeypatch.setattr(fit_module, "least_squares", recording_least_squares)
+    monkeypatch.setattr(scipy.optimize, "least_squares", recording_least_squares)
 
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
     r = Resonator(freq=7.0, levels=3, label="r")
