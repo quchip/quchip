@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from quchip.utils.values import DeferredValue
+from quchip.utils.values import DeferredValue, capture_failure_value
 
 
 class BatchSolveError(RuntimeError):
@@ -27,7 +27,7 @@ class BatchSolveError(RuntimeError):
     def __init__(self, index: int, detail: str, parameters: dict[str, Any] | None = None) -> None:
         self.index = index
         self.detail = detail
-        self.parameters = {} if parameters is None else dict(parameters)
+        self.parameters = {} if parameters is None else capture_failure_value(parameters)
         super().__init__(index, detail, self.parameters)
 
     def __str__(self) -> str:

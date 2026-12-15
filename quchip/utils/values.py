@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import copyreg
 import functools
+from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, Callable, TypeGuard, TypeVar
 from dataclasses import dataclass, field
@@ -68,6 +69,14 @@ def complex_from_dict(data: Any) -> Any:
 def capture_solve_input(value: Any) -> Any:
     """Copy mutable inputs and NumPy buffers, keep JAX values, and make Python scalars NumPy, strongly typed for jit."""
     return copy_value(np.asarray(value)[()] if type(value) in (float, complex) else value, readonly=True)
+
+
+def capture_failure_value(value: Any) -> Any:
+    """A failed solve inside grad can have a concrete status while its inputs still carry tangents."""
+    if isinstance(value, Mapping):
+        # Device keys must retain their identity and cannot be sorted as a JAX dictionary.
+        return {key: capture_failure_value(item) for key, item in value.items()}
+    return jtu.tree_map(lambda x: jax.lax.stop_gradient(x) if isinstance(x, Tracer) else x, value)
 
 
 @dataclass(frozen=True)

@@ -9,6 +9,21 @@ from quchip.backend import BatchSolveError
 from quchip.dynamics.problems import SolveBatch
 
 
+@pytest.mark.unit
+def test_batch_error_keeps_the_input_after_grad_unwinds():
+    import jax
+    import jax.numpy as jnp
+
+    def failed(angle):
+        ket = jnp.array([jnp.cos(angle), 1j * jnp.sin(angle)])
+        raise BatchSolveError(2, "step limit", {"initial_state": ket, "angle": angle})
+
+    with pytest.raises(BatchSolveError) as exc:
+        jax.grad(failed)(np.pi / 4)
+    assert exc.value.parameters["angle"] == pytest.approx(np.pi / 4)
+    np.testing.assert_allclose(exc.value.parameters["initial_state"], np.array([1, 1j]) / np.sqrt(2))
+
+
 def test_stationary_kets_do_not_dilute_the_phase_error_of_one_fast_ket():
     import dynamiqs as dq
 
