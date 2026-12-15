@@ -248,7 +248,7 @@ def _merged_support(rows: np.ndarray, support: np.ndarray, count: int) -> np.nda
     return merged
 
 
-def _sum_entries(shape: tuple[int, int], index: tuple[np.ndarray, np.ndarray], values: Any) -> Any:
+def _sum_entries(shape: tuple[int, ...], index: tuple[np.ndarray, ...], values: Any) -> Any:
     """Sum repeated indices, keeping concrete values on the host and traced values in JAX."""
     if isinstance(values, np.ndarray):
         stored = np.zeros(shape, dtype=complex)

@@ -93,20 +93,11 @@ def _dense_entries(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarr
 
 def _entries(operator: CanonicalOperator) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return one sum per stored coordinate, so cancellation precedes the charge threshold."""
+    if operator.layout == "csr":
+        return operator._summed_csr_entries()
     values = np.asarray(operator.values)
     if operator.layout == "dense":
         return _dense_entries(values)
-    size = operator.shape[0]
-    if operator.layout == "csr":
-        rows = operator._csr_rows(np)
-        cols = np.asarray(operator.indices)
-        keys = rows * size + cols
-        if np.all(keys[1:] > keys[:-1]):
-            return rows, cols, values
-        unique, targets = np.unique(keys, return_inverse=True)
-        sums = np.zeros(len(unique), dtype=complex)
-        np.add.at(sums, targets, values)
-        return unique // size, unique % size, sums
     rows, cols, diagonal = operator._dia_positions()
     return rows, cols, values[diagonal, cols]
 

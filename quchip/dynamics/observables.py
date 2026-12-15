@@ -15,6 +15,7 @@ the complete field trace to the requested reference plane.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import product
 from typing import Any, Literal, Mapping, Sequence
 
 import numpy as np
@@ -23,7 +24,7 @@ from quchip.algebra.canonical import CanonicalOperator
 from quchip.algebra.array import array_kernel
 from quchip.backend import Backend, SolverResult
 from quchip.chip.chip import Chip
-from quchip.engine.bands import local_mode_bands
+from quchip.engine.bands import embed_on_support, local_mode_bands
 from quchip.engine.ir import ResolvedFrame
 from quchip.engine.network import responses_by_output
 from quchip.engine.observables import prepare_local_op
@@ -118,6 +119,20 @@ def decompose_eops(
     if space is None and engine_result is not None:
         space = engine_result.excitation_space
 
+    def bands(label: str, operator: Any) -> list[tuple[int, Any]]:
+        basis = bases[label]
+        # A zero factor still occupies one slot, so the result keeps its key and list position.
+        return local_mode_bands(algebra, operator, dim=basis.resolved_dim, label=label,
+                                semantic_to_solver=basis.energy_to_solver()) or [(0, operator)]
+
+    def append_band(
+        key: EOpKey, support: tuple[int, ...], operator: Any, weight: BandWeight, sub_index: int | None = None,
+    ) -> None:
+        embedded = (embed_on_support(algebra, operator, support, dims) if space is None
+                    else space.embed(algebra, operator, support))
+        flat_ops.append(backend.native_operator(embedded))
+        meta.append(BandMeta(key=key, weight=weight, device_labels=key, sub_index=sub_index))
+
     for raw_key, val in e_ops_dict.items():
         key = _resolve_eop_key(raw_key)
 
@@ -151,84 +166,26 @@ def decompose_eops(
             continue
 
         if isinstance(key, str):
-            device_label = key
             if isinstance(val, tuple):
-                raise ValueError(f"Single-device key {device_label!r} requires one operator, got tuple value")
-
-            dev_idx = chip.device_index(device_label)
-            dev = chip.device_map[device_label]
-            basis = bases[device_label]
-            dev_dim = basis.resolved_dim
-
-            if isinstance(val, list):
-                ops_with_idx: list[tuple[int | None, Any]] = [(i, op) for i, op in enumerate(val)]
-            else:
-                ops_with_idx = [(None, val)]
-
-            for sub_idx, op in ops_with_idx:
-                op = prepare_local_op(dev, op, basis, algebra)
-                bands = local_mode_bands(algebra, op, dim=dev_dim, label=device_label,
-                                         semantic_to_solver=basis.energy_to_solver()) or [(0, op)]
-                for weight, band in bands:
-                    embedded = (algebra.embed(band, dev_idx, dims) if space is None
-                                else space.embed(algebra, band, (dev_idx,)))
-                    flat_ops.append(backend.native_operator(embedded))
-                    meta.append(
-                        BandMeta(
-                            key=device_label,
-                            weight=weight,
-                            device_labels=device_label,
-                            sub_index=sub_idx,
-                        )
-                    )
-            continue
-
-        if isinstance(key, tuple) and len(key) == 2:
-            label_a, label_b = key
+                raise ValueError(f"Single-device key {key!r} requires one operator, got tuple value")
+            support = (chip.device_index(key),)
+            dev, basis = chip.device_map[key], bases[key]
+            requests = enumerate(val) if isinstance(val, list) else [(None, val)]
+            for sub_index, spec in requests:
+                local = prepare_local_op(dev, spec, basis, algebra)
+                for weight, band in bands(key, local):
+                    append_band(key, support, band, weight, sub_index)
+        elif isinstance(key, tuple) and len(key) == 2:
             if not (isinstance(val, tuple) and len(val) == 2):
                 raise ValueError(f"Two-device key {key!r} requires a tuple value (op_a, op_b)")
-
-            op_a, op_b = val
-            idx_a = chip.device_index(label_a)
-            idx_b = chip.device_index(label_b)
-            dev_a = chip.device_map[label_a]
-            dev_b = chip.device_map[label_b]
-            basis_a = bases[label_a]
-            basis_b = bases[label_b]
-            dim_a = basis_a.resolved_dim
-            dim_b = basis_b.resolved_dim
-
-            op_a = prepare_local_op(dev_a, op_a, basis_a, algebra)
-            op_b = prepare_local_op(dev_b, op_b, basis_b, algebra)
-
-            for w_a, band_a in local_mode_bands(
-                algebra,
-                op_a,
-                dim=dim_a,
-                label=label_a,
-                semantic_to_solver=basis_a.energy_to_solver(),
-            ) or [(0, op_a)]:
-                for w_b, band_b in local_mode_bands(
-                    algebra,
-                    op_b,
-                    dim=dim_b,
-                    label=label_b,
-                    semantic_to_solver=basis_b.energy_to_solver(),
-                ) or [(0, op_b)]:
-                    product = algebra.tensor(band_a, band_b)
-                    embedded = (algebra.embed_two_body(product, idx_a, idx_b, dims) if space is None
-                                else space.embed(algebra, product, (idx_a, idx_b)))
-                    flat_ops.append(backend.native_operator(embedded))
-                    meta.append(
-                        BandMeta(
-                            key=(label_a, label_b),
-                            weight=(w_a, w_b),
-                            device_labels=(label_a, label_b),
-                        )
-                    )
-            continue
-
-        raise ValueError("e_ops dict keys must be device labels (str) or 2-tuples of device labels")
+            a, b = key
+            pair = (chip.device_index(a), chip.device_index(b))
+            left = prepare_local_op(chip.device_map[a], val[0], bases[a], algebra)
+            right = prepare_local_op(chip.device_map[b], val[1], bases[b], algebra)
+            for (wa, band_a), (wb, band_b) in product(bands(a, left), bands(b, right)):
+                append_band(key, pair, algebra.tensor(band_a, band_b), (wa, wb))
+        else:
+            raise ValueError("e_ops dict keys must be device labels (str) or 2-tuples of device labels")
 
     return flat_ops, meta
 

@@ -428,7 +428,10 @@ def _decompose_product_canonical_bands(
             ).items()
         }
 
-    rows, cols, values = canonical_to_coo(canonical)
+    if canonical.layout == "csr":
+        rows, cols, values = canonical._summed_csr_entries()
+    else:
+        rows, cols, values = canonical_to_coo(canonical)
     if not contains_tracer(values):
         values = np.asarray(values, dtype=complex)
     parent_norm = _concrete_parent_norm(values)
