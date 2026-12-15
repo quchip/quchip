@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from scipy import sparse
 
+from quchip.algebra.diagonals import Diagonals
 from quchip.algebra import (
     ArrayAlgebra,
     ArrayOperator,
@@ -87,8 +88,8 @@ def test_states_keep_their_subsystem_dimensions(kernel: ArrayAlgebra) -> None:
         kernel.from_array(amplitudes, dims=[[2, 2], [1, 1]])
 
 
-def test_product_operators_with_numbers_are_csr_and_traced_ones_are_jax() -> None:
-    """The kernel stores local operators as NumPy arrays, product operators as CSR, and traced values as JAX arrays."""
+def test_product_operators_with_numbers_are_csr_and_traced_ones_are_diagonals() -> None:
+    """Local operators are NumPy arrays, product operators CSR, traced operators diagonals, traced kets JAX arrays."""
     kernel = ArrayAlgebra()
     a = kernel.destroy(3)
     assert isinstance(a.data, np.ndarray)
@@ -108,9 +109,9 @@ def test_product_operators_with_numbers_are_csr_and_traced_ones_are_jax() -> Non
     def traced_storage(x):
         scaled = x * kernel.embed(a, 1, (2, 3))
         embedded = kernel.embed(x * a, 1, (2, 3))
-        assert isinstance(scaled.data, jax.Array) and isinstance(embedded.data, jax.Array)
+        assert isinstance(scaled.data, Diagonals) and isinstance(embedded.data, Diagonals)
         assert isinstance(kernel.embed_two_body(kernel.tensor(x * a, kernel.identity(2)), 2, 0, (2, 4, 3)).data,
-                          jax.Array)
+                          Diagonals)
         state = kernel.coherent(3, x)
         assert isinstance(state.data, jax.Array)
         return kernel.to_array(scaled + embedded @ embedded.dag()).trace().real + kernel.expect(x * a, state).real

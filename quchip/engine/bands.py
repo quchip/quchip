@@ -225,7 +225,7 @@ def canonical_to_coo(canonical: CanonicalOperator) -> tuple[Any, Any, Any]:
 
     CSR is already explicitly sparse and keeps its stored ``nnz``. Traced
     operators keep their layout-native sparsity (CSR through indices/indptr, DIA
-    through offsets), so the COO size stays static under jit. The
+    through offsets and the support), so the COO size stays static under jit. The
     fanout-everything fallback fires only when the layout's *structural*
     metadata is traced, or for dense, which has no structural metadata.
     """
@@ -272,6 +272,9 @@ def canonical_to_coo(canonical: CanonicalOperator) -> tuple[Any, Any, Any]:
         col_range = np.arange(n_cols, dtype=int)
         row_range = col_range - offset
         valid = (row_range >= 0) & (row_range < n_rows)
+        if traced and canonical.support is not None:
+            # A position outside the support is no entry, so it joins no band.
+            valid &= canonical.support[diag_idx]
         valid_cols = col_range[valid]
         valid_rows = row_range[valid]
 
@@ -348,8 +351,12 @@ def _canonical_band_from_single_weight(
     # compact representation.
     xp = _array_namespace(values)
     diag_values = xp.zeros((1, shape[1]), dtype=complex)
+    support = None
     if _is_jax_array(values):
         diag_values = diag_values.at[0, cols].set(values)
+        if contains_tracer(values):
+            support = np.zeros((1, shape[1]), dtype=bool)
+            support[0, cols] = True
     else:
         diag_values[0, cols] = values
     return CanonicalOperator.from_dia(
@@ -359,6 +366,7 @@ def _canonical_band_from_single_weight(
         dims=dims,
         subsystem_labels=subsystem_labels,
         tag=tag,
+        support=support,
     )
 
 
@@ -418,6 +426,9 @@ def _decompose_product_canonical_bands(
 
     ``total_changes`` gives the total level changes the operator can carry,
     and bands with any other total weight are skipped as structural zeros.
+    With numbers, a band whose Frobenius norm is at or below 1e-12 of the norm
+    of the operator is dropped. A traced operator keeps every band of its
+    structure, also one whose value is zero while its derivative is not.
     """
     if not dims or any(dim < 1 for dim in dims):
         raise ValueError(f"dims must contain positive subsystem dimensions, got {dims}")
