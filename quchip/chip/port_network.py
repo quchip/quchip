@@ -2539,7 +2539,7 @@ class PortNetwork:
         *,
         key: str,
     ) -> Any:
-        from quchip.engine.ir import CanonicalOperator
+        from quchip.algebra.canonical import CanonicalOperator
 
         assert operators, "a resolved PortNetwork has quantum coupling ports"
         first = next(iter(operators.values()))
@@ -2564,7 +2564,7 @@ class PortNetwork:
         operators: dict[str, Any],
         values: Any = None,
     ) -> Any | None:
-        from quchip.engine.ir import CanonicalOperator
+        from quchip.algebra.canonical import CanonicalOperator
 
         if not pairs:
             return None

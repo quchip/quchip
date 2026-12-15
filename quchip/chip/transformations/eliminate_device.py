@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 import jax
 import numpy as np
 
-from quchip.backend import _backend_context
+from quchip.algebra import algebra_context
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, squared_magnitude
 from quchip.utils.values import DeferredValue
 from quchip.chip.couplings import Capacitive, TunableCapacitive
@@ -101,10 +101,10 @@ class _MediatedExchange(CouplingModel, type_key="quchip.chip.transformations.eli
         return p.g * self.parametric_interaction(a, b, p)
 
     def parametric_interaction(self, a: Any, b: Any, p: Any) -> Any:
-        from quchip.backend import get_default_backend
+        from quchip.algebra import active_algebra
         from quchip.declarative.expr import as_operator_expr
 
-        backend = get_default_backend()
+        backend = active_algebra()
         operator = (backend.tensor(a.device.sigma_plus, b.device.sigma_minus)
                     + backend.tensor(a.device.sigma_minus, b.device.sigma_plus))
         return as_operator_expr(operator, labels=(a.label, b.label),
@@ -218,7 +218,7 @@ def _level_dependent(chip: "Chip", operator: Any, labels: tuple[str, ...], label
 
 def _coupling_level_dependent(chip: "Chip", coupling: "BaseCoupling", label: str, bases: Any) -> bool:
     """Check each operator product without scalar coefficients, including cancelled couplings."""
-    with _backend_context(chip.backend):
+    with algebra_context(chip.backend):
         operator = coupling.interaction_hamiltonian()
     terms = tuple(_operator_terms(operator)) if isinstance(operator, PhysicsExpr) else (operator,)
     labels = (coupling.device_a_label, coupling.device_b_label)
@@ -1335,11 +1335,13 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
     def numeric_map() -> Any:
         return _kron(*source_factors) @ reduction.embedding(ctx) @ target_to_solver.conj().T
 
+    from quchip.chip.chip import result_algebra
+
     if chip_bases is None:
         mapping = ReductionMap(
             source_labels=tuple(labels), source_dims=tuple(dims),
             target_labels=tuple(survivor_labels), target_dims=tuple(final_resolved.dims),
-            _backend=chip.backend,
+            _backend=result_algebra(chip),
             _embedding=DeferredValue(numeric_map),
         )
     else:
@@ -1350,7 +1352,7 @@ def reduce_device(chip: "Chip", target: Any, method: str, *, local: bool = False
         mapping = ReductionMap(
             source_labels=tuple(label for label, _ in source_dims), source_dims=tuple(d for _, d in source_dims),
             target_labels=tuple(label for label, _ in target_dims), target_dims=tuple(d for _, d in target_dims),
-            _backend=chip.backend,
+            _backend=result_algebra(chip),
             _embedding=DeferredValue(lambda: _embed_patch_map(
                 numeric_map(), tuple(labels), tuple(dims), tuple(numeric_survivors), tuple(final_resolved.dims),
                 source_dims, target_dims,

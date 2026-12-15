@@ -39,7 +39,7 @@ from typing import Any, cast
 import numpy as np
 import jax
 
-from quchip.engine.ir import CanonicalOperator
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.utils.jax_utils import (
     array_namespace as _array_namespace,
     contains_tracer,
@@ -579,10 +579,10 @@ def embed_on_support(backend: Any, op: Any, support: tuple[int, ...], dims: Any)
         return backend.embed_two_body(op, support[0], support[1], dims)
     if len(set(support)) != len(support):
         raise ValueError(f"Operator support repeats a subsystem: {support!r}.")
-    from quchip.backend._dims import _embed_array
+    from quchip.algebra.dims import embed_array
 
     dimensions = tuple(int(value) for value in dims)
     local = backend.to_array(op)
     xp = _array_namespace(local)
-    embedded = _embed_array(xp.asarray(local, dtype=complex), support, dimensions, xp)
+    embedded = embed_array(xp.asarray(local, dtype=complex), support, dimensions, xp)
     return backend.from_array(embedded, dims=[list(dimensions), list(dimensions)])

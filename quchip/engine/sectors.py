@@ -31,7 +31,6 @@ from quchip.engine.dressing import (
     gauge_phases,
     label_eigensystem,
 )
-from quchip.chip.ports import Port
 from quchip.declarative.dissipation import CollapseContribution
 from quchip.declarative.expr import materialize_expr
 from quchip.engine.assembly import (
@@ -304,9 +303,11 @@ class SectorModel:
         self.cutoff: int | None = None if policy is None else policy.max_total
         self.structure = excitation_structure(chip, self.approximation, resolution=resolution)
         self.classes = None if self.cutoff is None else self.structure.classes(self.cutoff)
-        self._ports: dict[str, tuple[Any, tuple[int, ...]]] | None = None
         pairs = () if self.network is None else self.network.generated_pairs
-        generated = () if not pairs else generated_products(self.port_couplings(), pairs, self.dims)
+        # The static model reads the couplings of the ports in generated pairs, and no other loss rate.
+        wanted = {label for downstream, upstream, _ in pairs for label in (downstream, upstream)}
+        self._pair_ports = self._port_couplings(wanted) if wanted else {}
+        generated = () if not pairs else generated_products(self._pair_ports, pairs, self.dims)
         self.terms = (*resolved_energy_interactions(chip, resolution, self.approximation, advisories),
                       *((term / TWO_PI, joint) for term, joint in generated))
         self._spaces: dict[tuple[int, ...], SectorSpace] = {}
@@ -317,7 +318,7 @@ class SectorModel:
     @property
     def traced(self) -> bool:
         """Return whether the device energies, static terms or port couplings hold JAX tracers."""
-        return contains_tracer((self.energies, tuple(operator for operator, _ in self.terms), self._ports))
+        return contains_tracer((self.energies, tuple(operator for operator, _ in self.terms), self._pair_ports))
 
     @property
     def contributions(self) -> tuple[CollapseContribution, ...]:
@@ -404,14 +405,21 @@ class SectorModel:
         return scale * matrix
 
     def port_couplings(self) -> dict[str, tuple[Any, tuple[int, ...]]]:
-        """Return each port's coupling and support, keyed by port label."""
-        if self._ports is None:
-            self._ports = {
-                c.owner.label: (self.channel_operator(c.operator, c.rate, c.support, c.owner.phase), c.support)
-                for c in self.contributions
-                if isinstance(c.owner, Port)
-            }
-        return self._ports
+        """Return each port's coupling and support, keyed by port label.
+
+        Each call reads the rates of the chip as it is. The static model keeps
+        only the couplings of its generated pairs, so the statics cache does
+        not depend on the rate of any other port.
+        """
+        return self._port_couplings(None)
+
+    def _port_couplings(self, labels: Any) -> dict[str, tuple[Any, tuple[int, ...]]]:
+        """Return the couplings of the ports in ``labels``, or of every port for None."""
+        ports = [port for port in self.chip.ports if labels is None or port.label in labels]
+        return {
+            c.owner.label: (self.channel_operator(c.operator, c.rate, c.support, c.owner.phase), c.support)
+            for c in self.chip.collapse_records(self.bases, ports)
+        }
 
     def block(self, operator: Any, support: tuple[int, ...], row_totals: int | Sequence[int],
               column_totals: int | Sequence[int]) -> Any:
@@ -467,9 +475,6 @@ class SectorModel:
         space = self.space(key)
         block = self._block(key)
         eigenvalues, eigenvectors, *arrays = (_traced_eigensystem if contains_tracer(block) else _eigensystem)(*block)
-        if not contains_tracer(eigenvalues):
-            # Concrete energies take the backend's array type, as those of the full eigensystem do.
-            eigenvalues = self.chip.backend.array_module.asarray(eigenvalues)
         system = SectorEigensystem(space, eigenvalues, eigenvectors, Labeling(space.labels, *arrays))
         # Inside a trace, even a concrete block gives a traced labeling.
         self._eigensystems[key] = scoped_entry(key, system, traced=contains_tracer((eigenvalues, eigenvectors, arrays)))

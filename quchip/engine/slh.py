@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any, Sequence
 import numpy as np
 from scipy.linalg import block_diag
 
-from quchip.engine.ir import CanonicalOperator, CollapseTerm, HamiltonianProgram, ResolvedSLH, SLHChannel, StaticTerm
+from quchip.engine.ir import CollapseTerm, HamiltonianProgram, ResolvedSLH, SLHChannel, StaticTerm
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.reference import ReferencePlane
 from quchip.utils.jax_utils import contains_tracer, is_jax_array, maybe_concrete_scalar, select_array_module
 

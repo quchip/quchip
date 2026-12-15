@@ -9,7 +9,7 @@ import copy
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from quchip.backend.protocol import Operator
+from quchip.algebra import Operator
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.devices.base import BaseDevice
 from quchip.utils.labeling import auto_label, resolve_label

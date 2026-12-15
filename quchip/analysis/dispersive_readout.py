@@ -44,6 +44,7 @@ import numpy as np
 from scipy.special import erfc as _scipy_erfc
 from scipy.stats import poisson
 
+from quchip.algebra.context import kernel_scope
 from quchip.analysis.vna import _PortTransfers, _resolve_exposure
 from quchip.devices.base import BaseDevice
 from quchip.engine.linear_response import response_poles, try_build_weak_probe_problem
@@ -278,8 +279,10 @@ def analyze_dispersive_readout(
     frequencies = [chip.transition_frequency(resonator_device, 0, 1, when={qubit_device: j}) for j in range(levels)]
     xp: Any = concrete_array_module(frequencies)
     frequencies = xp.stack([xp.asarray(value) for value in frequencies])
-    kappa, kappa_detected = _resonator_linewidths(chip, resonator_device.label, frequencies[0],
-                                                  frequencies[0] - delta_r, output)
+    # The linewidths are numbers, so the weak-probe model builds on the array kernel.
+    with kernel_scope():
+        kappa, kappa_detected = _resonator_linewidths(chip, resonator_device.label, frequencies[0],
+                                                      frequencies[0] - delta_r, output)
 
     given = (frequencies, kappa, kappa_detected, tau, n_photons, eps, delta_r, efficiency)
     xp = concrete_array_module(*(value for value in given if value is not None))
@@ -366,7 +369,7 @@ def _resonator_linewidths(chip: "Chip", resonator: str, frequency: Any, drive: A
 
 def _require_passive_output(chip: "Chip", label: str) -> None:
     """Raise when the reference run of ``label`` adds gain or noise, which the vacuum-noise SNR omits."""
-    run = next(item.reference.outbound for item in chip.resolve().slh.external_channels if item.key == label)
+    run = next(item.reference.outbound for item in chip._resolve().slh.external_channels if item.key == label)
     noisy = [element.label for element in run if (occupation := source_occupation(element)) is not None
              and maybe_concrete_scalar(occupation) != 0]
     if has_amplifier(run) or noisy:

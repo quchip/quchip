@@ -24,7 +24,7 @@ from quchip import (
     QuantumSequence,
     Resonator,
 )
-from quchip.backend import Backend, _coerce_backend, get_default_backend
+from quchip.backend import Backend, coerce_backend, get_default_backend
 from quchip.backend.qutip import QuTiPBackend
 
 
@@ -47,7 +47,7 @@ def test_named_backend_coercion_returns_shared_instance() -> None:
     """Coercing a backend name twice returns the identical shared instance, not a fresh one each time."""
     # Backend-side caches (dynamiqs jitted solves) live on the instance;
     # name-coercion must hand back one shared instance per name.
-    assert _coerce_backend("qutip") is _coerce_backend("qutip")
+    assert coerce_backend("qutip") is coerce_backend("qutip")
 
 
 def test_nsteps_default_is_at_least_200k(backend: QuTiPBackend) -> None:

@@ -36,12 +36,14 @@ from typing import Any, Literal, Mapping, Sequence
 
 import numpy as np
 
-from quchip.backend import Backend, SolverResult, _backend_context
+from quchip.algebra import algebra_context
+from quchip.backend import Backend, SolverResult
 from quchip.chip.chip import Chip
 from quchip.declarative.expr import as_operator_expr, materialize_expr
 from quchip.devices.base import BaseDevice
 from quchip.engine.basis import BasisRecord
-from quchip.engine.ir import CanonicalOperator, ResolvedFrame
+from quchip.engine.ir import ResolvedFrame
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.reference import carrier_transfer, has_filter, time_shift
 from quchip.observables import OutputField, is_output_field
 from quchip.results.results import ObservableTrace, OutputFieldTrace
@@ -62,7 +64,7 @@ def prepare_local_op(
     backend: Any,
 ) -> Any:
     """Return one observable in the resolved local solver basis."""
-    with _backend_context(backend):
+    with algebra_context(backend):
         default_pauli = {"X": "sigma_x", "Y": "sigma_y", "Z": "sigma_z"}.get(spec) if isinstance(spec, str) else None
         if (
             default_pauli is not None
@@ -165,7 +167,7 @@ def decompose_eops(
     one, and on the product space otherwise.
     """
     if bases is None:
-        bases = chip.resolve().bases
+        bases = chip._resolve().bases
 
     flat_ops: list[Any] = []
     meta: list[BandMeta | OutputMeta] = []

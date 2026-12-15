@@ -38,14 +38,13 @@ from scipy import sparse
 from quchip.utils.memory import dense_bytes, fits_memory, require_memory, sparse_lu_bytes
 from quchip.backend._response import coherence_response, linear_response, stationary_condition_number
 from quchip.utils.values import DeferredValue
-from quchip.backend._dims import (
+from quchip.algebra.dims import (
     default_solver_steps,
     validate_two_body_indices,
 )
 from quchip.backend.containers import (
     BatchSolveError,
     _DEFAULT_SOLVE_OPTIONS,
-    EigensystemData,
     DeferredBatch,
     PreparedHamiltonian,
     PreparedStationary,
@@ -54,7 +53,9 @@ from quchip.backend.containers import (
     SolverResult,
     SteadyStateSolverResult,
 )
-from quchip.backend.protocol import Backend, Operator, State
+from quchip.algebra.containers import EigensystemData
+from quchip.backend.protocol import Backend
+from quchip.algebra.protocol import Operator, State
 from quchip.engine.ir import (
     decompose_carrier_bands,
     evaluate_signal_program,
@@ -951,7 +952,7 @@ class QuTiPBackend(Backend):
         return Qobj(data, dims=dims)
 
     def compact_operator(self, rows: Any, columns: Any, values: Any, size: int) -> Operator:
-        from quchip.engine.ir import CanonicalOperator
+        from quchip.algebra.canonical import CanonicalOperator
 
         matrix = sparse.csr_matrix((np.asarray(values, dtype=complex), (rows, columns)), shape=(size, size))
         matrix.eliminate_zeros()
@@ -973,7 +974,7 @@ class QuTiPBackend(Backend):
         return super()._collapse_operators(engine_result)
 
     def to_canonical_operator(self, op: Operator) -> Any:
-        from quchip.engine.ir import CanonicalOperator
+        from quchip.algebra.canonical import CanonicalOperator
 
         if isinstance(op, Qobj):
             dims = tuple(op.dims[0])
@@ -1010,10 +1011,8 @@ class QuTiPBackend(Backend):
 
     def eigensystem_data(self, op: Operator) -> EigensystemData:
         if isinstance(op, Qobj):
-            # Keep ``Qobj.eigenstates()`` verbatim: it preserves the exact
-            # degenerate-subspace basis that ``operator_in_dressed_basis``
-            # relies on (np.linalg.eigh reorders degenerate eigenvectors).
-            # The kets are produced regardless, so prime the cache directly.
+            # ``Qobj.eigenstates()`` returns the kets, so they prime the cache. The statics
+            # do not call this method: the array kernel diagonalizes for every backend.
             evals, states = op.eigenstates()
             states = list(states)
             evecs = np.column_stack(

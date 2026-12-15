@@ -13,7 +13,18 @@ This file records notable user-visible changes to quchip.
 - `quchip.backend.Backend.eigenstates()` to `quchip.backend.Backend.eigensystem_data()`
 - `quchip.backend.Backend.ptrace_over_time()` to `quchip.backend.Backend.ptrace()` on each saved state
 - `quchip.backend.compute_two_body_permutation()` removed
+- `quchip.backend.containers.EigensystemData` to `quchip.algebra.EigensystemData`
+- `quchip.backend.default_solver_steps` to `quchip.algebra.dims.default_solver_steps`
+- `quchip.backend.EigensystemData` to `quchip.algebra.EigensystemData`
+- `quchip.backend.normalize_dims_from_list` to `quchip.algebra.normalize_dims_from_list`
+- `quchip.backend.Operator` to `quchip.algebra.Operator`
+- `quchip.backend.protocol.Operator` to `quchip.algebra.Operator`
+- `quchip.backend.protocol.State` to `quchip.algebra.State`
+- `quchip.backend.State` to `quchip.algebra.State`
+- `quchip.backend.validate_two_body_indices` to `quchip.algebra.validate_two_body_indices`
+- `quchip.engine.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.engine.dressing.assign_argmax()` removed
+- `quchip.engine.ir.CanonicalOperator` to `quchip.algebra.CanonicalOperator`
 - `quchip.interop.base.registered_mappings()` removed
 
 #### Changes and migration
@@ -22,6 +33,126 @@ This file records notable user-visible changes to quchip.
   and `PartitionedSimulationResult` are removed, as their deprecation in 0.5
   announced. Call `quchip.check_truncation(result)`, which returns the same
   report. ([#256](https://github.com/quchip/quchip/pull/256))
+- For the author of a custom backend: the operator and state methods of
+  `Backend` are now in its base class `quchip.algebra.OperatorAlgebra`, and a
+  `Backend` subclass works unchanged. The new package `quchip.algebra` also
+  holds `ArrayAlgebra`, which implements these methods on NumPy, SciPy and
+  JAX with no solver library, `CanonicalOperator` and `EigensystemData`.
+  ([#258](https://github.com/quchip/quchip/pull/258))
+- The dressed statics (`Chip.dress()`, `freq()`, `energy()`,
+  `dispersive_shift()`, `kerr_matrix()` and the calculations built on them)
+  need no solver library. `ArrayAlgebra` builds and diagonalizes the static
+  Hamiltonian with one eigensolver for a chip on every backend, and the
+  backend sets only the array type of the numbers and the type of the kets. A
+  chip with no backend loads QuTiP only when a call returns a ket or an
+  operator. A static calculation on a chip with `backend="qutip"` or with no
+  backend now accepts JAX-traced parameters, where it raised before. ([#258](https://github.com/quchip/quchip/pull/258))
+- The numbers of a chip on QuTiP do not change, apart from two cases. The
+  kernel keeps a static matrix element below `1e-14` GHz, which QuTiP's
+  sparse addition removed: two identical two-level resonators at 0.001 GHz
+  with `g = 1e-15` GHz under `Exact()` had both one-excitation energies at
+  0.001 GHz and now have `0.001 ± 1e-15` GHz, each an equal mixture of the
+  two bare states. The energies move by the size of that element, and the
+  states change wherever two levels are detuned by about as little: with the
+  second resonator at `0.001 + 2e-15` GHz, the two states mix by 14.64% in
+  probability. The Hermitian solver reads the lower triangle of a matrix of
+  numbers, and `EffectiveTerms` accepts an asymmetry of
+  `1e-12 + 1e-12 |h|`, so such terms can move an energy by the asymmetry
+  that they hold: 6.25e-13 GHz for opposite entries of 2 and `2 + 2e-12` GHz
+  on a two-level mode at 5 GHz, and 4.994e-11 GHz for 200 and
+  `200 + 1e-10` GHz. A traced value uses the symmetrized matrix. ([#258](https://github.com/quchip/quchip/pull/258))
+- A chip on dynamiqs now diagonalizes its statics with the same LAPACK solver
+  as a chip on QuTiP. Its energies change only by rounding. Its dressed
+  vectors and labels can change in two cases. Inside an exactly degenerate
+  eigenspace, the vectors are now the basis of LAPACK's Hermitian solver.
+  At an exact tie of the label assignment between distinct eigenvalues, a
+  label can move to the other tied state: for two identical three-level
+  transmons (5.0 GHz, anharmonicity -0.25 GHz, `g = 0.01` GHz) under
+  `Exact()`, `energy({a: 1, b: 2})` was 14.770020492 GHz on dynamiqs and is
+  now 14.730020534 GHz, as on QuTiP. A solve on dynamiqs that starts from such
+  a label starts from the other tied eigenvector. Rounding in the eigenvectors
+  decides which of the two tied levels a label takes, so it can differ between
+  LAPACK builds. The change guarantees that the backends agree. ([#258](https://github.com/quchip/quchip/pull/258))
+- `Chip.resolve()`, `hamiltonian()`, `unresolved_hamiltonian()`,
+  `describe()` and `status()` need no solver library, and neither do
+  `QuantumSequence.resolve()`, `hamiltonian()` and `describe()`.
+  `ArrayAlgebra` builds the resolved model for a chip on every backend, with
+  NumPy values and its sparse terms in the CSR layout, and a chip with no
+  backend no longer loads QuTiP for these calls. The terms, rates, phases and
+  frame are those of the model that the backend built, to rounding. For a
+  chip on dynamiqs with numbers as input, the `CanonicalOperator.values` of
+  `chip.resolve()` are now NumPy arrays, with the sparse terms in the CSR
+  layout, where v0.5.0 held JAX arrays, with the sparse terms in the DIA
+  layout, and `chip.resolve().dress()` gives a
+  tied label to the same state as on QuTiP. A solve still builds its own model
+  with the sparse terms in the layout of its backend, CSR for QuTiP and DIA
+  for dynamiqs, also when it runs inside `algebra_context(array_kernel())`.
+  For a solve that is built from a chip, the backend is the one that the call
+  names, then that of the scope that is open around the call, when that scope
+  selects a solver, then the backend of the chip, then the default. A
+  prepared problem keeps the backend that built it.
+  `Chip.resolve()`, `Chip.hamiltonian()`, `QuantumSequence.resolve()` and
+  `QuantumSequence.hamiltonian()` also accept JAX-traced parameters on a chip
+  with `backend="qutip"` or with no backend, where they raised while QuTiP
+  was the default backend. `Chip.unresolved_hamiltonian()` already built its
+  expression from traced parameters, and `.matrix()` of it raised.
+  `PhysicsExpr.matrix()` with no
+  `backend` argument, as in `chip.hamiltonian().matrix()`, builds on the
+  kernel outside every `algebra_context`, where it read the default backend:
+  it loads no solver library and accepts traced values. A matrix of numbers
+  has the array type of the selected default as before, a JAX array after
+  `set_default_backend("dynamiqs")` and a NumPy array otherwise. Inside a JAX
+  transformation, this call gives numbers for an expression that already
+  holds numbers, at a time that is a number. In the other cases the matrix
+  can hold numbers or traced values: a chip whose device has
+  `basis="eigen"`, built inside `jax.jit`, gives a traced matrix with the
+  same entries, where v0.5.0 raised while QuTiP was the default backend. The
+  matrix that the
+  kernel builds keeps an element below `1e-14` GHz, which QuTiP removed: for
+  the detuned pair above, `<01|H|10>` of
+  `chip.unresolved_hamiltonian().matrix()` is `1e-15` GHz, where it was zero,
+  and `.matrix(backend=...)` with the QuTiP backend still gives zero. ([#258](https://github.com/quchip/quchip/pull/258))
+- The reductions build on the array kernel for a chip on every backend:
+  `eliminate()`, `eliminate_spectators()`, `active_patch()` and
+  `Chip.partition()`. `analyze_dispersive_readout()` does the same, and
+  `chip.settings` names the backend and does not load it. A chip with no
+  backend no longer loads QuTiP for these calls. Their numbers are the same
+  as before, apart from a matrix element below `1e-14` GHz, which a
+  reduction of a chip on QuTiP now keeps as the statics do: the exact
+  elimination of the second resonator of the detuned pair above lifts the
+  retained `|1>` to a state with 14.64% of its probability on the removed
+  resonator, where it gave zero. The reduction map of a result still returns
+  operators and states of the backend that the reduction selected, also
+  after `set_default_backend()` selects another one, and loads that backend
+  when it builds the first one. A coupling or a device whose operators come
+  from Python code receives the kernel in a reduction, as in the statics. ([#258](https://github.com/quchip/quchip/pull/258))
+- On an install without a solver library, `chip.backend` returns the array
+  kernel, an `ArrayAlgebra`, and the operator and state helpers of a device
+  and of the chip return its `ArrayOperator` objects. With QuTiP installed
+  they return the same backend and the same `Qobj` or dynamiqs objects as
+  before. `chip.backend` is, in this order, the backend of the call, the
+  backend of the chip, the default that `set_default_backend()` selected,
+  QuTiP when it is installed, and the kernel. A solve without QuTiP still
+  raises `ImportError`. ([#258](https://github.com/quchip/quchip/pull/258))
+- A Python callback that builds operators, such as the `interaction` of a
+  `Coupling`, a custom `interaction_hamiltonian()` or the operator code of a
+  custom device, receives `ArrayAlgebra` and its `ArrayOperator` objects
+  during the statics and during the chip's own `resolve()`, `hamiltonian()`
+  and `describe()`, where it received the operators of the chip's backend.
+  During a solve it receives the solver backend, as before. A callback
+  written with `algebra.tensor`, `algebra.dag`, `+`, a scalar factor
+  and `@` works unchanged. `a * b` of two operators raises `TypeError` on the kernel,
+  because QuTiP reads it as the matrix product and dynamiqs raises for it:
+  write `a @ b`. ([#258](https://github.com/quchip/quchip/pull/258))
+- `Chip.describe()` of a chip with JAX-traced parameters shows the sector
+  line on every backend, where a chip on QuTiP showed "not available". ([#258](https://github.com/quchip/quchip/pull/258))
+- With the Hamiltonian as defined held fixed, a static quantity depends on no
+  loss rate, apart from the rates of the ports in a cascade or a feedback
+  loop, which generate a Hamiltonian term. A custom device that uses a loss
+  parameter in its own Hamiltonian is the other case, and the statics follow
+  that parameter. A chip
+  under `Exact()` with `T1=UNBOUND` on a device now returns its dressed
+  frequencies, where it raised a `TypeError`. ([#258](https://github.com/quchip/quchip/pull/258))
 
 #### New features
 
@@ -31,6 +162,22 @@ This file records notable user-visible changes to quchip.
   loads. Every class that quchip ships fixes its current type, so saved chips
   keep loading after a class moves to another module.
   ([#255](https://github.com/quchip/quchip/pull/255))
+
+#### Fixes
+
+- `get_default_backend()` returns the shared QuTiP backend that
+  `backend="qutip"` names. Before, the default was a second instance with its
+  own operator cache. ([#258](https://github.com/quchip/quchip/pull/258))
+- The default `Backend.coherent()`, which a custom backend inherits, raised
+  `TypeError` for more than 21 levels. It now builds the state for every
+  truncation. QuTiP and dynamiqs use their own constructors and were not
+  affected. ([#258](https://github.com/quchip/quchip/pull/258))
+- The default `Backend.coherent()` now returns the state that QuTiP and
+  dynamiqs return: the displacement `exp(alpha a† - alpha* a)` of the
+  n-level mode on its vacuum, with norm 1. It summed the analytic series, cut
+  at n levels and not normalized, which differs by 0.0217 at 5 levels and by
+  0.235 at 2 levels for alpha = 1. Only a custom backend that inherits
+  `coherent()` changes. ([#258](https://github.com/quchip/quchip/pull/258))
 
 #### Development
 

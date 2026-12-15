@@ -28,9 +28,16 @@ class _MarkedSteppedEnvelope(_SteppedEnvelope):
 
 def _problem(backend, amplitude=5.0, width=0.1, start=150.17):
     from quchip.engine.ir import (
-        CanonicalOperator, Constant, DynamicTerm, EngineResult, ResolvedSLH,
-        ScalarModulation, Shift, SolveProblem, Window,
+        Constant,
+        DynamicTerm,
+        EngineResult,
+        ResolvedSLH,
+        ScalarModulation,
+        Shift,
+        SolveProblem,
+        Window,
     )
+    from quchip.algebra.canonical import CanonicalOperator
     operator = CanonicalOperator.from_dense(np.array([[0, 1], [1, 0]], dtype=complex),
                                            dims=(2,), basis="fock", subsystem_labels=("q",))
     signal = Shift(Window(Constant(amplitude), start=0.0, stop=width), delta_t=start)
@@ -138,7 +145,8 @@ def test_jax_pulse_signal_matches_numpy_and_its_gradients_match_central_differen
 def test_native_batch_can_mix_absent_and_dense_static_terms():
     from dataclasses import replace
     from quchip.backend.dynamiqs import DynamiqsBackend
-    from quchip.engine.ir import CanonicalOperator, ResolvedSLH, SolveBatch, StaticTerm
+    from quchip.engine.ir import ResolvedSLH, SolveBatch, StaticTerm
+    from quchip.algebra.canonical import CanonicalOperator
 
     backend = DynamiqsBackend()
     first = _problem(backend)

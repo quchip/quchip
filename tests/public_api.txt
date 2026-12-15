@@ -180,6 +180,20 @@ with_monitoring
 with_truncation
 ZippedSweep
 
+[quchip.algebra]
+active_algebra
+algebra_context
+ArrayAlgebra
+ArrayOperator
+CanonicalOperator
+EigensystemData
+normalize_dims_from_list
+Operator
+OperatorAlgebra
+scoped_algebra
+State
+validate_two_body_indices
+
 [quchip.analysis]
 analyze_cr_susceptibility
 analyze_dispersive_readout
@@ -201,22 +215,16 @@ RWA
 [quchip.backend]
 Backend
 BatchSolveError
-default_solver_steps
 DeferredBatch
 EagerBatch
-EigensystemData
 get_default_backend
-normalize_dims_from_list
-Operator
 PreparedBatch
 PreparedHamiltonian
 QuTiPBackend  first-use
 reset_default_backend
 set_default_backend
 SolverResult
-State
 SteadyStateSolverResult
-validate_two_body_indices
 VmappedBatch
 
 [quchip.chip]
@@ -312,7 +320,6 @@ BasisRecord
 build_engine_result
 build_problem
 build_steadystate_problem
-CanonicalOperator
 Carrier
 CollapseTerm
 concatenate

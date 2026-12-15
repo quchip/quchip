@@ -22,7 +22,8 @@ import jax.numpy as jnp
 import numpy as np
 from jax import lax
 
-from quchip.backend import EigensystemData
+from quchip.algebra import EigensystemData
+from quchip.algebra.array import ArrayAlgebra, array_kernel, numbers_for
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, squared_magnitude
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AccuracyWarning
@@ -537,7 +538,7 @@ class DressedResult:
         Backend eigenstate objects in the same order as ``eigenvalues``, with
         the phases of ``eigenvector_matrix``. They are built lazily on
         first access from the underlying
-        :class:`~quchip.backend.containers.EigensystemData`. The dressing and
+        :class:`~quchip.algebra.containers.EigensystemData`. The dressing and
         sweep hot path never touches them, so the backend builds per-column
         kets only on request.
     state_map : dict[tuple[int, ...], int]
@@ -674,25 +675,22 @@ def dress_engine_result(
     hamiltonian = result.hamiltonian().matrix(t=at_time, backend=backend)
     if contains_tracer((hamiltonian, context.reference.local_vectors)):
         raise RuntimeError(DRESS_TRACING_ERROR)
-    native_hamiltonian = backend.from_array(
-        hamiltonian,
-        dims=[list(result.dims), list(result.dims)],
-    )
-    eigensystem = backend.eigensystem_data(native_hamiltonian)
-    kernel_labeling = label_eigensystem(
-        eigensystem.eigenvector_matrix,
-        context.reference,
-        policy=assign_rowwise_greedy,
-    )
-    eigensystem = _gauge_fixed_eigensystem(eigensystem, context.reference, kernel_labeling)
-    eigenvalues = eigensystem.eigenvalues
-    eigenvector_matrix = eigensystem.eigenvector_matrix
+    eigenvalues, eigenvector_matrix, kernel_labeling = _labeled_kernel_eigensystem(
+        hamiltonian, result.dims, context.reference)
+    selected = backend
+    if isinstance(backend, ArrayAlgebra):
+        # A model of the kernel serves every backend of its chip, so the call selects the kets.
+        from quchip.chip.chip import selected_algebra_for
+
+        # The result keeps the selection of this call, also when its kets are first read later.
+        selected = selected_algebra_for(context.chip_backend)
+    eigensystem = native_eigensystem(eigenvalues, eigenvector_matrix, result.dims, selected)
     if result.excitation_space is not None:
         from dataclasses import replace
         kernel_labeling = replace(kernel_labeling, keys=tuple(map(tuple, result.excitation_space.levels.tolist())))
     return materialize_dressed_result(
-        eigenvalues,
-        eigenvector_matrix,
+        eigensystem.eigenvalues,
+        eigensystem.eigenvector_matrix,
         eigensystem,
         kernel_labeling,
         overlap_threshold=float(overlap_threshold),
@@ -701,24 +699,61 @@ def dress_engine_result(
     )
 
 
-def _gauge_fixed_eigensystem(eigensystem: EigensystemData, reference: Any, labeling: Labeling) -> EigensystemData:
-    """Rephase each eigenvector so that its assigned bare amplitude is real and nonnegative.
+def _labeled_kernel_eigensystem(matrix: Any, dims: Sequence[int], reference: Any) -> tuple[Any, Any, Labeling]:
+    """Diagonalize a Hermitian matrix on the array kernel, label it and fix the phases.
 
-    The kets of the backend take the same phases, so a degenerate eigenspace
-    keeps the eigensolver's basis.
+    Numbers go through ``scipy.linalg.eigh`` and traced values through
+    ``jax.numpy.linalg.eigh``. Each eigenvector then has a real, nonnegative
+    amplitude on its assigned bare state (:func:`gauge_phases`). A phase
+    cannot fix a rotation, so an exactly degenerate eigenspace keeps the basis
+    of the eigensolver.
     """
+    kernel = array_kernel()
+    dims = list(dims)
+    eigensystem = kernel.eigensystem_data(kernel.from_array(matrix, dims=[dims, dims]))
     raw = eigensystem.eigenvector_matrix
+    labeling = label_eigensystem(raw, reference, policy=assign_rowwise_greedy)
     phases = gauge_phases(reference_amplitudes(reference, raw), labeling.indices)
     xp = concrete_array_module(raw, phases)
-    vectors = xp.asarray(raw) * phases
-    if isinstance(raw, jax.Array) and xp is np:
-        vectors = jnp.asarray(vectors)
-    factors = [complex(factor) for factor in phases] if xp is np else list(phases)
+    return eigensystem.eigenvalues, xp.asarray(raw) * phases, labeling
+
+
+def native_eigensystem(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence[int],
+                       algebra: Any) -> EigensystemData:
+    """Return a kernel eigensystem as the record of one algebra, with that algebra's kets.
+
+    The numbers take the array type of the algebra
+    (:func:`~quchip.algebra.array.numbers_for`). The kets are built on first
+    use, one per column, so a calculation that reads only numbers loads no
+    solver library.
+
+    Parameters
+    ----------
+    eigenvalues : array_like
+        Ascending eigenvalues from the kernel.
+    eigenvector_matrix : array_like
+        Eigenvectors as columns, with their phases fixed.
+    dims : sequence of int
+        Subsystem dimensions of the kets.
+    algebra : OperatorAlgebra or None
+        Algebra of the call, or None for a call that selected no backend. The
+        kets are then those of :func:`~quchip.chip.chip.unselected_solver`.
+    """
+    dims = list(dims)
+    eigenvalues = numbers_for(algebra, eigenvalues)
+    eigenvector_matrix = numbers_for(algebra, eigenvector_matrix)
 
     def build_states() -> list[Any]:
-        return [state * factor for state, factor in zip(eigensystem.eigenstates, factors, strict=True)]
+        backend = algebra
+        if backend is None:
+            from quchip.chip.chip import unselected_solver
 
-    return EigensystemData(eigenvalues=eigensystem.eigenvalues, eigenvector_matrix=vectors,
+            backend = unselected_solver()
+        ket_dims = [dims, [1] * len(dims)]
+        return [backend.from_array(eigenvector_matrix[:, index:index + 1], dims=ket_dims)
+                for index in range(eigenvector_matrix.shape[1])]
+
+    return EigensystemData(eigenvalues=eigenvalues, eigenvector_matrix=eigenvector_matrix,
                            _states_builder=build_states)
 
 
@@ -731,22 +766,21 @@ def _require_eigensystem_memory(dims: Sequence[int]) -> None:
                    remedy="Use a model that conserves N and calculate by label, or reduce the model.")
 
 
-def labeled_eigensystem(engine_result: "EngineResult", backend: Any) -> tuple[Any, Any, Any, Labeling]:
-    """Diagonalize a static analysis result and assign its bare product labels.
+def labeled_eigensystem(engine_result: "EngineResult") -> tuple[Any, Any, Labeling]:
+    """Diagonalize a static analysis result on the array kernel and assign its bare product labels.
 
-    Returns ``(eigenvalues, eigenvector_matrix, eigensystem, labeling)``, and
+    Returns ``(eigenvalues, eigenvector_matrix, labeling)`` as numbers, and
     traced Hamiltonians stay traced. Each eigenvector follows the phase
     convention of :func:`~quchip.engine.dressing.gauge_phases`.
+
+    Parameters
+    ----------
+    engine_result : EngineResult
+        Static lab-frame model of a chip.
     """
     from quchip.engine.assembly import analysis_matrix_ghz
 
     context = engine_result._dressing_context
     assert context is not None, "a resolved analysis captures its dressing reference"
-    dims = list(engine_result.dims)
-    _require_eigensystem_memory(dims)
-    eigensystem = backend.eigensystem_data(
-        backend.from_array(analysis_matrix_ghz(engine_result), dims=[dims, dims])
-    )
-    labeling = label_eigensystem(eigensystem.eigenvector_matrix, context.reference, policy=assign_rowwise_greedy)
-    eigensystem = _gauge_fixed_eigensystem(eigensystem, context.reference, labeling)
-    return eigensystem.eigenvalues, eigensystem.eigenvector_matrix, eigensystem, labeling
+    _require_eigensystem_memory(engine_result.dims)
+    return _labeled_kernel_eigensystem(analysis_matrix_ghz(engine_result), engine_result.dims, context.reference)

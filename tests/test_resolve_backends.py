@@ -1,0 +1,301 @@
+"""The chip's own resolve on the kernel beside the model that a solve builds on QuTiP and on dynamiqs."""
+
+from __future__ import annotations
+
+import gc
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from quchip import (
+    RWA,
+    Capacitive,
+    ChargeDrive,
+    Chip,
+    Coupling,
+    DuffingTransmon,
+    Exact,
+    QuantumSequence,
+    Resonator,
+    eliminate,
+    eliminate_spectators,
+)
+from quchip.algebra import ArrayAlgebra, active_algebra, algebra_context
+from quchip.algebra.array import array_kernel
+from quchip.backend import coerce_backend, reset_default_backend, set_default_backend
+from quchip.control.envelopes import Gaussian
+from quchip.engine import build_steadystate_problem
+from tools import write_refactor_references as references
+
+pytest.importorskip("dynamiqs")
+pytestmark = pytest.mark.optional_backend
+
+TIMES = (0.0, 3.7, 9.0)
+NATIVE_LAYOUT = {"qutip": "csr", "dynamiqs": "dia"}
+RHS_STORAGE = {"qutip": "CSR", "dynamiqs": "SparseDIADataArray"}
+
+
+def _pair(**options: object) -> tuple[Chip, QuantumSequence]:
+    """A lossy transmon and a lossy resonator in one shared frame, with one Gaussian pulse."""
+    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q", T1=1000.0, thermal_occupation=0.05)
+    r = Resonator(freq=7.0, levels=4, label="r", T1=100.0)
+    chip = Chip([q, r], [Capacitive(q, r, g=0.08, label="qr")], frame=4.9, **options)
+    chip.wire(ChargeDrive(q, label="xy"))
+    sequence = QuantumSequence(chip)
+    sequence.schedule("xy", envelope=Gaussian(duration=10.0, sigmas=3.0, amplitude=0.02), freq=4.99)
+    return chip, sequence
+
+
+def _number(value) -> np.ndarray:
+    return np.asarray(0.0 if value is None else value)
+
+
+def _terms(resolved) -> dict[str, list]:
+    """Return every number of a resolved model: operators, coefficients, envelopes, rates, phases and frame."""
+    return {
+        "static": [(np.asarray(t.operator.to_dense()), np.asarray(t.coefficient)) for t in resolved.static_terms],
+        "dynamic": [(np.asarray(t.operator.to_dense()),
+                     np.asarray([t.time_dependence.signal.evaluate(time, xp=np) for time in TIMES]))
+                    for t in resolved.dynamic_terms],
+        "channels": [(np.asarray(c.coupling.to_dense()), _number(c.collapse.rate), _number(c.collapse.phase),
+                      _number(c.collapse.frame_frequency)) for c in resolved.slh.channels],
+        "scattering": [(np.asarray(resolved.slh.S, dtype=complex),)],
+        "frame": [tuple(np.asarray(value) for value in resolved.resolved_frame.frequencies.values())],
+    }
+
+
+def _largest_difference(first, second) -> float:
+    one, two = _terms(first), _terms(second)
+    assert {key: len(value) for key, value in one.items()} == {key: len(value) for key, value in two.items()}
+    differences = (np.abs(a - b) for key in one for x, y in zip(one[key], two[key]) for a, b in zip(x, y))
+    return max((float(np.max(difference)) for difference in differences if difference.size), default=0.0)
+
+
+def _layouts(resolved) -> set[str]:
+    operators = [term.operator for term in resolved.static_terms + resolved.dynamic_terms + resolved.collapse_terms]
+    return {operator.layout for operator in operators}
+
+
+@pytest.mark.unit
+def test_chip_backend_follows_the_call_the_chip_the_selected_default_and_qutip() -> None:
+    """chip.backend is the scoped override, then the chip's backend, then the selected default, then QuTiP."""
+    qutip, dynamiqs, kernel = coerce_backend("qutip"), coerce_backend("dynamiqs"), array_kernel()
+    plain, _ = _pair()
+    on_dynamiqs, _ = _pair(backend="dynamiqs")
+    assert plain.backend is qutip and active_algebra() is qutip
+    assert on_dynamiqs.backend is dynamiqs
+    try:
+        set_default_backend("dynamiqs")
+        assert plain.backend is dynamiqs and active_algebra() is dynamiqs
+        assert _pair(backend="qutip")[0].backend is qutip
+    finally:
+        reset_default_backend()
+    with algebra_context(kernel):
+        assert on_dynamiqs.backend is kernel and active_algebra() is kernel
+    with algebra_context(qutip):
+        assert on_dynamiqs.backend is qutip
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
+def test_kernel_model_equals_the_model_that_the_backend_builds(backend: str) -> None:
+    """chip.resolve() and sequence.resolve() equal, term by term, the model built in the scope of a backend."""
+    chip, sequence = _pair(backend=backend)
+    for resolve in (chip.resolve, sequence.resolve):
+        on_kernel = resolve()
+        with algebra_context(coerce_backend(backend)):
+            native = resolve()
+        assert _layouts(on_kernel) == {"csr"} and _layouts(native) == {NATIVE_LAYOUT[backend]}
+        assert all(isinstance(term.operator.values, np.ndarray) for term in on_kernel.static_terms)
+        assert _largest_difference(on_kernel, native) < 1e-13
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
+def test_solve_builds_its_model_in_the_layout_of_its_backend(backend: str) -> None:
+    """After chip.resolve(), a pulse and a steady-state problem still hold the native layout and the same numbers."""
+    tlist = np.linspace(0.0, 10.0, 11)
+    fresh_chip, fresh_sequence = _pair(backend=backend)
+    reference = fresh_sequence.build_problem(tlist=tlist)
+    fresh_stationary = build_steadystate_problem(fresh_chip)
+    chip, sequence = _pair(backend=backend)
+    own = chip.resolve()
+    problem = sequence.build_problem(tlist=tlist)
+    stationary = build_steadystate_problem(chip)
+    assert _layouts(own) == {"csr"} and chip.resolve() is own
+    assert type(problem.backend) is type(coerce_backend(backend)) and stationary.backend is problem.backend
+    for model in (problem.engine_result, stationary.engine_result, reference.engine_result):
+        assert _layouts(model) == {NATIVE_LAYOUT[backend]}
+    assert _largest_difference(problem.engine_result, reference.engine_result) == 0.0
+    assert _largest_difference(stationary.engine_result, fresh_stationary.engine_result) == 0.0
+    assert _largest_difference(stationary.engine_result, own) < 1e-13
+    prepared = problem.backend.prepare_hamiltonian(problem.engine_result, problem.tlist).rhs
+    expected = reference.backend.prepare_hamiltonian(reference.engine_result, reference.tlist).rhs
+    for time in TIMES:
+        value, wanted = prepared(time), expected(time)
+        assert type(getattr(value, "data", value)).__name__ == RHS_STORAGE[backend]
+        np.testing.assert_array_equal(problem.backend.to_array(value), reference.backend.to_array(wanted))
+    assert _layouts(chip.resolve()) == {"csr"}
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
+def test_problems_built_inside_the_kernel_scope_are_those_built_outside_it(backend: str) -> None:
+    """Inside algebra_context(array_kernel()), a pulse and a steady-state problem equal the native ones bit for bit."""
+    tlist = np.linspace(0.0, 10.0, 11)
+    chip, sequence = _pair(backend=backend)
+    outside = (sequence.build_problem(tlist=tlist), build_steadystate_problem(chip))
+    chip, sequence = _pair(backend=backend)
+    with algebra_context(array_kernel()):
+        inside = (sequence.build_problem(tlist=tlist), build_steadystate_problem(chip))
+    for built, reference in zip(inside, outside):
+        assert built.backend is reference.backend and type(built.backend) is type(coerce_backend(backend))
+        assert _layouts(built.engine_result) == {NATIVE_LAYOUT[backend]}
+        assert _largest_difference(built.engine_result, reference.engine_result) == 0.0
+    np.testing.assert_array_equal(inside[0].backend.to_array(inside[0].initial_state),
+                                  outside[0].backend.to_array(outside[0].initial_state))
+
+
+@pytest.mark.e2e
+def test_solve_on_qutip_builds_a_callback_coupling_with_the_operators_of_qutip() -> None:
+    """A callback that uses QuTiP's operator product runs in simulate(): P_a(1 ns) = exp(-1/50) = 0.98019867."""
+    a = Resonator(freq=5.0, levels=2, label="a", T1=50.0)
+    b = Resonator(freq=6.0, levels=2, label="b", T1=50.0)
+    a.reference_freq, b.reference_freq = 5.0, 6.0
+
+    def interaction(first, second, algebra):
+        # The product of two Qobj is their matrix product. An ArrayOperator raises for it.
+        return algebra.tensor(algebra.dag(first.lowering_operator()) * first.lowering_operator(), algebra.identity(2))
+
+    chip = Chip([a, b], [Coupling(a, b, g=0.1, interaction=interaction, label="ab")], approximation=Exact())
+    result = QuantumSequence(chip).simulate(tlist=np.array([0.0, 1.0]), initial_state=chip.bare_state(a=1),
+                                            frame="lab", e_ops={"a": "n"})
+
+    assert float(np.real(np.asarray(result.expect("a"))[-1])) == pytest.approx(0.98019867, abs=1e-7)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("options", [{}, {"backend": "qutip"}, {"backend": "dynamiqs"}],
+                         ids=["none", "qutip", "dynamiqs"])
+def test_matrix_with_no_backend_argument_is_differentiable_on_every_chip(options: dict) -> None:
+    """d/df_q of <10|H|10> is 1 through hamiltonian().matrix() and unresolved_hamiltonian().matrix()."""
+    def element(freq, call):
+        q = DuffingTransmon(freq=freq, anharmonicity=-0.25, levels=3, label="q")
+        r = Resonator(freq=7.0, levels=4, label="r")
+        chip = Chip([q, r], [Capacitive(q, r, g=0.08, label="qr")], approximation=Exact(), frame="lab", **options)
+        return jnp.real(call(chip).matrix()[4, 4])
+
+    for call in (Chip.hamiltonian, Chip.unresolved_hamiltonian):
+        assert float(jax.grad(element)(5.0, call)) == pytest.approx(1.0, abs=1e-12)
+
+
+@pytest.mark.e2e
+def test_matrix_with_no_backend_argument_has_the_array_type_of_the_selected_default() -> None:
+    """.matrix() returns a NumPy array, and after set_default_backend("dynamiqs") a JAX array that is no tracer."""
+    chip, _ = _pair()
+    numbers = chip.hamiltonian().matrix()
+    assert isinstance(numbers, np.ndarray)
+    try:
+        set_default_backend("dynamiqs")
+        selected = chip.hamiltonian().matrix()
+        inside = jax.jit(lambda x: (kept.append(chip.hamiltonian().matrix()), x)[1])
+        kept: list = []
+        inside(1.0)
+    finally:
+        reset_default_backend()
+    assert isinstance(selected, jax.Array) and isinstance(kept[0], jax.Array)
+    assert not isinstance(kept[0], jax.core.Tracer)
+    np.testing.assert_array_equal(np.asarray(selected), numbers)
+    np.testing.assert_array_equal(np.asarray(kept[0]), numbers)
+    assert isinstance(chip.hamiltonian().matrix(), np.ndarray)
+
+
+@pytest.mark.e2e
+def test_results_keep_the_backend_selection_of_the_call_that_built_them() -> None:
+    """A reduction map and a DressedResult built with no selection return Qobj after dynamiqs becomes the default."""
+    chip, _ = _pair()
+    mapping, state = eliminate(chip, "r").mapping, chip.state({"q": 1})
+    used_map, used_state = eliminate(chip, "r").mapping, chip.state({"q": 1})
+    assert type(used_map.project_state(used_state)).__name__ == "Qobj"
+    dressed, resolved_dressed = chip.dress(), chip.resolve().dress()
+    # A chain of eliminations with one step, and one with no step, whose map is the identity.
+    one = Chip([Resonator(freq=5.0, levels=2, label="a")], approximation=Exact())
+    chain, no_step, one_state = eliminate_spectators(chip, ["q"]), eliminate_spectators(one, ["a"]), one.bare_state(a=1)
+    assert chain.eliminated_labels == ("r",) and no_step.steps == ()
+    try:
+        set_default_backend("dynamiqs")
+        kinds = [type(value).__name__ for value in (
+            mapping.project_state(state), used_map.project_state(used_state),
+            dressed.eigenstates[0], resolved_dressed.eigenstates[0],
+            chain.mapping.project_state(state), no_step.mapping.lift_state(one_state))]
+        selected = chip.dress()
+        selected_map = eliminate(chip, "r").mapping
+        selected_no_step = eliminate_spectators(one, ["a"])
+    finally:
+        reset_default_backend()
+    assert kinds == ["Qobj"] * 6
+    assert type(selected.eigenstates[0]).__name__ == "MaterializedQArray"
+    assert type(selected_map.project_state(state)).__name__ == "MaterializedQArray"
+    assert type(selected_no_step.mapping.lift_state(one_state)).__name__ == "MaterializedQArray"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("backend, ket", [("qutip", "Qobj"), ("dynamiqs", "MaterializedQArray")])
+def test_dress_of_a_kernel_model_returns_the_kets_of_the_chip_backend(backend: str, ket: str) -> None:
+    """dress(at_time=t) of a kernel model equals the one of the backend model, with kets of the chip's backend."""
+    chip, sequence = _pair(backend=backend)
+    on_kernel = sequence.resolve()
+    with algebra_context(coerce_backend(backend)):
+        native = sequence.resolve()
+    assert isinstance(on_kernel._dressing_context.backend, ArrayAlgebra)
+    for time in (2.0, 5.0):
+        ours, theirs = on_kernel.dress(at_time=time), native.dress(at_time=time)
+        assert type(ours.eigenstates[0]).__name__ == ket
+        assert ours.state_map == theirs.state_map
+        np.testing.assert_allclose(np.asarray(ours.eigenvalues), np.asarray(theirs.eigenvalues), atol=1e-11)
+        wanted = np.linalg.eigvalsh(np.asarray(on_kernel.hamiltonian().matrix(t=time)))
+        np.testing.assert_allclose(np.sort(np.asarray(ours.eigenvalues)), wanted, atol=1e-11)
+    assert type(chip.resolve().dress().eigenstates[0]).__name__ == ket
+    del chip, sequence
+    gc.collect()
+    assert type(on_kernel.dress(at_time=2.0).eigenstates[0]).__name__ == ket
+
+
+REFERENCE_CHIPS = {
+    "transmon_resonator": (references.transmon_resonator, references.FRAMES),
+    "two_transmons": (references.two_transmons, references.FRAMES),
+    "charge_transmon": (references.charge_transmon, references.FRAMES),
+    "ported_resonator": (references.ported_resonator, references.FRAMES),
+    "phase_shifted_port": (lambda **options: references.ported_resonator(phase_shifted=True, **options),
+                           references.FRAMES),
+    "bus_pair": (references.bus_pair, references.FRAMES),
+    "cutoff_pair": (references.cutoff_pair, references.FRAMES),
+    "feedline": (references.feedline, {"lab": "lab", "common": 7.1}),
+    "symmetric_pair": (lambda **options: references.identical_pair(coupled=True, **options), references.FRAMES),
+    "resonator_ring": (references.resonator_ring, references.FRAMES),
+    "cascade_pair": (references.cascade_pair, {"lab": "lab", "common": 5.2}),
+}
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize("name", sorted(REFERENCE_CHIPS))
+@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
+def test_kernel_model_of_each_reference_chip_equals_the_backend_model(name: str, backend: str) -> None:
+    """In each frame, with RWA and with Exact, chip.resolve() equals the model built on the backend to 1e-12."""
+    build, frames = REFERENCE_CHIPS[name]
+    for frame in frames.values():
+        for approximation in (RWA, Exact):
+            chip = build(backend=backend)
+            on_kernel = chip.resolve(frame=frame, approximation=approximation())
+            with algebra_context(coerce_backend(backend)):
+                native = chip.resolve(frame=frame, approximation=approximation())
+            # The compiled port network hands over dense operators on every algebra.
+            assert on_kernel is not native and _layouts(on_kernel) <= {"csr", "dense"}
+            assert on_kernel.dims == native.dims
+            assert [term.reason for term in on_kernel.dropped_terms] == [term.reason for term in native.dropped_terms]
+            dropped = [abs(complex(a.amplitude) - complex(b.amplitude))
+                       for a, b in zip(on_kernel.dropped_terms, native.dropped_terms) if a.amplitude is not None]
+            assert max(dropped, default=0.0) < 1e-12
+            assert _largest_difference(on_kernel, native) < 1e-12

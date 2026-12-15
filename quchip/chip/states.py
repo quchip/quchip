@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 import jax
 
-from quchip.backend.protocol import State
+from quchip.algebra import State
 from quchip.utils.jax_utils import maybe_concrete_scalar
 from quchip.utils.labeling import merge_labeled_values, resolve_label
 
@@ -220,7 +220,7 @@ def bare_state(
     """
     from quchip.engine.states import bare_state_from_bases
 
-    bases = chip.resolve().bases
+    bases = chip._resolve().bases
 
     def product(spec: Any, keywords: dict[str, Any] | None = None) -> State:
         resolved = normalize_device_state_mapping(chip, spec, keywords or {})

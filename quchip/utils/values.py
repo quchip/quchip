@@ -57,6 +57,11 @@ def copy_value(value: Any, *, readonly: bool = False) -> Any:
 _T = TypeVar("_T")
 
 
+def capture_solve_input(value: Any) -> Any:
+    """Copy mutable inputs and NumPy buffers, keep JAX values, and make Python scalars NumPy, strongly typed for jit."""
+    return copy_value(np.asarray(value)[()] if type(value) in (float, complex) else value, readonly=True)
+
+
 @dataclass(frozen=True)
 class TracedKey:
     """Cache-key stand-in for a JAX tracer: its identity in the trace that owns it."""

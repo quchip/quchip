@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from quchip import Capacitive, analyze_cr_susceptibility
-from quchip.backend import _backend_context
+from quchip.algebra import algebra_context
 from quchip.chip.chip import Chip
 from quchip.control import ChargeDrive, ControlEquipment
 from quchip.control.signal import AnalyticSignal
@@ -18,7 +18,7 @@ from quchip.control.envelopes import Gaussian
 from quchip.control.sequence import QuantumSequence
 from quchip.devices.resonator import Resonator
 from quchip.devices.transmon.duffing import DuffingTransmon
-from quchip.engine.ir import CanonicalOperator
+from quchip.algebra.canonical import CanonicalOperator
 from quchip.engine.frames import resolve_frame
 
 
@@ -111,7 +111,7 @@ def test_base_device_collapse_operators_accept_traced_noise_params() -> None:
 
     @jax.jit
     def collapse_metric(T1: jax.Array, T2: jax.Array, n_bar: jax.Array) -> jax.Array:
-        with _backend_context(backend):
+        with algebra_context(backend):
             q = DuffingTransmon(
                 freq=5.0,
                 anharmonicity=-0.25,
@@ -138,7 +138,7 @@ def test_resonator_internal_quality_factor_collapse_accepts_traced_frequency() -
 
     @jax.jit
     def q_loss_coeff(freq: jax.Array) -> jax.Array:
-        with _backend_context(backend):
+        with algebra_context(backend):
             resonator = Resonator(freq=freq, internal_quality_factor=10_000.0, levels=3)
             c_ops = resonator.collapse_operators()
         return jnp.real(c_ops[0][0, 1])
