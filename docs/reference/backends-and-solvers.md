@@ -6,12 +6,15 @@ or accelerator execution. Both solve the model as defined, with its frame,
 approximation, controls, and loss channels. The statics run on the core and need neither.
 
 The chip hands out its operators and states as `quchip.algebra.ArrayOperator`
-objects on every install: `q.lowering_operator()`, `chip.observable()`,
-`chip.state()`, `chip.bare_state()` and the kets of `chip.dress()`. A solve
-accepts them as an initial state and as observables, and its results hold the
-types of its backend: `qutip.Qobj` for QuTiP and a dynamiqs `QArray` for
-dynamiqs. `numpy.asarray()` reads an `ArrayOperator` and a `QArray`, and
-`.full()` gives the matrix of a `Qobj`.
+objects. Use `chip.state()`, `chip.bare_state()` or a ket from `chip.dress()`
+as the `initial_state` of a solve. For `e_ops`, give local operators keyed by
+device, for example `e_ops=chip.e_ops(q="n")` for a device labeled `q`.
+A device's `lowering_operator()` is local. Both `chip.observable()` and
+`chip.from_array()` return operators on the full chip.
+
+Saved states are `qutip.Qobj` objects on QuTiP and `QArray` objects on
+dynamiqs. Use `x.to_array()` for an `ArrayOperator`, `numpy.asarray(x)` for
+a `QArray` and `x.full()` for a `Qobj`.
 
 Use `.to_backend("qutip")` or `.to_backend("dynamiqs")` to use a library's
 own functions. The conversion keeps the subsystem dimensions. Calling
@@ -32,8 +35,12 @@ for example `sequence.hamiltonian().to_backend("qutip", t=4.0)`. This gives
 the operator at that instant. For the whole evolution, use `sequence.simulate()`.
 Individual resolved Hamiltonian terms already use angular units.
 
-The array kernel also builds the model for a solve. A `Coupling` callback
-receives the kernel and works with the same operators as a device hook.
+The array kernel also builds the model for a solve. In a numerical
+`Coupling`, the callback `interaction(a, b, bk)` receives the two devices
+and the kernel `bk`. Use `bk.tensor(left, right)` for a tensor product and
+`@` for a matrix product. In the product form, `op_a(a)` and `op_b(b)` each
+receive just one device. For symbolic products in a `CouplingModel`, see
+the {doc}`extension guide <../extensions>`.
 The backend converts this model into solver inputs. The kets from
 `problem.engine_result.dress()` are kernel objects on both backends.
 
@@ -61,9 +68,12 @@ intentional Hamiltonian-only calculation.
 
 Use `frame="lab"` when a jump has terms that rotate at different frequencies.
 For example, a two-level `CollapseChannel(op.sigma_x, rate, "flip")` combines
-raising and lowering in the energy basis of a diagonal Hamiltonian. A solve
-with no frame set tries the rotating, planned and lab frames in order and
-warns about its choice. An incompatible explicit frame raises an error.
+raising and lowering in the energy basis of a diagonal Hamiltonian.
+With reliable reference frequencies, a time-domain solve without a frame
+tries `"rotating"`, `"auto"` and `"lab"` in order. Ambiguous dressed labels
+can stop the solve before this fallback. Set `reference_freq` on the
+affected devices or choose a frame explicitly. An explicit frame that
+cannot represent the jump raises an error.
 Under differentiation quchip also checks that the cancellation of rotating
 terms holds as the traced parameters vary. A trajectory needs each
 individual jump to have one phase, even when the total dissipator is constant.
@@ -224,26 +234,32 @@ is set. Results do not depend on the thread count.
 
 ## Stationary states
 
-`chip.steadystate()` requires a constant resolved generator and a unique
-stationary state. QuTiP accepts native stationary methods and linear solvers:
+Use `chip.steadystate()` when the chip has a unique stationary state.
+A backend solve needs a constant resolved generator. QuTiP accepts native
+stationary methods and linear solvers.
 
 ```python
 stationary = chip.steadystate(options={"method": "direct", "solver": "spsolve"})
 ```
 
 `direct` is the usual choice. `eigen`, `svd`, `power`, and `propagator` are also
-available. dynamiqs uses a differentiable constrained direct solve. A non-unique
-state raises outside tracing and becomes `NaN` inside `jax.jit`.
+available. dynamiqs uses a differentiable constrained direct solve.
 
-Solver options always select this backend solve. Without them, an undriven chip
-that conserves the total excitation and has more than 64 product states
-returns its vacuum when the lowering channels prove it unique.
-`result.diagnostics["route"]` names the route and the reason for it. On a
-chip with an `ExcitationCutoff`, `steadystate()` solves the truncated model.
+Passing `options`, even `{}`, selects the backend solve. Without options,
+an undriven chip that conserves total excitation can return its vacuum
+when the lowering channels prove it unique. This shortcut applies with
+an explicit excitation cutoff or more than 64 product states, even in
+a frame with time-dependent terms. A cutoff restricts the calculation to
+the retained states. Read `stationary.diagnostics["route"]` for the choice
+and its reason.
 
-Inspect `residual`, `trace_error`, and `positivity_error`. By default, dense
-QuTiP nullity and condition-number diagnostics are calculated only up to
-Hilbert dimension 16. Adjust `diagnostic_max_dimension` as needed.
+Inspect `residual`, `trace_error` and `positivity_error`. By default both
+backends count the independent stationary solutions only up to Hilbert
+dimension 16. Within that limit a detected nonunique state raises outside
+tracing and gives `NaN` inside `jax.jit`. Above it, `nullity=None` means the
+check did not run. Even a small residual then leaves uniqueness open.
+Raise `diagnostic_max_dimension` in `options` to request the more expensive
+dense check.
 
 Under `Exact()`, a lowering operator can transfer population out of the
 dressed ground space, even at zero temperature. Ask for a separate check

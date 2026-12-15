@@ -34,13 +34,16 @@ custom Hamiltonians and loss channels describe other systems.
 the dynamics extra, which includes QuTiP.
 
 ```bash
-python -m pip install "quchip[dynamics]"
+python3 -m pip install "quchip[dynamics]"
 ```
 
-Install `quchip[dynamiqs]` for the JAX derivatives below. A plain
-`pip install quchip` gives the core for chip definitions, spectra,
-reductions and fits. See the [installation page](https://docs.quchip.org/get-started/installation)
-for the other extras and instructions for installing from source.
+Use `"quchip[dynamiqs]"` for derivatives through a solve. The core
+installation covers chip definitions, spectra, reductions and fits.
+
+These extras apply from 0.6. To run this example from a checkout, use
+`python3 -m pip install ".[dynamiqs]"` in the repository root.
+See the [installation options](https://docs.quchip.org/get-started/installation.html)
+and [upgrade guide for 0.5.x](https://docs.quchip.org/get-started/upgrade.html).
 
 ## Define and simulate a chip
 
@@ -81,7 +84,9 @@ transitions = energies[:, 1:] - energies[:, :1]
 
 <img src="https://docs.quchip.org/_static/readme/readme_spectrum.png" alt="The two lowest transitions of the chip against the bare qubit frequency, with an avoided crossing where the qubit meets the readout" width="542">
 
-Probe the port weakly, with the qubit held in |0⟩ and in |1⟩:
+Compute the weak-probe reflection for the dressed states labeled |0⟩ and
+|1⟩ of the qubit. Each calculation holds its reference state fixed during
+the probe. The excited state can decay in a time-domain measurement.
 
 ```python
 probe = np.linspace(6.798, 6.805, 351)
@@ -91,7 +96,8 @@ s11 = {level: vna.sweep(probe, when={qubit: level}).s(port, port) for level in (
 
 <img src="https://docs.quchip.org/_static/readme/readme_response.png" alt="The reflection at the port against the probe frequency, with one dip for each qubit state" width="542">
 
-Drive the qubit with a 10 ns Gaussian π pulse:
+Estimate the amplitude for a π rotation and simulate a 10 ns Gaussian
+pulse. About 96.7% of the population ends in the first excited level.
 
 ```python
 shape = Gaussian(duration=10.0, sigmas=3.0)
@@ -103,8 +109,9 @@ result = sequence.simulate(initial_state={qubit: 0})
 
 <img src="https://docs.quchip.org/_static/readme/readme_pulse.png" alt="The populations of the lowest three transmon levels during the pulse, with a small transient population of the third level" width="542">
 
-On the dynamiqs backend, JAX differentiates all three with respect to the
-coupling, at fixed pulse amplitude and carrier:
+Differentiate the full dispersive pull, the inverse linewidth of the
+qubit-like pole and the final excited-state population with respect to
+the coupling. The pulse amplitude and carrier stay fixed.
 
 ```python
 import jax
@@ -126,7 +133,7 @@ def predictions(g):
 slopes = jax.jacrev(predictions)(0.060)
 ```
 
-<img src="https://docs.quchip.org/_static/readme/readme_derivatives.png" alt="The dispersive shift, the qubit lifetime, and the population after the fixed pulse against the coupling, each with the tangent line that the derivative from the code above gives" width="1084">
+<img src="https://docs.quchip.org/_static/readme/readme_derivatives.png" alt="The dispersive shift, the inverse pole linewidth, and the population after the fixed pulse against the coupling, each with the tangent line that the derivative from the code above gives" width="1084">
 
 ## How quchip works
 

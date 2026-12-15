@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 
 class BaseCoupling(StateVersioned, Registrable, ABC, registry_root=True):
-    """Abstract base for a two-body coupling between :class:`BaseDevice`s.
+    """Define a two-body coupling between two :class:`BaseDevice` instances.
 
     Subclasses own their local interaction Hamiltonian ``H_int`` on
     ``H_a ⊗ H_b``. The engine embeds this local form into the full chip tensor

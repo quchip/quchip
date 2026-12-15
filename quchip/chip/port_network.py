@@ -986,7 +986,7 @@ class PortNetwork:
         ``Chip.with_params()`` preserve the callable.
 
         Set ``thermal_occupation`` in quanta, constant across the modeled
-        band, for a matched absorptive realization that emits (1-|H|²)n. A
+        band, for a matched absorptive realization that emits ``(1-|H|²)n``. A
         scalar transfer alone does not distinguish absorption from reflection.
         Colored thermal emission cannot feed a quantum coupling through a
         reference section. Use a dynamical filter/bath model for that case.

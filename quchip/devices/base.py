@@ -91,10 +91,13 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
     Noise parameters (all optional, ``None`` means the channel is absent):
 
     * ``T1``: relaxation time (ns), giving an emission channel at rate ``1/T1``.
-    * ``T2``: total 0-1 coherence time (ns), with ``T2 <= 2*T1``. It adds pure
-      dephasing at ``gamma_phi = 1/T2 - 1/(2*T1)``.
-    * ``thermal_occupation``: unitless bath occupation ``n̄``. It adds thermal
-      absorption and increases emission.
+    * ``T2``: target 0-1 coherence time in ns before thermal corrections.
+      With ``T1``, require ``T2 <= 2*T1`` and use the pure dephasing rate
+      ``1/T2 - 1/(2*T1)``. Without ``T1`` the rate is ``1/T2``.
+    * ``thermal_occupation``: unitless bath occupation ``n̄``. In the ladder
+      model it scales emission by ``n̄ + 1`` and absorption by ``n̄``.
+      Setting an occupation without ``T1`` uses a base rate of 1/ns, even
+      when the occupation is zero.
 
     The noise parameters are ordinary attributes, settable at construction or
     any time later. A newly built calculation uses the current values, and

@@ -531,7 +531,7 @@ class SimulationResult:
         batched op covers the leading time axis, with no per-point loop.
 
         A ket target is a fixed vector of the integration frame, so a target
-        such as |+⟩ is written in that frame, and ``chip.bare_state(...)``
+        such as ``|+⟩`` is written in that frame, and ``chip.bare_state(...)``
         gives a bare product. With ``frame="lab"``, the target is a fixed
         lab-frame vector, such as a dressed state from ``chip.state()``. A
         label target, such as ``{"q0": 0, "q1": 1}``, is the dressed

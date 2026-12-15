@@ -22,6 +22,9 @@ jupyter:
 Differentiate dressed observables and pulse responses, and fit model
 parameters with the derivatives that JAX returns.
 
+Use Python 3.11 or newer and `quchip[dynamiqs,viz]` from the 0.6 series.
+Run the notebook in a Jupyter kernel from the same environment.
+
 ## Gradients of spectral observables
 
 A scalar fitting objective has a gradient and a vector residual has a Jacobian, and
@@ -112,9 +115,11 @@ import matplotlib.pyplot as plt
 
 # In a quchip checkout, use the documentation style and save the figures there.
 docs = Path("../docs")
-if docs.is_dir():
-    plt.style.use(docs / "_static/quchip.mplstyle")
-plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
+style = docs / "_static/quchip.mplstyle"
+in_checkout = style.is_file() and (docs / "images").is_dir()
+if in_checkout:
+    plt.style.use(style)
+    plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
 
 static_figure, static_axes = plt.subplots(1, 2, figsize=(9.2, 3.8), layout="constrained")
 for observable_index, (axis, ylabel, scale) in enumerate(
@@ -153,7 +158,7 @@ for observable_index, (axis, ylabel, scale) in enumerate(
 
 static_axes[0].legend()
 
-if docs.is_dir():
+if in_checkout:
     static_figure.savefig(docs / "images/differentiate_static_slope.svg")
 plt.show()
 ```
@@ -216,9 +221,7 @@ see the [fluxonium spectroscopy study](../studies/fluxonium-spectroscopy.md).
 Differentiate the final excited-state population with respect to pulse
 amplitude, Gaussian shape, and detuning.
 
-The dynamiqs backend keeps these defined parameters differentiable through
-the time-domain solve. Install the backend with
-`pip install 'quchip[dynamiqs]'`.
+The dynamiqs backend lets JAX differentiate through the time-domain solve.
 
 ```python
 from quchip import RWA, ChargeDrive, Chip, DuffingTransmon, Gaussian, QuantumSequence
@@ -328,7 +331,7 @@ axis.grid(True, axis="x")
 axis.spines["left"].set_visible(False)
 axis.tick_params(axis="y", length=0)
 
-if docs.is_dir():
+if in_checkout:
     figure.savefig(docs / "images/differentiate_a_driven_chip.svg")
 plt.show()
 ```

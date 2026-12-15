@@ -1755,7 +1755,7 @@ class Chip:
     # ------------------------------------------------------------------
 
     def from_array(self, data: Any, device: str | BaseDevice | None = None) -> Any:
-        """Build a backend operator from a raw NumPy array.
+        """Build a full-chip ``ArrayOperator`` from a local or full-space array.
 
         With *device*, the array is a local operator on that device's subspace
         and is embedded into the full tensor-product space. With

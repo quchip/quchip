@@ -59,7 +59,7 @@ def test_every_release_import_still_works_or_has_migration_instructions(monkeypa
     old = api.read_record()
     assert len(old) == 380
     current = {entry.path: entry for entry in api.ENTRIES}
-    notes = (tests.parent / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## [0.5.1]")[0]
+    notes = (tests.parent / "docs" / "get-started" / "upgrade.md").read_text(encoding="utf-8")
     documented = set(re.findall(r"`(quchip(?:\.\w+)+)(?:\([^`]*\))?`", notes))
     missing = []
     for entry in old:

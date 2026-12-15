@@ -6,6 +6,9 @@ times, and read a prepared qubit through the same line. Frequencies are in
 GHz, times in ns, temperatures in mK, and decay rates in `1/ns`. Run the
 cells in order.
 
+Use the `dynamics` and `viz` extras. The plotting cells save SVG files
+in the current directory. See {doc}`installation <../get-started/installation>`.
+
 ## Couple the resonators to a bus
 
 The resonators are at 6.4, 6.5, and 6.6 GHz, each with its own internal
@@ -125,11 +128,15 @@ readout_chip = Chip([bus, *resonators], couplings, port_network=fridge,
 
 ```python
 import shutil
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 from matplotlib.patches import Arc, Circle, FancyArrowPatch, Polygon, Rectangle
 
-plt.style.use("../_static/quchip.mplstyle")
-plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
+style = Path("../_static/quchip.mplstyle")
+if style.is_file():
+    plt.style.use(style)
+    plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
 
 fig, axis = plt.subplots(figsize=(7.2, 6.9), layout="constrained")
 axis.set(xlim=(0, 11.6), ylim=(0, 10.6))

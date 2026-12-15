@@ -121,16 +121,16 @@ See [Collapse operators](physics.md#33-collapse-operators).
 
 ## Compare conditional readout responses
 
-For a chip with a port network, such as `clear_chip` in the
-{doc}`resonator depletion study <studies/resonator-depletion>`, use a dressed
-reference label:
+Use `clear_chip` and `probe_frequencies` from the
+{doc}`resonator depletion study <studies/resonator-depletion>` to compare
+two dressed reference states.
 
 ```python
 from quchip import VNA
 
 vna = VNA(clear_chip)
-ground = vna.sweep(frequencies, when={"q": 0})
-excited = vna.sweep(frequencies, when={"q": 1})
+ground = vna.sweep(probe_frequencies, when={"q": 0})
+excited = vna.sweep(probe_frequencies, when={"q": 1})
 ```
 
 Unspecified devices have level zero. This weak-probe calculation supports zero
@@ -140,9 +140,10 @@ local cutoff includes it. Use enough resonator levels to retain two photons.
 
 An excited reference stays fixed in the probe source. Its response includes
 loss and coherence recycling, but it does not model population evolution during
-an acquisition. Inspect `diagnostics` for `reference_escape_rate` and
-`reference_stationarity_residual`, both in `1/ns`: they must be small on the
-response timescale, and they do not provide a fit-error bound.
+an acquisition. At the first probe frequency, `excited.diagnostics[0]` gives
+`reference_escape_rate` and `reference_stationarity_residual` in `1/ns`.
+Each rate multiplied by the response time should be much smaller than one.
+These diagnostics give no bound on the fit error.
 
 This route rejects pumps, thermal inputs and stationary solver options.
 Use scheduled coherent inputs when the preparation, delay or acquisition
@@ -150,26 +151,29 @@ window matters. `VNA.measure()` continues to describe stationary measurements.
 
 ## Read the resonances of a readout
 
-The poles of the weak-probe response give each resonance without a fit:
+Use `readout_chip` and `frequencies` from the
+{doc}`readout guide <guides/steady-state-and-vna>` to read the middle
+resonator's pole without a fit.
 
 ```python
 from quchip import VNA
 
 resonances = VNA(readout_chip).resonances()
-qubit = resonances["q"]
-frequency, linewidth = qubit.frequency, qubit.linewidth  # GHz and 1/ns
+pole = resonances["r2"]
+frequency, linewidth = pole.frequency, pole.linewidth  # GHz and 1/ns
 rebuilt = resonances.scattering(frequencies)
 ```
 
-A label selects the pole whose composition that mode dominates, and an index
-also works. The linewidth `κ = −2 Re λ` is the full width at half maximum of
-the pole's Lorentzian in power, in angular units. It includes port loss, internal
-loss, Purcell decay, and dephasing. `rebuilt` equals
+A label selects a pole when exactly one pole has that dominant mode. You
+can also select by index. The linewidth `κ = −2 Re λ` is the full width at
+half maximum of the pole's Lorentzian in power, in angular units. It includes
+port loss, internal loss, Purcell decay, and dephasing. `rebuilt` equals
 `VNA(readout_chip).sweep(frequencies).matrix`, reference-plane transfers
 included. `resonances.dark` marks poles whose residues are negligible at the
-selected ports. The call covers the weak-probe routes of `VNA.sweep()` and
-raises for pumps. Inside `jax.jit`, select poles by index. Frequencies and
-linewidths have JAX derivatives, but the composition and the residues do not.
+selected ports. The call requires the `linear_response` or `vacuum_response`
+route of `VNA.sweep()` and raises for pumps. Inside `jax.jit`, select poles
+by index. Away from degeneracies, frequencies and linewidths have JAX
+derivatives. The composition and residues do not.
 
 ## Change parameters without rebuilding the example
 
@@ -340,10 +344,10 @@ A level label names its dressed state everywhere: `chip.state(q=1)`,
 dressed state is the eigenstate of the undriven static lab-frame Hamiltonian
 that the solve's approximation keeps, assigned to the label. A label
 `initial_state` is placed in the solve frame at `tlist[0]`, and an omitted
-`initial_state` is the all-ground label, so it equals `{}`. A chip at rest
-then stays in its label, with no exchange between coupled devices. Use
-`chip.bare_state(q=1)` when the bare product state is the point, for example to
-show that exchange. `result.population(q, level=1)` measures a local isolated
+`initial_state` is the all-ground label, so it equals `{}`. On an undriven,
+closed chip a dressed eigenstate keeps its populations. Use
+`chip.bare_state(q=1)` to see excitation exchange from a bare product state.
+`result.population(q, level=1)` measures a local isolated
 energy-state population, which on a coupled chip differs from
 `overlap({"q": 1})`.
 
@@ -379,10 +383,12 @@ for individual device occupations on large models.
 
 ## Truncate the total excitation
 
-Under `Exact()`, counter-rotating pair terms connect every excitation sector.
-Labeled calculations and pulse solves of a large chip then need the full product
-space. `ExcitationCutoff(max_total=K)` keeps the product labels whose levels sum
-to at most `K`, and it keeps every matrix element between them. It is an
+Under `Exact()`, the counter-rotating pair terms in the example below
+change the total excitation `N` by two and preserve its parity.
+Labeled calculations then use the full product space, while a pulse solve
+can stay in one parity sector if the initial state, controls and dissipation
+allow it. `ExcitationCutoff(max_total=K)` keeps the product labels whose
+levels sum to at most `K` and all matrix elements between them. It is an
 explicit approximation of the model, separate from `RWA()` and `Exact()`.
 
 ```python
@@ -421,13 +427,23 @@ solvers, `eliminate()`, `eliminate_spectators()`, `active_patch()`,
 `fit_a_dress(evaluator="local")`, and `chip.partition()` raise for a limited
 chip. Use `chip.with_space(None)` for them.
 
-Without a cutoff, the VNA workflows above truncate their own solve of a chip
-that conserves the total excitation and has more than 64 product states. They
-start at `K = 2`, compare every grid point with `K + 1` until they agree,
-and warn which cutoff they kept. Set the cutoff on the chip to choose `K`, or pass `options={}` to
-solve the full product space. An undriven `steadystate()` of such a chip
-returns the vacuum when the lowering channels prove it unique.
-`result.diagnostics["route"]` names the route that each call took and why.
+Without a cutoff, the five stationary VNA methods above can choose `K`
+automatically on chips with more than 64 product states that meet the
+[sector conditions](physics.md#65-stationary-states-on-excitation-sectors).
+The solver starts at `K = 2` and compares each grid point with the result
+at `K + 1`. It raises `K` until the results agree within tolerance or it
+reaches the full space. A warning gives the cutoff kept for a truncated
+solve, including when memory limits prevent the comparison. To choose `K`
+yourself, set a cutoff on the chip. To solve the full product space, remove
+any cutoff and pass `options={}`. An undriven `steadystate()` can return
+the vacuum when the lowering channels prove it unique. Weak-probe sweeps
+and harmonic mode solves bypass this cutoff check.
+
+Read `result.diagnostics[0]["route"]` for the first point of `VNA.sweep()`,
+`VNA.finite_power()` or `VNA.measure()`. Use `result.route` for
+`VNA.resonances()` and `result.diagnostics["route"]` for `steadystate()`,
+`VNA.output_spectrum()`, `VNA.g1()` and `VNA.g2()`. The route gives the
+solver name and the reason for the choice.
 
 ## Define network noise
 

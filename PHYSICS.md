@@ -327,7 +327,7 @@ operator `sqrt(2π * f / Q_internal) * a`. The 2π belongs to the definition of 
 
 ### 3.2.1 Other built-in models
 
-Sources: [two-level qubit](https://github.com/quchip/quchip/blob/main/quchip/devices/base.py),
+Sources: [two-level qubit](https://github.com/quchip/quchip/blob/main/quchip/devices/qubit.py),
 [charge transmon](https://github.com/quchip/quchip/blob/main/quchip/devices/transmon/charge_basis.py),
 [fluxonium](https://github.com/quchip/quchip/blob/main/quchip/devices/fluxonium.py),
 [flux-tunable transmon](https://github.com/quchip/quchip/blob/main/quchip/devices/transmon/flux_tunable.py),
@@ -394,11 +394,18 @@ operator separate from its non-negative rate. The engine projects and embeds
 the operator and keeps the rate unchanged. Conversion to backend operators
 applies `sqrt(rate)` exactly once.
 
-The standard ladder-model dissipators are:
+The standard ladder model uses the following dissipators.
 
-- `T1`: relaxation through the device's `lowering_operator()` (the device's own `a` by default)
-- `T2`: pure dephasing through `sqrt(2*gamma_phi) * n` with `gamma_phi = 1/T2 - 1/(2*T1)`. Because of the factor `2`, the 0–1 coherence decays at `1/(2*T1) + gamma_phi = 1/T2`, so `T2` is the resulting coherence time when `thermal_occupation == 0`. The number operator gives the standard `(m-n)^2` dephasing of higher coherences.
-- thermal up and down channels when `thermal_occupation` is set
+- `T1` sets the relaxation rate `1/T1` through the device's
+  `lowering_operator()` (the device's own `a` by default).
+- `T2` adds pure dephasing through `sqrt(2*gamma_phi) * n`, with
+  `gamma_phi = 1/T2 - 1/(2*T1)` when `T1` is set and `1/T2` otherwise.
+  The `m,n` coherence dephases at `(m-n)^2 gamma_phi`. With only the `T1`
+  and `T2` channels, the 0–1 coherence decays at `1/T2`.
+- Setting `thermal_occupation=nbar` gives downward and upward rates of
+  `nbar+1` and `nbar` times the base rate, respectively. Without `T1`, the
+  base rate is `1/ns` if you set an occupation. Even `thermal_occupation=0`
+  then adds `0.5/ns` to the decay rate of the 0–1 coherence.
 
 Custom devices choose these operators through `lowering_operator()`,
 `raising_operator()` and `number_operator()`, or define channels directly.
@@ -823,9 +830,11 @@ the solver basis in
 local-basis resolution defines the tensor factors that the engine and backends
 use.
 
-Truncation diagnostics sample each component's boundary projector at the
-solver output times and report its largest population. The projector is the
-native boundary that the device defines, mapped into the solver basis, and under energy
+`check_truncation(result)` reports the largest sampled population of each
+component's boundary projector. Use `states="all"` or
+`with_truncation(problem)` for the full output grid. With only a final state
+and no sampled traces, the check covers only that state. The projector is the
+native boundary defined by the device, mapped into the solver basis. Under energy
 projection it also holds the highest retained energy state. Frame-band
 reconstruction returns the physical boundary population in every frame and for
 every readout reference. These traces stay separate from user observables and
@@ -1767,12 +1776,12 @@ Sources: [`quchip/dynamics/sector_stationary.py`](https://github.com/quchip/quch
 
 `steadystate()`, `VNA.finite_power()`, `VNA.measure()`,
 `VNA.output_spectrum()`, `VNA.g1()` and `VNA.g2()` solve one stationary state
-at each grid point (§8.1, §8.2). On a chip that conserves the total excitation
-`N`, a weak probe reaches only `N = 0` and `N = 1`. A finite probe or pump
-couples every `N` to `N ± 1`, so no finite set of sectors is closed. These
-methods then solve the truncated model of §6.4 on the labels with `N <= K`,
-which differs from the full model only by the drive elements from `N = K` to
-`N = K + 1`.
+at each grid point (§8.1, §8.2). For the vacuum of a chip that conserves
+the total excitation `N`, the linear response to a weak probe needs only
+`N = 0` and `N = 1`. A finite probe or pump couples adjacent sectors and can
+reach higher `N`. The sector route projects the model onto `N <= K` (§6.4).
+Under the conditions below, only the drive connects the retained space to
+higher sectors, through the step from `N = K` to `N = K + 1`.
 
 This sector route applies when the static model conserves `N`, every port
 lowers `N` by one, and every other channel lowers `N` by one or conserves it.
@@ -1885,14 +1894,16 @@ the solve is exact and the call does not warn. `options={}` solves the
 backend's stationary Liouvillian, on the full product space when there is no
 cutoff.
 
-The check measures the change from `K` to `K + 1`, not the error of the
-result. The weight on `N = K` alone does not measure the error either, because
-a conserving jump can move population into a sector above the cutoff. Take a
-resonator with `0.05 / ns` port decay and a jump `a³ b†³` at the same rate into
-a slow mode `b`. At `K = 2`, `N = 2` holds a weight of `5e-4`. The resonant
-ratio is `-0.997` there and `-0.814` in the full space, because the jump fills
-`N = 3`. The automatic route passes at the pair `K = 4, 5` and keeps `K = 5`,
-at `2e-10 |beta|` from the full solve.
+The check measures the change from `K` to `K + 1`. Neither this change nor
+the weight on `N = K` bounds the error. Take a resonator `a` with port decay
+`0.05 / ns` and a jump `a³ b†³` at the same rate into a slow mode `b`. At
+`K = 2`, the weight on `N = 2` is `5e-4` and the jump vanishes on every
+retained state. In the full space the probe can reach `|3,0>`, and the jump
+moves population to `|0,3>` within `N = 3`. Population accumulates in `b`
+and shifts `a` through their cross-Kerr coupling. The resonant ratio changes
+from `-0.997` at `K = 2` to `-0.814` in the full space. The automatic route
+passes at the pair `K = 4, 5` and keeps `K = 5`, at `2e-10 |beta|` from the
+full solve.
 
 Diagnostics report `excitation_cutoff`, `cutoff_choice` (`"explicit"` or
 `"automatic"`), `retained_dimension`, the weight on each total, and the
@@ -1907,12 +1918,14 @@ route (§6.6).
 Sources: [`quchip/dynamics/routes.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/routes.py),
 [`quchip/engine/routes.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/routes.py)
 
-One planner chooses how each stationary calculation solves. Each result records
-the choice as a `SolveRoute` under `diagnostics["route"]`, and
-`diagnostics["solver"]` holds its name. The record gives the `reason` for the
-route, the `dimension` that it solves on and the array library of the solve
-(`arrays`, `"numpy"` or `"jax"`). Its `peak_bytes`, the estimated peak memory,
-is calculated on request.
+One planner chooses how each stationary calculation solves. `VNA.resonances()`
+returns the `SolveRoute` in `result.route`. For `VNA.sweep()`,
+`VNA.finite_power()` and `VNA.measure()`, read `result.diagnostics[i]` at
+grid point `i`. The other calls return one `result.diagnostics` mapping.
+Each mapping holds the route under `"route"` and its name under `"solver"`.
+The route gives the `reason` for the choice, the `dimension` of the solve and
+its array library (`arrays`, `"numpy"` or `"jax"`). Its `peak_bytes`, the
+estimated peak memory, is calculated on request.
 
 | Route | Solves | Workflows |
 |---|---|---|
@@ -1950,16 +1963,16 @@ Sources: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/
 The engine decomposes dict-form `e_ops` into the same excitation bands as the
 frame logic. After the solve, it recombines them with the per-device
 demodulation frequencies `ResolvedFrame.demod_freqs = f_ref - f_frame`.
-`result.expect` is therefore a co-rotating readout: observables are reported in
-each device's `reference_freq` frame, whatever the solver's integration frame.
-Transverse observables (`<a>`, `<sigma_x>`) come back as the slow demodulated
-envelope that a lab readout produces. Each coherence in it turns at its own
-transition frequency minus `f_ref`: the dressed `0 -> 1` coherence at
-`Δ = f_01 - f_ref`, and in a multilevel device the `1 -> 2` coherence at
-`f_12 - f_ref`. Diagonal observables (populations) are frame-invariant.
+`result.expect` reports each device observable in its `reference_freq`
+frame. A band of weight `w` acquires the phase
+`exp(+i 2π w (f_ref - f_frame) t)`. For an observable on two devices, the
+two phases multiply. A lowering band of weight one therefore shifts the
+`0 -> 1` and `1 -> 2` frequencies to `f_01 - f_ref` and `f_12 - f_ref`.
+The `0 -> 2` component shifts to `f_02 - 2 f_ref`. Populations have weight
+zero and are frame-invariant.
 
-Under `"rotating"`, the default of a solve on a chip without a frame (§4.1),
-the integration frame is the reference frame, so demodulation is a no-op and
+In the `"rotating"` frame (§4.1), the integration frame is the reference
+frame, so demodulation is a no-op and
 `result.expect` equals `Tr(O·rho)` on the states that `result.states`
 returns. In the `"lab"` frame, demodulation removes the full reference
 frequency. The raw band sum, the observable in the integration frame, stays
@@ -1976,11 +1989,11 @@ engine equations below keep `e^{-iωt}`. A one-port resonator therefore reports
 `1 - κe/(κ/2 + j 2π(f-f0))`, and a positive cable delay adds
 `exp(-j 2π f τ)` for each traversal.
 
-`Chip.steadystate()` solves `L(rho_ss) = 0` together with `Tr(rho_ss) = 1`.
-It requires a static resolved Hamiltonian and a unique normalized stationary
-state. If frame and approximation resolution leave dynamic terms, the
-stationary APIs raise. Periodic (Floquet) stationary states are not
-implemented.
+`Chip.steadystate()` seeks a unique state with `L(rho_ss) = 0` and
+`Tr(rho_ss) = 1`. The backend solve requires a static resolved generator.
+When the sector route proves that the undriven vacuum is unique (§6.5), it
+can return that state even in a frame with time-dependent terms. Periodic
+(Floquet) stationary states are unsupported.
 
 `VNA.sweep()` returns the complete scattering matrix between the selected
 planes. With fixed pumps, it adds continuous-wave port terms in their
@@ -2028,12 +2041,14 @@ point and reports the mean field at every selected plane,
 
 This path uses the same reference-plane and hidden-channel bookkeeping as the
 small-signal response, without a mode-space shortcut, and every selected plane
-must resolve at the probe frequency. The ratio `<b_out,j>/beta` tends to
-`S_ji` as `beta -> 0` if no fixed pump leaves a coherent mean at that plane
-and carrier. At finite `beta`, the ratio is a stationary mean-field response,
-not a small-signal S-parameter, and it does not describe sweep-rate hysteresis
-or metastable branches. On a chip that conserves the total excitation, the
-solve can keep only the labels with `N <= K` (§6.5).
+must resolve at the probe frequency. Let `delta <b_out,j>` be the change
+from the zero-probe mean. At fixed probe phase `φ`, its ratio to `beta` tends
+to `S_ji + T_ji exp(-2iφ)` as `beta -> 0`. Thus the raw ratio
+`<b_out,j>/beta` tends to `S_ji` when the zero-probe mean and `T_ji` both
+vanish. At finite `beta` the ratio describes a stationary mean field and
+cannot capture sweep-rate hysteresis or metastable branches. On a chip
+that conserves the total excitation, the solve can keep only the labels
+with `N <= K` (§6.5).
 
 For a pump-free passive-linear model, the same expressions as defined also admit
 the mode-space form
@@ -2084,9 +2099,10 @@ blocks, once the required states exist. Charge and phase discretizations can
 change the blocks and still require convergence. The engine builds both blocks
 from the local operators of the terms and channels, as for the sectors of §9,
 without embedding them into the full product space. VNA diagnostics name the
-route `"vacuum_response"`. Finite-power and noisy measurements keep the
-harmonic condition above, because only a harmonic model responds linearly at
-finite amplitude.
+route `"vacuum_response"`. At finite probe amplitude, `VNA.measure()` can
+use the harmonic mode equations for a passive linear chip. Even for that
+chip, `VNA.finite_power()` solves the stationary equations in the retained
+Hilbert space.
 
 Nonlinear models outside these conditions, and pumped, active, dynamic or
 opaque operator models, keep the stationary-Liouvillian route. The selection is
@@ -2399,11 +2415,13 @@ calculation needs and diagonalizes each one, with `numpy.linalg.eigh` for
 numbers and `jax.numpy.linalg.eigh` for traced values.
 
 The statics return the same types for a chip on every backend and on every
-install. `Chip.freq()`, `Chip.energy()`, `Chip.dispersive_shift()` and the
-arrays of a `DressedResult` are NumPy numbers, and JAX arrays for traced
-values. `Chip.kerr_matrix().values` is a JAX array on every chip. The kets
-of `Chip.dress()`, `Chip.state()` and `Chip.bare_state()`, and the operators
-of a device and of `Chip.observable()`, are kernel objects
+install. `Chip.freq(target)`, `Chip.energy()` and `Chip.dispersive_shift()`
+return NumPy scalars for concrete inputs and JAX values under tracing.
+`Chip.kerr_matrix().values` is always a JAX array. `Chip.dress()` requires
+concrete assignments and returns a `DressedResult` with NumPy eigenvalues
+and eigenvector matrix (§13). The kets of `Chip.dress()`, `Chip.state()`
+and `Chip.bare_state()`, and the operators of a device and of
+`Chip.observable()`, are kernel objects
 (`quchip.algebra.ArrayOperator`), and no call of this section loads a solver
 library. A solve converts a kernel object to the type of its solver where it
 takes a state or an observable, and its results hold the types of the solver.
@@ -2507,9 +2525,10 @@ rule of the full eigensystem. `Chip.energy()`, `Chip.freq()`,
 `Chip.dressed_anharmonicity()`, `Chip.kerr_matrix()`,
 `Chip.drive_matrix_elements()`, `Chip.state()`,
 `Chip.effective_subspace_hamiltonian()` and `effective_hamiltonian()` take
-this route, and `Chip.state()` maps the sector eigenvector into solver
-coordinates with the local energy eigenvectors. Ground-conditioned first
-transitions and single-excitation exchange need `N <= 1`, and ground-conditioned
+this route. `Chip.state()` maps the sector eigenvector into the full product
+space with the local energy eigenvectors. Use `Chip.compact_state()` to keep
+the sector coordinates. Ground-conditioned first transitions and
+single-excitation exchange need `N <= 1`, and ground-conditioned
 anharmonicities, ZZ and dispersive shifts need `N <= 2`. Other conditioned
 transitions use the sectors of their specified labels. Drive matrix elements
 connect the initial and final sectors with the local operator's rectangular
@@ -3101,11 +3120,12 @@ index by one at both ports. Vacuum VNA separately checks all channels and input
 occupations.
 
 The exact reduction then diagonalizes each total-excitation sector separately.
-Its retained Hamiltonian, channels and coordinate map have exact zeros between
-sectors, without mixing near-degenerate states across sectors. This
-eligibility check does not remove the full-space construction that
-whole-model elimination uses. Under tracing, an operator without a defined
-structure, or its local energy basis, can become unknown, and the engine then requires a structural proof
+The retained Hamiltonian and coordinate map have exact zeros between sectors,
+so near-degenerate states in distinct sectors stay separate. Each transformed
+jump keeps its excitation changes. For example, a lowering jump connects
+`N = 1` to `N = 0`. Whole-model elimination still constructs the full space.
+Under tracing, an operator without a defined structure, or its local energy
+basis, can become unknown. The engine then requires a structural proof
 to keep the sector route. `fit_a_dress()` checks `max_hilbert_dim` at each
 target evaluation, including tracing and parameter rebinding, and raises if
 the required sector or full-space matrix exceeds that limit. The fit does not
@@ -3875,9 +3895,19 @@ list their entries. A matrix contribution can state its total excitation
 changes (`PhysicsExpr.from_matrix(..., excitation_changes=...)`), as reductions
 of excitation-conserving models do.
 
-These operations require concrete Python values:
+Two operations require concrete Python values.
 
-- `Chip.dress()` returns a concrete dict-based result and is not traceable. The bare→dressed assignment itself is discrete and piecewise. Traced callers use `Chip.energy()`, `Chip.freq(target, when=...)`, `Chip.dispersive_shift()` or `Chip.kerr_matrix()`, which route through `label_eigensystem` in the pure-JAX kernel of `quchip/engine/dressing.py`. The labeled energy lookup stays differentiable away from label discontinuities. These calculations accept traced values for a chip on every backend and for a chip with no backend, because the array kernel of §9 builds and diagonalizes the static matrix, with `jax.numpy.linalg.eigh` for traced values. A static quantity has a zero derivative with respect to a traced loss rate on which it does not depend.- Human-facing serialization and diagnostics coerce to Python scalars.
+- `Chip.dress()` builds dictionaries from the assignment indices and raises
+  when the assignment is traced.
+- Human-facing serialization and diagnostics coerce values to Python scalars.
+
+For traced parameters use `Chip.energy()`, `Chip.freq(target, when=...)`,
+`Chip.dispersive_shift()`, `Chip.state()` or `Chip.kerr_matrix()`. They use
+the array kernel of §9 on every backend and on chips without a backend.
+`label_eigensystem` in `quchip/engine/dressing.py` assigns the bare labels
+to dressed states. The assignment is discrete, and a labeled energy stays
+differentiable away from label changes and degeneracies. A static quantity
+has zero derivative with respect to a loss rate on which it does not depend.
 
 Local eigenvector derivatives use first-order Hermitian perturbation theory.
 The numerical connection suppresses gaps at or below `N eps (E_max-E_min)`,
@@ -4266,9 +4296,15 @@ both equations. The chain enters at the carrier frequency only, so envelope
 bandwidth and delays that differ between paths are left out. The first equation
 sets the ZX angle to π/2 over the gate. The template has `N = 0`, so the target
 tone cancels IX. The echoed form runs CR+, the calibrated X on the control, CR-
-with both tones shifted by π, and X again. The Gaussian edges have
-`σ = 6/(2π|Δ|)` for the control-target detuning `Δ`. The joints between the
-edges and the plateau leave a spectral tail at `Δ` that falls as `Δ⁻³`.
+with both tones shifted by π, and X again. The default Gaussian edge width
+is `σ = 6/(2πd)`. For dressed detuning `Δ = f_c - f_t` and control
+anharmonicity `α_c`, the nearest transition sets
+`d = min(|Δ|, |Δ + α_c|, |2Δ + α_c|)`. These detunings correspond to the
+control's 0–1, 1–2 and two-photon 0–2 transitions. A two-level control uses
+`d = |Δ|`. If a specified duration fits only the shorter edges based on
+`|Δ|`, quchip uses those edges and warns. For a fixed pulse, the joins
+between the Gaussian edges and the plateau contribute a spectral amplitude
+that falls as the inverse cube of the frequency offset.
 
 Rotary seeds (Sundaresan et al., PRX Quantum 1, 020318 (2020)) have `N > 0` and
 `s = ±1`. The target tone then turns the target by `N` turns per half about the

@@ -5,6 +5,9 @@ preserve the readout bandwidth? Include intrinsic loss in every mode.
 The [readout guide](../guides/steady-state-and-vna.md) covers the fridge wiring and
 measured S parameters. Frequencies are in GHz and times in ns.
 
+Use the `dynamics` and `viz` extras. The plotting cells save SVG files
+in the current directory. See {doc}`installation <../get-started/installation>`.
+
 ## Define the two circuits
 
 Both circuits use the same bare qubit and readout parameters:
@@ -72,10 +75,14 @@ chips = {"Unfiltered": unfiltered, "Filtered": filtered}
 
 ```python
 import shutil
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 
-plt.style.use("../_static/quchip.mplstyle")
-plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
+style = Path("../_static/quchip.mplstyle")
+if style.is_file():
+    plt.style.use(style)
+    plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
 
 ink, muted = "#16181C", "#50565A"
 

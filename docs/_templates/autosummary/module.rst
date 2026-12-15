@@ -1,7 +1,10 @@
 {{ fullname | escape | underline }}
 
 .. automodule:: {{ fullname }}
-   :{{ 'no-members' if modules else 'members' }}:
+{%- if fullname in member_modules %}
+   :members:
+   :ignore-module-all:
+{%- endif %}
 
    {% block attributes %}
    {% if attributes %}
@@ -48,15 +51,15 @@
    {% endblock %}
 
 {% block modules %}
-{% if modules %}
+{% for item in modules if (fullname ~ '.' ~ item) in reference_modules %}
+{%- if loop.first %}
 .. rubric:: Modules
 
 .. autosummary::
    :toctree:
    :template: autosummary/module.rst
    :recursive:
-{% for item in modules if (fullname ~ '.' ~ item) in reference_modules %}
+{% endif %}
    {{ item }}
 {%- endfor %}
-{% endif %}
 {% endblock %}

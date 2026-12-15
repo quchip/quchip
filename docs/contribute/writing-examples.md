@@ -75,14 +75,16 @@ A page is either Markdown with its printed output or a Jupyter notebook.
 
 - A Markdown page in `docs/` shows each printed result in an `Output:` block
   below the Python block that prints it. Its code runs from `docs/images`, so
-  it saves each figure there by name and loads `../_static/quchip.mplstyle`.
+  save figures there by name. Load `../_static/quchip.mplstyle` only when
+  the file exists so that the same cells work outside the checkout.
   After a change, run `python3 tools/execute_markdown.py <page>` to refresh
   its output blocks and figures.
 - A notebook keeps its Jupytext Markdown and its executed `.ipynb` in
   `examples/`. A short page in `docs/guides/` or `docs/studies/` includes the
   Markdown and links the notebook for download. The notebook loads the
-  documentation style and saves its figures only when `../docs` exists, so a
-  downloaded copy also runs outside the repository. After execution, run
+  documentation style and saves figures only when the style file and
+  `../docs/images` both exist. Test a downloaded copy outside the checkout.
+  After execution, run
   `python3 tools/sync_example_outputs.py` to copy textual outputs into the
   Markdown, then run it with `--check`.
 

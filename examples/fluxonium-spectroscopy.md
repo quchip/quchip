@@ -32,6 +32,10 @@ the circuit energies? First reproduce the qubit spectrum with one
 Last, fit the circuit energies to part of the spectrum with JAX gradients
 and test the fit on the rest. Frequencies are in GHz.
 
+Use Python 3.11 or newer and `quchip[dynamiqs,viz]` from the 0.6 series.
+Run the notebook in a Jupyter kernel from the same environment.
+The first cell downloads two CSV files from the authors' GitHub repository.
+
 ## Load the published measurements
 
 `processed_data_fx8.csv` contains measured qubit frequencies and the
@@ -141,9 +145,11 @@ import matplotlib.pyplot as plt
 
 # In a quchip checkout, use the documentation style and save the figures there.
 docs = Path("../docs")
-if docs.is_dir():
-    plt.style.use(docs / "_static/quchip.mplstyle")
-plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
+style = docs / "_static/quchip.mplstyle"
+in_checkout = style.is_file() and (docs / "images").is_dir()
+if in_checkout:
+    plt.style.use(style)
+    plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
 
 paper_spectrum_figure, (spectrum_axis, residual_axis) = plt.subplots(
     2,
@@ -178,7 +184,7 @@ residual_axis.set(
     ylabel="model - data\n(MHz)",
 )
 
-if docs.is_dir():
+if in_checkout:
     paper_spectrum_figure.savefig(docs / "images/stefanski_fluxonium_spectrum.svg")
 plt.show()
 ```
@@ -219,9 +225,8 @@ RMSE 7.57 MHz, 6 points above 10 MHz
 
 <!-- executed-output:end -->
 
-The six residuals above 10 MHz stay in the plot and in the RMSE. The median
-and 95th percentile describe the rest of the curve, and no points are
-deleted.
+The plot and all three statistics use the same 153 measurements, including
+the six with absolute errors above 10 MHz.
 
 ## Add the readout resonator
 
@@ -432,7 +437,7 @@ chi_axis.set(
 )
 chi_axis.legend()
 
-if docs.is_dir():
+if in_checkout:
     readout_figure.savefig(docs / "images/stefanski_fluxonium_readout.svg")
 plt.show()
 ```
@@ -705,7 +710,7 @@ history_axis.yaxis.set_major_formatter(ScalarFormatter())
 history_axis.yaxis.set_minor_formatter(NullFormatter())
 history_axis.xaxis.set_major_locator(MaxNLocator(integer=True))
 
-if docs.is_dir():
+if in_checkout:
     fit_figure.savefig(docs / "images/differentiate_fluxonium_fit.svg")
 plt.show()
 ```

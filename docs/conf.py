@@ -8,7 +8,7 @@ import quchip
 sys.path.insert(0, os.path.abspath("_ext"))
 sys.path.insert(0, os.path.abspath("../tools"))
 
-from check_api_docs import reference_modules, reference_names  # noqa: E402
+from check_api_docs import REFERENCE_EXTRA_MODULES, reference_modules, reference_names  # noqa: E402
 
 project = "quchip"
 author = "Ibraheem AlYousef"
@@ -38,9 +38,12 @@ autosummary_generate = True
 # The reference shows what a user calls: tools/check_api_docs.py lists the
 # names, and a module or a module-level name that only quchip reads has no page.
 REFERENCE_NAMES = reference_names()
-autosummary_context = {"reference_modules": reference_modules(REFERENCE_NAMES)}
+autosummary_context = {
+    "reference_modules": reference_modules(REFERENCE_NAMES),
+    "member_modules": {module for module, names in REFERENCE_NAMES.items() if names} | set(REFERENCE_EXTRA_MODULES),
+}
+# The template enables members only for modules with their own public definitions.
 autodoc_default_options = {
-    "members": True,
     "undoc-members": False,
     "show-inheritance": True,
 }
@@ -68,7 +71,7 @@ intersphinx_mapping = {
 myst_enable_extensions = ["dollarmath", "amsmath", "colon_fence", "attrs_inline"]
 myst_heading_anchors = 4
 
-# Package pages list submodules; defining modules own the API entries.
+# Each module documents the names it defines, including those in __init__.py.
 # Attribute sections use field lists so autodoc indexes each attribute once.
 # Existing source-link and docstring cross-reference allowances remain below.
 suppress_warnings = ["docutils", "ref.python", "myst.xref_missing", "ref.ref", "ref.footnote"]

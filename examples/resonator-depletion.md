@@ -25,6 +25,9 @@ segments that build up and remove the coherent field faster. How much faster
 does it empty a readout resonator behind a Purcell filter? Frequencies are in
 GHz and times in ns.
 
+Use Python 3.11 or newer and `quchip[dynamics,viz]` from the 0.6 series.
+Run the notebook in a Jupyter kernel from the same environment.
+
 ## Define the filtered readout
 
 Use the filtered circuit from the [Purcell study](purcell-filter.md): a 5 GHz
@@ -123,9 +126,9 @@ readout linewidth. `chip.freq()` diagonalizes the closed Hamiltonian, which
 treats the filter as a lossless mode. That mode puts the readout midpoint
 3.2 MHz below the dips. The filter's 230 MHz linewidth is much larger than
 its 20 MHz detuning from the readout, so the driven response keeps little of
-that pull. The excited reference escapes at 1/(57.9 µs), the filtered T1 of
-the Purcell study. This total rate includes the intrinsic qubit decay and is slow
-on the readout timescale.
+that pull. The escape rate includes intrinsic qubit decay. Its inverse is
+about 57.9 µs, close to the filtered T1 in the Purcell study and much longer
+than the readout pulse.
 
 ## Design the two pulses
 
@@ -195,9 +198,11 @@ import matplotlib.pyplot as plt
 
 # In a quchip checkout, use the documentation style and save the figures there.
 docs = Path("../docs")
-if docs.is_dir():
-    plt.style.use(docs / "_static/quchip.mplstyle")
-plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
+style = docs / "_static/quchip.mplstyle"
+in_checkout = style.is_file() and (docs / "images").is_dir()
+if in_checkout:
+    plt.style.use(style)
+    plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
 
 figure, axes = plt.subplots(2, 2, figsize=(11, 5.4), sharex=True, sharey='row',
                             height_ratios=(1, 2.8), layout='constrained')
@@ -234,7 +239,7 @@ axes[0, 0].set_ylabel(r'Input $\beta/\beta_{\mathrm{hold}}$')
 axes[1, 0].set_ylabel(r'Mean occupation $\langle n\rangle$')
 axes[1, 0].legend(fontsize=9, loc='lower left')
 
-if docs.is_dir():
+if in_checkout:
     figure.savefig(docs / "images/clear_populations.svg")
 plt.show()
 ```
@@ -281,7 +286,7 @@ axes[0].set_ylabel(r'$\mathrm{Im}\,\alpha_r$')
 
 axes[0].legend(fontsize=9, loc='upper left')
 
-if docs.is_dir():
+if in_checkout:
     figure.savefig(docs / "images/clear_iq.svg")
 plt.show()
 ```
