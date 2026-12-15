@@ -187,15 +187,17 @@ sequence.
 ```python
 circuit = [("H", "q0"), ("CX", ("q0", "q1"))]
 run = chip.run(circuit)
+state_error = float(1 - run.fidelity())
+average_error = float(1 - gateset.unitary(circuit).fidelity())
 print({state: round(float(p), 4) for state, p in run.probabilities.items()})
-print(f"{float(1 - run.fidelity()):.2e} {float(1 - gateset.unitary(circuit).fidelity()):.2e}")
+print(f"State error {state_error:.2e}, average gate error {average_error:.1e}")
 ```
 
 Output:
 
 ```text
 {'00': 0.503, '01': 0.0001, '10': 0.0001, '11': 0.4969}
-1.50e-04 2.09e-04
+State error 1.50e-04, average gate error 2.1e-04
 ```
 
 `chip.run()` runs a circuit with the gate set that the chip keeps. It solves
@@ -370,17 +372,22 @@ from qutip_qip.operations.gates import CX, H
 qc = QubitCircuit(2)
 qc.add_gate(H, targets=0)
 qc.add_gate(CX, controls=0, targets=1)
-print(f"{float(1 - chip.run(qc).fidelity()):.2e} {float(1 - gateset.unitary(qc).fidelity()):.2e}")
+qc_state_error = float(1 - chip.run(qc).fidelity())
+qc_average_error = float(1 - gateset.unitary(qc).fidelity())
+assert abs(qc_state_error - state_error) < 1e-10
+assert abs(qc_average_error - average_error) < 1e-10
+print(f"State error {qc_state_error:.2e}, average gate error {qc_average_error:.1e}")
 ```
 
 Output:
 
 ```text
-1.50e-04 2.09e-04
+State error 1.50e-04, average gate error 2.1e-04
 ```
 
-Circuit qubit `i` is `gateset.qubits[i]`, so this is the circuit above, with
-the same errors. A gate that the gate set has as a native or a rule keeps its
+Circuit qubit `i` is `gateset.qubits[i]`. The two checks compare the errors
+with those of the earlier circuit before rounding. A gate that the gate
+set has as a native or a rule keeps its
 name and angles. qutip-qip first resolves other gates, such as ISWAP, into CX,
 RX, RY, and RZ. `from_qutip_qip(qc, gateset)` gives the gate-set
 instructions.
