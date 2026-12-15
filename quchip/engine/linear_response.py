@@ -17,8 +17,10 @@ from quchip.devices.base import BaseDevice
 from quchip.devices.spaces import FockSpace
 from quchip.engine.assembly import _apply_2pi_scalar
 from quchip.engine.ir import LinearResponseProblem
+from quchip.engine.network import compiled_network, field_channels
 from quchip.engine.output_network import pad_mixing
-from quchip.engine.reference import ReferencePlane, cw_transfer
+from quchip.chip.port_network import ReferencePlane
+from quchip.engine.reference import cw_transfer
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import (
     concrete_array_module, contains_tracer, maybe_concrete_scalar, raise_if, select_array_module, squared_magnitude,
@@ -384,7 +386,8 @@ def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorRe
     plane_labels : tuple[str, ...]
         Labels of the exposed reference planes.
     """
-    from quchip.engine.excitation import authored_excitation_changes, lowers_by_one
+    from quchip.declarative.excitation import authored_excitation_changes
+    from quchip.engine.excitation import lowers_by_one
 
     network = chip.port_network
     if network is None and plane_labels:
@@ -425,7 +428,7 @@ def sector_response_model(chip: Any, plane_labels: tuple[str, ...]) -> _SectorRe
         raise UnsupportedLinearModel("An output network mixes the outputs.")
     if network is not None and any(
             field.input_occupation is not None and maybe_concrete_scalar(field.input_occupation) != 0.0
-            for field in network._field_channels(compiled)):
+            for field in field_channels(network, compiled)):
         raise UnsupportedLinearModel("An input carries thermal noise.")
     if entries:
         ports = sectors.port_couplings()
@@ -495,7 +498,7 @@ def _build_linear_response_problem(
     for port in network.ports:
         raw_ports[port.label] = _port_coupling_vector(port, chip, mode_index, backend)
 
-    compiled = network._compile()
+    compiled = compiled_network(network)
     if compiled.output_network is not None:
         raise UnsupportedLinearModel
     exposure_couplings = xp.stack(
@@ -551,7 +554,7 @@ def _build_linear_response_problem(
         plane_indices=plane_indices,
         inbound_transfer=inbound_transfer,
         outbound_transfer=outbound_transfer,
-        field_channels=network._field_channels(compiled),
+        field_channels=field_channels(network, compiled),
     )
 
 

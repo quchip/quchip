@@ -169,13 +169,7 @@ class Fluxonium(DeviceModel, type_key="quchip.devices.fluxonium.Fluxonium"):
         )
 
     def _basis_record(self) -> Any:
-        from quchip.engine.basis import resolve_device_basis
-
-        return resolve_device_basis(
-            self,
-            basis="eigen",
-            levels=self.projection_levels or min(10, self.num_basis),
-        )
+        return self._eigen_basis(self.projection_levels or min(10, self.num_basis))
 
     @property
     def freq(self) -> Any:

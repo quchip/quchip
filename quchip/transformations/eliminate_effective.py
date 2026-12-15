@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING, Any
 import jax.numpy as jnp
 import numpy as np
 
-from quchip.chip.sw import bare_hamiltonian
-from quchip.chip.transformations.coordinate_change import (
+from quchip.analysis.sw import bare_hamiltonian
+from quchip.transformations.coordinate_change import (
     embed_on_labels, isolated_hamiltonian, labeled_eigenvectors, retain_coordinate_change,
 )
-from quchip.chip.transformations.dispatch import EliminationTarget, _register_elimination_target
-from quchip.chip.transformations.plumbing import reattach_equipment
-from quchip.chip.transformations.result import EliminationResult
+from quchip.transformations.dispatch import EliminationTarget, _register_elimination_target
+from quchip.transformations.plumbing import reattach_equipment
+from quchip.transformations.result import EliminationResult
 from quchip.utils.labeling import LabelKeyedDict, resolve_label
 
 if TYPE_CHECKING:

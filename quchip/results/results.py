@@ -906,6 +906,7 @@ class SimulationResult:
         **kwargs: Any,
     ) -> Any:
         """Plot per-basis-state populations over time.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------
@@ -933,6 +934,7 @@ class SimulationResult:
         **kwargs: Any,
     ) -> Any:
         """Plot one stored state as populations or a density matrix.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------
@@ -957,6 +959,7 @@ class SimulationResult:
 
     def plot_expectation(self, *, keys: list[Any] | None = None, ax: Any = None, **kwargs: Any) -> Any:
         """Plot expectation-value traces over time.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------
@@ -980,6 +983,7 @@ class SimulationResult:
         **kwargs: Any,
     ) -> Any:
         """Plot the Wigner function of one stored state.
+        Needs the ``viz`` extra: ``pip install "quchip[viz]"``.
 
         Parameters
         ----------

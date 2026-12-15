@@ -59,7 +59,7 @@ jobs:
             pyproject.toml
             ci-constraints-*.txt
       - run: uv venv --python 3.11
-      - run: uv pip install -e '.[test,dynamiqs]' -c ci-constraints-3.11.txt
+      - run: uv pip install -e '.[test]' -c ci-constraints-3.11.txt
       # Each run saves a new entry and restores the latest one for the same locked dependencies.
       - uses: actions/cache@v4
         with:

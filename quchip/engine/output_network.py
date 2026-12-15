@@ -3,9 +3,8 @@
 from dataclasses import dataclass
 from typing import Any
 
-from quchip.engine.reference import (
-    ReferenceAmplifier, ReferenceDelay, ReferenceFilter, ReferenceLoss, cw_transfer, noise_density,
-)
+from quchip.chip.port_network import ReferenceAmplifier, ReferenceDelay, ReferenceFilter, ReferenceLoss
+from quchip.engine.reference import cw_transfer, noise_density
 
 
 @dataclass(frozen=True)

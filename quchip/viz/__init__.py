@@ -1,8 +1,13 @@
-"""Lazy-loaded Matplotlib/pyvis visualization helpers."""
+"""Lazy-loaded Matplotlib/pyvis visualization helpers, from the ``viz`` extra."""
 
 from __future__ import annotations
 
 from importlib import import_module
+
+from quchip.utils.optional import import_optional
+
+# Every module of this package imports Matplotlib, so one check gives every plot the install line.
+import_optional("matplotlib", caller="quchip.viz", extra="viz", library="Matplotlib")
 
 _LAZY_EXPORTS = {
     "plot_energy_levels": ("quchip.viz.chip", "plot_energy_levels"),

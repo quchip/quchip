@@ -3,7 +3,8 @@
 quchip ships two backends:
 
 * :class:`QuTiPBackend`: CPU, ``qutip.Qobj`` operators, process-parallel sweeps
-  with loky. Default backend.
+  with loky. Default backend, from the ``dynamics`` extra
+  (``pip install "quchip[dynamics]"``).
 * :class:`DynamiqsBackend`: JAX/dynamiqs, fully differentiable, native ``vmap``
   batched solves. Optional extra (``pip install "quchip[dynamiqs]"``).
 
@@ -66,8 +67,8 @@ _default_backend: Backend | None = None
 def _resolve_backend_class(name: str) -> type[Backend]:
     """Import and return the backend class registered under *name*.
 
-    Emits a clear install hint when the optional dynamiqs/JAX stack is
-    missing rather than surfacing the raw ``ImportError``.
+    A missing solver library raises ``ImportError`` with the install line of
+    its extra: ``dynamics`` for QuTiP and ``dynamiqs`` for dynamiqs.
     """
     module_spec = _LAZY_BACKENDS.get(name)
     if module_spec is None:
@@ -77,7 +78,7 @@ def _resolve_backend_class(name: str) -> type[Backend]:
     if name == "dynamiqs":
         module = import_optional(module_name, caller="DynamiqsBackend", extra="dynamiqs", library="dynamiqs and JAX")
     else:
-        module = importlib.import_module(module_name)
+        module = import_optional(module_name, caller="QuTiPBackend", extra="dynamics", library="QuTiP")
     return getattr(module, class_name)
 
 
@@ -118,6 +119,12 @@ def get_default_backend() -> Backend:
     :func:`~quchip.algebra.context.algebra_context`, the user-set default from
     :func:`set_default_backend`, or the shared :class:`QuTiPBackend`, which
     ``backend="qutip"`` also names.
+
+    Raises
+    ------
+    ImportError
+        The default is the QuTiP backend and QuTiP is not installed. The
+        message gives the install line of the ``dynamics`` extra.
     """
     override = scoped_algebra()
     if isinstance(override, Backend):

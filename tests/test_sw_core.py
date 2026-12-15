@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from quchip import Capacitive, Chip, DuffingTransmon, Resonator
-from quchip.chip.sw import (
+from quchip.analysis.sw import (
     bare_hamiltonian,
     h_effective_second_order,
     mode_blocks,

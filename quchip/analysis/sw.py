@@ -18,7 +18,7 @@ References: Bravyi, DiVincenzo & Loss, Ann. Phys. 326, 2793 (2011)
 """
 # Block masks are static NumPy booleans (dims are static).
 #
-# The caller (the elimination handlers in `quchip.chip.transformations`) owns
+# The caller (the elimination handlers in `quchip.transformations`) owns
 # cloning, folding, and control-plane concerns.
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ _GRAM_MESSAGE = ("The projected dressed-state Gram matrix is singular or too ill
 
 
 class EliminationError(ValueError):
-    """A check of :func:`~quchip.chip.transformations.eliminate` failed.
+    """A check of :func:`~quchip.transformations.eliminate` failed.
 
     The string form is the message of the check followed by its values. Inside
     ``jax.jit`` the check runs in a host callback, so the caller receives a JAX
@@ -291,7 +291,7 @@ def _eigh(h: Any) -> tuple[Any, Any]:
     return jnp.linalg.eigh(h) if contains_tracer(h) else np.linalg.eigh(np.asarray(h))
 
 
-def _exact_eigensystem(h: Any, dims: tuple[int, ...], sectors: np.ndarray | None = None) -> tuple[Any, Any, Labeling]:
+def exact_eigensystem(h: Any, dims: tuple[int, ...], sectors: np.ndarray | None = None) -> tuple[Any, Any, Labeling]:
     """Diagonalize and label one semantic-basis Hamiltonian.
 
     ``sectors`` gives each product state's total excitation number when the
@@ -412,7 +412,7 @@ def exact_mode_subspace(h: Any, labels: list[str], dims: tuple[int, ...], mode_l
     weight, the runner-up and the margin to that threshold, and the smallest
     eigenvalue of the overlap matrix, the residual and its margin to ``1e-9``.
     """
-    eigenvalues, eigenvectors, labeling = _exact_eigensystem(h, dims, sectors) if eigensystem is None else eigensystem
+    eigenvalues, eigenvectors, labeling = exact_eigensystem(h, dims, sectors) if eigensystem is None else eigensystem
     p_mask, _ = mode_blocks(dims, labels, mode_label)
     kept = np.flatnonzero(p_mask)
     ground = [0] * len(labels)

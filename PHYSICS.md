@@ -466,6 +466,7 @@ moments at the Markov boundary, before the outbound shift.
 ### 3.3.2 Field networks
 
 Sources: [`quchip/chip/port_network.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/port_network.py),
+[`quchip/engine/network.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/network.py),
 [`quchip/engine/ir.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/ir.py)
 
 A `PortNetwork` composes accessible ports and instantaneous scalar scattering
@@ -1204,7 +1205,7 @@ infer a first-order carrier partner.
 
 ### 6.2.1 Rotation angle of a resonant pulse
 
-Sources: [`quchip/control/envelopes.py`](https://github.com/quchip/quchip/blob/main/quchip/control/envelopes.py), [`quchip/chip/analysis.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/analysis.py)
+Sources: [`quchip/control/envelopes.py`](https://github.com/quchip/quchip/blob/main/quchip/control/envelopes.py), [`quchip/analysis/chip_analysis.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/chip_analysis.py)
 
 Take a dressed transition `i -> f` with the drive matrix element
 `m = <f~|D|i~>` of §9.1, and a carrier at the transition frequency. In the
@@ -2018,7 +2019,7 @@ bandwidth, and the unfiltered correlation API rejects them.
 
 ## 9. Dressing
 
-Sources: [`quchip/chip/chip.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/chip.py), [`quchip/chip/analysis.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/analysis.py)
+Sources: [`quchip/chip/chip.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/chip.py), [`quchip/analysis/chip_analysis.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/chip_analysis.py)
 
 `Chip.dress()` diagonalizes the static lab-frame Hamiltonian that
 `chip.approximation` keeps, assigns bare product states to dressed eigenstates
@@ -2238,7 +2239,7 @@ cutoff, and the full static model otherwise.
 
 ### 9.1 Dressed drive matrix elements
 
-Sources: [`quchip/chip/analysis.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/analysis.py), [`quchip/control/equipment.py`](https://github.com/quchip/quchip/blob/main/quchip/control/equipment.py)
+Sources: [`quchip/analysis/chip_analysis.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/chip_analysis.py), [`quchip/control/equipment.py`](https://github.com/quchip/quchip/blob/main/quchip/control/equipment.py)
 
 For a drive line `j` with local Hamiltonian operator `D_j`, quchip defines the
 dressed matrix element
@@ -2477,7 +2478,7 @@ infidelity uses NumPy.
 
 ## 10. Adiabatic elimination and dispersive readout
 
-Sources: [`quchip/chip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/chip/transformations), [`quchip/chip/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/sw.py), [`quchip/analysis/dispersive_readout.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/dispersive_readout.py)
+Sources: [`quchip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/transformations), [`quchip/analysis/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/sw.py), [`quchip/analysis/dispersive_readout.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/dispersive_readout.py)
 
 `eliminate(chip, target, method="sw"|"exact")` reduces a model, and the target
 type selects the reduction.
@@ -3364,7 +3365,7 @@ when `jax.jit` or `jax.grad` traces device parameters. Pass `order=` with the
 
 ## 11. Parametric edge control
 
-Sources: [`quchip/control/drive.py`](https://github.com/quchip/quchip/blob/main/quchip/control/drive.py) (`ParametricDrive`), [`quchip/declarative/models.py`](https://github.com/quchip/quchip/blob/main/quchip/declarative/models.py) (`parametric_interaction`), [`quchip/chip/retarget.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/retarget.py)
+Sources: [`quchip/control/drive.py`](https://github.com/quchip/quchip/blob/main/quchip/control/drive.py) (`ParametricDrive`), [`quchip/declarative/models.py`](https://github.com/quchip/quchip/blob/main/quchip/declarative/models.py) (`parametric_interaction`), [`quchip/transformations/retarget.py`](https://github.com/quchip/quchip/blob/main/quchip/transformations/retarget.py)
 
 ### 11.1 The pump conventions
 
@@ -3391,7 +3392,7 @@ matrix elements, so unit Fock charge elements give `A/2` directly. The default
 [Didier et al.][didier] treat frequency-modulated transmons. Their model gives
 parametric-gate context, not the conventions of quchip's coupling hooks.
 
-### 11.2 Retargeting stranded control (`chip/retarget.py`)
+### 11.2 Retargeting stranded control (`transformations/retarget.py`)
 
 `eliminate()` converts control lines whose target it removes through a registry
 keyed by `(drive type, target type, result kind)`. The registry follows each
@@ -3516,9 +3517,9 @@ To audit a physics path, start here:
 - frame resolution: [`quchip/engine/frames.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/frames.py)
 - observable preparation and demodulation: [`quchip/engine/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/engine/observables.py) and [`quchip/dynamics/observables.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/observables.py)
 - dressing and public Hamiltonian APIs: [`quchip/chip/chip.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/chip.py)
-- adiabatic elimination and χ/κ reporting: [`quchip/chip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/chip/transformations)
-- Schrieffer-Wolff kernels and the exact reduction route: [`quchip/chip/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/sw.py)
-- control-line retargeting across reductions: [`quchip/chip/retarget.py`](https://github.com/quchip/quchip/blob/main/quchip/chip/retarget.py)
+- adiabatic elimination and χ/κ reporting: [`quchip/transformations/`](https://github.com/quchip/quchip/tree/main/quchip/transformations)
+- Schrieffer-Wolff kernels and the exact reduction route: [`quchip/analysis/sw.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/sw.py)
+- control-line retargeting across reductions: [`quchip/transformations/retarget.py`](https://github.com/quchip/quchip/blob/main/quchip/transformations/retarget.py)
 - readout pointer states and figures of merit: [`quchip/analysis/dispersive_readout.py`](https://github.com/quchip/quchip/blob/main/quchip/analysis/dispersive_readout.py)
 
 Some constructions are specific to quchip, and these tests check their stated

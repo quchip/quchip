@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import re
+import sys
 
 import pytest
 
@@ -71,3 +72,19 @@ def test_plot_graph_hint_uses_the_shared_message(monkeypatch: pytest.MonkeyPatch
     hint = 'plot_graph() needs pyvis. Install it with: pip install "quchip[viz]"'
     with pytest.raises(ImportError, match=re.escape(hint)):
         plot_graph(chip)
+
+
+def test_root_name_of_a_missing_extra_raises_the_install_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A root name whose library is missing raises ImportError with the install line of its extra."""
+    import quchip
+
+    monkeypatch.setitem(sys.modules, "qutip", None)
+    monkeypatch.setitem(sys.modules, "matplotlib", None)
+    for name, line in (("simulate", 'quchip.simulate needs QuTiP. Install it with: pip install "quchip[dynamics]"'),
+                       ("plot_populations", 'quchip.plot_populations needs Matplotlib. Install it with: '
+                                            'pip install "quchip[viz]"')):
+        with pytest.raises(ImportError, match=re.escape(line)):
+            getattr(quchip, name)
+    assert {"simulate", "plot_populations", "to_scqubits"} <= set(dir(quchip))
+    with pytest.raises(AttributeError):
+        getattr(quchip, "no_such_name")

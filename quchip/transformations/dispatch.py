@@ -17,17 +17,17 @@ Each target *kind* is an :class:`EliminationTarget`: a pair of
 target to the first kind that claims it, or raises a clear error if none does.
 
 A new reducible target kind registers here and does not change the handler
-modules or :mod:`quchip.chip.sw`.
+modules or :mod:`quchip.analysis.sw`.
 """
 # The unifying abstraction is the `Chip` type itself, not a base class.
 #
 # Elimination target kinds are registered in `_ELIMINATION_TARGETS`.
 #
 # The reductions are in the sibling handler modules
-# (`quchip.chip.transformations.eliminate_device`,
-# `quchip.chip.transformations.eliminate_coupling`,
-# `quchip.chip.transformations.eliminate_effective`), which register at import
-# time. The generic P/Q partitioning physics is in `quchip.chip.sw`. This module
+# (`quchip.transformations.eliminate_device`,
+# `quchip.transformations.eliminate_coupling`,
+# `quchip.transformations.eliminate_effective`), which register at import
+# time. The generic P/Q partitioning physics is in `quchip.analysis.sw`. This module
 # owns only the registry and the dispatch.
 
 from __future__ import annotations
@@ -36,8 +36,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from quchip.algebra.context import kernel_scope
-from quchip.chip.transformations.methods import reduction_method_names
-from quchip.chip.transformations.result import EliminationResult
+from quchip.transformations.methods import reduction_method_names
+from quchip.transformations.result import EliminationResult
 from quchip.utils.labeling import resolve_label
 
 if TYPE_CHECKING:
@@ -161,7 +161,7 @@ def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw
         operator on a kept device spreads over each patch that it meets, so
         the order of the steps sets its size. If every coupler of a ring
         goes first, a drive on one transmon spreads over all of them.
-        :func:`~quchip.chip.transformations.eliminate_spectators` chooses an
+        :func:`~quchip.transformations.eliminate_spectators` chooses an
         order (PHYSICS.md §10.8). Each local step reports its widest operator
         support in ``notes`` and warns when one dense copy of that operator
         needs 256 MiB or more.
@@ -173,7 +173,7 @@ def eliminate(chip: "Chip", target: Any, *, method: Literal["sw", "exact"] = "sw
     Examples
     --------
     >>> from quchip import DuffingTransmon, Resonator, Capacitive, Chip
-    >>> from quchip.chip.transformations import eliminate
+    >>> from quchip.transformations import eliminate
     >>> q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
     >>> r = Resonator(freq=7.0, levels=5, label="r")
     >>> chip = Chip([q, r], couplings=[Capacitive(q, r, g=0.05)])

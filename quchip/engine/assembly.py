@@ -80,6 +80,7 @@ from quchip.control.ops import CoherentOp, DriveOp
 from quchip.declarative.signals import simplify_signal as _simplify_signal
 from quchip.engine.approximations import resolve_drive_program
 from quchip.engine.reference import carrier_transfer, has_filter, time_shift
+from quchip.engine.network import cascade_supports, compiled_network, composed_slh, fed_ports, generated_hamiltonian
 from quchip.engine.basis import (
     BasisRecord,
     resolve_local_basis,
@@ -188,7 +189,7 @@ def resolve_system(chip: "Chip", backend: OperatorAlgebra) -> _SystemResolution:
         bases=bases,
         hamiltonians=tuple(hamiltonians),
         dims=tuple(dims),
-        network=None if chip.port_network is None else chip.port_network._compile(),
+        network=None if chip.port_network is None else compiled_network(chip.port_network),
     )
 
 
@@ -725,7 +726,7 @@ def _collect_collapse_terms(
                     and not _is_concrete_zero(resolved_rate)):
                 frequencies = tuple(resolved_frame.frequencies[labels[index]] for index in check_support)
                 if not all(maybe_concrete_scalar(frequency) == 0.0 for frequency in frequencies):
-                    from quchip.engine.excitation import authored_excitation_changes
+                    from quchip.declarative.excitation import authored_excitation_changes
                     weights = authored_excitation_changes(operator, tuple(labels[i] for i in check_support),
                                                           backend, resolution.bases)
                     common = all(maybe_concrete_scalar(f) == maybe_concrete_scalar(frequencies[0])
@@ -850,8 +851,8 @@ def _static_network_terms(
         chip, resolved_frame, backend, resolution, owners=[port for port in chip.ports if port.label in wanted])
     channels = ResolvedSLH.from_terms(static_terms=(), dynamic_terms=(), collapse_terms=collapse_terms).channels
     operators = {channel.collapse.label: channel.coupling for channel in channels}
-    generated = network._materialize_generated_hamiltonian(
-        pairs, operators, _compact_network_hamiltonian(chip, resolution, backend))
+    generated = generated_hamiltonian(
+        network, pairs, operators, _compact_network_hamiltonian(chip, resolution, backend))
     return () if generated is None else (StaticTerm(operator=generated, origin="network"),)
 
 
@@ -2017,12 +2018,12 @@ def _reject_inputs_to_mode_responses(chip: "Chip", control_ops: list["ControlOp"
     network = chip.port_network
     if network is None or not network._mode_responses:
         return
-    compiled = network._compile()
+    compiled = compiled_network(network)
     owners = {label: mode.label for mode in network._mode_responses for label in mode.ports}
     for operation in control_ops:
         if not isinstance(operation, CoherentOp):
             continue
-        fed = network.fed_ports(chip, operation.exposure, _compiled=compiled)
+        fed = fed_ports(network, chip, operation.exposure, _compiled=compiled)
         reached = sorted({owners[port.label] for port, _ in fed if port.label in owners})
         if reached:
             raise NotImplementedError(
@@ -2374,13 +2375,13 @@ def compile_hamiltonian_template(
         collapse_terms=collapse_terms,
     )
     if chip.port_network is not None and not _static_only:
-        slh = chip.port_network.resolve(slh, _compiled=resolution.network,
+        slh = composed_slh(chip.port_network, slh, _compiled=resolution.network,
                                         _generated=_compact_network_hamiltonian(chip, resolution, backend))
     channel_supports = list(collapse_supports)
     network_supports = (
         ()
         if chip.port_network is None
-        else chip.port_network.dynamical_supports(chip, _compiled=resolution.network)
+        else cascade_supports(chip.port_network, chip, _compiled=resolution.network)
     )
     dynamical_supports = tuple(
         dict.fromkeys(

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from quchip.algebra.context import kernel_scope
-from quchip.chip.partition import _line_device_labels
+from quchip.transformations.partition import line_device_labels
 from quchip.utils.jax_utils import contains_tracer
 from quchip.utils.labeling import resolve_label
 from quchip.utils.stack import user_stacklevel
@@ -28,8 +28,8 @@ from quchip.utils.warning_categories import AccuracyWarning
 
 if TYPE_CHECKING:
     from quchip.chip.chip import Chip
-    from quchip.chip.transformations.elimination_order import EliminationOrder
-    from quchip.chip.transformations.result import EliminationResult
+    from quchip.transformations.elimination_order import EliminationOrder
+    from quchip.transformations.result import EliminationResult
     from quchip.control.sequence import QuantumSequence
 
 
@@ -78,7 +78,7 @@ def _warn_on_poor_validity(step: "EliminationResult", target: str, caller: str) 
     a kept section or response, indicates low approximation quality for that
     fold. ``is_valid`` can be a traced JAX
     boolean when ``eliminate`` runs under ``jit``/``grad``
-    (:class:`~quchip.chip.transformations.result.EliminationResult`'s
+    (:class:`~quchip.transformations.result.EliminationResult`'s
     ``validity`` docstring). Branching a Python ``if`` on a tracer would
     concretize it, so the check is skipped entirely under tracing rather
     than forcing a concrete comparison.
@@ -120,7 +120,7 @@ class _EliminationChain:
     @property
     def mapping(self) -> Any:
         """Compose the captured state/operator maps from the source into this chip."""
-        from quchip.chip.transformations.result import ReductionMap
+        from quchip.transformations.result import ReductionMap
         from quchip.utils.values import DeferredValue
         from functools import reduce
         from math import prod
@@ -150,8 +150,8 @@ class SpectatorEliminationResult(_EliminationChain):
     eliminated_labels
         Device labels that were folded away, in elimination order.
     steps
-        The :class:`~quchip.chip.transformations.result.EliminationResult` of
-        each :func:`~quchip.chip.transformations.eliminate` call, verbatim and
+        The :class:`~quchip.transformations.result.EliminationResult` of
+        each :func:`~quchip.transformations.eliminate` call, verbatim and
         in :attr:`eliminated_labels` order. Read ``.validity`` and
         ``.effective_params`` of all steps through the properties below.
     notes
@@ -200,8 +200,8 @@ class ActivePatchResult(_EliminationChain):
     eliminated_labels
         Device labels that were folded away, in elimination order.
     steps
-        The :class:`~quchip.chip.transformations.result.EliminationResult` from
-        each successful :func:`~quchip.chip.transformations.eliminate` call,
+        The :class:`~quchip.transformations.result.EliminationResult` from
+        each successful :func:`~quchip.transformations.eliminate` call,
         verbatim and in :attr:`eliminated_labels` order. Do not reshape them
         here. Read ``.validity``/``.effective_params`` from the step objects
         through the convenience properties below.
@@ -251,7 +251,7 @@ def _plan(chip: "Chip", kept: set[str], order: Iterable[Any] | None,
     neighbours with the kept devices. An explicit order eliminates exactly the
     devices it lists. Other spectators stay in place, with a note.
     """
-    from quchip.chip.transformations.elimination_order import EliminationOrder
+    from quchip.transformations.elimination_order import EliminationOrder
 
     spectators = [d.label for d in chip.devices if d.label not in kept]
     notes: list[str] = []
@@ -287,8 +287,8 @@ def _one_excitation_reader(chip: "Chip", method: str) -> Any:
     """
 
     def read(labels: tuple[str, ...]) -> tuple[dict[str, Any], dict[tuple[str, str], Any]]:
-        from quchip.chip.transformations.eliminate_device import _one_excitation_elements
-        from quchip.chip.transformations.methods import lookup_reduction_method
+        from quchip.transformations.eliminate_device import _one_excitation_elements
+        from quchip.transformations.methods import lookup_reduction_method
         from quchip.engine.assembly import resolve_system
 
         # An unknown method leaves the chip's approximation here; eliminate() then rejects the method.
@@ -312,8 +312,8 @@ def _eliminate_chain(chip: "Chip", model: "EliminationOrder | None", doomed: lis
     Returns ``(working_chip, steps, eliminated_labels, notes, omitted)``.
     ``omitted`` is ``None`` when traced values prevent the estimate.
     """
-    from quchip.chip.transformations import eliminate
-    from quchip.chip.transformations.elimination_order import omitted_shifts
+    from quchip.transformations import eliminate
+    from quchip.transformations.elimination_order import omitted_shifts
 
     working = chip
     steps: list[Any] = []
@@ -386,7 +386,7 @@ def eliminate_spectators(
 ) -> SpectatorEliminationResult:
     """Reduce a chip to the kept devices by eliminating the other devices one at a time.
 
-    Each step is one :func:`~quchip.chip.transformations.eliminate` call, so
+    Each step is one :func:`~quchip.transformations.eliminate` call, so
     each keeps second-order terms in its own couplings. The order of the steps
     sets which fourth-order terms the chain keeps and, with ``local=True``, how
     far the operators of the kept devices spread along the captured maps
@@ -419,9 +419,9 @@ def eliminate_spectators(
         ``jax.jit`` or ``jax.grad`` with traced device parameters, pass the
         ``eliminated_labels`` of a call without tracing.
     method
-        Forwarded to every :func:`~quchip.chip.transformations.eliminate` call.
+        Forwarded to every :func:`~quchip.transformations.eliminate` call.
     local
-        Forwarded to every :func:`~quchip.chip.transformations.eliminate`
+        Forwarded to every :func:`~quchip.transformations.eliminate`
         call. Each step then computes its generator on the patch around the
         eliminated device.
 
@@ -484,7 +484,7 @@ def _strip_dead_control_lines(chip: "Chip", sequence: "QuantumSequence", doomed:
     unused = sorted(
         ln.label for ln in equipment.lines
         if ln.label not in scheduled_drives
-        and any(lbl in doomed for lbl in _line_device_labels(chip, ln))
+        and any(lbl in doomed for lbl in line_device_labels(chip, ln))
     )
     if not unused:
         return chip, []
@@ -509,7 +509,7 @@ def active_patch(
     """Reduce a chip to its schedule-active patch by eliminating spectators.
 
     The spectators are eliminated one at a time through
-    :func:`~quchip.chip.transformations.eliminate`, in the default order of
+    :func:`~quchip.transformations.eliminate`, in the default order of
     :func:`eliminate_spectators` with the active devices kept. The result keeps
     every step's validity metrics unchanged. A kept device next to an active
     device, such as a coupler with ``hops=1``, can link a removed spectator to
@@ -538,10 +538,10 @@ def active_patch(
         Coupling-graph hops by which the active set expands beyond the
         scheduled targets (see :func:`active_labels`).
     method
-        Forwarded to :func:`~quchip.chip.transformations.eliminate` for
+        Forwarded to :func:`~quchip.transformations.eliminate` for
         every device elimination.
     local
-        Forwarded to :func:`~quchip.chip.transformations.eliminate`. Each
+        Forwarded to :func:`~quchip.transformations.eliminate`. Each
         step then computes its generator on the patch around the eliminated
         device.
     order

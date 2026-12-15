@@ -12,10 +12,18 @@ cd quchip
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e '.[dev,test,dynamiqs]'
+python -m pip install -e '.[dev,test]'
 ```
 
-QuTiP is the default backend, and the `dynamiqs` extra lets you run the JAX-native solver, gradient, and batching tests.
+The `test` extra installs every extra that PyPI can resolve (`all`): QuTiP, the default backend, dynamiqs for the JAX-native solver, gradient, and batching tests, Matplotlib and pyvis for the plots, and scqubits. The qutip-qip tests need Python 3.12 and qutip-qip from GitHub, which the `qutip-qip` extra names.
+
+The core-only lane runs the test modules of `tests/core_only.txt` in an install with no extra, as the `core-only` CI job does:
+
+```bash
+python3 -m venv .venv-core
+.venv-core/bin/python -m pip install -e . pytest
+grep -Ev '^(#|$)' tests/core_only.txt | xargs .venv-core/bin/python -m pytest -m "unit or e2e"
+```
 
 ## Tests
 
@@ -84,12 +92,12 @@ stay available for focused work, but they carry no runtime budget.
 
 | Event | Checks |
 | --- | --- |
-| PR opened or updated | Lint/types, then separate `unit` and `e2e` runs on Python 3.11 and 3.12 |
+| PR opened or updated | Lint/types, then separate `unit` and `e2e` runs on Python 3.11 and 3.12 with every extra, and qutip-qip from a pinned revision on 3.12. The `core-only` job runs `tests/core_only.txt` and a check of a plain `pip install .` with no extra |
 | PR marked ready for review, or updated while ready | `validation` on Python 3.11 |
 | Push to `main` | Relevant docs build/deployment; no repeated test or benchmark run |
 | Manual pre-merge run | `validation` on Python 3.11 |
 | Manual benchmark run | Closed-system ladder or conditional-response suite against the selected comparison ref |
-| Weekly dependency canary | `unit` and `e2e` on Python 3.11 and 3.12 with fresh dependencies, with and without the `test` extra |
+| Weekly dependency canary | `unit` and `e2e` on Python 3.11 and 3.12 with fresh dependencies, and once more with scqubits 4.x |
 
 Open new PRs as drafts (`gh pr create --draft`). Drafts run the fast checks,
 and marking a PR ready for review starts validation. While the PR is ready,
@@ -146,9 +154,10 @@ missing descriptions and obsolete parameter names on package exports and on
 the returned types it lists, and examines structure only. Review numerical
 conventions and references against the implementation, then inspect rendered
 API pages. A successful Sphinx build alone does not show completeness. The
-check includes the dynamiqs backend when that extra is installed. The docs job
-installs `.[docs,dynamiqs]`, so it inspects both backend implementations and
-can build the complete reference with warnings treated as errors.
+check includes the dynamiqs backend when that extra is installed. The `docs`
+extra installs the `dynamiqs` and `viz` extras, and the docs job installs
+`.[docs]` with the constraint file, so it inspects both backend implementations
+and can build the complete reference with warnings treated as errors.
 
 ## Examples and notebooks
 

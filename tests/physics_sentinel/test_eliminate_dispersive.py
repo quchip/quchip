@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from quchip import Capacitive, Chip, DuffingTransmon, Resonator, simulate
-from quchip.chip.transformations import eliminate
+from quchip.transformations import eliminate
 
 
 def test_purcell_decay_matches_full_solve():
