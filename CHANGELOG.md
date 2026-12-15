@@ -25,13 +25,14 @@ This file records notable user-visible changes to quchip.
 - **Installation.** The core no longer installs QuTiP, loky or Matplotlib.
   For pulses and plots on QuTiP, install `"quchip[dynamics,viz]"`. For
   gradients through a solve, install `"quchip[dynamiqs]"`. The `all`
-  extra includes scqubits and omits qutip-qip. The latter requires a
+  extra includes scqubits and omits qutip-qip. For qutip-qip, use a
   compatible build on Python 3.12 or newer. See the
   [installation options](docs/get-started/installation.md).
   ([#260](https://github.com/quchip/quchip/pull/260))
-- **Operators and states.** A device operator, `chip.state()` and
-  `chip.bare_state()` now give quchip array objects on either backend.
-  Use `x.to_array()` for entries. Use `@` for matrix products and
+- **Operators and states.** Numerical device operators and the states from
+  `chip.state()` and `chip.bare_state()` now use quchip arrays on both
+  backends. Use `x.to_array()` to read entries and `x.to_backend(name)`
+  for solver libraries. Use `@` for matrix products and
   `bk.tensor(a, b)` for tensor products in a numerical coupling callback.
   Only the `interaction(a, b, bk)` form receives the array kernel.
   A solve still returns states in its backend's format.
@@ -41,7 +42,7 @@ This file records notable user-visible changes to quchip.
   pulls and static ZZ near hybridization. A small change in the model can
   change which eigenstate carries a label. Inspect the overlaps before
   comparing a sweep across an avoided crossing. Each point uses its own
-  assignment. At a degeneracy compare the subspace. The phase convention
+  assignment. At a degeneracy, compare the subspace. The phase convention
   for nearly tied components can change signs in drive and loss matrices.
   ([#270](https://github.com/quchip/quchip/pull/270))
 - **Frames and loss.** A jump with several rotating frequencies, such as
@@ -57,27 +58,26 @@ This file records notable user-visible changes to quchip.
   endpoints. Gate simulations and qutip-qip circuits transform dressed
   register states and coherences into the solver basis. Changing an
   excitation cutoff during parallel gates preserves the input amplitudes.
-  Roundoff can also change the calibration search. One QuTiP fit went
-  from 29 to 32 solves with the same `poor_fit` status.
   ([#266](https://github.com/quchip/quchip/pull/266))
-- **Fidelity.** Invalid circuit inputs and targets could give a fidelity
-  above one. Supply unit kets, physical density matrices of trace one and
-  unitary gate targets. Leakage still lowers the score. Mixed-state
+- **Fidelity.** quchip now rejects invalid circuit inputs and targets
+  that could give a fidelity above one. For states, supply a unit ket or
+  a physical density matrix of trace one. For gates, supply a unitary
+  target. Leakage still lowers the score. Mixed-state fidelity
   gradients now handle repeated positive eigenvalues.
   ([#283](https://github.com/quchip/quchip/pull/283))
 - **Extensions.** Prefer imports from `quchip`. Dynamics and reductions
   moved to `quchip.dynamics` and `quchip.transformations`. Numerical
   operator construction moved from the backend to `quchip.algebra`.
-  Update custom backend classes and extension imports using the
-  [upgrade guide](docs/get-started/upgrade.md).
+  Update [extension imports](docs/get-started/upgrade.md#move-extension-imports)
+  and [custom solver backends](docs/get-started/upgrade.md#custom-solver-backends).
   ([#259](https://github.com/quchip/quchip/pull/259),
   [#263](https://github.com/quchip/quchip/pull/263))
 - **Removed helpers.** Read the pull and ZZ with
   `chip.dispersive_shift()` and `chip.static_zz()`. Use `VNA.sweep()`
   for conditional reflection. Replace `expect_values()` with `expect()`
   and use `quchip.check_truncation(result, threshold=...)`. Plot energies,
-  eigenvectors, saved states and complex scattering data directly. The
-  upgrade guide lists the retired reports, plotting helpers and aliases.
+  eigenvectors, saved states and complex scattering data directly. See the
+  [replacements for removed calls](docs/get-started/upgrade.md#replace-removed-calls).
   ([#261](https://github.com/quchip/quchip/pull/261))
 
 #### New features
@@ -122,12 +122,17 @@ This file records notable user-visible changes to quchip.
   sectors that they couple under a cutoff.
   ([#266](https://github.com/quchip/quchip/pull/266),
   [#268](https://github.com/quchip/quchip/pull/268))
-- Gate schedules reserve the full duration of a native gate on each qubit.
-  Gate simulations account for delayed fields and switches driven by other
-  pulses. Pure virtual shifts can calibrate in zero time. A rejected drive
-  leaves the previous wiring intact. Crosstalk paths with equal delays add
-  as phasors. A static crosstalk matrix rejects paths it cannot represent.
-  `chip.connect()` keeps intermediate signals in a chain of transforms.
+- Gate schedules reserve each native gate's full duration on every qubit
+  it uses. Simulations account for delayed fields and switches driven by
+  other pulses. A gate with only virtual frame shifts can calibrate to
+  zero duration.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- `ControlEquipment.crosstalk_matrix()` adds paths between the same two
+  lines as phasors when their delays match. It rejects paths it cannot
+  represent, such as two delays for the same pair of lines.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- `chip.connect()` preserves intermediate signals in a chain of transforms.
+  A rejected drive leaves the previous wiring intact.
   ([#271](https://github.com/quchip/quchip/pull/271))
 - In a partitioned solve, `expect()` and `expect_final()` no longer
   count a correlator's operands as extra local observables. An index
@@ -147,14 +152,19 @@ This file records notable user-visible changes to quchip.
   testing their magnitude. Padding outside the operator support contributes
   zero. ([#280](https://github.com/quchip/quchip/pull/280))
 - On dynamiqs, compiled initial-state batches accept string labels and
-  level mappings with different keys. A failed solve reports the original
-  label. ([#284](https://github.com/quchip/quchip/pull/284))
+  level mappings with different keys. Errors identify the failed input
+  by its original index and use device labels under `jax.jit`.
+  ([#284](https://github.com/quchip/quchip/pull/284))
 
 #### Performance
 
-- On dynamiqs, `simulate_batch()` can evolve several initial kets with
-  one Hamiltonian evaluation per adaptive stage. Each ket keeps its own
-  local error test. ([#284](https://github.com/quchip/quchip/pull/284))
+- For closed systems on dynamiqs, `simulate_batch()` can share adaptive
+  steps when only the initial ket varies. The largest scaled local error
+  among the kets determines the step size. On a Colab CPU, `Dopri8`
+  evolved 16 kets for 40 ns in a driven 256-state system. The median
+  time after compilation fell from 37.07 s in
+  [#283](https://github.com/quchip/quchip/pull/283) to 5.66 s, a 6.55×
+  speedup. ([#284](https://github.com/quchip/quchip/pull/284))
 - On QuTiP, `VNA.sweep(..., when={q: 1})` batches direct solves over
   frequencies and reuses the jump map. In a CPU comparison with #280,
   building a transmon–readout pair and computing both 201-point reflection
@@ -170,8 +180,10 @@ This file records notable user-visible changes to quchip.
 
 #### Compatibility
 
-- The three imports `Constant`, `DriveOp` and `SolveProblem` from
-  `quchip.engine.ir` warn on first use. Move them before 0.7.0.
+- Importing `Constant`, `DriveOp` or `SolveProblem` from `quchip.engine.ir`
+  emits a `DeprecationWarning` on first access. Version 0.7.0 will remove
+  these aliases. Use the
+  [replacement imports](docs/get-started/upgrade.md#imports-that-warn-until-070).
   ([#273](https://github.com/quchip/quchip/pull/273))
 - Built-in JSON type keys remain stable. Fock devices now save the basis
   and projection settings. Extension classes can set
