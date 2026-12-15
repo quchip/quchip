@@ -39,7 +39,7 @@ def _operator_from_json(value: list[list[list[float]]] | None) -> np.ndarray | N
     return np.asarray(real) + 1j * np.asarray(imag)
 
 
-class EigenbasisDevice(BaseDevice):
+class EigenbasisDevice(BaseDevice, type_key="quchip.interop.eigenbasis.EigenbasisDevice"):
     """Represent a frozen source spectrum and its energy-basis operators.
 
     You cannot differentiate through this snapshot with respect to the source circuit parameters.

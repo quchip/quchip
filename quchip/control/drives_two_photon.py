@@ -34,7 +34,7 @@ from quchip.declarative.expr import as_operator_expr
 from quchip.devices.base import BaseDevice
 
 
-class TwoPhotonDrive(DeviceDrive):
+class TwoPhotonDrive(DeviceDrive, type_key="quchip.control.drives_two_photon.TwoPhotonDrive"):
     """Parametric two-photon drive for Kerr-cat qubit stabilisation.
 
     Coupling operator: ``a^2 + a_dag^2``

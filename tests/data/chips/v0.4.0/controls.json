@@ -1,0 +1,194 @@
+{
+ "format_version": 1,
+ "label": "controls",
+ "frame": "lab",
+ "approximation": {
+  "type": "RWA"
+ },
+ "basis": "native",
+ "devices": [
+  {
+   "type": "quchip.devices.transmon.duffing.DuffingTransmon",
+   "levels": 3,
+   "label": "q0",
+   "T1": 20000.0,
+   "T2": 15000.0,
+   "thermal_occupation": null,
+   "freq": 5.0,
+   "anharmonicity": -0.25
+  },
+  {
+   "type": "quchip.devices.transmon.flux_tunable.FluxTunableTransmon",
+   "levels": 3,
+   "label": "q1",
+   "T1": null,
+   "T2": null,
+   "thermal_occupation": null,
+   "freq": 5.4,
+   "anharmonicity": -0.22,
+   "flux_bias": 0.1,
+   "asymmetry": 0.3
+  },
+  {
+   "type": "quchip.devices.resonator.Resonator",
+   "levels": 4,
+   "label": "r",
+   "T1": null,
+   "T2": null,
+   "thermal_occupation": null,
+   "freq": 7.0,
+   "internal_quality_factor": 100000.0
+  },
+  {
+   "type": "quchip.devices.kerr_cavity.KerrCavity",
+   "levels": 4,
+   "label": "k",
+   "thermal_occupation": 0.01,
+   "T1": null,
+   "T2": null,
+   "freq": 6.2,
+   "kerr": 0.001
+  },
+  {
+   "type": "quchip.devices.qubit.Qubit",
+   "levels": 2,
+   "label": "qb",
+   "T1": null,
+   "T2": null,
+   "thermal_occupation": null,
+   "freq": 4.8
+  }
+ ],
+ "couplings": [
+  {
+   "type": "quchip.chip.couplings.Capacitive",
+   "device_a_label": "q0",
+   "device_b_label": "r",
+   "label": "q0_r",
+   "g": 0.05
+  },
+  {
+   "type": "quchip.chip.couplings.TunableCapacitive",
+   "device_a_label": "q0",
+   "device_b_label": "q1",
+   "label": "tc",
+   "g_0": 0.01
+  },
+  {
+   "type": "quchip.chip.couplings.CrossKerr",
+   "device_a_label": "q1",
+   "device_b_label": "k",
+   "label": "ck",
+   "chi": -0.002
+  }
+ ],
+ "control_equipment": {
+  "lines": [
+   {
+    "type": "quchip.control.drive.ChargeDrive",
+    "target_label": "q0",
+    "label": "xy0"
+   },
+   {
+    "type": "quchip.control.drive.PhaseDrive",
+    "target_label": "q0",
+    "label": "ph0"
+   },
+   {
+    "type": "quchip.control.drive.FluxDrive",
+    "target_label": "q1",
+    "label": "z1"
+   },
+   {
+    "type": "quchip.control.drive.DeviceDrive",
+    "target_label": "qb",
+    "label": "dd"
+   },
+   {
+    "type": "quchip.control.drives_two_photon.TwoPhotonDrive",
+    "target_label": "k",
+    "label": "pump2"
+   },
+   {
+    "type": "quchip.control.drive.ParametricDrive",
+    "target_label": "tc",
+    "label": "pump"
+   },
+   {
+    "type": "quchip.control.drive.CouplingDrive",
+    "target_label": "q0_r",
+    "label": "cd"
+   }
+  ],
+  "signal_chain": [
+   {
+    "type": "quchip.control.signal.Crosstalk",
+    "beta": 0.1,
+    "theta": 0.2,
+    "delay": 1.5,
+    "source": "xy0",
+    "victim": "z1"
+   },
+   {
+    "type": "quchip.control.signal.Delay",
+    "delta_t": 2.0,
+    "line": "ph0"
+   },
+   {
+    "type": "quchip.control.signal.Gain",
+    "factor": {
+     "complex": [
+      0.5,
+      0.25
+     ]
+    },
+    "line": "dd"
+   },
+   {
+    "type": "quchip.control.equipment.CrosstalkMatrix",
+    "beta": {
+     "array": [
+      [
+       1.0,
+       0.05
+      ],
+      [
+       0.02,
+       1.0
+      ]
+     ]
+    },
+    "theta": {
+     "array": [
+      [
+       0.0,
+       0.1
+      ],
+      [
+       0.3,
+       0.0
+      ]
+     ]
+    },
+    "delay": {
+     "array": [
+      [
+       0.0,
+       1.0
+      ],
+      [
+       2.0,
+       0.0
+      ]
+     ]
+    },
+    "labels": {
+     "tuple": [
+      "xy0",
+      "pump2"
+     ]
+    }
+   }
+  ]
+ }
+}

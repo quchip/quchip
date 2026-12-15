@@ -101,7 +101,7 @@ class TimeCoefficient(Registrable, ABC, registry_root=True, metaclass=Declarativ
         return cls(**{name: data[name] for name in cls.__quchip_param_fields__})
 
 
-class CosineCoefficient(TimeCoefficient):
+class CosineCoefficient(TimeCoefficient, type_key="quchip.declarative.dynamics.CosineCoefficient"):
     r"""Cosine coefficient :math:`A\cos(2\pi f t+\phi)`.
 
     Parameters

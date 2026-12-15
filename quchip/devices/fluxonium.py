@@ -17,7 +17,7 @@ from quchip.devices.base import _energy_basis_dissipation, _validate_relaxation
 from quchip.devices.spaces import PhaseGridSpace
 
 
-class Fluxonium(DeviceModel):
+class Fluxonium(DeviceModel, type_key="quchip.devices.fluxonium.Fluxonium"):
     r"""Fluxonium in a finite phase-grid basis.
 
     The native Hamiltonian is
