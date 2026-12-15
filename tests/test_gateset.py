@@ -1590,6 +1590,59 @@ def test_an_automatic_cr_duration_stays_after_an_in_place_chip_change():
 
 
 @pytest.mark.unit
+def test_circuit_inputs_and_targets_must_be_physical_register_states():
+    """Inputs have unit weight even if a projected output has lost population."""
+    gateset = PulseGateSet(two_transmons(), ["q0", "q1"])
+    run = CircuitRun(state=np.diag([0.6, 0.15]), probabilities={}, leakage=0.25)
+    assert run.fidelity(np.diag([0.8, 0.2])) == pytest.approx(0.75)
+    for invalid in ([2, 0], [0, 0], [np.nan, 0], [[1, 0]], np.ones(4) / 2, np.eye(2),
+                    [[0.5, 0.1j], [0, 0.5]], [[0.5, 0.6j], [-0.6j, 0.5]]):
+        with pytest.raises(ValueError):
+            run.fidelity(invalid)
+        with pytest.raises(ValueError):
+            gateset.run([], initial=invalid, qubits=["q0"])
+    with pytest.raises(ValueError, match="bits"):
+        gateset.initial_state([0, 0.7])
+    with pytest.raises(ValueError, match="finite"):
+        gateset.run([("GLOBALPHASE", (), np.nan)])
+
+
+@pytest.mark.unit
+def test_fidelity_checks_traced_targets_without_changing_the_gradient():
+    """A real rotation by θ gives cos²θ for |0⟩ and (1 + 2 cos²θ)/3 averaged over the Bloch sphere."""
+    import jax
+    import jax.numpy as jnp
+
+    run = CircuitRun(state=np.array([1, 0]), probabilities={}, leakage=0.0)
+
+    def scores(theta):
+        c, s = jnp.cos(theta), jnp.sin(theta)
+        return jnp.array([run.fidelity([c, s]), average_fidelity(np.eye(2), [[c, -s], [s, c]])])
+
+    theta = 0.37
+    np.testing.assert_allclose(jax.jit(jax.jacrev(scores))(theta), -np.sin(2 * theta) * np.array([1, 2 / 3]),
+                               rtol=0, atol=1e-13)
+    with pytest.raises(jax.errors.JaxRuntimeError, match="unit"):
+        jax.jit(run.fidelity)(jnp.array([2., 0.])).block_until_ready()
+    with pytest.raises(jax.errors.JaxRuntimeError, match="unitary"):
+        jax.jit(average_fidelity)(np.eye(2), 2 * np.eye(2)).block_until_ready()
+
+
+@pytest.mark.unit
+def test_mixed_fidelity_derivative_at_equal_populations():
+    """At p = 1/2, dF/dp for diag(p,1−p) against diag(q,1−q) is 2q−1, even with a repeated eigenvalue."""
+    import jax
+    import jax.numpy as jnp
+
+    def fidelity(p):
+        run = CircuitRun(state=jnp.diag(jnp.array([p, 1 - p])), probabilities={}, leakage=0.)
+        return run.fidelity(np.diag([0.8, 0.2]))
+
+    value, derivative = jax.jit(jax.value_and_grad(fidelity))(0.5)
+    np.testing.assert_allclose([value, derivative], [0.9, 0.6], rtol=0, atol=1e-13)
+
+
+@pytest.mark.unit
 def test_circuit_run_fidelity_takes_column_kets_qubit_subsets_and_mixed_states():
     """A (d, 1) ket reads as a ket, a run on some qubits keeps the others in |0>, and equal mixed states score 1."""
     gateset = PulseGateSet(two_transmons(), ["q0", "q1"])
@@ -1623,7 +1676,7 @@ def test_the_ideal_output_keeps_small_populations_that_postselection_leaves():
     chip = Chip(devices)
     chip.wire(*[ChargeDrive(device) for device in devices])
     gateset = PulseGateSet(chip, ["a", "b", "t"])
-    for first in (2e-12, 9.96e-13):
+    for first in (2e-12, 9.96e-13, 1e-13):
         rho = np.diag([first, 8e-15, 1 - first - 8e-15, 0.0]).astype(complex)
         ideal = gateset._ideal_output([("CX", ("a", "t"))], ("a", "b"), rho)
         assert ideal is not None and ideal[1, 1].real == pytest.approx(8e-15 / (first + 8e-15), rel=1e-9)

@@ -212,8 +212,12 @@ of the chip, such as those from `with_params()`, have no gate set.
 Register states use the dressed computational basis in register order.
 For `run(circuit, initial=...)` and `run.fidelity(target=...)`, supply a
 unit-norm ket or a positive semidefinite, Hermitian density matrix of
-trace one. Check normalization before interpreting the fidelity. Leakage
-can reduce the trace of the computational output.
+trace one. For a gate fidelity, supply a unitary target. quchip rejects
+invalid inputs, including nonfinite entries. A check on a traced value can
+raise a JAX runtime error when the compiled program runs. The computed
+output keeps its leakage, so its total population can be below one.
+If the ideal output has no weight on the selected register with the other
+qubits in their ground states, pass an explicit target to `run.fidelity()`.
 
 `unitary()` composes cached gate propagators, so a long circuit costs a few
 matrix products. Its `fidelity()` averages over all inputs and gives

@@ -4125,6 +4125,21 @@ phases. The part of each output column outside `W_c` is the leakage of that
 input. A chip that does not conserve the excitation number uses `chip.state()`
 on the product space for `W_c`.
 
+Circuit inputs and reference states have unit weight. A register density
+matrix must be Hermitian, positive semidefinite and have trace one. A gate
+target must be unitary, even when the measured block leaks. If the readout
+selects only some qubits, the ideal output is conditioned on the unread
+qubits returning to zero. With zero weight in that projection, supply an
+explicit target.
+
+For a measured state `ρ` and reference `σ`, the state fidelity is the square
+of the trace norm of `√σ √ρ`. It obeys `F(pρ, σ) = p F(ρ, σ)`, so the
+measured output keeps its loss. For mixed states quchip differentiates
+`R² = ρ` by solving `R dR + dR R = dρ` in the eigenbasis of `R`. The
+denominators are sums of square roots, so repeated positive eigenvalues
+cause no singularity. The derivative assumes fixed rank. It need not
+exist where a population or a singular value first becomes nonzero.
+
 ### 17.2 Virtual Z and placement
 
 `vz(q, θ)` shifts the phase of every later pulse in frame `q`. On a segment

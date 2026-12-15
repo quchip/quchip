@@ -9,9 +9,10 @@ from typing import Any
 
 import numpy as np
 
+from quchip.results.fidelity import unitary_target
 from quchip.results.propagator import _label_frame, values_namespace
 from quchip.utils.constants import TWO_PI
-from quchip.utils.jax_utils import contains_tracer
+from quchip.utils.jax_utils import concrete_array_module
 
 _PAULIS = {
     "I": np.eye(2, dtype=complex),
@@ -144,7 +145,7 @@ class SubspaceChannel:
         """
         xp = values_namespace(self.superoperator, target)
         block, dimension = self._block(xp)
-        target = self._target(xp, target, dimension)
+        target = unitary_target(target, dimension)
         process = xp.real(xp.sum(xp.conj(_conjugation(xp, target)) * block)) / dimension**2
         return (dimension * (1.0 - process) + self.average_leakage()) / (dimension + 1)
 
@@ -186,15 +187,14 @@ class SubspaceChannel:
             Unitary target in the frame and label order of this record.
         """
         xp = values_namespace(self.superoperator, target)
-        shape = np.shape(target)
-        if shape == (len(self.labels),) * 2:
+        target = concrete_array_module(target).asarray(target)
+        if target.shape == (len(self.labels),) * 2:
             superoperator, labels = xp.asarray(self.superoperator), self.labels
-            _require_unitary(target)
         else:
-            superoperator, dimension = self._block(xp)
-            target = self._target(xp, target, dimension)
+            superoperator, _ = self._block(xp)
             labels = tuple(self.labels[index] for index in self._computational())
-        superoperator = superoperator @ xp.conj(_conjugation(xp, xp.asarray(target, dtype=complex))).T
+        target = unitary_target(target, len(labels))
+        superoperator = superoperator @ xp.conj(_conjugation(xp, target)).T
         return self._replace(xp, superoperator, labels)
 
     def ptm(self) -> Any:
@@ -275,15 +275,6 @@ class SubspaceChannel:
         indices = [i + dimension * j for j in computational for i in computational]
         return xp.asarray(self.superoperator)[np.ix_(indices, indices)], len(computational)
 
-    @staticmethod
-    def _target(xp: Any, target: Any, dimension: int) -> Any:
-        target = xp.asarray(target, dtype=complex)
-        if target.shape != (dimension, dimension):
-            raise ValueError(f"The target has shape {target.shape}; the computational labels need "
-                             f"{(dimension, dimension)}.")
-        _require_unitary(target)
-        return target
-
     def _paulis(self, xp: Any) -> tuple[list[str], Any]:
         count = len(self.devices)
         if self.labels != tuple(itertools.product((0, 1), repeat=count)):
@@ -304,20 +295,12 @@ def channel_eigenvalue_infidelity(block: Any, target: Any, dimension: int) -> fl
     """Score a computational superoperator against a unitary without requiring an evolution interval."""
     from scipy.optimize import linear_sum_assignment
 
-    target = SubspaceChannel._target(np, target, dimension)
+    target = unitary_target(target, dimension)
     found = np.linalg.eigvals(np.asarray(block))
     ideal = np.linalg.eigvals(_conjugation(np, target))
     rows, columns = linear_sum_assignment(np.abs(found[:, None] - ideal[None, :]))
     overlap = abs(np.sum(np.conj(ideal[columns]) * found[rows])) / dimension**2
     return float(dimension * (1.0 - overlap) / (dimension + 1))
-
-
-def _require_unitary(target: Any) -> None:
-    if contains_tracer(target):
-        return
-    matrix = np.asarray(target)
-    if np.abs(matrix.conj().T @ matrix - np.eye(len(matrix))).max() > 1e-8:
-        raise ValueError("The target must be unitary. For a leaky gate, use the unitary part of its block.")
 
 
 def _pauli(name: str) -> np.ndarray:

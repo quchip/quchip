@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from quchip.results.fidelity import unitary_target
 from quchip.utils.jax_utils import concrete_array_module
 
 _I = np.eye(2, dtype=complex)
@@ -107,15 +108,11 @@ def ideal_unitary(ideal: Any, params: Sequence[float] = ()) -> np.ndarray:
         matrix = entry(*params) if callable(entry) else entry
     else:
         matrix = ideal
-    xp = concrete_array_module(matrix)
-    matrix = xp.asarray(matrix, dtype=complex)
-    dimension = matrix.shape[0]
-    if matrix.ndim != 2 or matrix.shape[1] != dimension or dimension & (dimension - 1) or dimension < 2:
+    matrix = concrete_array_module(matrix).asarray(matrix)
+    dimension = len(matrix) if matrix.ndim == 2 else 0
+    if dimension < 2 or dimension & (dimension - 1):
         raise ValueError(f"An ideal unitary must be 2^n x 2^n; got shape {matrix.shape}.")
-    # A traced matrix has no values to check while tracing.
-    if xp is np and np.abs(matrix.conj().T @ matrix - np.eye(dimension)).max() > 1e-9:
-        raise ValueError("The ideal matrix is not unitary.")
-    return matrix
+    return unitary_target(matrix, dimension, tolerance=1e-9)
 
 
 def embed(matrix: np.ndarray, positions: Sequence[int], count: int) -> np.ndarray:

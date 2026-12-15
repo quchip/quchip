@@ -74,6 +74,14 @@ def test_leaky_closed_channel_matches_the_propagator_fidelity():
     np.testing.assert_allclose(channel.average_leakage(), 0.05, rtol=0, atol=1e-15)
     np.testing.assert_allclose(channel.fidelity(SY), propagator.fidelity(SY), rtol=0, atol=1e-15)
     np.testing.assert_allclose(propagator.infidelity(SY), channel.infidelity(SY), rtol=0, atol=1e-15)
+    # The realized block can leak. The operation it is compared with must be unitary.
+    wrapped = 255 * np.eye(2, dtype=np.uint8)  # Its Gram matrix wraps to the identity in uint8.
+    for score in (propagator.fidelity, channel.fidelity, channel.error, channel.eigenvalue_infidelity):
+        for invalid in (matrix, 2 * np.eye(2), np.diag([1, np.nan]), wrapped, 1.0):
+            with pytest.raises(ValueError, match="unitary|shape"):
+                score(invalid)
+    np.testing.assert_allclose(channel.fidelity(SY.astype(np.complex64)), channel.fidelity(SY),
+                               rtol=0, atol=np.finfo(np.float32).eps)
 
 
 @pytest.mark.unit

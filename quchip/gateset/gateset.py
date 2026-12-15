@@ -22,8 +22,11 @@ from quchip.gateset.calibration import GateCalibration, fit_block, report
 from quchip.gateset.ideals import IDEALS, canonical_name, embed, ideal_unitary, rule_table
 from quchip.gateset.native import NativeGate, bind_pulses
 from quchip.gateset.blocks import ComputationalBlock, computational_states, project_computational, solver_embedding
+from quchip.results.fidelity import mixed_fidelity, register_state
 from quchip.results.propagator import average_fidelity, solver_levels
-from quchip.utils.jax_utils import concrete_array_module, contains_tracer, outside_trace, squared_magnitude, staging
+from quchip.utils.jax_utils import (
+    concrete_array_module, contains_tracer, outside_trace, raise_if, squared_magnitude, staging,
+)
 from quchip.utils.labeling import resolve_label
 from quchip.utils.stack import user_stacklevel
 from quchip.utils.warning_categories import AutoChoiceWarning
@@ -227,7 +230,9 @@ def _value(value: Any) -> Any:
 
 def _phase_factor(angle: Any) -> Any:
     """Return ``exp(iθ)`` for a concrete or traced angle."""
-    return concrete_array_module(angle).exp(1j * angle)
+    xp = concrete_array_module(angle)
+    raise_if(~xp.isfinite(angle), lambda: ValueError("The global phase must be finite."))
+    return xp.exp(1j * angle)
 
 
 @dataclass
@@ -275,7 +280,7 @@ class CircuitUnitary:
             Reference unitary in the order of ``qubits``. The default is the
             ideal circuit.
         """
-        target = self.ideal if ideal is None else concrete_array_module(ideal).asarray(ideal, dtype=complex)
+        target = self.ideal if ideal is None else ideal
         return _value(average_fidelity(self.computational, target))
 
 
@@ -336,22 +341,18 @@ class CircuitRun:
             return _value(xp.real(xp.vdot(target, state @ target)))
         if state.ndim == 1:
             return _value(xp.real(xp.vdot(state, target @ state)))
-        # Uhlmann fidelity as the squared trace norm of √σ √ρ, with positive semidefinite roots.
-        singular = xp.linalg.svd(_psd_root(target) @ _psd_root(state), compute_uv=False)
-        return _value(xp.sum(singular) ** 2)
+        return _value(mixed_fidelity(state, target))
 
 
 def _register_state(value: Any, n: int) -> np.ndarray:
     """Return a register ket or density matrix from a bit string, an array, a kernel object or a qutip Qobj."""
     if hasattr(value, "isket"):
-        matrix = np.asarray(value.full() if hasattr(value, "full") else value)
-        value = matrix.ravel() if value.isket else matrix
+        value = value.full() if hasattr(value, "full") else value.to_array()
     if isinstance(value, (str, tuple, list)) and len(value) == n and all(str(b) in ("0", "1") for b in value):
         vector = np.zeros(2 ** n, dtype=complex)
-        vector[int("".join(str(int(b)) for b in value), 2)] = 1.0
+        vector[int("0" + "".join(map(str, value)), 2)] = 1.0
         return vector
-    array = concrete_array_module(value).asarray(value, dtype=complex)
-    return array[:, 0] if array.ndim == 2 and array.shape[1] == 1 else array
+    return register_state(value, 2 ** n)
 
 
 def _apply_gate(tensor: np.ndarray, matrix: np.ndarray, axes: Sequence[int]) -> np.ndarray:
@@ -363,15 +364,6 @@ def _apply_gate(tensor: np.ndarray, matrix: np.ndarray, axes: Sequence[int]) -> 
     gate = matrix.reshape((2,) * (2 * count))
     moved = xp.tensordot(gate, tensor, axes=(list(range(count, 2 * count)), list(axes)))
     return xp.moveaxis(moved, list(range(count)), list(axes))
-
-
-def _psd_root(matrix: np.ndarray) -> np.ndarray:
-    """Return the positive semidefinite square root of a Hermitian matrix, with negative roundoff eigenvalues cut."""
-    xp = concrete_array_module(matrix)
-    values, vectors = xp.linalg.eigh((matrix + matrix.conj().T) / 2)
-    return (vectors * xp.sqrt(xp.clip(values, 0.0, None))) @ vectors.conj().T
-
-
 
 
 class PulseGateSet:
@@ -2101,10 +2093,10 @@ class PulseGateSet:
 
     @staticmethod
     def _bits(bits: Any, order: Sequence[str]) -> dict[Any, int]:
-        values = [int(b) for b in (bits if not isinstance(bits, str) else list(bits))]
-        if len(values) != len(order) or any(b not in (0, 1) for b in values):
+        values = list(bits)
+        if len(values) != len(order) or any(b not in (0, 1, "0", "1") for b in values):
             raise ValueError(f"Expected {len(order)} bits for {list(order)}; got {bits!r}.")
-        return dict(zip(order, values))
+        return dict(zip(order, map(int, values)))
 
     def run(
         self,
@@ -2145,10 +2137,10 @@ class PulseGateSet:
             start density matrix.
         """
         order = self.qubits if qubits is None else tuple(resolve_label(q) for q in qubits)
+        initial = _register_state("0" * len(order) if initial is None else initial, len(order))
         circuit = self._circuit(circuit)
         sequence, placements, global_phase = self._compile(circuit, policy)
         solver_sequence, duration, columns, mapping, _ = self._readout(sequence, placements, global_phase, order)
-        initial = _register_state("0" * len(order) if initial is None else initial, len(order))
         ideal = self._ideal_output(circuit, order, initial)
         if duration <= 0.0:
             # Only virtual gates: no time passes, so the frame correction is the whole circuit.
@@ -2172,7 +2164,7 @@ class PulseGateSet:
             populations = squared_magnitude(state)
             return CircuitRun(state=state, probabilities=self._probabilities(populations, order),
                               leakage=_value(1.0 - populations.sum()), result=propagator, ideal=ideal)
-        rho = initial if initial.ndim == 2 else np.outer(initial, initial.conj())
+        rho = initial if initial.ndim == 2 else concrete_array_module(initial).outer(initial, initial.conj())
         start = columns @ rho @ columns.conj().T
         if open_system:
             # Only the start density matrix evolves, a d² vector instead of the d² × d² superoperator.
@@ -2207,36 +2199,30 @@ class PulseGateSet:
         place = {position: read + index for index, position in enumerate(active)}
         parts = [(matrix, [place.get(position, position) for position in positions]) for matrix, positions in parts]
         count = read + len(active)
+        xp = concrete_array_module(initial, parts)
 
         def evolve(vector: np.ndarray) -> np.ndarray:
-            # Each gate acts on its own qubit axes, so the cost follows one ket, not a full unitary.
-            tensor = np.zeros(2 ** count, dtype=complex)
-            tensor[::2 ** len(active)] = vector
+            # Append the unread qubits in |0⟩ and retain only that output.
+            tensor = xp.pad(vector[:, None], ((0, 0), (0, 2 ** len(active) - 1))) if active else vector
             tensor = tensor.reshape((2,) * count)
             for matrix, positions in parts:
                 tensor = _apply_gate(tensor, matrix, positions)
             return tensor.reshape(len(vector), -1)[:, 0]
 
-        xp = concrete_array_module([matrix for matrix, _ in parts])
         if initial.ndim == 1:
             kept = evolve(initial)
-            weight = xp.real(xp.vdot(kept, kept))
-            if xp is not np:
-                # A traced weight has no value to test, so the kept part is normalized as it stands.
-                return kept / xp.sqrt(weight)
-            return kept / np.sqrt(weight) if weight > 1e-12 else None
-        # A density matrix evolves as the sum of its eigenvectors, weighted by their populations. Every positive
-        # population counts, since the kept part can be a small fraction of the input; negative ones are roundoff.
-        values, vectors = np.linalg.eigh((initial + initial.conj().T) / 2)
-        output = np.zeros(initial.shape, dtype=complex)
-        for value, vector in zip(values, vectors.T):
-            if value > 0:
-                branch = evolve(np.sqrt(value) * vector)
-                output = output + xp.outer(branch, branch.conj())
-        weight = xp.real(xp.trace(output))
-        if xp is not np:
-            return output / weight
-        return output / weight if weight > 1e-12 else None
+            scale = xp.linalg.norm(kept)
+        else:
+            # Apply AρA† one column at a time. This is linear in ρ even at a repeated eigenvalue.
+            def left(matrix: Any) -> Any:
+                return xp.stack([evolve(column) for column in matrix.T], axis=1)
+
+            kept = left(left(initial).conj().T).conj().T
+            scale = xp.trace(kept).real
+        if xp is np:
+            return kept / scale if scale > 0 else None
+        # A traced result cannot switch to None. An empty projection has no valid default target.
+        return kept / xp.where(scale > 0, scale, 1.0)
 
     def _readout(self, sequence: "QuantumSequence", placements: Sequence[tuple[Any, int, int]], global_phase: float,
                  order: Sequence[str]) -> tuple["QuantumSequence", float, np.ndarray, np.ndarray, np.ndarray | None]:
