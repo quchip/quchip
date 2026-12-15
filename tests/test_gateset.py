@@ -1639,6 +1639,12 @@ def test_fidelity_checks_traced_targets_without_changing_the_gradient():
     with pytest.raises(ValueError, match="real"):
         virtual(-1j)
 
+    def after_idle(p):
+        rho = jnp.diag(jnp.array([p, 1 - p]))
+        return gateset.run([("IDLE", "q0", 0.25)], rho, qubits=["q0"], dissipation=False).probabilities["0"]
+
+    np.testing.assert_allclose(jax.value_and_grad(after_idle)(0.3), [0.3, 1.0], rtol=0, atol=1e-10)
+
 
 @pytest.mark.unit
 def test_mixed_fidelity_derivative_at_equal_populations():

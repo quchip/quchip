@@ -2182,7 +2182,7 @@ class PulseGateSet:
         else:
             result = solver_sequence.propagator(tlist=[0.0, duration], frame=self.frame, options=self.options,
                                                 dissipation=False, backend=self.backend)
-            xp = concrete_array_module(result.matrix, mapping)
+            xp = concrete_array_module(result.matrix, mapping, start)
             unitary = xp.asarray(result.matrix)
             final = unitary @ start @ unitary.conj().T
         state = mapping @ final @ mapping.conj().T
