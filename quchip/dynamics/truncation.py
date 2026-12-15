@@ -289,7 +289,7 @@ def check_truncation(result: Any, *, threshold: float = DEFAULT_TRUNCATION_THRES
         return merged
     if isinstance(result, SimulationResult):
         return _check_result(result, threshold)
-    from quchip.results._batch import BatchResult
+    from quchip.results.batch import BatchResult
 
     hint = " Check each result of the batch." if isinstance(result, BatchResult) else ""
     raise TypeError("check_truncation() needs a SimulationResult, TrajectoryResult, or PartitionedSimulationResult, "

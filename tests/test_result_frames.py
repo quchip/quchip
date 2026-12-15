@@ -203,8 +203,9 @@ def test_frame_map_matches_the_exponential_of_the_frame_generator():
     assert frame_map.label_energy((1, 2)) == pytest.approx(3.7 + 2 * 4.4)
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize("namespace", ["numpy", "jax"])
+@pytest.mark.parametrize(
+    "namespace", [pytest.param("numpy", marks=pytest.mark.unit), pytest.param("jax", marks=pytest.mark.e2e)]
+)
 def test_frame_map_with_two_native_bases_matches_the_exponential_of_the_frame_generator(namespace):
     """Two devices whose native bases are not their energy bases: U(t)† X U(t) and its inverse for any X."""
     xp = np if namespace == "numpy" else pytest.importorskip("jax.numpy")

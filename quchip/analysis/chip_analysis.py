@@ -710,11 +710,11 @@ class ChipAnalysis:
         The ket uses solver coordinates and has real, nonnegative overlap on the bare product of
         ``label``. A traced ket is differentiated by first-order perturbation theory over the
         same eigensystem, masking gaps at the tolerance of
-        :func:`~quchip.engine.basis._differentiable_eigenpairs`.
+        :func:`~quchip.declarative.basis._differentiable_eigenpairs`.
         """
         from quchip.cutoff import active_cutoff
         from quchip.engine.assembly import analysis_matrix_ghz, build_static_analysis_result
-        from quchip.engine.basis import differentiable_eigenvector
+        from quchip.declarative.basis import differentiable_eigenvector
         from quchip.engine.excitation import excitation_structure
         from quchip.engine.states import block_model
 

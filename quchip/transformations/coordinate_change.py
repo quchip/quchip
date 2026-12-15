@@ -23,7 +23,7 @@ from quchip.transformations.result import ReductionMap
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.declarative.expr import materialize_expr
 from quchip.engine.bands import embed_on_support
-from quchip.engine.basis import lowest_eigenpairs
+from quchip.declarative.basis import lowest_eigenpairs
 from quchip.utils.values import DeferredValue
 
 

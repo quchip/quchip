@@ -11,7 +11,7 @@ jnp = jax.numpy
 from quchip import Chip, Resonator  # noqa: E402
 from quchip.chip.couplings import Capacitive  # noqa: E402
 from quchip.devices.transmon.duffing import DuffingTransmon  # noqa: E402
-from quchip.engine.basis import _differentiable_eigenpairs, differentiable_eigenvector  # noqa: E402
+from quchip.declarative.basis import _differentiable_eigenpairs, differentiable_eigenvector  # noqa: E402
 
 
 def _dispersive_chip() -> Chip:
@@ -89,7 +89,7 @@ def test_eigenprojector_derivative_is_independent_of_energy_origin(origin: float
 @pytest.mark.validation
 def test_canonical_energy_vector_phase_and_derivative_agree():
     """The largest authored component is positive and its local phase derivative is correct."""
-    from quchip.engine.basis import resolve_local_basis
+    from quchip.declarative.basis import resolve_local_basis
 
     def vectors(value):
         matrix = jnp.array([[0.0, value - 0.2j], [value + 0.2j, 1.0]])
@@ -109,7 +109,7 @@ def test_canonical_energy_vector_phase_and_derivative_agree():
     np.testing.assert_allclose(jax.jit(jax.grad(loss))(value), reference, atol=1e-8)
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_resolved_small_gap_keeps_its_analytic_eigenvector_derivative():
     """A resolved small gap retains its inverse-gap response in forward and reverse mode."""
     gap = 1e-10

@@ -445,7 +445,7 @@ def test_layout_copies_a_read_only_support_that_has_a_writable_view() -> None:
     assert complex(diagonals.to_dense(diagonals.matmul(marked, marked))[0, 0]) == complex(square(marked)[0, 0]) == 4
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_stored_value_outside_the_support_gives_no_entry_and_no_derivative() -> None:
     """For D = 1 and the support [False], the dense matrix, trace, action and export are 0 for every stored value."""
     def outputs(value: Any) -> Any:

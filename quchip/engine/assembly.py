@@ -40,6 +40,7 @@ from quchip.utils.memory import INDEX_BYTES, dense_bytes, require_memory
 from quchip.control.drive import BaseDrive, CouplingDrive
 from quchip.chip.effective import EffectiveTerms, retained_operator
 from quchip.control.signal import AnalyticSignal, SignalKey
+from quchip.declarative.basis import BasisRecord, resolve_local_eigensystem
 from quchip.declarative.expr import (
     PhysicsExpr,
     bound_values,
@@ -81,11 +82,7 @@ from quchip.declarative.signals import simplify_signal as _simplify_signal
 from quchip.engine.approximations import resolve_drive_program
 from quchip.engine.reference import carrier_transfer, has_filter, time_shift
 from quchip.engine.network import cascade_supports, compiled_network, composed_slh, fed_ports, generated_hamiltonian
-from quchip.engine.basis import (
-    BasisRecord,
-    _resolve_local_eigensystem,
-    product_map,
-)
+from quchip.engine.basis import product_map
 from quchip.engine.solver_hints import _solver_hint_metadata, static_spectral_span
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import (
@@ -177,7 +174,7 @@ def resolve_system(chip: "Chip", backend: ArrayAlgebra) -> _SystemResolution:
         with jax.ensure_compile_time_eval():
             authored = device.unresolved_hamiltonian()
             matrix = materialize_array(authored)
-            record, upper = _resolve_local_eigensystem(
+            record, upper = resolve_local_eigensystem(
                 matrix, basis=policy, levels=levels, authored_hamiltonian=authored)
         bases[device.label] = record
         if upper is not None and record.resolved_dim > 1:

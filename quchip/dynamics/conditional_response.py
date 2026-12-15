@@ -7,7 +7,7 @@ from quchip.engine.assembly import angular
 from quchip.engine.ir import LinearResponseProblem
 from quchip.dynamics.problems import CoherenceResponseProblem
 from quchip.engine.linear_response import (
-    UnsupportedLinearModel, _build_vacuum_response_problem, reference_transfers, sector_response_model,
+    UnsupportedLinearModel, build_vacuum_response_problem, reference_transfers, sector_response_model,
 )
 from quchip.utils.jax_utils import contains_tracer, select_array_module, squared_magnitude
 
@@ -32,7 +32,7 @@ def build_conditional_response(
         "approximation": "none" if total == 0 else "frozen_reference",
     }
     if total == 0:
-        problem = _build_vacuum_response_problem(chip, frequencies, plane_labels=labels)
+        problem = build_vacuum_response_problem(chip, frequencies, plane_labels=labels)
         metadata.update(solver="vacuum_response", reference_overlap=1., reference_escape_rate=0.,
                         reference_stationarity_residual=0., mode_count=len(problem.mode_labels))
         return problem, metadata

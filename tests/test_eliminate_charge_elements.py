@@ -184,8 +184,8 @@ def test_reduction_resolves_the_local_bases_of_each_chip_once(monkeypatch, local
                  Capacitive(a, s, g=.01, label="as"), Capacitive(s, t, g=.01, label="st")]
     chip = Chip([a, b, bus, s, t], couplings, port_network=network, approximation=RWA())
     resolved = []
-    resolve = assembly._resolve_local_eigensystem
-    monkeypatch.setattr(assembly, "_resolve_local_eigensystem",
+    resolve = assembly.resolve_local_eigensystem
+    monkeypatch.setattr(assembly, "resolve_local_eigensystem",
                         lambda *args, **kwargs: resolved.append(1) or resolve(*args, **kwargs))
 
     eliminate(chip, "bus", local=local)

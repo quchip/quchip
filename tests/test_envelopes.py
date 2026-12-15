@@ -1,4 +1,4 @@
-"""Unit tests for pulse envelope waveform generation.
+"""Tests for pulse envelope waveform generation.
 
 Analytical envelope definitions determine the reference waveforms; no backend
 or chip is required.
@@ -20,9 +20,8 @@ from quchip.control.envelopes import (
     SquareWithGaussianEdges,
 )
 
-
-pytestmark = pytest.mark.unit
-
+# Keep the Gaussian quadratures together because they share the first compilation.
+GAUSSIAN_SHAPES = (Gaussian, GaussianDRAG, GaussianEdge, SquareWithGaussianEdges)
 BUILT_INS = [
     Square(duration=20.0, amplitude=0.3),
     Gaussian(duration=20.0, sigmas=3.0, amplitude=0.7),
@@ -34,6 +33,7 @@ BUILT_INS = [
 ]
 
 
+@pytest.mark.unit
 class TestSquare:
     """Tests for the constant-amplitude Square envelope."""
 
@@ -46,6 +46,7 @@ class TestSquare:
         npt.assert_allclose(np.abs(w), amp, atol=1e-14)
 
 
+@pytest.mark.unit
 class TestGaussian:
     """Tests for the Gaussian window envelope."""
 
@@ -67,6 +68,8 @@ class TestGaussian:
         center = np.abs(g.value(np.asarray([50.0]))[0])
         npt.assert_allclose(center, amp, rtol=1e-10)
 
+
+@pytest.mark.unit
 class TestSquareWithGaussianEdges:
     """Tests for the flat-top pulse with Gaussian ramp edges."""
 
@@ -89,6 +92,7 @@ class TestSquareWithGaussianEdges:
             SquareWithGaussianEdges(duration=10.0, amplitude=1.0, edge_frac=0.6)
 
 
+@pytest.mark.unit
 class TestSample:
     """Verify ``sample(tlist)`` evaluates ``value(tlist)`` elementwise."""
 
@@ -144,7 +148,12 @@ class TestSample:
 class TestArea:
     """The closed-form areas agree with independent quadrature, and the general quadrature traces."""
 
-    @pytest.mark.parametrize("envelope", BUILT_INS, ids=lambda envelope: type(envelope).__name__)
+    @pytest.mark.parametrize(
+        "envelope",
+        [pytest.param(shape, marks=pytest.mark.e2e if isinstance(shape, GAUSSIAN_SHAPES) else pytest.mark.unit)
+         for shape in BUILT_INS],
+        ids=lambda shape: type(shape).__name__,
+    )
     def test_closed_forms_match_adaptive_quadrature(self, envelope):
         """Each closed form, and the general Gauss-Legendre rule, equals an adaptive integral of value()."""
         import warnings
@@ -166,6 +175,7 @@ class TestArea:
         npt.assert_allclose(complex(envelope.area()), reference, rtol=0, atol=1e-12)
         npt.assert_allclose(complex(Envelope.area(envelope)), reference, rtol=0, atol=1e-12)
 
+    @pytest.mark.unit
     def test_general_quadrature_traces(self):
         """The general rule gives a raised cosine the area A τ / 2, and the amplitude derivative τ / 2 under jit."""
         import jax
@@ -177,6 +187,7 @@ class TestArea:
         slope = jax.jit(jax.grad(lambda a: Envelope.area(envelope.with_params({"amplitude": a})).real))(0.8)
         npt.assert_allclose(slope, 15.0, rtol=0, atol=1e-12)
 
+    @pytest.mark.unit
     def test_closed_form_derivative_with_respect_to_width(self):
         """The Gaussian area A σ √(2π) erf(N/√2) is differentiable in its duration."""
         import jax

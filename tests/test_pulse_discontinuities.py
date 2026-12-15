@@ -118,7 +118,7 @@ def test_qutip_coefficient_of_a_pulse_at_zero_builds_from_negative_time_without_
     assert coefficient(1e-6) == pytest.approx(1.0, abs=1e-12)
 
 
-@pytest.mark.unit
+@pytest.mark.e2e
 def test_jax_pulse_signal_matches_numpy_and_its_gradients_match_central_differences():
     """A phased, shifted Gaussian pulse on carriers evaluates in JAX as in NumPy, with gradients from differences."""
     import jax

@@ -928,7 +928,7 @@ def materialize_expr(
         if node.kind == "level":
             import jax
 
-            from quchip.engine.basis import resolve_local_basis
+            from quchip.declarative.basis import resolve_local_basis
 
             record = _matching_local_basis(node, local_bases, values)
             if record is None:
