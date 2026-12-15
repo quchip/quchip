@@ -59,16 +59,37 @@ clear_chip = Chip(
 
 Check the carrier against the weak-probe reflection at the filter port.
 `VNA.sweep(..., when=...)` holds the qubit in a dressed reference state, and
-each response has a dip at its readout resonance.
+each response has a dip at its readout resonance. In the closed model the
+readout and filter modes mix. Keep the full warnings in `closed_warnings`
+by qubit level and check how much of each bare one-photon state lies
+outside its assigned dressed state.
 
 ```python
-from quchip import VNA
+import warnings
+
+from quchip import AccuracyWarning, VNA
 
 probe_frequencies = np.linspace(7.003, 7.007, 4001)
 reflection = VNA(clear_chip)
 responses = [reflection.sweep(probe_frequencies, when={clear_q: level}) for level in (0, 1)]
 dips = [probe_frequencies[np.argmin(np.abs(response.s11))] for response in responses]
-closed = [float(clear_chip.freq(clear_r, when={clear_q: level})) for level in (0, 1)]
+closed = []
+closed_warnings = {}
+for level in (0, 1):
+    with warnings.catch_warnings(record=True) as notices:
+        warnings.simplefilter("always", AccuracyWarning)
+        closed.append(float(clear_chip.freq(clear_r, when={clear_q: level})))
+    for notice in notices:
+        if isinstance(notice.message, AccuracyWarning) and str(notice.message).startswith("A dressed value can depend"):
+            closed_warnings[level] = notice.message
+        else:
+            warnings.warn_explicit(notice.message, notice.category, notice.filename, notice.lineno)
+
+clear_dressed = clear_chip.resolve().dress(overlap_threshold=0.0)
+for level in closed_warnings:
+    outside = 1 - clear_dressed.assignment_overlaps[level, 1, 0]
+    print(f"Closed-model warning for |{level},1,0⟩. {outside:.1%} of its weight lies outside the assigned state.")
+
 escape_rate = float(responses[1].diagnostics[0]["reference_escape_rate"])
 
 print(f"Reflection dips: {dips[0]:.6f} GHz for |0⟩, {dips[1]:.6f} GHz for |1⟩")
@@ -82,6 +103,8 @@ print(f"Excited-reference escape rate: {escape_rate:.3g} /ns")
 Output:
 
 ```text
+Closed-model warning for |0,1,0⟩. 15.9% of its weight lies outside the assigned state.
+Closed-model warning for |1,1,0⟩. 15.4% of its weight lies outside the assigned state.
 Reflection dips: 7.005432 GHz for |0⟩, 7.004445 GHz for |1⟩
 Carrier minus dip midpoint: 6.8 kHz
 Closed-model midpoint minus dip midpoint: -3.18 MHz
@@ -89,6 +112,11 @@ Excited-reference escape rate: 1.73e-05 /ns
 ```
 
 <!-- executed-output:end -->
+
+The labels list the qubit, readout and filter occupations in that order.
+For both qubit levels, the largest competing state carries the photon in
+the filter. The closed-model frequencies depend on which dressed states
+we call readout excitations. Use the reflection dips to check the carrier.
 
 The carrier lies 6.8 kHz above the dip midpoint, under 1% of the 1 MHz
 readout linewidth. `chip.freq()` diagonalizes the closed Hamiltonian, which
@@ -135,7 +163,6 @@ exchange. The `matrix_form` solver option requires
 
 ```python
 clear_times = np.linspace(0, 1900, 9501)
-clear_dressed = clear_chip.resolve().dress(overlap_threshold=0.0)
 clear_preparations = [clear_dressed.eigenstates[clear_dressed.state_map[(level, 0, 0)]] for level in (0, 1)]
 
 clear_batches = {}

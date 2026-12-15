@@ -312,9 +312,17 @@ measured_chi_mhz = measured_chi_all[readout_window]
 ```
 
 At each flux, ask the same chip for the two conditional readout frequencies.
-The flux goes to the fluxonium and to the coupling together.
+The flux goes to the fluxonium and to the coupling together. Near an avoided
+crossing, the readout excitation can mix with a higher fluxonium level.
+Keep the full dressed-state warnings in `readout_warnings` by grid index
+and report the affected flux intervals.
 
 ```python
+import warnings
+
+from quchip import AccuracyWarning
+
+
 def readout_observables(phi_ext):
     point = paper_chip.with_params({"q.phi_ext": phi_ext, "q-readout.phi_ext": phi_ext})
     fr0 = float(point.freq("readout"))
@@ -323,9 +331,25 @@ def readout_observables(phi_ext):
 
 
 readout_model_flux = np.linspace(0.5, 0.85, 351)
-predicted_readout_grid = np.asarray(
-    [readout_observables(phi) for phi in readout_model_flux]
-)
+predicted_readout_grid = np.empty((len(readout_model_flux), 3))
+readout_warnings = {}
+for index, phi in enumerate(readout_model_flux):
+    with warnings.catch_warnings(record=True) as notices:
+        warnings.simplefilter("always", AccuracyWarning)
+        predicted_readout_grid[index] = readout_observables(phi)
+    for notice in notices:
+        if isinstance(notice.message, AccuracyWarning) and str(notice.message).startswith("A dressed value can depend"):
+            readout_warnings.setdefault(index, []).append(notice.message)
+        else:
+            warnings.warn_explicit(notice.message, notice.category, notice.filename, notice.lineno)
+
+if readout_warnings:
+    flagged = np.array(list(readout_warnings))
+    for group in np.split(flagged, np.flatnonzero(np.diff(flagged) > 1) + 1):
+        first, last = readout_model_flux[group[[0, -1]]]
+        count = sum(len(readout_warnings[i]) for i in group)
+        print(f"{count} dressed-state warnings at {len(group)} flux points from {first:.3f} to {last:.3f} Φ₀")
+
 predicted_fr0_grid = predicted_readout_grid[:, 0]
 predicted_fr1_grid = predicted_readout_grid[:, 1]
 predicted_chi_grid_mhz = predicted_readout_grid[:, 2]
@@ -338,6 +362,26 @@ predicted_chi_at_data_mhz = np.interp(
     predicted_chi_grid_mhz,
 )
 ```
+
+<!-- executed-output:start -->
+
+Output:
+
+```text
+8 dressed-state warnings at 8 flux points from 0.512 to 0.519 Φ₀
+16 dressed-state warnings at 8 flux points from 0.696 to 0.703 Φ₀
+```
+
+<!-- executed-output:end -->
+
+In the first interval, $|1,1\rangle$ mixes with $|3,0\rangle$ and the
+dispersive shift depends on the state assignment. In the second,
+$|0,1\rangle$ mixes with $|2,0\rangle$, so both the ground-state readout
+frequency and the shift trigger a warning at each point. The labels give
+the fluxonium level first and the photon number second. The warning means
+that more than 10% of a bare state's weight lies in dressed states that
+enter the energy difference with a different coefficient. All grid points
+remain in the comparison.
 
 <details>
 <summary>Plotting code</summary>
