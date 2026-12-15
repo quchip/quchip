@@ -1605,6 +1605,8 @@ def test_circuit_inputs_and_targets_must_be_physical_register_states():
         gateset.initial_state([0, 0.7])
     with pytest.raises(ValueError, match="finite"):
         gateset.run([("GLOBALPHASE", (), np.nan)])
+    rounded = np.array([[0.1, 0.3], [0.3, 0.9]], dtype=np.float32)
+    assert gateset.run([], rounded, qubits=["q0"]).fidelity() == pytest.approx(1.0, abs=1e-12)
 
 
 @pytest.mark.unit
@@ -1626,6 +1628,16 @@ def test_fidelity_checks_traced_targets_without_changing_the_gradient():
         jax.jit(run.fidelity)(jnp.array([2., 0.])).block_until_ready()
     with pytest.raises(jax.errors.JaxRuntimeError, match="unitary"):
         jax.jit(average_fidelity)(np.eye(2), 2 * np.eye(2)).block_until_ready()
+
+    gateset = PulseGateSet(two_transmons(), ["q0", "q1"])
+
+    @jax.jit
+    def virtual(angle):
+        return gateset.run([("GLOBALPHASE", (), angle), ("RZ", "q0", angle)]).fidelity()
+
+    assert virtual(jnp.float32(theta)) == pytest.approx(1.0, abs=1e-12)
+    with pytest.raises(ValueError, match="real"):
+        virtual(-1j)
 
 
 @pytest.mark.unit
@@ -1676,6 +1688,15 @@ def test_the_ideal_output_keeps_small_populations_that_postselection_leaves():
     chip = Chip(devices)
     chip.wire(*[ChargeDrive(device) for device in devices])
     gateset = PulseGateSet(chip, ["a", "b", "t"])
+    # On the unread qubit, H Z H is X. A nearby rotation leaves a small but nonzero amplitude.
+    state = np.diag([0.25, 0.75])
+    for offset in (0.0, 1e-8):
+        circuit = [("H", "t"), ("RZ", "t", np.pi - offset), ("H", "t")]
+        ideal = gateset._ideal_output(circuit, ("a",), state)
+        if offset == 0:
+            assert ideal is None
+        else:
+            np.testing.assert_allclose(ideal, state, rtol=0, atol=1e-14)
     for first in (2e-12, 9.96e-13, 1e-13):
         rho = np.diag([first, 8e-15, 1 - first - 8e-15, 0.0]).astype(complex)
         ideal = gateset._ideal_output([("CX", ("a", "t"))], ("a", "b"), rho)

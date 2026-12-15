@@ -4130,7 +4130,16 @@ matrix must be Hermitian, positive semidefinite and have trace one. A gate
 target must be unitary, even when the measured block leaks. If the readout
 selects only some qubits, the ideal output is conditioned on the unread
 qubits returning to zero. With zero weight in that projection, supply an
-explicit target.
+explicit target. An amplitude within four double-precision machine
+epsilons per ideal gate of zero counts as empty. For a density matrix
+the corresponding weight threshold is the square of this bound.
+
+Input checks allow rounding in single-precision kets, density matrices
+and gates. After checking the supplied values within eight single-precision
+machine epsilons, quchip restores unit norm for a ket and removes negative
+roundoff eigenvalues before restoring trace one for a density matrix.
+One polar iteration reduces the gate's unitarity error to second order.
+These corrections apply only to inputs supplied in single precision.
 
 For a measured state `ρ` and reference `σ`, the state fidelity is the square
 of the trace norm of `√σ √ρ`. It obeys `F(pρ, σ) = p F(ρ, σ)`, so the

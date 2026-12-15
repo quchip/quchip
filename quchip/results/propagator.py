@@ -124,11 +124,11 @@ class SubspacePropagator:
 
     def _block(self, target: Any) -> Any:
         """Return the matrix, or its block on the computational labels for a target of that size."""
-        dimension = self.matrix.shape[0]
+        dimension = np.shape(self.matrix)[0]
         computational = [index for index, levels in enumerate(self.labels) if all(level in (0, 1) for level in levels)]
         if len(computational) == dimension or not computational or target.shape != (len(computational),) * 2:
             return self.matrix
-        return self.matrix[np.ix_(computational, computational)]
+        return values_namespace(self.matrix).asarray(self.matrix)[np.ix_(computational, computational)]
 
 
 def values_namespace(*values: Any) -> Any:

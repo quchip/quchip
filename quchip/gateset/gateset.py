@@ -346,8 +346,6 @@ class CircuitRun:
 
 def _register_state(value: Any, n: int) -> np.ndarray:
     """Return a register ket or density matrix from a bit string, an array, a kernel object or a qutip Qobj."""
-    if hasattr(value, "isket"):
-        value = value.full() if hasattr(value, "full") else value.to_array()
     if isinstance(value, (str, tuple, list)) and len(value) == n and all(str(b) in ("0", "1") for b in value):
         vector = np.zeros(2 ** n, dtype=complex)
         vector[int("0" + "".join(map(str, value)), 2)] = 1.0
@@ -1686,9 +1684,16 @@ class PulseGateSet:
         if isinstance(qubits, (str, int)) or not isinstance(qubits, Iterable):
             qubits = (qubits,)
         labels = tuple(q if isinstance(q, int) else resolve_label(q) for q in qubits)
-        if isinstance(params, (int, float, np.floating, np.integer)) or getattr(params, "ndim", None) == 0:
+        if np.isscalar(params) or getattr(params, "ndim", None) == 0:
             params = (params,)
-        return name, labels, tuple(_value(p) for p in params)
+
+        # Evaluate phases in the same precision as the complex amplitudes, including inside jit.
+        def scalar(value: Any) -> Any:
+            if np.iscomplexobj(value):
+                raise ValueError(f"{name} requires real parameters.")
+            return value.astype(float) if contains_tracer(value) else float(value)
+
+        return name, labels, tuple(scalar(p) for p in params)
 
     def _expand(self, circuit: Iterable[Any], depth: int = 0,
                 stack: tuple[tuple[str, tuple[str, ...]], ...] = ()) -> list[tuple[Any, ...]]:
@@ -2209,20 +2214,28 @@ class PulseGateSet:
                 tensor = _apply_gate(tensor, matrix, positions)
             return tensor.reshape(len(vector), -1)[:, 0]
 
+        # Cancellation in a product of gates can leave a few ulps of amplitude when the projection is empty.
+        floor = 4 * np.finfo(float).eps * len(parts)
         if initial.ndim == 1:
             kept = evolve(initial)
             scale = xp.linalg.norm(kept)
         else:
-            # Apply AρA† one column at a time. This is linear in ρ even at a repeated eigenvalue.
-            def left(matrix: Any) -> Any:
-                return xp.stack([evolve(column) for column in matrix.T], axis=1)
-
-            kept = left(left(initial).conj().T).conj().T
+            if active:
+                # Project the gate before applying it. Cancellation on ρ itself can erase a small signal.
+                projected = xp.stack([evolve(column) for column in np.eye(len(initial))], axis=1)
+                kept = projected @ initial @ projected.conj().T
+            else:
+                tensor = initial.reshape((2,) * (2 * read))
+                for matrix, positions in parts:
+                    tensor = _apply_gate(tensor, matrix, positions)
+                    tensor = _apply_gate(tensor, matrix.conj(), [p + read for p in positions])
+                kept = tensor.reshape(initial.shape)
             scale = xp.trace(kept).real
+            floor = floor**2
         if xp is np:
-            return kept / scale if scale > 0 else None
+            return kept / scale if scale > floor else None
         # A traced result cannot switch to None. An empty projection has no valid default target.
-        return kept / xp.where(scale > 0, scale, 1.0)
+        return kept / xp.where(scale > floor, scale, 1.0)
 
     def _readout(self, sequence: "QuantumSequence", placements: Sequence[tuple[Any, int, int]], global_phase: float,
                  order: Sequence[str]) -> tuple["QuantumSequence", float, np.ndarray, np.ndarray, np.ndarray | None]:
