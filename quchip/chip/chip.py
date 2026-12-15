@@ -2226,17 +2226,10 @@ class Chip:
             connected_lines = self._control_equipment.lines
 
         _require_unique_drive_labels(connected_lines)
-        if signal_chain:
-            drive_labels = {d.label for d in connected_lines}
-            for transform in signal_chain:
-                for value in transform.referenced_lines():
-                    if value not in drive_labels:
-                        raise ValueError(
-                            f"Signal chain references drive '{value}' not in equipment. "
-                            f"Available: {sorted(drive_labels)}"
-                        )
-
         equipment = ControlEquipment(lines=connected_lines, signal_chain=list(signal_chain) if signal_chain else None)
+        equipment._require_lines(
+            label for transform in equipment.signal_chain for label in transform.referenced_lines()
+        )
         self.connect(equipment)
         return equipment
 
@@ -2276,9 +2269,11 @@ class Chip:
     def connect(self, control_equipment: ControlEquipment) -> None:
         """Attach control equipment to this chip (low-level API).
 
-        Validates every drive target, rejects duplicate drive labels, and
-        reconnects each drive to this chip's canonical device or coupling
-        instance. User-facing code should use :meth:`wire`.
+        Checks the targets and drive labels, then reconnects each drive to
+        the chip's own device or coupling. A chain can use intermediate
+        names between wired lines. With built-in transforms, a missing
+        source or unused destination gives an accuracy warning.
+        :meth:`wire` requires every name to be a wired line.
 
         Parameters
         ----------
@@ -2286,6 +2281,12 @@ class Chip:
             Complete classical control wiring to attach.
         """
         _require_unique_drive_labels(control_equipment.lines)
+        unresolved = control_equipment._unresolved_lines()
+        if unresolved:
+            warnings.warn(
+                f"Signal chain references unwired lines {unresolved} without a complete path from one wired "
+                "line to another. Check the line names and the order of the transforms.",
+                AccuracyWarning, stacklevel=user_stacklevel())
         for drive in control_equipment.lines:
             if isinstance(drive, CouplingDrive):
                 target_label = drive.target_label
@@ -2308,16 +2309,19 @@ class Chip:
                     f"Drive target '{target_label}' is not on this chip. Available: {list(self._device_map.keys())}"
                 )
 
-        self._control_equipment = control_equipment
-
+        # A coupling can reject its line (e.g. a static coupling under a
+        # ParametricDrive), so couplings take their lines before the chip stores the equipment.
         for drive in control_equipment.lines:
             if isinstance(drive, CouplingDrive):
                 assert drive.target_label is not None
-                coupling = self._coupling_map[drive.target_label]
-                drive.connect(coupling)
-                continue
-            assert drive.target_label is not None
-            drive.connect(self._device_map[drive.target_label])
+                drive.connect(self._coupling_map[drive.target_label])
+
+        self._control_equipment = control_equipment
+
+        for drive in control_equipment.lines:
+            if not isinstance(drive, CouplingDrive):
+                assert drive.target_label is not None
+                drive.connect(self._device_map[drive.target_label])
 
     def disconnect(self) -> ControlEquipment:
         """Fully detach the control equipment (low-level API).

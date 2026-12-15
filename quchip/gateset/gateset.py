@@ -17,12 +17,11 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from quchip.gateset.cache import (Delivered, GatePropagator, Idle, Piece, covariance, lower_pulse, model_check,
-                                  signal_check,
-                                  split_pieces)
+                                  program_windows, signal_check, signal_override, split_pieces)
 from quchip.gateset.calibration import GateCalibration, fit_block, report
 from quchip.gateset.ideals import IDEALS, canonical_name, embed, ideal_unitary, rule_table
 from quchip.gateset.native import NativeGate, bind_pulses
-from quchip.gateset.blocks import computational_states, project_computational, solver_embedding
+from quchip.gateset.blocks import ComputationalBlock, computational_states, project_computational, solver_embedding
 from quchip.results.propagator import average_fidelity, solver_levels
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, outside_trace, squared_magnitude, staging
 from quchip.utils.labeling import resolve_label
@@ -215,6 +214,10 @@ def _automatic_pairs(
 
 class _Unresolved(KeyError):
     """No native or rule gives an instruction."""
+
+    def __str__(self) -> str:
+        # KeyError prints its message as a repr, inside quotes.
+        return str(self.args[0]) if self.args else ""
 
 
 def _value(value: Any) -> Any:
@@ -480,6 +483,12 @@ class PulseGateSet:
         self._checked: set[tuple[str, tuple[str, ...]]] = set()
         self._chip_paths: frozenset[str] = frozenset()
 
+    def __getstate__(self) -> dict[str, Any]:
+        """Return the state without the lab model and the free evolution, which the gate set rebuilds on demand."""
+        state = self.__dict__.copy()
+        state.update(_lab=None, _idle=None)
+        return state
+
     # ------------------------------------------------------------------ setup
 
     @property
@@ -655,15 +664,20 @@ class PulseGateSet:
         if sequence._chip is not self.chip:
             raise ValueError(f"The template of {native.name} uses another chip object than the gate set.")
         native.resolved_knobs()
+        duration = native.duration
+        if not np.isfinite(duration) or duration < 0:
+            raise ValueError(f"The duration of {native.name} must be finite and nonnegative.")
         for op in sequence.scheduled_ops:
             stop = float(op.start_time) + float(op.envelope.duration)
-            if float(op.start_time) < -1e-12 or stop > native.duration + 1e-9:
-                raise ValueError(f"A pulse of {native.name} lies outside [0, {native.duration:g}] ns.")
+            if float(op.start_time) < -1e-12 or stop > duration + 1e-9:
+                raise ValueError(f"A pulse of {native.name} lies outside [0, {duration:g}] ns.")
             if op.freq is not None and op.frame not in native.qubits:
                 raise ValueError(
                     f"A carrier pulse of {native.name} uses frame {op.frame!r}; use one of the gate qubits "
                     f"{list(native.qubits)} so virtual-Z frames follow circuit order."
                 )
+        if sequence.total_duration > duration + 1e-9:
+            raise ValueError(f"The template of {native.name} extends outside [0, {duration:g}] ns.")
 
     @property
     def natives(self) -> dict[tuple[str, tuple[str, ...]], NativeGate]:
@@ -885,26 +899,70 @@ class PulseGateSet:
             if contains_tracer(getattr(op, "phase_offset", None)):
                 # The record holds the pulse's structure, which does not depend on its phase, so zero stands in.
                 op = replace(op, phase_offset=0.0)
-            self._delivered[key] = outside_trace(self._lower, op)
+            delivery = outside_trace(self._lower, op)
+            # A switch can inspect the pulse itself when choosing a delay.
+            if delivery.own_signal or signal_check(self.chip):
+                return delivery
+            self._delivered[key] = delivery
         return self._delivered[key]
 
     def _lower(self, op: Any) -> Delivered:
         self._lab_problem()
         return lower_pulse(self.solver_chip, op)
 
-    def _window(self, key: tuple[str, tuple[str, ...]], placed: Sequence[Any]) -> tuple[float, float, list[Any]]:
-        """Return a placed gate's start and end, with its end at its last delivered field, and its template ops."""
-        self._check_bound(key)
-        structure = self._structure
-        template = list(structure._on_solver(structure._calibrations[key].sequence).scheduled_ops)
-        start = float(placed[0].start_time) - float(template[0].start_time)
-        return start, start + structure._span(template, structure._natives[key].duration), template
+    def _program_supports(self, sequence: "QuantumSequence", ops: list[Any],
+                          placements: Sequence[tuple[Any, int, int]] = ()) -> list[tuple[float, float] | None] | None:
+        """Resolve placed fields when a drive or transform can change their timing."""
+        if not ops or not (signal_check(self.chip) or signal_override(self.chip, ops)):
+            return None
 
-    def _span(self, ops: Sequence[Any], duration: float, start: float = 0.0) -> float:
+        def windows(model: "PulseGateSet", pulses: list[Any]) -> list[tuple[tuple[str, float, float], ...]]:
+            lab = model._lab_problem().engine_result
+            if model._traced or contains_tracer([getattr(op, "phase_offset", None) for op in pulses]):
+                return program_windows(model.solver_chip, pulses, lab)
+            return outside_trace(program_windows, model.solver_chip, pulses, lab)
+
+        actual = windows(self, ops)
+        if self._source is not None:
+            # Replay the same placements and virtual frame shifts with unbound pulses. A binding may
+            # leave a window fixed at calibration but move it at a later start or with another pulse.
+            from quchip.control.sequence import PulseEntry
+
+            source = self._source
+            original = (entry for key, _, _ in placements for entry in source._calibrations[key].sequence._entries
+                        if isinstance(entry, PulseEntry))
+            reference = copy.copy(sequence)
+            reference._chip = source.solver_chip
+            reference._entries = [next(original) if isinstance(entry, PulseEntry) else entry
+                                  for entry in sequence._entries]
+            expected = windows(source, list(reference.scheduled_ops))
+            for op, before, after in zip(ops, expected, actual, strict=True):
+                if len(before) != len(after) or any(a[0] != b[0] or not np.allclose(a[1:], b[1:], rtol=0, atol=1e-9)
+                                                    for a, b in zip(before, after)):
+                    raise ValueError(f"With the bound values, the time window of the pulse on {op.drive_label!r} "
+                                     "moves. Change the chip and calibrate again.")
+        return [(min(a for _, a, _ in fields), max(b for _, _, b in fields)) if fields else None
+                for fields in actual]
+
+    def _window(self, key: tuple[str, tuple[str, ...]], placed: Sequence[Any],
+                supports: Sequence[tuple[float, float] | None] | None = None) -> tuple[float, float, list[Any]]:
+        """Return a placed gate's start and end, with its end at its last delivered field, and its template ops."""
+        structure = self._structure
+        calibration = structure._calibrations[key]
+        template = list(structure._on_solver(calibration.sequence).scheduled_ops)
+        start = float(placed[0].start_time) - float(template[0].start_time)
+        duration = calibration._nominal_duration
+        if supports is not None:
+            return start, self._span(placed, duration, start, supports), template
+        self._check_bound(key)
+        return start, start + structure._span(template, duration), template
+
+    def _span(self, ops: Sequence[Any], duration: float, start: float = 0.0,
+              supports: Sequence[tuple[float, float] | None] | None = None) -> float:
         """Return the end of ``[start, start + duration]`` extended to the last delivered field."""
         stop = start + float(duration)
-        for op in ops:
-            support = self._delivered_of(op).support
+        for index, op in enumerate(ops):
+            support = self._delivered_of(op).support if supports is None else supports[index]
             if support is None:
                 continue
             if support[0] < start - 1e-9:
@@ -937,15 +995,32 @@ class PulseGateSet:
         sequence's own ``vz`` angles, as in a circuit.
         """
         columns, energies = self._states(qubits, background, chip)
-        stop = self._span(list(self._on_solver(sequence).scheduled_ops), duration)
-        propagator = self._on_solver(sequence, chip).propagator(
-            tlist=[0.0, stop], columns=columns, frame=self.frame, options=self.options, dissipation=False,
-            backend=self.backend)
-        image = np.asarray(propagator.matrix)
-        block = project_computational(image, columns, energies, 0.0, stop, tuple(qubits))
+        _, _, stop = self._block_times(sequence, duration)
+        if stop == 0.0:
+            # Instantaneous virtual frame shifts act even when the lab evolution is the identity.
+            size = columns.shape[1]
+            block = ComputationalBlock(np.eye(size, dtype=complex), np.zeros_like(columns), np.zeros(size),
+                                       tuple(qubits))
+            defect = 0.0
+        else:
+            propagator = self._on_solver(sequence, chip).propagator(
+                tlist=[0.0, stop], columns=columns, frame=self.frame, options=self.options, dissipation=False,
+                backend=self.backend)
+            image = np.asarray(propagator.matrix)
+            block = project_computational(image, columns, energies, 0.0, stop, tuple(qubits))
+            defect = _defect(propagator)
         correction = self._frame_correction(tuple(qubits), self._offsets(sequence))
         block = replace(block, matrix=correction[:, None] * np.asarray(block.matrix))
-        return block, _defect(propagator)
+        return block, defect
+
+    def _block_times(self, sequence: "QuantumSequence", duration: float) -> tuple[float, float, float]:
+        """Return the scheduled duration, trailing idle and end of the calibration solve."""
+        # A fitted timing knob can shorten or lengthen the program. The template sets its minimum.
+        program = float(sequence.total_duration)
+        nominal = max(duration, program)
+        solver = self._on_solver(sequence)
+        ops = list(solver.scheduled_ops)
+        return nominal, nominal - program, self._span(ops, nominal, supports=self._program_supports(solver, ops))
 
     # ------------------------------------------------------------- rebinding
 
@@ -1007,9 +1082,11 @@ class PulseGateSet:
         ValueError
             If a binding moves a pulse's start time or duration, or a delay of
             the signal chain, which set the schedule's timing. If two bindings
-            set the same pulse field. If concrete bound chip values move a
-            pulse's time window or stop the reuse of a gate at other
-            placements, which raises when the gate is first used. If chip
+            set the same pulse field. If bound values move a pulse's time
+            window or stop the reuse of a gate at other placements. The
+            check runs on first use and at every placement when a drive
+            overrides ``signal()`` or a signal transform lacks declared
+            linearity and time invariance. If chip
             values are traced and a chip value bound on this copy or an earlier
             one can move the delivered fields in time: a parameter of a signal
             transform other than the factor of a ``Gain`` or the amplitude and
@@ -1214,7 +1291,7 @@ class PulseGateSet:
                     used = self._used.pop()
                 dependencies = {dep: self._versions.get(dep, 0) for dep in used}
                 native.sequence, native.knobs = sequence, dict(knobs)
-                self._check_template(native)
+            self._check_template(native)
             calibration = self._fit(native, max_nfev=max_nfev, explore=native.explore if explore is None else explore,
                                     target=target)
             calibration.dependencies = dependencies
@@ -1266,9 +1343,13 @@ class PulseGateSet:
             return tuple(others)
         # The native's own pulses reach their devices directly, through the signal chain's crosstalk too.
         sources = set(native.qubits)
-        for op in () if native.sequence is None else native.sequence.scheduled_ops:
-            for term in self._delivered_of(op).terms:
-                sources |= term.devices
+        ops = [] if native.sequence is None else list(native.sequence.scheduled_ops)
+        if ops and signal_check(self.chip):
+            program_windows(self.solver_chip, ops, self._lab_problem().engine_result, reached=sources)
+        else:
+            for op in ops:
+                for term in self._delivered_of(op).terms:
+                    sources |= term.devices
         reached = {device for device in sources if device in others}
         reached |= self._reach(device for device in sources if device not in reached)
         return tuple(q for q in others if q in reached)
@@ -1362,6 +1443,11 @@ class PulseGateSet:
         for qubit, phase in calibration.free_z.items():
             sequence.vz(qubit, -phase)
         calibration.sequence = sequence
+        calibration._nominal_duration, calibration._padding, calibration._fit_duration = self._block_times(
+            sequence, duration)
+        if calibration._fit_duration == 0.0:
+            calibration.solves = 0
+            calibration.history = np.empty((0, 2))
         return calibration
 
     def _post_checks(self, native: NativeGate, calibration: GateCalibration) -> None:
@@ -1459,7 +1545,7 @@ class PulseGateSet:
             native = self._natives[key]
             calibration = self._calibrations[key]
             block_qubits = calibration.block_qubits or native.qubits
-            sequence, duration = calibration.sequence, native.duration
+            sequence, duration = calibration.sequence, calibration._nominal_duration
             difference = _cutoff_change(self._cutoff_blocks(sequence, block_qubits, duration, None),
                                         self._cutoff_blocks(sequence, block_qubits, duration, larger),
                                         calibration.ideal)
@@ -1530,16 +1616,25 @@ class PulseGateSet:
         structure = self._structure
         template = list(structure._on_solver(structure._calibrations[key].sequence).scheduled_ops)
         calibration = self._calibrations[key]
-        native = self._natives[key]
         sequence = self._on_solver(calibration.sequence)
-        duration = structure._span(template, native.duration)
-        delivered = [structure._delivered_of(op) for op in template]
-        self._check_bound(key)
+        supports = self._program_supports(sequence, list(sequence.scheduled_ops), [(key, 0, len(template))])
+        joint = signal_check(self.chip)
+        if not joint:
+            delivered = [structure._delivered_of(op) for op in template]
+            self._check_bound(key)
+        else:
+            delivered = []
+        if supports is None:
+            supports = [item.support for item in delivered]
+        duration = structure._span(template, calibration._nominal_duration, supports=supports)
         pieces = []
         defect = 0.0
         traced = False
-        for start, stop, indices in split_pieces([item.support for item in delivered]):
-            covariant, reason, carrier, frame = covariance(template, delivered, indices, structure._model())
+        for start, stop, indices in split_pieces(supports):
+            if not joint:
+                covariant, reason, carrier, frame = covariance(template, delivered, indices, structure._model())
+            else:
+                covariant, reason, carrier, frame = False, joint, None, None
             if key in self._carrier_bound:
                 covariant, reason = False, "a with_params() binding moves the carrier of one of its pulses"
             elif self._traced_chip:
@@ -1554,7 +1649,11 @@ class PulseGateSet:
                 matrix = np.asarray(matrix)
                 defect = max(defect, _defect(propagator))
             pieces.append(Piece(start, stop, carrier, frame, covariant, reason, matrix))
-        return GatePropagator(duration, pieces, defect), traced
+        entry = GatePropagator(duration, pieces, defect)
+        # A switch can suppress every field of the template and transmit a later placement.
+        if template and (joint or any(item.own_signal for item in delivered)):
+            entry._can_shift = False
+        return entry, traced
 
     def entry(self, name: str, qubits: Any) -> GatePropagator:
         """Return the cached propagator of a calibrated native.
@@ -1619,7 +1718,8 @@ class PulseGateSet:
             elif name == "IDLE":
                 if contains_tracer(params[0]):
                     raise ValueError("An IDLE duration sets the schedule's timing, so it cannot be traced.")
-                out.extend(("IDLE", q, params[0]) for q in qubits)
+                if qubits:
+                    out.append(("IDLE", qubits, params[0]))
             elif name == "GLOBALPHASE":
                 out.append(("GLOBALPHASE", params[0] if params else 0.0))
             elif (name, qubits) in self._natives:
@@ -1662,7 +1762,10 @@ class PulseGateSet:
             ``i`` is the gate set's ``qubits[i]``.
         policy : {"asap", "serial"}, default "asap"
             ``"asap"`` overlaps gates on disjoint qubits, and ``"serial"`` runs
-            one gate at a time.
+            one gate at a time. Each native reserves its qubits for its
+            full duration, including any trailing idle. A delay on a line
+            can carry the field into the next gate. Under ``"serial"``, one
+            IDLE on several qubits advances them together.
         """
         return self._compile(self._circuit(circuit), policy)[0]
 
@@ -1694,7 +1797,10 @@ class PulseGateSet:
                 sequence.vz(item[1], -item[2])
             elif kind == "IDLE":
                 if item[2] != 0:
-                    sequence.delay(item[1], item[2])
+                    if policy == "serial":
+                        sequence.barrier()
+                    for qubit in item[1]:
+                        sequence.delay(qubit, item[2])
             elif kind == "GLOBALPHASE":
                 global_phase += item[1]
             else:
@@ -1702,7 +1808,7 @@ class PulseGateSet:
                 calibration = self._calibrated(key)
                 if policy == "serial":
                     sequence.barrier()
-                sequence.extend(calibration.sequence)
+                sequence._extend(calibration.sequence, qubits=key[1], padding=calibration._padding)
                 pulses = sum(isinstance(entry, PulseEntry) for entry in calibration.sequence._entries)
                 placements.append((key, count, pulses))
                 count += pulses
@@ -1751,9 +1857,16 @@ class PulseGateSet:
             declared = dict(self._natives)
             for key, native in self._natives.items():
                 if native._declare is not None:
-                    declared[key] = native._declare(self.chip)
-                    if not declared[key].is_composite:
-                        self._check_template(declared[key])
+                    updated = native._declare(self.chip)
+                    if native._duration is not None:
+                        updated._duration = native._duration
+                    if updated.is_composite:
+                        # A stale echo still runs its earlier pulses. Keep their timing and knob bindings
+                        # until calibration calls the new builder and replaces both.
+                        updated.sequence, updated.knobs = native.sequence, dict(native.knobs)
+                    else:
+                        self._check_template(updated)
+                    declared[key] = updated
         except BaseException:
             # The gate set keeps the natives and the fingerprint of the old chip, so the next call declares again.
             self._fingerprint = previous
@@ -1812,10 +1925,11 @@ class PulseGateSet:
         if outside:
             raise ValueError(f"{name} acts on {outside}, outside the qubits {list(order)}.")
         positions = [order.index(q) for q in qubits]
-        if name in IDEALS:
-            return [(ideal_unitary(name, params), positions)]
+        # A native's own ideal comes first, as when the gate set runs it.
         if (name, qubits) in self._natives:
             return [(self._natives[(name, qubits)].ideal_matrix(), positions)]
+        if name in IDEALS:
+            return [(ideal_unitary(name, params), positions)]
         rules = rule_table(self._user_rules)
         for count, expansion in rules.get(name, []):
             if count == len(qubits):
@@ -1825,15 +1939,17 @@ class PulseGateSet:
                     mapped = tuple(qubits[s] for s in slots) if isinstance(slots, tuple) else qubits[slots]
                     parts.extend(self._ideal_parts((item[0], mapped, *item[2:]), order))
                 return parts
-        raise KeyError(f"No ideal for {name} on {qubits}.")
+        raise _Unresolved(f"No ideal for {name} on {qubits}.")
 
     def unitary(self, circuit: Iterable[Any], *, qubits: Sequence[Any] | None = None,
                 policy: str = "asap") -> CircuitUnitary:
-        """Compose a circuit's propagator from cached gates.
+        """Compute a circuit's propagator.
 
         Gates whose pieces are covariant reuse their cached propagator at any
         start time and frame. Overlapping gates and non-covariant gates run
-        one solve per placement. Under an automatic cutoff, a circuit with
+        one solve per placement. A signal chain without declared linearity
+        and time invariance requires a whole-circuit solve because a pulse
+        can depend on other gates. Under an automatic cutoff, a circuit with
         ``m`` gates at once is solved in one piece with ``m - 1`` more
         excitations, as in :meth:`run`. Idle intervals use the static
         lab Hamiltonian's eigensystem.
@@ -1874,12 +1990,14 @@ class PulseGateSet:
                 shadow.append(self._on_solver(self._compile(circuit, policy, concrete=True)[0]))
             return shadow[0]
 
+        supports = self._program_supports(solver_sequence, ops, placements)
         instances = []
         for key, first, count in placements:
             if not count:
                 continue
             placed = ops[first:first + count]
-            start, stop, template = self._window(key, placed)
+            fields = None if supports is None else supports[first:first + count]
+            start, stop, template = self._window(key, placed, fields)
             offsets: dict[str, float] = {}
             for op, reference in zip(placed, template):
                 if op.frame is not None:
@@ -1903,6 +2021,13 @@ class PulseGateSet:
             matrix = concrete_array_module(matrix).asarray(matrix)
             result = embedding.conj().T @ matrix[:, :embedding.shape[1]]
             block = project_computational(matrix[:, embedding.shape[1]:], columns, energies, 0.0, duration, order)
+            solves = 1
+        elif supports is not None and signal_check(self.chip):
+            # A later gate can change an earlier field, even with no overlap. No segment key
+            # captures this dependence on the entire circuit.
+            result = solve(solver_sequence, [0.0, duration])
+            columns, energies = self._states(order)
+            block = project_computational(result @ columns, columns, energies, 0.0, duration, order)
             solves = 1
         else:
             result = np.eye(total.size, dtype=complex)
@@ -2124,7 +2249,10 @@ class PulseGateSet:
         solver_sequence = self._on_solver(sequence)
         ops = list(solver_sequence.scheduled_ops)
         # Every pulse belongs to a gate, so the gates' windows reach the last delivered field.
-        windows = [self._window(key, ops[first:first + count])[:2] for key, first, count in placements if count]
+        supports = self._program_supports(solver_sequence, ops, placements)
+        windows = [self._window(key, ops[first:first + count],
+                                None if supports is None else supports[first:first + count])[:2]
+                   for key, first, count in placements if count]
         duration = max([float(sequence.total_duration), *(stop for _, stop in windows)])
         chip, embedding = self._overlap_space(_most_at_once(windows), stacklevel=4)
         if embedding is not None:
@@ -2154,7 +2282,7 @@ class PulseGateSet:
                              "uncalibrated")
                 continue
             status = calibration.status
-            lines.append(f"{native.name:>8s} {','.join(native.qubits):>12s} {native.duration:7.1f} "
+            lines.append(f"{native.name:>8s} {','.join(native.qubits):>12s} {calibration._nominal_duration:7.1f} "
                          f"{calibration.infidelity:10.2e} {calibration.leakage:9.1e}  {status}")
         return "\n".join(lines)
 
@@ -2196,6 +2324,56 @@ def _parse_native_path(path: str) -> tuple[tuple[str, tuple[str, ...]], str]:
     return (name, tuple(qubits.split(","))), field
 
 
+class _ChipWithoutEquipment:
+    """The chip as its serialization reads it, without the control equipment."""
+
+    control_equipment = None
+
+    def __init__(self, chip: "Chip") -> None:
+        self._chip = chip
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._chip, name)
+
+
+def _transform_field(value: Any) -> str:
+    """Key array fields by shape, dtype and bytes, independent of NumPy's display settings."""
+    from quchip.utils.values import value_fingerprint
+
+    try:
+        return repr(value_fingerprint(value))
+    except ValueError:
+        # An object array stores pointers. Follow the entries, including in a mixed container.
+        if isinstance(value, np.ndarray) and value.dtype.hasobject:
+            return repr((value.shape, value.dtype.str, _transform_field(value.tolist())))
+        if isinstance(value, (list, tuple)):
+            return repr((type(value), tuple(map(_transform_field, value))))
+        if isinstance(value, dict):
+            return repr({k: _transform_field(v) for k, v in value.items()})
+        return repr(value)
+
+
 def _chip_fingerprint(chip: "Chip") -> str:
-    """Return a digest of the chip's definition, so that an in-place change can be noticed."""
-    return hashlib.sha256(json.dumps(chip.to_dict(), sort_keys=True, default=repr).encode()).hexdigest()
+    """Return a digest of the chip's definition, so that an in-place change can be noticed.
+
+    A signal transform without a saved form enters as its type and its field values, since the digest only has to
+    change when the chip does.
+    """
+    equipment = chip.control_equipment
+    if equipment is None or all(transform._serializable for transform in equipment.signal_chain):
+        data = chip.to_dict()
+    else:
+        from quchip.chip.serialization import serialize_chip
+        from quchip.declarative.parameters import authored_component_values
+
+        data = serialize_chip(_ChipWithoutEquipment(chip))  # type: ignore[arg-type]
+        # Even a field excluded from serialization can affect the delivered pulse.
+        chain = [
+            transform.to_dict() if transform._serializable else {
+                "type": type(transform)._type_key(),
+                "fields": {k: _transform_field(v) for k, v in authored_component_values(transform).items()},
+            }
+            for transform in equipment.signal_chain
+        ]
+        data["control_equipment"] = {"lines": [line.to_dict() for line in equipment.lines], "signal_chain": chain}
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=repr).encode()).hexdigest()

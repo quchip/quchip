@@ -1174,7 +1174,7 @@ def resolved_energy_interactions(chip: "Chip", resolution: _SystemResolution, ap
             if not contains_tracer(operator):
                 norm = np.linalg.norm(operator)
                 if norm > 0.0 and np.linalg.norm(filtered) <= 1e-12 * norm:
-                    _report_advisory(f"Coupling {contribution.label!r} vanishes entirely under RWA().", advisories)
+                    _report_advisory(_filtered_coupling_advisory(contribution.label, approximation), advisories)
                 elif (
                     norm > 0.0
                     and not is_energy_diagonal(resolved.authored, resolution.bases)
@@ -1186,7 +1186,7 @@ def resolved_energy_interactions(chip: "Chip", resolution: _SystemResolution, ap
                                    remedy="Use interactions on smaller local supports.")
                     rows, cols = np.nonzero(operator)
                     energies = tuple(resolution.bases[label].energies for label in contribution.labels)
-                    _report_advisory(_dropped_band_advisory(contribution.label, [
+                    _report_advisory(_dropped_band_advisory(contribution.label, approximation, [
                         (band, contribution.keeps_band(approximation, band), score)
                         for band, (_, _, score) in _band_diagnostics(
                             rows, cols, operator[rows, cols], dims, energies).items()
@@ -1301,8 +1301,25 @@ def _band_diagnostics(
     return diagnostics
 
 
+def _band_policy(approximation: Approximation) -> str:
+    """Name the selected approximation and list any explicit bands in a stable order."""
+    if type(approximation) is not RWA:
+        return repr(approximation)
+    if approximation.keep_bands is None:
+        return "RWA()"
+    bands = ", ".join(map(str, sorted(approximation.keep_bands)))
+    return f"RWA(keep_bands={{{bands}}})"
+
+
+def _filtered_coupling_advisory(source: str, approximation: Approximation) -> str:
+    """A retained contribution can still couple the same devices."""
+    return (f"At the band tolerance, the explicit coupling term {source!r} vanishes entirely "
+            f"under {_band_policy(approximation)}.")
+
+
 def _dropped_band_advisory(
     source: str,
+    approximation: Approximation,
     diagnostics: list[tuple[tuple[int, ...], bool, Any]],
 ) -> str | None:
     """Return the advisory for an interaction whose concrete discarded shift dominates, or ``None``."""
@@ -1317,10 +1334,19 @@ def _dropped_band_advisory(
     kept_score = max((value for band, kept, value in concrete if kept and any(band)), default=0.0)
     if score > 0 and (np.isinf(score) or score > kept_score):
         pair = sorted({weights, tuple(-weight for weight in weights)})
-        detail = "a nonzero resonant entry" if np.isinf(score) else "a larger entrywise |V|²/ΔE than the retained bands"
+        if np.isinf(score):
+            detail = "A discarded band contains a nonzero resonant entry."
+        elif kept_score > 0:
+            detail = ("The largest discarded |V|²/ΔE exceeds that of every retained off-diagonal band "
+                      "included in the estimate.")
+        else:
+            detail = ("The discarded band has positive |V|²/ΔE. No retained off-diagonal band contributes "
+                      "a positive value to this estimate.")
         return (
-            f"RWA() drops band(s) {', '.join(map(str, pair))} on {source!r} with {detail} (a bare-energy "
-            "heuristic). Compare with Exact(), or keep them with RWA(keep_bands=...)."
+            f"{_band_policy(approximation)} drops band(s) {', '.join(map(str, pair))} on the explicit coupling "
+            f"term {source!r}. {detail} This bare-energy heuristic skips bands at or below the band tolerance. "
+            "Compare with Exact(), or keep these bands with RWA(keep_bands=...). For a reduced chip, apply "
+            "the choice to the source chip and repeat the reduction."
         )
     return None
 
@@ -1431,9 +1457,9 @@ def _resolve_coupling_terms(
             td_terms.append((scaled, ScalarModulation(signal=Carrier(freq=TWO_PI * osc_freq, sign=-1))))
 
         if filters_terms and sub_bands and not retained:
-            _report_advisory(f"Coupling {contribution.label!r} vanishes entirely under RWA().", advisories)
+            _report_advisory(_filtered_coupling_advisory(contribution.label, approximation), advisories)
         elif filters_terms:
-            _report_advisory(_dropped_band_advisory(contribution.label, diagnostics), advisories)
+            _report_advisory(_dropped_band_advisory(contribution.label, approximation, diagnostics), advisories)
         if filters_terms:
             if retained:
                 interactions.append(resolution.embed(

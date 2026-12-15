@@ -140,6 +140,13 @@ spectators in `|0>`, with each other qubit in `|1>`, and in the state of the
 other qubits where it is largest. Pass
 `PulseGateSet(..., spectators="none")` to fit with the other qubits in `|0>`.
 
+`calibration.channel` projects the coherent evolution onto these states.
+It omits dissipation even if the chip has collapse channels. A loss of trace
+measures leakage. Use `gateset.run()` to include environmental noise.
+`calibration.channel.times` gives the interval used for the fit in ns,
+including any trailing idle and delayed fields. It stays with the fit
+when the chip changes.
+
 Static ZZ between a CR target and another qubit adds an error during the CR
 tones that the echo does not remove. When the target couples to another
 gate-set qubit, directly or through a bus, `PulseGateSet.standard()` gives the
@@ -156,11 +163,11 @@ apart with `g = 3 MHz`, the ZX90 on the first pair goes from `5.5e-3` to
 `1.6e-4`, with about three times the solves. Pass `rotary=True` or
 `rotary=False` to `PulseGateSet.standard()` or `cross_resonance()` to choose.
 
-The fit places the gate at time 0. A gate with one carrier, such as the
-built-in SX and X, has the same error at every start time. The echoed CR uses
-the target's carrier for its CR pulses and the control's for its echo, so its
-error changes with the start time. The report gives the smallest and largest
-error over start times in [0, 100) ns.
+The fit places the gate at time 0. With the default drives and wiring on
+this chip, the built-in SX and X have the same error at every start time.
+The echoed CR uses the target's carrier for its CR pulses and the
+control's for its echo, so its error changes with the start time. The
+report gives the smallest and largest error over start times in [0, 100) ns.
 
 RZ is virtual: a circuit `RZ(λ)` becomes `vz(q, -λ)` and costs no time. The
 free Z phases of each fit become trailing `vz` entries of the calibrated
@@ -196,6 +203,10 @@ matrix products. Its `fidelity()` averages over all inputs and gives
 `1 - F_avg = 2.1e-4` here. Gates that overlap in time, gates on a chip
 without the RWA, gates whose pulses depend on absolute time, and gates on a
 drive that overrides `signal()` are solved directly, once per placement.
+If a signal transform does not set `linear_time_invariant`, the gate set
+solves the whole circuit together. Even pulses in different gates can
+affect one another, as when a switch selects a longer path on one line
+while a second line is active.
 Under an automatic excitation cutoff, a circuit with gates that overlap in
 time is solved in one piece (see Large chips).
 
@@ -247,7 +258,11 @@ SX on q0 with spectators q1: 1 - F_avg = 3.008e-05, eigenvalue infidelity = 1.39
 ```
 
 A binding of a pulse's start time or duration, or of a delay in the signal
-chain, raises, since the timing stays as calibrated. The copy evaluates the
+chain, raises, since the timing stays as calibrated. A switch or a drive
+that overrides `signal()` can move a field only at certain start times.
+The gate set checks the windows at each placement and raises if a
+binding moves one. A custom drive or transform must keep these times
+concrete under JAX tracing. The copy evaluates the
 gate set as it is when `with_params()` runs, so a later change of the gate
 set does not reach it. A composite native, such as the echoed CR, holds its own copy
 of the pulses of its parts, so a binding of a part does not reach it. A
@@ -282,6 +297,16 @@ Output:
 ```text
 SX on q0 with spectators q1: 1 - F_avg = 3.008e-05, eigenvalue infidelity = 1.394e-07, leakage = 9.37e-08, status = ok
 ```
+
+A 10 ns pulse in a native with `duration=20` leaves 10 ns of idle time.
+Two copies on the same qubit start at 0 and 20 ns. A 12 ns line delay
+moves the fields to [12, 22] and [32, 42] ns. The schedule still lasts
+40 ns and the solve runs to 42 ns. An explicit duration must cover the
+template, including its delays. When a fit adjusts pulse lengths, the gate
+reserves the longer of the fitted program and the declared duration, which
+defaults to the original template length. Recalibrate to use an edited
+template. A native with only virtual frame shifts can take zero time.
+Its calibration and circuit apply the shifts without a solver step.
 
 A composite native, such as the echoed CR, builds its sequence from other
 calibrated natives, so it follows their calibration.

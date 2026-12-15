@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import itertools
+import json
 import pickle
 import warnings
 from dataclasses import replace
@@ -38,6 +40,7 @@ from quchip.declarative.parameters import parameter, setting
 from quchip.gateset import CircuitRun, Knob, NativeGate, PulseGateSet, Seed, cross_resonance, drag_sx
 from quchip.gateset.cache import covariance, split_pieces
 from quchip.gateset.calibration import _Residual, average_fidelity, error_generator
+from quchip.gateset.gateset import _chip_fingerprint
 from quchip.gateset.ideals import FALLBACK_RULES, IDEALS, PAULIS, RULES, embed, ideal_unitary
 from quchip.gateset.native import ResolvedKnob, bind_pulses, resolve_knob
 from quchip.gateset.blocks import project_computational
@@ -860,6 +863,142 @@ def test_chip_calibrate_keeps_the_standard_gate_set_and_calibrates_it_again():
     assert gateset.calibration("SX", "q0").status != "stale"
     single = chip.calibrate(("SX", "q0"), qubits=["q0"], max_nfev=0, progress=False)
     assert chip.pulse_gateset is single and single.qubits == ("q0",)
+
+
+@pytest.mark.unit
+def test_an_instruction_that_no_native_or_rule_gives_raises_a_key_error_with_a_plain_message():
+    """A gate that no native or rule gives raises a KeyError whose message prints without quotes."""
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q")
+    chip = Chip([qubit])
+    chip.wire(ChargeDrive(qubit, label="xy"))
+    gateset = PulseGateSet(chip, ["q"])
+    for method, message in ((gateset.unitary, "No native or rule gives"), (gateset.ideal, "No ideal for")):
+        with pytest.raises(KeyError) as raised:
+            method([("CZ_NOPE", "q")])
+        assert str(raised.value) == raised.value.args[0] == f"{message} CZ_NOPE on ('q',)."
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("dtype", [float, object])
+def test_a_transform_tracks_the_whole_array_and_the_selected_tap_regardless_of_display_precision(dtype):
+    """Changing a tap or the index that selects it can change the tone even when the printed array is the same."""
+
+    class DelayTap(SignalTransform):
+        linear_time_invariant = True
+        taps: np.ndarray = parameter()
+        index: int = setting(serialize=False)
+
+        def apply(self, signals):
+            return {k: s.shifted(self.taps[self.index]) for k, s in signals.items()}
+
+        def referenced_lines(self):
+            return ("xy",)
+
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q")
+    chip = Chip([qubit])
+    chip.wire(ChargeDrive(qubit, label="xy"))
+    saved = json.dumps(chip.to_dict(), sort_keys=True, default=repr).encode()
+    assert _chip_fingerprint(chip) == hashlib.sha256(saved).hexdigest()
+    delay = DelayTap(taps=np.arange(2000, dtype=dtype) * 1e-10, index=999)
+    chip.wire(signal_chain=[delay])
+    start = _chip_fingerprint(chip)
+    with np.printoptions(precision=1, suppress=True, threshold=3, linewidth=1000):
+        assert _chip_fingerprint(chip) == start
+        delay.taps[999] += 1e-13
+        changed = _chip_fingerprint(chip)
+        assert changed != start
+    assert _chip_fingerprint(chip) == changed
+    delay.index = 0
+    assert _chip_fingerprint(chip) != changed
+
+
+@pytest.mark.e2e
+def test_a_gate_set_takes_a_signal_transform_without_a_saved_form_and_notices_its_change():
+    """A chip with a signal transform that cannot be saved gets a gate set, which notices a change of the transform."""
+
+    class Lag(SignalTransform):
+        linear_time_invariant = True
+        line: str = setting()
+        lag: float = parameter(serialize=False)
+
+        def __init__(self, line, lag):
+            object.__setattr__(self, "line", line)
+            object.__setattr__(self, "lag", lag)
+
+        def apply(self, signals):
+            return {k: s.shifted(self.lag) if k[0] == self.line else s for k, s in signals.items()}
+
+        def referenced_lines(self):
+            return (self.line,)
+
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=3, label="q")
+    chip = Chip([qubit])
+    lag = Lag("xy", 0.0)
+    chip.wire(ChargeDrive(qubit, label="xy"), signal_chain=[lag])
+    gateset = PulseGateSet(chip, ["q"])
+    gateset.add(drag_sx(chip, "q", duration=20.0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        gateset.calibrate(max_nfev=0, progress=False)
+    assert gateset.calibration("SX", "q").status != "stale"
+    lag.lag = 0.5
+    with pytest.warns(UserWarning, match="chip changed"):
+        assert gateset.calibration("SX", "q").status == "stale"
+
+
+@pytest.mark.unit
+def test_ideal_of_a_circuit_takes_the_matrix_of_the_native_before_the_gate_table():
+    """A native named X with the matrix of Z gives Z as the ideal of a circuit, as its own ideal_matrix() does."""
+    qubit = DuffingTransmon(freq=5.0, anharmonicity=-0.33, levels=2, label="q")
+    chip = Chip([qubit])
+    chip.wire(ChargeDrive(qubit, label="xy"))
+    sequence = QuantumSequence(chip)
+    sequence.schedule("xy", envelope=Square(duration=2.0, amplitude=0.1), freq=chip.freq("q"))
+    gateset = PulseGateSet(chip, ["q"])
+    gateset.add(NativeGate("X", ("q",), sequence, ideal=np.diag([1.0, -1.0])))
+    assert np.array_equal(gateset.ideal([("X", "q")]), np.diag([1.0, -1.0]))
+
+
+@pytest.mark.e2e
+def test_a_calibrated_gate_set_runs_a_circuit_after_pickle():
+    """A calibrated standard gate set goes through pickle and runs a circuit with the result of the original."""
+    chip = two_transmons()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        gateset = PulseGateSet.standard(chip, pairs=[("q1", "q0")], cr_duration=390.0)
+        gateset.calibrate(("SX", "q0"), progress=False)
+        loaded = pickle.loads(pickle.dumps(gateset))
+        circuit = [("SX", "q0"), ("CX", ("q1", "q0")), ("X", "q1")]
+        assert np.abs(loaded.run(circuit).state - gateset.run(circuit).state).max() < 1e-12
+    assert loaded.calibration("SX", "q0").knobs == gateset.calibration("SX", "q0").knobs
+
+
+@pytest.mark.e2e
+def test_a_stale_echo_keeps_the_calibrated_pulses_until_recalibration():
+    """Changing a line gain uses the previous echo at the new gain, just like a binding of that gain."""
+    from quchip import Gain
+
+    chip = two_transmons()
+    chip.wire(signal_chain=[Gain("xy1", 1.0)])
+    pair = ("q1", "q0")
+    echo = ("ZX90", pair)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        gates = PulseGateSet.standard(chip, pairs=[pair], cr_duration=390.0, rotary=False)
+        gates.calibrate(echo, max_nfev=0, progress=False)
+        loaded = pickle.loads(pickle.dumps(gates))
+        duration = loaded.native(*echo).duration
+        expected = gates.with_params({"control.0.factor": 1.02}).run([echo]).state
+        loaded.chip.control_equipment.signal_chain[0].factor = 1.02
+        with pytest.warns(UserWarning, match="chip changed"):
+            actual = loaded.run([echo]).state
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12)
+        assert loaded.calibration(*echo).status == "stale"
+        assert loaded.native(*echo).duration == duration
+        assert loaded.native(*echo).resolved_knobs()
+        loaded.calibrate(echo, max_nfev=0, progress=False)
+    assert loaded.calibration(*echo).status != "stale"
+    assert loaded.native(*echo).duration == duration
 
 
 def test_auto_cutoff_keeps_the_gate_and_warns():

@@ -358,7 +358,8 @@ supplies no omitted charge or flux operator.
 
 ### 3.3 Collapse operators
 
-Sources: [`quchip/devices/base.py`](https://github.com/quchip/quchip/blob/main/quchip/devices/base.py)
+Sources: [`quchip/devices/base.py`](https://github.com/quchip/quchip/blob/main/quchip/devices/base.py),
+[`quchip/dynamics/steady_state.py`](https://github.com/quchip/quchip/blob/main/quchip/dynamics/steady_state.py)
 
 The Markov master equation uses the [Lindblad dissipator][lindblad]:
 
@@ -424,9 +425,49 @@ sum of these rates and on how the populated states return to `|G>`, so a
 small sum alone does not keep the chip in `|G>`. For a fluxonium with
 `E_C = 1`, `E_J = 4` and `E_L = 1` GHz at half flux, coupled capacitively
 with `g = 0.05` GHz to a 5 GHz resonator with `κ = 0.01` 1/ns, the rate is
-`4.5e-8` 1/ns. With no relaxation channel on the fluxonium, the stationary
-state then holds about half of its population in `|G>`, and it holds the same
-share at `g = 0.025` GHz, where the rate is four times smaller.
+`4.447e-8` 1/ns on an 81-point phase grid with five fluxonium levels and
+four resonator levels. With no relaxation channel on the fluxonium, the
+stationary population in `|G>` is 0.52092. At `g = 0.025` GHz the rate
+falls by a factor of four and the population is 0.52062.
+
+Under `Exact()`, `chip.steadystate()` and the stationary Liouvillian route of
+`VNA.sweep()` warn when `p_G = Tr(P_G rho_0) < 0.99`. Here `P_G` projects onto
+the entire ground eigenspace of the static lab Hamiltonian in the retained
+space. The reference `rho_0` is the normalized stationary state with coherent
+inputs off and device and input bath occupations set to zero. It keeps the
+defined loss, dephasing and any engineered gain. For a driven or warm chip
+the check uses a separate reference. Pump amplitudes and probe frequencies
+share it at each chip and bath parameter point.
+
+The check subtracts a common energy before diagonalization. On the
+Liouvillian route, the ground space includes gaps up to `D ε (E_max − E_min)`,
+where ε is machine precision. For unequal diagonal energies the check also
+allows two floating-point spacings at the largest diagonal magnitude for
+round-off in the conversion to angular units and back. A physical splitting
+within that uncertainty can remain unresolved.
+
+Equal diagonal energies share a conversion error that cancels. If an
+isolated block with a common diagonal contains all candidate ground levels,
+quchip can diagonalize that block alone and use the full bandwidth criterion
+without the conversion allowance. For nearly degenerate levels, this
+protects the eigenvectors from round-off due to higher levels. A gap within
+the conversion allowance or below `√ε (E_max − E_min)` prompts the block
+check. The square-root scale only tests for sensitivity of the eigenvectors.
+On the conserving vacuum route the check subtracts each term's vacuum
+energy in GHz before conversion.
+
+The one-percent threshold applies to population. It gives no error bound on
+reflection or any other observable. The warning leaves the calculated state
+and fields unchanged. Compare with `RWA()` where the discarded terms are
+off resonance. In a conserving model with lowering channels, the vacuum
+is stationary but need not be the dressed ground state. The check does not
+run under `RWA()` or on a traced state.
+
+A known nonunique reference gives no population warning. If the solver
+skipped the rank check, the warning says so. Both backends check the
+Liouvillian nullity through Hilbert dimension 16 by default. For a larger
+retained dimension `D`, pass `options={"diagnostic_max_dimension": D}` to
+request the dense singular values of the `D² × D²` Liouvillian.
 
 ### 3.3.1 Accessible ports
 
@@ -1364,11 +1405,14 @@ shift. The separate `frame_frequency` records the absolute carrier in the
 chosen frame. General time-dependent terms report only that carrier, since
 their coefficients can supply other frequencies and amplitudes.
 
-On concrete evaluations, `RWA()` warns once per interaction when a discarded
-resonant entry is nonzero. It also warns when a discarded static band has a
-larger entrywise scale than every retained off-diagonal band of that
-interaction. The warning names the largest discarded band and its adjoint, and
-an interaction that vanishes entirely has its own warning. A resolved snapshot,
+On concrete evaluations, the comparison skips bands whose Frobenius norm
+is at most `1e-12` of the interaction norm. Among the remaining bands,
+`RWA()` warns once per interaction about a nonzero discarded resonant entry or a discarded
+entrywise scale above the largest retained off-diagonal scale. The comparison
+uses zero if no retained off-diagonal band contributes. The warning names
+the largest discarded band and its adjoint. An explicit coupling term that
+vanishes at the band tolerance has its own warning. A retained effective
+term can still couple the same devices (§10.5). A resolved snapshot,
 or the cached static model of chip analysis, reports the warnings of its own
 approximation once. The comparison is a heuristic, not an error bound: it omits
 interference, accumulated shifts, populations and pulse spectra. Traced values
@@ -2581,7 +2625,31 @@ apply the signal chain. `ControlEquipment.crosstalk_matrix()` represents
 the defined control-line mixing separately. In this matrix, column `j` is the
 source line, row `l` is the victim line, and each entry has an amplitude, phase
 and delay. You can combine the returned matrix elements with those line
-phasors in a weak-drive effective-Hamiltonian model. The two pieces stay
+phasors in a weak-drive effective-Hamiltonian model. At frequency `f`, a
+path contributes `β exp(i(θ + 2π f Δt))` for the carrier `exp(−i 2π f t)`.
+Repeated paths with the same delay add as phasors. The matrix has unit
+diagonal and reads every source from one input snapshot. Extraction
+therefore rejects a path back to its own source, different delays on one
+pair and a path that reads a line changed by an earlier crosstalk stage.
+It also rejects intervening transforms between active stages. A zero
+path or an identity matrix leaves a later active stage in place when
+writing the matrix back. Traced amplitudes count as active. A signal
+chain can route a field through an intermediate name before delivering
+it to another drive. Keep such paths in the original chain. An active
+path outside the wired axes prevents extraction of a matrix.
+
+The axes name distinct wired lines. A common phase lets the matrix keep
+the signed sum of amplitudes, including its slope through zero. For
+independent phases the sum takes the form `z = β exp(iθ)`. At cancellation
+`β = 0` the phase is undefined. The differential reduces to
+`dz = exp(iθ) dβ`, whereas two paths can vary in two independent
+directions. The matrix reproduces the waveform there, but a gradient through
+extraction and replacement can give NaN even for a smooth final observable.
+For example, `z = (exp(ix) − 1)/4` gives `d|i + z|²/dx = 1/2` at zero.
+Keep the separate paths in `tone_transfer()` or `chip.rotation_amplitude()`
+to differentiate through a cancellation.
+
+The two pieces stay
 separate to distinguish the dressed quantum response from microwave-path
 mixing. This projection follows the effective driven-Hamiltonian treatment of
 [Magesan and Gambetta][magesan].
@@ -4020,9 +4088,9 @@ U_τ = C U_0 C^†,    C = exp(i(θ - 2π f_c τ) N),
 ```
 
 where `f_c` is the carrier `freq` of the gate's pulses. Detunings are referenced
-to each pulse's start, so they do not enter `C`. The gate set converts each pulse
-alone, after the signal chain, so it knows the delivered terms of every pulse
-and their time windows. Delays and crosstalk move and copy these windows. The
+to each pulse's start, so they do not enter `C`. For a linear, time-invariant
+signal chain, the gate set converts each pulse alone to find the delivered
+terms and their time windows. Delays and crosstalk move and copy these windows. The
 gate splits into pieces where no delivered window is open, and a piece is
 reused when:
 
@@ -4062,9 +4130,9 @@ bands of a term do not settle this. At zero delivered frequency, `f_c + δ =
 its amplitude, not its phase, when the phase turns.
 
 A chip without the RWA fails the first condition. A piece that fails is solved
-again at each new placement, and the report states the reason. A custom signal
-transform that clips or gates signals at fixed times fails the second
-condition, even when its signal nodes are of the standard kinds. A drive that
+again at each new placement, and the report states the reason. If a transform
+does not declare linearity and time invariance, the gate set solves the entire
+circuit together (§17.5). A drive that
 overrides `signal()` fails the last condition, because the gate set cannot
 follow how its field moves with the start time. A drive that only defines its
 own `hamiltonian()` keeps reuse when its terms pass the phase check.
@@ -4091,6 +4159,12 @@ leading order. The knob columns of the Jacobian are forward differences with
 a fixed step of `1e-4` in the scaled knobs, shortened to the distance to a
 bound when both bounds are closer, and the phase columns are exact.
 The calibrated sequence ends with `vz(q, -φ_q)`.
+
+`GateCalibration.channel` maps `ρ` to `B ρ B†` with `B = Z(φ) V`. The
+calibration solve omits dissipation even on a chip with collapse channels.
+Only leakage out of the computational subspace reduces the trace. The
+channel records the fit interval, including any idle and the last delivered
+field. Later changes to the chip leave that interval on the original report.
 
 The report gives the error after the ideal gate, as cycle benchmarking and
 cycle error reconstruction define it. Its generator is `H = i log U_P`, where
@@ -4206,13 +4280,32 @@ are not gate-set qubits.
 
 ### 17.5 Circuits
 
-A circuit compiles to one `QuantumSequence`. Each gate occupies its window as
-defined, extended to its last delivered field when a line delays it. Gates whose
-windows do not overlap reuse their cached propagators through the placement
-rule, idle intervals use the eigensystem of the static lab Hamiltonian, and
-overlapping gates are solved together once per placement. With a line delay,
-gates that follow each other on the delayed line overlap and are solved
-together. Under an automatic excitation cutoff, a circuit with overlapping
+A circuit compiles to one `QuantumSequence`. Let `D` be the duration of
+the original template or a longer explicit duration. A native reserves all
+its qubits for `max(D, T)`, where `T` is the length of its fitted program
+including delays. During the fit the same rule applies to each trial program.
+An idle advances a qubit even if it has no drive line. Under serial scheduling,
+a single idle on several qubits advances them together. At zero duration
+the lab propagator is the identity. The virtual frame shifts still act on
+the computational amplitudes.
+
+The solver window extends to the end of the last delivered field. A line
+delay can extend that window without moving the next scheduled gate. A
+drive that overrides `signal()` can vary its delay with the start time.
+The gate set resolves its fields at each placement. A switch in the signal
+chain can suppress a pulse at time zero, transmit it at a later start,
+or select a longer path in the presence of another pulse. When any transform
+lacks a declaration of linearity and time invariance, the gate set finds
+the delivered windows from the complete program at every calibration trial
+and in the placed circuit. It solves the circuit in one piece even for
+disjoint gates. A later pulse can change the field delivered by an earlier
+one, so its propagator in isolation need not apply.
+
+Gates with disjoint windows can reuse their cached propagators when they
+satisfy the placement rule. Idle intervals use the eigensystem of the static
+lab Hamiltonian. The solver handles overlapping windows together once per
+placement. This includes consecutive gates when a line delay exceeds the
+idle between them. Under an automatic excitation cutoff, a circuit with overlapping
 gates is solved in one piece instead (§17.6). The composed unitary matches a
 direct solve of the same schedule to the solver tolerance. With QuTiP, the
 linear interpolation of windowed envelopes adds an error that the solver's
@@ -4267,8 +4360,14 @@ moved by `δ` therefore idles against its calibrated clock, and an idle of lengt
 `T` on one qubit has `1 - F_avg = (2/3) sin²(πδT)`. The pieces of §17.2, their
 time windows, the excitation cutoff and the spectators stay as calibrated.
 Concrete bound values must keep each window and the reuse of each reused piece,
-which the gate set checks when it first uses each gate. A traced value has no
-number to check, so when chip values are traced, every bound chip value must
+which the gate set checks when it first uses each gate. It compares the
+original and bound windows at every placement if a drive overrides
+`signal()` or a signal transform lacks declared linearity and time
+invariance. The check includes the other pulses in the schedule.
+A binding that moves a delivered window requires a new calibration. A
+drive or transform that makes a window depend on a traced value cannot
+supply the concrete timing the gate set needs. When chip values are traced,
+every bound chip value must
 leave the windows fixed by structure: device, coupling and port values, values
 of a drive that does not build its own signal, and the factor of a `Gain` or
 the amplitude and phase of a crosstalk. With traced chip values, and after a

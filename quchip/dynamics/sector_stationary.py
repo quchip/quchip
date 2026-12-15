@@ -89,11 +89,33 @@ class SectorProbeModel:
         size = len(levels)
         return sparse.csr_matrix((values[keep], (rows[keep], columns[keep])), shape=(size, size))
 
+    def _hamiltonian_ghz(self, levels: np.ndarray, *, relative: bool = False) -> Any:
+        """Build the lab Hamiltonian, removing each term's vacuum energy for a ground-space check."""
+        diagonal = np.zeros(len(levels))
+        for index, energies in enumerate(self.sectors.energies):
+            values = np.asarray(energies, dtype=float)[levels[:, index]]
+            diagonal = diagonal + (values - values[0] if relative else values)
+        hamiltonian = sparse.diags(diagonal - diagonal[0]).astype(complex).tocsr()
+        for operator, support in self.sectors.terms:
+            term = self._sparse(levels, operator, support)
+            if relative and term[0, 0] != 0:
+                term.setdiag(term.diagonal() - term[0, 0])
+            hamiltonian = hamiltonian + term
+        return hamiltonian.tocsr()
+
+    def _channels(self, levels: np.ndarray) -> tuple[Any, ...]:
+        """Build the channels on the retained labels in SLH order."""
+        size = len(levels)
+        return tuple(
+            sum((complex(coefficient) * self._sparse(levels, matrix, support)
+                 for coefficient, matrix, support in parts), start=sparse.csr_matrix((size, size), dtype=complex))
+            for parts in self.response.channels)
+
     def operators(self, cutoff: int) -> tuple[Any, tuple[Any, ...], tuple[Any, ...]]:
         """Return the Hamiltonian, the channels and the mode operators on ``N <= cutoff``.
 
-        The Hamiltonian is in rad/ns, in the lab frame and relative to the
-        vacuum energy. The channels follow the SLH order. Each mode has its
+        The lab Hamiltonian in rad/ns subtracts the uncoupled devices' vacuum
+        energy. The channels follow the SLH order. Each mode has its
         lowering operator and its number operator.
         """
         if cutoff in self._operators:
@@ -102,17 +124,7 @@ class SectorProbeModel:
         from quchip.engine.assembly import angular, energy_operator
 
         sectors, levels = self.sectors, self._levels(cutoff)
-        size = len(levels)
-        diagonal = np.zeros(size)
-        for index, energies in enumerate(sectors.energies):
-            diagonal = diagonal + np.asarray(energies, dtype=float)[levels[:, index]]
-        hamiltonian = sparse.diags(diagonal - diagonal[0]).astype(complex).tocsr()
-        for operator, support in sectors.terms:
-            hamiltonian = hamiltonian + self._sparse(levels, operator, support)
-        channels = tuple(
-            sum((complex(coefficient) * self._sparse(levels, matrix, support)
-                 for coefficient, matrix, support in parts), start=sparse.csr_matrix((size, size), dtype=complex))
-            for parts in self.response.channels)
+        hamiltonian, channels = self._hamiltonian_ghz(levels), self._channels(levels)
         algebra, labels = array_kernel(), tuple(device.label for device in self.chip.devices)
         modes = []
         for label in self.modes:
@@ -120,7 +132,7 @@ class SectorProbeModel:
             local = [energy_operator(prepare_local_op(device, spec, sectors.bases[label], algebra), (label,),
                                       sectors.bases, algebra) for spec in ("a", "n")]
             modes.append(tuple(self._sparse(levels, matrix, (index,)) for matrix in local))
-        self._operators[cutoff] = (angular(hamiltonian.tocsr()), channels, tuple(modes))
+        self._operators[cutoff] = (angular(hamiltonian), channels, tuple(modes))
         return self._operators[cutoff]
 
     def generator(self, cutoff: int) -> Any:
@@ -134,7 +146,7 @@ class SectorProbeModel:
 
     def unique(self, cutoff: int) -> bool:
         """Return whether the lowering channels prove one stationary state on ``N <= cutoff``."""
-        _, channels, _ = self.operators(cutoff)
+        channels = self._channels(self._levels(cutoff))
         return not has_dark_state(self.sector_sizes(cutoff), [channels[k] for k in self.lowering_indices])
 
     def steady_state(self, cutoff: int, solve: Any, frame: Any, diagnostics: Any) -> Any:

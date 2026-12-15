@@ -229,11 +229,38 @@ def _exchange_terms_chip(keep_bands):
 
 
 @pytest.mark.unit
-@pytest.mark.filterwarnings("ignore:Coupling 'elim_bus' vanishes entirely")
+@pytest.mark.filterwarnings("ignore:At the band tolerance, the explicit coupling term 'elim_bus' vanishes entirely")
 def test_flux_line_whose_pump_the_reduced_chip_drops_has_no_rule():
     """A flux line raises when the reduced chip's keep_bands drop the exchange bands of its pump."""
     with pytest.raises(EliminationError, match="lacks the exchange element.*keep_bands.*unwire.*keep the coupler"):
         eliminate(_exchange_terms_chip({(0,)}), "bus")
+
+
+@pytest.mark.unit
+def test_filtering_the_explicit_edge_leaves_exchange_in_the_retained_term():
+    """Both assembly paths name the filtered edge while the two virtual legs still mediate exchange."""
+    from quchip import AccuracyWarning
+    from quchip.algebra.array import array_kernel
+    from quchip.analysis.sw import bare_hamiltonian
+    from quchip.engine.assembly import resolve_system, resolved_energy_interactions
+
+    chip = _exchange_terms_chip({(0,)})
+    chip.disconnect()
+    message = ("At the band tolerance, the explicit coupling term 'elim_bus' vanishes entirely "
+               "under RWA(keep_bands={(0,)}).")
+    with pytest.warns(AccuracyWarning) as caught:
+        reduced = eliminate(chip, "bus").chip
+    assert [str(w.message) for w in caught] == [message]
+    with pytest.warns(AccuracyWarning) as local:
+        terms = list(resolved_energy_interactions(reduced, resolve_system(reduced, array_kernel()),
+                                                  reduced.approximation))
+    with pytest.warns(AccuracyWarning) as full:
+        h, labels, dims = bare_hamiltonian(reduced, approximation=reduced.approximation)
+    assert [str(w.message) for w in local] == [str(w.message) for w in full] == [message]
+    assert labels == ["a", "b"] and dims == (3, 3)
+    exchange = 0.06**2 * (1 / (5.0 - 6.5) + 1 / (5.3 - 6.5)) / 2
+    assert sum(op[3, 1] for op, support in terms if support == (0, 1)) == pytest.approx(exchange, abs=1e-14)
+    assert h[3, 1] == pytest.approx(exchange, abs=1e-14)
 
 
 @pytest.mark.unit

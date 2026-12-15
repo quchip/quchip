@@ -492,6 +492,64 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- A warning about a discarded coupling band now shows the selected
+  `RWA(keep_bands=...)` when supplied. The warning refers to the explicit
+  coupling term. A retained term can still couple the same devices.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- Under `Exact()`, `chip.steadystate()` and the general `VNA.sweep()`
+  route now warn when the undriven cold reference has less than 99% of
+  its population in the dressed ground space.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- `pickle` can save a `PulseGateSet` with the built-in `drag_sx` and
+  `cross_resonance` gates before or after calibration. The gate set
+  rebuilds the lab model and free evolution when needed. After a chip
+  edit, an echoed gate warns and runs its earlier pulses until the next
+  calibration. It used to lose the pulse timing and raise `ValueError`.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- A native reserves its full duration on each gate qubit. Serial idles
+  wait for earlier gates, including on qubits without a drive line. ([#271](https://github.com/quchip/quchip/pull/271))
+- Gate solves follow the delivered fields when a switch responds to
+  other pulses or a drive changes its delay with the start time. A
+  binding that moves a delivered field's window raises at the affected
+  placement. ([#271](https://github.com/quchip/quchip/pull/271))
+- A zero-duration native now calibrates with its virtual frame shifts
+  and no solver step. ([#271](https://github.com/quchip/quchip/pull/271))
+- `GateCalibration.channel.times` includes the trailing idle and delayed
+  fields in the original coherent fit. ([#271](https://github.com/quchip/quchip/pull/271))
+- An unknown gate raises a `KeyError` that prints its message without
+  extra quotes in both `PulseGateSet.ideal()` and `PulseGateSet.unitary()`.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- A `PulseGateSet` accepts a chip with a signal transform that has no
+  saved form and notices changes to its declared parameters and settings,
+  including fields with `serialize=False`.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- `PulseGateSet.ideal()` uses the ideal matrix of a native gate even if
+  the gate table gives a different matrix under the same name.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- If a coupling rejects a drive, `chip.wire()` keeps the chip's earlier
+  control equipment. A `ParametricDrive` rejected by a static `Capacitive`
+  used to leave a line on the chip. ([#271](https://github.com/quchip/quchip/pull/271))
+- A `basis` or `projection_levels` set on a Fock device such as a
+  `Resonator` now survives saving and loading the chip and a JAX pytree
+  round trip. Devices with neither setting keep their saved form.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- `ControlEquipment.crosstalk_matrix()` adds repeated edges with the same
+  delay as phasors. It raises `ValueError` for a path back to its own
+  source, different delays on a pair, an edge that reads a line an
+  earlier stage wrote or a transform between two active stages.
+  `set_crosstalk_matrix()` keeps the first active stage in place, even
+  when a zero edge or identity matrix comes before a gain.
+  ([#271](https://github.com/quchip/quchip/pull/271))
+- `CrosstalkMatrix` rejects duplicate labels. Setting or extracting a
+  matrix requires wired axes. ([#271](https://github.com/quchip/quchip/pull/271))
+- `chip.connect()` preserves intermediate signals and warns about
+  incomplete paths in a chain of built-in transforms. ([#271](https://github.com/quchip/quchip/pull/271))
+- A list observable in a partitioned solve keeps its length when the
+  same device enters a correlator. For a list of two observables,
+  `result.expect(q, index=2)` now raises `IndexError`. It used to return
+  an operand of the correlator. A single local observable now rejects
+  an index even when it shares the device with a correlator. This also
+  applies to `expect_final()`. ([#271](https://github.com/quchip/quchip/pull/271))
 - `chip.energy()`, `chip.freq()`, `chip.transition_frequency()`,
   `chip.static_zz()`, `chip.dispersive_shift()`, `chip.dressed_anharmonicity()`
   and `chip.kerr_matrix()` give an `AccuracyWarning` when a dressed label

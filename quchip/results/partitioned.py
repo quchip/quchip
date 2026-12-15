@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from quchip.utils.labeling import observable_key, resolve_label
+from quchip.utils.labeling import observable_entry, observable_key, resolve_label
 
 class PartitionedSimulationResult:
     """Result of one partitioned solve: K component results plus a key plan.
@@ -94,8 +94,16 @@ class PartitionedSimulationResult:
         return self._partition.chip_order
 
     def _local_values(self, entry: Any, index: int | None) -> Any:
-        effective = entry.index if entry.index is not None else index
-        return self._results[entry.component].expect(entry.key, effective)
+        result = self._results[entry.component]
+        if entry.count is not None:
+            # Correlator factors follow the user's list in the component entry, so only its own entries are read.
+            traces = [result.expect(entry.key, i) for i in range(entry.count)]
+            return observable_entry(traces, entry.key, index, "trace")
+        if entry.index is not None:
+            # A scalar shares storage with correlator factors but still rejects a user index.
+            trace = result.expect(entry.key, entry.index)
+            return observable_entry(trace, entry.key, index, "trace")
+        return result.expect(entry.key, index)
 
     def expect(self, key: Any, index: int | None = None) -> Any:
         """Return one captured expectation trace.

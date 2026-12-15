@@ -228,6 +228,10 @@ class GateCalibration:
     version: int = 0
     cutoff_difference: float | None = None
     block_qubits: tuple[str, ...] = ()
+    # A dataclass replacement carries the original fit interval along with the block.
+    _nominal_duration: float = field(kw_only=True, default=0.0, repr=False)
+    _padding: float = field(kw_only=True, default=0.0, repr=False)
+    _fit_duration: float = field(kw_only=True, default=0.0, repr=False)
 
     @property
     def infidelity(self) -> float:
@@ -238,19 +242,22 @@ class GateCalibration:
     def channel(self) -> SubspaceChannel:
         """Channel ``ρ ↦ B ρ B†`` of the calibrated block ``B`` on the computational states of ``block_qubits``.
 
-        Population that leaves the computational states is lost, so the
-        channel decreases the trace by :attr:`leakage_per_input`. The record
-        has no solves of its own: ``batch`` is ``None``.
+        Calibration projects the coherent propagator onto those states.
+        It omits environmental dissipation even when the chip has collapse
+        channels. Only leakage reduces the trace, by
+        :attr:`leakage_per_input` for each computational input. The
+        ``times`` record the interval solved during calibration, including
+        any trailing idle or delayed field. The record has no solves of
+        its own and ``batch`` is ``None``.
         """
         from quchip.results.channel import SubspaceChannel
 
         block = np.asarray(self.block)
         qubits = self.block_qubits or self.qubits
-        duration = 0.0 if self.sequence is None else float(self.sequence.total_duration)
         return SubspaceChannel(superoperator=np.kron(block.conj(), block),
                              labels=tuple(itertools.product((0, 1), repeat=len(qubits))), devices=tuple(qubits),
                              leakage=np.asarray(self.leakage_per_input), frame="dressed", frequencies={},
-                             times=(0.0, duration), channels=(), batch=None)
+                             times=(0.0, self._fit_duration), channels=(), batch=None)
 
     @property
     def eigenvalue_infidelity(self) -> float:

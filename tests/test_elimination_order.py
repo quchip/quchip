@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from quchip import (
+    AccuracyWarning,
     Capacitive,
     ChargeDrive,
     Chip,
@@ -151,7 +152,13 @@ def test_the_waits_read_the_exchange_that_the_approximation_keeps():
     for name, approximation in (("rwa", RWA()), ("counter-rotating", RWA(keep_bands={(1, 1), (-1, -1)}))):
         chip = Chip([k1, c1, q, c2, k2], couplings, frame=5.2, approximation=approximation)
         with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message="RWA\\(\\) drops band")
+            if name == "counter-rotating":
+                dropped = re.escape("RWA(keep_bands={(-1, -1), (1, 1)}) drops band(s) "
+                                    "(-1, 1), (1, -1) on the explicit coupling term ")
+                warnings.filterwarnings(
+                    "ignore", category=AccuracyWarning,
+                    message=dropped + r"'(?:cap_[0-3]|elim_q|elim_c2)'\. The largest discarded ",
+                )
             orders[name] = eliminate_spectators(chip, ["k1", "k2"], local=True).eliminated_labels
     assert orders == {"rwa": ("c1", "q", "c2"), "counter-rotating": ("q", "c1", "c2")}
 

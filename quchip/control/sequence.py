@@ -11,7 +11,7 @@ import copy
 import functools
 import warnings
 from dataclasses import dataclass, replace
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -125,8 +125,15 @@ def _require_carrier_spec(freq: Any) -> None:
         raise ValueError(f"freq must be a carrier frequency in GHz, None, or 'auto', got {freq!r}.")
 
 
-def _cursor_max(values: Collection[Any]) -> Any:
-    """Return the maximum of cursor *values*, tracing-safe under ``jax.jit``."""
+def _cursor_max(cursors: dict[tuple[str, str], Any], floors: dict[str, Any], labels: tuple[str, ...] = ()) -> Any:
+    """Find the latest cursor, including delays on devices with no drive line."""
+    values = [time for (target, _), time in cursors.items() if not labels or target in labels]
+    if floors:
+        wired = {target for target, _ in cursors}
+        values.extend(time for target, time in floors.items()
+                      if target not in wired and (not labels or target in labels))
+    if not values:
+        return 0.0
     xp = _select_array_module(any(_is_traced(v) for v in values))
     return functools.reduce(xp.maximum, values)
 
@@ -723,9 +730,8 @@ class QuantumSequence:
 
     @property
     def total_duration(self) -> Any:
-        """Total sequence duration in ns (maximum across all cursors)."""
-        cursors, _ = self._replay_cursors()
-        return _cursor_max(cursors.values()) if cursors else 0.0
+        """Total sequence duration in ns, including delays on devices with no drive line."""
+        return _cursor_max(*self._replay_cursors())
 
     @property
     def scheduled_ops(self) -> tuple[ControlOp, ...]:
@@ -753,8 +759,7 @@ class QuantumSequence:
                 raise ValueError("duration and tlist are mutually exclusive.")
             return tlist if isinstance(tlist, tuple) or is_jax_namespace(array_namespace(tlist)) else np.asarray(tlist)
 
-        cursors, _ = self._replay_cursors(overrides)
-        end = maybe_concrete_scalar(_cursor_max(cursors.values()) if cursors else 0.0)
+        end = maybe_concrete_scalar(_cursor_max(*self._replay_cursors(overrides)))
         if end is None:
             raise ValueError(
                 "Automatic sampling requires concrete sequence timing. "
@@ -817,21 +822,13 @@ class QuantumSequence:
                 continue
 
             if isinstance(entry, _BarrierEntry):
-                if not entry.device_labels:
-                    max_time = _cursor_max(cursors.values()) if cursors else 0.0
-                    for key in cursors:
+                labels = entry.device_labels
+                max_time = _cursor_max(cursors, floors, labels)
+                for key in cursors:
+                    if not labels or key[0] in labels:
                         cursors[key] = max_time
-                    for dev in self._chip.devices:
-                        floors[dev.label] = max_time
-                    continue
-
-                matching_keys = [key for key in cursors if key[0] in entry.device_labels]
-                if matching_keys:
-                    max_time = _cursor_max([cursors[key] for key in matching_keys])
-                    for key in matching_keys:
-                        cursors[key] = max_time
-                    for label in entry.device_labels:
-                        floors[label] = max_time
+                for label in labels or self._device_labels():
+                    floors[label] = max_time
                 continue
 
             if not isinstance(entry, PulseEntry):
@@ -1492,11 +1489,15 @@ class QuantumSequence:
         other : QuantumSequence
             Sequence built for this sequence's chip.
         """
+        self._extend(other)
+
+    def _extend(self, other: "QuantumSequence", *, qubits: tuple[str, ...] = (), padding: float = 0.0) -> None:
+        """Append a sequence, optionally reserving a native gate's qubits and trailing idle."""
         if other is self:
             raise ValueError("A sequence cannot extend itself.")
         if other._chip is not self._chip:
             raise ValueError("extend() needs a sequence built for the same chip object.")
-        targets: list[str] = []
+        targets = list(qubits)
         for entry in other._entries:
             if isinstance(entry, PulseEntry):
                 if entry.requested_start_time is not None:
@@ -1514,6 +1515,11 @@ class QuantumSequence:
         if targets:
             self._entries.append(_BarrierEntry(device_labels=tuple(targets)))
         self._entries.extend(other._entries)
+        if qubits:
+            # Even a qubit with a shorter pulse or no pulse stays busy for the whole gate.
+            self._entries.append(_BarrierEntry(device_labels=tuple(targets)))
+            if padding > 0:
+                self._entries.extend(_DelayEntry(label, padding) for label in targets)
 
     def subspace_propagator(
         self,
