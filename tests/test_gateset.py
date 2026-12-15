@@ -1341,6 +1341,13 @@ def test_circuit_angles_trace_through_unitary_and_run_under_jit_and_grad():
     assert solves == [1, 0]
     np.testing.assert_allclose(jax.jit(lambda angle: traced.unitary(layered(angle)).computational)(theta), expected,
                                atol=1e-10)
+    # A trailing frame shift also belongs to the traced caller, even when it changes no pulse.
+    trailing = gateset.with_params({})
+
+    def ending(angle):
+        return trailing.unitary(layered(angle)[:3]).computational
+
+    np.testing.assert_allclose(jax.jit(ending)(theta), ending(theta), atol=1e-10)
 
 
 @pytest.mark.unit
@@ -1720,3 +1727,9 @@ def test_the_ideal_output_keeps_small_populations_that_postselection_leaves():
         rho = np.diag([first, 8e-15, 1 - first - 8e-15, 0.0]).astype(complex)
         ideal = gateset._ideal_output([("CX", ("a", "t"))], ("a", "b"), rho)
         assert ideal is not None and ideal[1, 1].real == pytest.approx(8e-15 / (first + 8e-15), rel=1e-9)
+    # Correcting single-precision roundoff on the discarded block must leave the selected block intact.
+    rho = np.diag([2e-18, 8e-19, 0.1, 0.9]).astype(np.float32)
+    rho[2, 3] = rho[3, 2] = 0.3
+    initial = gateset.run([], rho, qubits=["a", "b"]).ideal
+    selected = gateset._ideal_output([("CX", ("a", "t"))], ("a", "b"), initial)
+    assert selected is not None and selected[1, 1].real == pytest.approx(2 / 7, rel=1e-6)

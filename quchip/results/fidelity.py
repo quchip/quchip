@@ -56,19 +56,17 @@ def register_state(value: Any, dimension: int) -> Any:
             valid = xp.all(xp.abs(state - state.conj().T) <= tol) & (xp.abs(xp.trace(state) - 1) <= tol)
         raise_if(~valid, lambda: ValueError("A register density matrix must be finite and Hermitian with trace one."))
         state = (state + state.conj().T) / 2
-        minimum = xp.linalg.eigvalsh(state)[0]
-        raise_if(~(minimum >= -tol),
+        values, vectors = xp.linalg.eigh(state)
+        raise_if(~(values[0] >= -tol),
                  lambda: ValueError("A register density matrix must be positive semidefinite."))
-
-        # A rounded pure state can have a small negative eigenvalue.
-        def positive(matrix: Any) -> Any:
-            factor = density_factor(matrix)
-            return factor @ factor.conj().T
-
-        if xp is jnp:
-            state = jax.lax.cond(minimum < 0, positive, lambda x: x, state)
-        elif minimum < 0:
-            state = positive(state)
+        # Remove just the negative part in the input coordinates. A numerical rank cutoff
+        # here could erase an unrelated, small population that survives postselection.
+        threshold = -dimension * np.finfo(float).eps * values[-1]
+        if xp is jnp or values[0] < threshold:
+            negative = (vectors * xp.where(values < threshold, values, 0)) @ vectors.conj().T
+            # The correction vanishes along physical fixed-rank paths. Differentiating the
+            # roundoff itself would differentiate arbitrary eigenvectors at a degeneracy.
+            state = state - (jax.lax.stop_gradient(negative) if xp is jnp else negative)
         state = state / xp.trace(state).real
     else:
         raise ValueError(f"The register state has shape {state.shape}. Expected a ket of length {dimension} "

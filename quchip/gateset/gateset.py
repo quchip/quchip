@@ -1969,14 +1969,24 @@ class PulseGateSet:
         # A schedule without traced phases is fixed, so its solves run once, also inside jax.jit, and are cached.
         fixed = not self._traced and not contains_tracer([getattr(op, "phase_offset", None) for op in ops])
 
-        def solve(target: "QuantumSequence", tlist: list[float], **kwargs: Any) -> Any:
+        shadow: QuantumSequence | None = None
+
+        def solve(target: "QuantumSequence", tlist: list[float], *, constant: bool = fixed, **kwargs: Any) -> Any:
+            nonlocal shadow
+            # A trailing RZ affects readout but no pulse. Replaying even that shift in a worker
+            # would use its tracer outside the calling thread.
+            if constant and contains_tracer(items):
+                if shadow is None:
+                    concrete = [(*item[:-1], 0.0) if item[0] in ("RZ", "GLOBALPHASE")
+                                and contains_tracer(item[-1]) else item for item in items]
+                    shadow = outside_trace(self._place, concrete, policy)[0]
+                target = self._on_solver(shadow, target._chip)
+
             def matrix() -> Any:
                 return target.propagator(tlist=tlist, frame=self.frame, options=self.options, dissipation=False,
                                          backend=self.backend, **kwargs).matrix
 
-            return outside_trace(matrix) if fixed else matrix()
-
-        shadow: list[Any] = []
+            return outside_trace(matrix) if constant else matrix()
 
         supports = self._program_supports(solver_sequence, ops, placements)
         instances = []
@@ -2041,20 +2051,8 @@ class PulseGateSet:
                                       for item in segment)
                     matrix = self._placed.get(cache_key)
                     if matrix is None:
-                        if fixed or self._traced:
-                            matrix = solve(solver_sequence, [start, stop])
-                        else:
-                            # Only RZ angles are traced, and none reaches these gates, so the schedule with the
-                            # angles at zero gives their propagator, solved once and cached.
-                            if not shadow:
-                                # Expand and remove traced phases in the caller. The worker cannot use a tracer,
-                                # even to cast an angle before discarding it.
-                                concrete = [(*item[:-1], 0.0) if item[0] in ("RZ", "GLOBALPHASE")
-                                            and contains_tracer(item[-1]) else item for item in items]
-                                shadow.append(outside_trace(lambda: self._on_solver(self._place(concrete, policy)[0])))
-                            matrix = outside_trace(lambda: shadow[0].propagator(
-                                tlist=[start, stop], frame=self.frame, options=self.options, dissipation=False,
-                                backend=self.backend).matrix)
+                        # No traced angle reaches this segment. Other segments may still depend on one.
+                        matrix = solve(solver_sequence, [start, stop], constant=not self._traced)
                         solves += 1
                         if not contains_tracer(matrix):
                             matrix = self._placed[cache_key] = np.asarray(matrix)
@@ -2220,6 +2218,8 @@ class PulseGateSet:
                 # Project amplitudes before squaring. Forming KρK† directly loses rare branches to cancellation.
                 amplitudes = xp.stack([evolve(column) for column in density_factor(initial).T], axis=1)
                 kept = amplitudes @ amplitudes.conj().T
+                # Factoring the input adds rounding in each row, even for an exactly empty projection.
+                floor += 4 * np.finfo(float).eps * len(initial)
             else:
                 tensor = initial.reshape((2,) * (2 * read))
                 for matrix, positions in parts:

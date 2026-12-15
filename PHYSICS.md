@@ -4132,7 +4132,8 @@ selects only some qubits, the ideal output is conditioned on the unread
 qubits returning to zero. With zero weight in that projection, supply an
 explicit target. An amplitude within four double-precision machine
 epsilons per ideal gate of zero counts as empty. For a density matrix
-the corresponding weight threshold is the square of this bound. To avoid
+add four epsilons per row for the factorization, then square the bound
+to obtain the weight threshold. To avoid
 subtracting probabilities of order one to obtain a rare outcome, quchip
 projects the columns of a factor `A` of `ρ = AA†` before taking their
 outer products. Near cancellation the relative error of the retained
@@ -4141,8 +4142,9 @@ amplitudes still grows as their size decreases.
 Input checks allow eight single-precision machine epsilons for single
 precision. For double precision they allow `1e-10` for states, `1e-9` for
 ideal circuit gates and `1e-8` for gate fidelity targets. After checking
-the input, quchip restores unit norm for a ket and removes negative
-roundoff eigenvalues before restoring trace one for a density matrix.
+the input, quchip restores unit norm for a ket. It removes the negative
+part of a density matrix resolved above eigensolver roundoff, then
+restores trace one. This retains small populations in unrelated levels.
 One polar iteration reduces the gate's unitarity error to second order.
 The measured output receives none of these corrections.
 
