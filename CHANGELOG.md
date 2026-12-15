@@ -146,6 +146,9 @@ This file records notable user-visible changes to quchip.
 - Sparse conversions and observable bands sum repeated entries before
   testing their magnitude. Padding outside the operator support contributes
   zero. ([#280](https://github.com/quchip/quchip/pull/280))
+- On dynamiqs, compiled initial-state batches accept string labels and
+  level mappings with different keys. A failed solve reports the original
+  label. ([#284](https://github.com/quchip/quchip/pull/284))
 
 #### Performance
 

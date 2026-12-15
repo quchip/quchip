@@ -140,18 +140,27 @@ def require_success(result: Any, status: Any, parameters: Any, *, traced_context
         return result
     context = traced_context or context
     index = jnp.argmax(status != dx.RESULTS.successful)
-    # Select one lane on device; do not transfer a scalar buffer per sweep point.
+    # Select one lane on device for numeric sweeps. String state labels and
+    # sparse level mappings can differ in structure, even for identical kets.
     original_index = jnp.asarray([point for point, _ in context])[index]
-    values = jax.tree.map(lambda *leaves: jnp.stack(leaves)[index],
-                          *(values for _, values in context))
+    try:
+        values = jax.tree.map(lambda *leaves: jnp.stack(leaves)[index],
+                              *(values for _, values in context))
+        by_point = False
+    except (TypeError, ValueError):
+        values = dict(context)
+        by_point = True
     code = jax.tree.map(lambda leaf: leaf[index], status)
-    stopped = jax.tree.map(lambda value: jax.lax.stop_gradient(value) if eqx.is_array(value)
-                           else value, (code, original_index, values))
-    dynamic, static = eqx.partition(stopped, eqx.is_array)
+    dynamic, static = eqx.partition((code, original_index, values), lambda v: isinstance(v, jax.Array))
+
+    def check_point(payload):
+        outcome, point, params = eqx.combine(payload, static)
+        return check(outcome, point, params[int(point)] if by_point else params)
+
     # The effect must survive gradient-only consumers. A pure error guard's
     # checked primal can be removed when differentiation returns only its tangent.
     failed = jax.experimental.io_callback(
-        lambda values: check(*eqx.combine(values, static)),
-        jax.ShapeDtypeStruct((), jnp.bool_), dynamic, ordered=False,
+        check_point, jax.ShapeDtypeStruct((), jnp.bool_),
+        jax.tree.map(jax.lax.stop_gradient, dynamic), ordered=False,
     )
     return eqx.error_if(result, failed, "Batch integration failed.")

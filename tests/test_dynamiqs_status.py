@@ -38,6 +38,23 @@ def test_stationary_kets_do_not_dilute_the_phase_error_of_one_fast_ket():
 
 
 @pytest.mark.validation
+def test_traced_initial_labels_preserve_the_excited_state_phase_gradient():
+    import jax
+
+    def amplitude(freq):
+        q = DuffingTransmon(freq=freq, anharmonicity=-0.25, levels=2, label="q")
+        chip = Chip([q], frame="lab", backend="dynamiqs")
+        chip.set_state_order(q)
+        seq = QuantumSequence(chip)
+        axis = seq.vary("initial_state", [{}, "e", {"q": 0}])
+        batch = seq.simulate_batch(axis, tlist=[0., 0.25], states="final", progress=False)
+        return batch.results[1].final_state.to_jax()[1, 0].real
+
+    # d cos(2π f t)/df at 1 GHz and 0.25 ns.
+    assert jax.jit(jax.grad(amplitude))(1.) == pytest.approx(-np.pi / 2, abs=1e-7)
+
+
+@pytest.mark.validation
 @pytest.mark.parametrize("gradient_name", ["Direct", "Forward"])
 def test_native_gradient_modes_keep_decay_derivative(gradient_name):
     import dynamiqs as dq
