@@ -11,11 +11,23 @@ git clone https://github.com/quchip/quchip.git
 cd quchip
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e '.[dev,test]'
+python3 -m pip install --upgrade pip
+python3 -m pip install -e '.[dev,test]'
 ```
 
-The `test` extra installs every extra that PyPI can resolve (`all`): QuTiP, the default backend, dynamiqs for the JAX-native solver, gradient, and batching tests, Matplotlib and pyvis for the plots, and scqubits. The qutip-qip tests need Python 3.12 and qutip-qip from GitHub, which the `qutip-qip` extra names.
+The `test` extra installs QuTiP, dynamiqs, Matplotlib, pyvis and scqubits.
+For qutip-qip tests, use Python 3.12 and the revision in the
+[gate-set guide](docs/guides/gate-sets.md#run-qutip-qip-circuits).
+CI runs lint and type checks on Python 3.11. To reproduce that environment,
+use Python 3.11 and append `-c ci-constraints-3.11.txt` to the final command.
+
+To check the documentation from the repository root, run
+
+```bash
+python3 -m pip install -e '.[dev,test,docs]'
+python3 tools/check_api_docs.py
+python3 -m sphinx -b html -W --keep-going -d docs/_build/doctrees docs docs/_build/html
+```
 
 The core-only lane runs the test modules of `tests/core_only.txt` in an install with no extra, as the `core-only` CI job does:
 

@@ -179,5 +179,6 @@ parameters and the target residuals in GHz at the same points, so you can
 follow a fit without running it again.
 
 Continue with [spectra and parameter sweeps](../guides/spectra-and-sweeps.md)
-to sweep the coupled spectrum and plot it with the `viz` extra. For imported or custom models, see
+to sweep the coupled spectrum and plot it with the `viz` extra.
+For imported or custom models, see
 [scqubits interoperability](../guides/scqubits.md) and [extensions](../extensions.md).

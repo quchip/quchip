@@ -1,11 +1,9 @@
 {{ fullname | escape | underline }}
 
 .. automodule:: {{ fullname }}
-{%- if fullname in reference_extra_modules %}
+{%- if fullname in member_modules %}
    :members:
    :ignore-module-all:
-{%- elif reference_names.get(fullname) %}
-   :members: {{ (reference_names[fullname] | sort + attributes | default([])) | join(', ') }}
 {%- endif %}
 
    {% block attributes %}
@@ -61,7 +59,7 @@
    :toctree:
    :template: autosummary/module.rst
    :recursive:
-{%- endif %}
+{% endif %}
    {{ item }}
 {%- endfor %}
 {% endblock %}

@@ -17,10 +17,11 @@ quchip requires Python 3.11 or newer.
 python3 -m pip install quchip
 ```
 
-The core runs the calculation below. These pages describe 0.6. If PyPI
-still offers 0.5.x, follow the {doc}`source installation instructions <get-started/installation>` for a 0.6 checkout. The
-{doc}`upgrade guide <get-started/upgrade>` lists the new extras and
-the calculations to recheck.
+The core runs the calculation below. These pages describe 0.6. If the
+command installs 0.5.x, follow the
+{doc}`source installation instructions <get-started/installation>`
+for a 0.6 checkout. The {doc}`upgrade guide <get-started/upgrade>`
+lists the new extras and the calculations to recheck.
 
 ## Your first calculation
 

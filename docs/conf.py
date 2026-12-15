@@ -40,10 +40,9 @@ autosummary_generate = True
 REFERENCE_NAMES = reference_names()
 autosummary_context = {
     "reference_modules": reference_modules(REFERENCE_NAMES),
-    "reference_names": REFERENCE_NAMES,
-    "reference_extra_modules": REFERENCE_EXTRA_MODULES,
+    "member_modules": {module for module, names in REFERENCE_NAMES.items() if names} | set(REFERENCE_EXTRA_MODULES),
 }
-# The module template selects members. A global default would override its lists.
+# The template enables members only for modules with their own public definitions.
 autodoc_default_options = {
     "undoc-members": False,
     "show-inheritance": True,

@@ -245,12 +245,13 @@ stationary = chip.steadystate(options={"method": "direct", "solver": "spsolve"})
 `direct` is the usual choice. `eigen`, `svd`, `power`, and `propagator` are also
 available. dynamiqs uses a differentiable constrained direct solve.
 
-Solver options always select this backend solve. Without them, an undriven chip
-that conserves the total excitation and has more than 64 product states
-can return its vacuum when the lowering channels prove it unique, even
-in a frame with time-dependent terms.
-`result.diagnostics["route"]` names the route and the reason for it. On a
-chip with an `ExcitationCutoff`, `steadystate()` solves the truncated model.
+Passing `options`, even `{}`, selects the backend solve. Without options,
+an undriven chip that conserves total excitation can return its vacuum
+when the lowering channels prove it unique. This shortcut applies with
+an explicit excitation cutoff or more than 64 product states, even in
+a frame with time-dependent terms. A cutoff restricts the calculation to
+the retained states. Read `stationary.diagnostics["route"]` for the choice
+and its reason.
 
 Inspect `residual`, `trace_error` and `positivity_error`. By default both
 backends count the independent stationary solutions only up to Hilbert

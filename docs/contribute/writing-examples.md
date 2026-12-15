@@ -83,7 +83,8 @@ A page is either Markdown with its printed output or a Jupyter notebook.
   `examples/`. A short page in `docs/guides/` or `docs/studies/` includes the
   Markdown and links the notebook for download. The notebook loads the
   documentation style and saves figures only when the style file and
-  `../docs/images` both exist. Test a downloaded copy outside the checkout. After execution, run
+  `../docs/images` both exist. Test a downloaded copy outside the checkout.
+  After execution, run
   `python3 tools/sync_example_outputs.py` to copy textual outputs into the
   Markdown, then run it with `--check`.
 

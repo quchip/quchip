@@ -1,8 +1,9 @@
 """Trace-safe numeric namespace for declarative model authors.
 
-Use this namespace in model implementations (:meth:`value`,
-:meth:`local_hamiltonian`, :meth:`interaction`) to keep expressions
-JAX-traceable.
+Use ``qnp`` in ``value()``, ``local_hamiltonian()`` and ``interaction()``
+to keep expressions JAX-traceable. It re-exports
+`jax.numpy <https://docs.jax.dev/en/latest/jax.numpy.html>`_. For example,
+``qnp.sin(x)`` evaluates the sine of a traced angle in radians.
 """
 
 from __future__ import annotations
