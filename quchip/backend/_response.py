@@ -76,12 +76,14 @@ def _mode_covariance(problem: Any, drift: Any, couplings: Any, scattering: Any, 
 
 # Small adjacent-sector blocks use direct solves. Large blocks stay matrix-free.
 _COHERENCE_DENSE_LIMIT = 256
+# Target for temporary arrays in one batch of direct NumPy solves.
+_COHERENCE_BATCH_BYTES = 8 << 20
 
 
 def coherence_response(problem: Any, *, xp: Any) -> Any:
     """Solve the Lindblad action on (N,N-1) from the highest sector downwards."""
     from quchip.backend.containers import CoherenceResponseSolverResult
-    from quchip.utils.memory import dense_bytes, krylov_bytes, require_memory
+    from quchip.utils.memory import dense_bytes, fits_memory, krylov_bytes, require_memory
 
     # A concrete problem prepares its operators on the host, and only the frequency solve uses ``result_xp``.
     result_xp, xp = xp, concrete_array_module(problem.hamiltonians, problem.lowering, problem.conserving,
@@ -92,9 +94,10 @@ def coherence_response(problem: Any, *, xp: Any) -> Any:
     sources = tuple(xp.asarray(b, dtype=complex) for b in problem.sources)
     sizes = tuple(h.shape[0] for h in H)
     counts = tuple(sizes[n] * sizes[n - 1] for n in range(1, len(H)))
-    require_memory(sum(dense_bytes(d, d, copies=6) if d <= _COHERENCE_DENSE_LIMIT else krylov_bytes(d, 150)
-                       for d in counts),
-                   task="Conditional VNA coherence solve", remedy="Reduce the model or its local level counts.")
+    workspace = sum(dense_bytes(d, d, copies=6) if d <= _COHERENCE_DENSE_LIMIT else krylov_bytes(d, 150)
+                    for d in counts)
+    require_memory(workspace, task="Conditional VNA coherence solve",
+                   remedy="Reduce the model or its local level counts.")
     drift = tuple(-1j * h - 0.5 * (
         xp.einsum("kab,kac->bc", channel.conj(), channel) + xp.einsum("kab,kac->bc", z.conj(), z)
     ) for h, channel, z in zip(H, lower, kept, strict=True))
@@ -112,11 +115,28 @@ def coherence_response(problem: Any, *, xp: Any) -> Any:
     plane = xp.asarray(problem.plane_indices, dtype=int)
     scattering = xp.asarray(problem.scattering)[xp.ix_(plane, plane)]
     operators = (drift, lower, kept, sources, generators)
+    width = 1
+    if xp is result_xp is np and len(frequencies) > 1 and len(direct_sectors) == len(active_sectors):
+        # Allow for the block matrices, sources, solutions, residuals and port responses.
+        per_probe = workspace + dense_bytes(len(plane), 10 * sum(counts) + 3 * len(plane))
+        width = min(len(frequencies), _COHERENCE_BATCH_BYTES // per_probe)
+        if width > 1 and not fits_memory(width * per_probe):
+            width = 1
     if xp is not np:
         # A traced sweep keeps one loop, so the program of the caller does not grow with the sweep.
         responses, residuals = _compiled_sweep_solve()(operators, frequencies, scattering, plane)
+    elif width > 1:
+        # The jump map from (N+1,N) to (N,N-1) is the same for every frequency and input.
+        recycling = {n: np.einsum("kab,kdc->adbc", lower[n + 1], lower[n].conj())
+                     for n in direct_sectors if n + 1 in generators}
+        responses = np.empty((len(frequencies), *scattering.shape), dtype=complex)
+        residuals = np.empty(len(frequencies))
+        for start in range(0, len(frequencies), width):
+            batch = slice(start, start + width)
+            responses[batch], residuals[batch] = _solve_frequency(
+                *operators, frequencies[batch], scattering, plane, xp=np, recycling=recycling)
     else:
-        # Eager sweeps of every length reuse one executable for each frequency.
+        # Eager JAX sweeps of every length reuse one executable for each frequency.
         solve = partial(_solve_frequency, xp=np) if result_xp is np else _compiled_frequency_solve()
         solved = [solve(*operators, frequency, scattering, plane) for frequency in frequencies]
         responses, residuals = (result_xp.stack(values) for values in zip(*solved, strict=True))
@@ -158,9 +178,9 @@ def _compiled_sweep_solve() -> Any:
 
 def _solve_frequency(
     drift: Any, lower: Any, kept: Any, sources: Any, generators: Any,
-    frequency: Any, scattering: Any, indices: Any, *, xp: Any,
+    frequency: Any, scattering: Any, indices: Any, *, xp: Any, recycling: dict[int, np.ndarray] | None = None,
 ) -> tuple[Any, Any]:
-    """Solve one frequency with bounded workspace, from the highest sector downwards."""
+    """Solve one probe or a batch of direct probes, from the highest sector downwards."""
     sizes = tuple(a.shape[0] for a in drift)
     counts = tuple(sizes[n] * sizes[n - 1] for n in range(1, len(sizes)))
     active_sectors = tuple(n for n in range(1, len(sizes)) if counts[n - 1])
@@ -170,16 +190,23 @@ def _solve_frequency(
                 + sum((a @ x @ b.conj().T for a, b in zip(kept[n], kept[n - 1], strict=True)),
                       start=xp.zeros_like(x)))
 
+    batch = frequency.shape
     shift = -2j * xp.pi * frequency
+    if batch:
+        shift = shift[:, None, None]
     response = scattering
     above = None
     errors = []
     for n in reversed(active_sectors):
         rhs = sources[n]
         if above is not None:
-            # Jump recycling from (N+1,N) into (N,N-1).
-            rhs = rhs + xp.einsum("kab,bci,kdc->adi", lower[n + 1], above, lower[n].conj(), optimize=True)
-        flat = rhs.reshape(counts[n - 1], len(indices))
+            if recycling is None:
+                rhs = rhs + xp.einsum("kab,bci,kdc->adi", lower[n + 1], above, lower[n].conj(), optimize=True)
+            else:
+                rhs = rhs + np.einsum("adbc,fbci->fadi", recycling[n], above)
+        elif batch:
+            rhs = xp.broadcast_to(rhs, batch + rhs.shape)
+        flat = rhs.reshape(*batch, counts[n - 1], len(indices))
         if n in generators:
             matrix = shift * xp.eye(counts[n - 1]) - generators[n]
             solved = xp.linalg.solve(matrix, flat).reshape(rhs.shape)
@@ -225,20 +252,20 @@ def _solve_frequency(
                     value = lax.custom_linear_solve(matvec, flat[:, column], solve=solve, transpose_solve=solve)
                 columns.append(value)
             solved = xp.stack(columns, axis=-1).reshape(rhs.shape)
-        error = xp.stack([shift * solved[:, :, i] - action(n, solved[:, :, i]) - rhs[:, :, i]
-                          for i in range(len(indices))])
-        norms = xp.linalg.norm(flat, axis=0)
-        relative = xp.linalg.norm(error.reshape(len(indices), -1), axis=1) / xp.maximum(norms, 1e-30)
-        maximum = xp.max(relative)
+        error = xp.stack([shift * solved[..., i] - action(n, solved[..., i]) - rhs[..., i]
+                          for i in range(len(indices))], axis=-3)
+        norms = xp.linalg.norm(flat, axis=-2)
+        relative = xp.linalg.norm(error.reshape(*batch, len(indices), -1), axis=-1) / xp.maximum(norms, 1e-30)
+        maximum = xp.max(relative, axis=-1)
         invalid = ~xp.isfinite(maximum) | (maximum > _RESIDUAL_LIMIT)
         if xp is np:
-            if invalid:
+            if np.any(invalid):
                 raise ValueError(_CONVERGENCE_MESSAGE)
         else:
             import equinox as eqx
 
             solved = eqx.error_if(solved, invalid, _CONVERGENCE_MESSAGE)
         errors.append(maximum)
-        response = response + xp.einsum("cab,bai->ci", lower[n][xp.asarray(indices)], solved)
+        response = response + xp.einsum("cab,...bai->...ci", lower[n][xp.asarray(indices)], solved)
         above = solved
-    return response, xp.max(xp.stack(errors))
+    return response, xp.max(xp.stack(errors), axis=0)

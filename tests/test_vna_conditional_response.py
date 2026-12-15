@@ -2,7 +2,8 @@
 import numpy as np
 import pytest
 
-from quchip import RWA, VNA, Capacitive, Chip, DuffingTransmon, Exact, PortNetwork, Resonator
+from quchip import RWA, VNA, Capacitive, Chip, CrossKerr, DuffingTransmon, Exact, PortNetwork, Resonator
+from quchip.backend import _response as algebra
 
 
 def readout_chip(*, g=0.06, alpha=-0.25, levels=3, backend="qutip", T1=30000., T2=40000.,
@@ -59,8 +60,6 @@ def test_exact_qnd_model_matches_analytic_conditional_lorentzian(backend):
     On dynamiqs, a derivative traced through the pull also matches the analytic
     derivative and a central difference of concrete sweeps.
     """
-    from quchip import CrossKerr
-
     if backend == "dynamiqs":
         pytest.importorskip("dynamiqs")
     q = DuffingTransmon(freq=5., anharmonicity=-.25, levels=3, label="q", T2=100.)
@@ -99,8 +98,6 @@ def test_exact_qnd_model_matches_analytic_conditional_lorentzian(backend):
 @pytest.mark.validation
 def test_decay_correction_matches_analytic_recycling_and_scales_with_rate():
     """An independent QND coherence solution bounds the frozen-source correction on the cavity timescale."""
-    from quchip import CrossKerr
-
     kappa, chi = .01, -.003
     f = np.array([6. + chi, 6. + chi + .0005])
     errors = []
@@ -132,8 +129,6 @@ def test_conditional_response_jit_gradient_matches_finite_difference(monkeypatch
     import jax.numpy as jnp
 
     if iterative:
-        import quchip.backend._response as algebra
-
         monkeypatch.setattr(algebra, "_COHERENCE_DENSE_LIMIT", 0)
 
     frequencies = np.array([5.999, 6.002])
@@ -199,21 +194,22 @@ def test_compiled_response_rejects_reordered_levels(cascade):
 
 
 def test_matrix_free_response_matches_direct_solve(monkeypatch):
-    """Iterative sector solves preserve complex scattering and certify their residual."""
-    import quchip.backend._response as algebra
-
+    """Batched and iterative solves preserve both port columns and the residual at each probe."""
     chip = readout_chip()
     network = PortNetwork()
     network.port("a", target=chip["r"], rate=.01)
-    network.port("b", target=chip["r"], rate=.003, phase=.3)
+    network.port("b", target=chip["q"], rate=.003, phase=.3)
     chip = Chip(chip.devices, chip.couplings, port_network=network)
-    f = np.array([5.99, 6.002])
-    direct = VNA(chip).sweep(f, when={"q": 1}).matrix
-    np.testing.assert_allclose(direct, full_response(chip, f, {"q": 1}), rtol=1e-9, atol=1e-10)
+    # Leave one probe in the last batch and revisit a frequency from the first.
+    monkeypatch.setattr(algebra, "_COHERENCE_BATCH_BYTES", 16 << 10)
+    f = np.array([5.99, 6.002, 4.996, 6.001, 5.99])
+    direct = VNA(chip).sweep(f, when={"q": 1})
+    np.testing.assert_allclose(direct.matrix, full_response(chip, f, {"q": 1}), rtol=1e-9, atol=1e-10)
     monkeypatch.setattr(algebra, "_COHERENCE_DENSE_LIMIT", 0)
     iterative = VNA(chip).sweep(f, when={"q": 1})
-    np.testing.assert_allclose(iterative.matrix, direct, rtol=1e-8, atol=1e-9)
-    assert max(d["residual"] for d in iterative.diagnostics) < 1e-8
+    np.testing.assert_allclose(iterative.matrix, direct.matrix, rtol=1e-8, atol=1e-9)
+    for result in (direct, iterative):
+        assert len(result.diagnostics) == len(f) and all(d["residual"] < 1e-8 for d in result.diagnostics)
     assert iterative.diagnostics[0]["block_condition_number"] is None
 
 
@@ -225,7 +221,6 @@ def test_conditional_response_rejects_nonfinite_source(monkeypatch, iterative):
     import jax
     from dataclasses import replace
 
-    import quchip.backend._response as algebra
     from quchip.dynamics.conditional_response import build_conditional_response
 
     if iterative:

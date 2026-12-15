@@ -880,6 +880,9 @@ paths before 0.7.0, when the old paths will be removed.
 
 #### Performance
 
+- On the QuTiP backend, `VNA.sweep(..., when={q: 1})` now solves small
+  coherence blocks for several probe frequencies at once and reuses the
+  jump terms across the sweep. ([#281](https://github.com/quchip/quchip/pull/281))
 - After `eliminate(..., local=True)`, `QuantumSequence.resolve()` splits a
   dense drive operator into bands by grouping its nonzero entries. This
   avoids one scan of the matrix for each possible level change.
