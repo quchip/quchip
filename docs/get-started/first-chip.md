@@ -123,9 +123,11 @@ conventions.
 
 ## Fit a dressed target
 
-For `fit_a_dress()`, device values specify the desired dressed frequencies
-and anharmonicities, and coupling values specify the desired full cross-Kerr pulls.
-The fit returns the bare parameters that produce those targets.
+Here the transmon and resonator frequencies and the transmon anharmonicity
+are dressed targets. For this pair, `fit_a_dress()` reads `g=-0.0003` as
+a full dispersive pull of −0.3 MHz. Other pairs can target exchange instead.
+After checking convergence, use `fit.chip` for the model with fitted bare
+parameters.
 
 ```python
 target_q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=4, label="q")
@@ -177,5 +179,5 @@ parameters and the target residuals in GHz at the same points, so you can
 follow a fit without running it again.
 
 Continue with [spectra and parameter sweeps](../guides/spectra-and-sweeps.md)
-to sweep the coupled spectrum. For imported or custom models, see
+to sweep the coupled spectrum and plot it with the `viz` extra. For imported or custom models, see
 [scqubits interoperability](../guides/scqubits.md) and [extensions](../extensions.md).

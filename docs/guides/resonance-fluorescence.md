@@ -5,6 +5,9 @@ emits into a strong port. The output spectrum shows the Mollow triplet, and
 the photon correlations show antibunching. Frequencies are in GHz, times in
 ns, and decay rates in `1/ns`. Run the cells in order.
 
+Use the `dynamics` and `viz` extras. The plotting cells save SVG files
+in the current directory. See {doc}`installation <../get-started/installation>`.
+
 ## Drive the emitter
 
 A two-level transmon couples to two ports. The drive port is weak, so the
@@ -114,10 +117,14 @@ of the flux, `1/(1+s)`.
 
 ```python
 import shutil
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 
-plt.style.use("../_static/quchip.mplstyle")
-plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
+style = Path("../_static/quchip.mplstyle")
+if style.is_file():
+    plt.style.use(style)
+    plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
 ink, red, blue = "#16181C", "#C92F33", "#246FA8"
 
 fig, (spectrum_axis, g2_axis) = plt.subplots(1, 2, figsize=(7.6, 3.1), layout="constrained")

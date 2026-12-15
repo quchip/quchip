@@ -9,6 +9,9 @@ quchip uses GHz for frequencies, ns for time, and mK for temperature.
 3. {doc}`Run your first simulation <first-simulation>`:
    drive a transmon and read its excited-state population.
 
+Coming from 0.5.x? The {doc}`upgrade guide <upgrade>` covers installation,
+saved chips, results to recheck and replacement imports.
+
 Continue with the {doc}`guides <../guides/index>` for spectra, pulses,
 readout, reductions, gradients, and gate sets.
 
@@ -19,4 +22,5 @@ readout, reductions, gradients, and gate sets.
 Installation <installation>
 Your first chip <first-chip>
 Your first simulation <first-simulation>
+Upgrading from 0.5.x <upgrade>
 ```

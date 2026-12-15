@@ -23,6 +23,9 @@ How does pulse duration change leakage, and how does the qubit state appear in
 resonator readout? Use one coupled model for both experiments, and read the
 pulses as gates between them. Frequencies are in GHz and times in ns.
 
+Use Python 3.11 or newer and `quchip[dynamics,viz]` from the 0.6 series.
+Run the notebook in a Jupyter kernel from the same environment.
+
 ## Define the chip
 
 The transmon couples to a 6.8 GHz resonator with a 1 MHz linewidth, and separate
@@ -87,8 +90,8 @@ drive_batch = drive_sequence.simulate_batch(
 )
 ```
 
-Read the populations of |0⟩, |1⟩, and |2⟩ in arrays indexed by
-`(level, pulse, time)`.
+Read the populations of the transmon's local levels |0⟩, |1⟩, and |2⟩
+in an array indexed by `(level, pulse, time)`.
 
 ```python
 drive_populations = np.asarray([
@@ -106,9 +109,11 @@ import matplotlib.pyplot as plt
 
 # In a quchip checkout, use the documentation style and save the figures there.
 docs = Path("../docs")
-if docs.is_dir():
-    plt.style.use(docs / "_static/quchip.mplstyle")
-plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
+style = docs / "_static/quchip.mplstyle"
+in_checkout = style.is_file() and (docs / "images").is_dir()
+if in_checkout:
+    plt.style.use(style)
+    plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
 
 colors = ("#16181C", "#246FA8", "#C92F33")
 
@@ -132,7 +137,7 @@ for index, (axis, name, envelope) in enumerate(zip(axes, ("Short", "Long"), driv
 axes[0].legend(ncol=3, loc="upper right", fontsize=9)
 axes[1].set_xlabel("Time (ns)")
 
-if docs.is_dir():
+if in_checkout:
     figure.savefig(docs / "images/hello_qubit_drive_leakage.svg")
     figure.savefig(docs / "images/hello_qubit_drive_leakage.png")
 plt.show()
@@ -296,7 +301,7 @@ iq_axis.set_title("(b) Intracavity IQ in the drive frame")
 iq_axis.set_aspect("equal", adjustable="box")
 iq_axis.legend(fontsize=9, loc="upper left")
 
-if docs.is_dir():
+if in_checkout:
     figure.savefig(docs / "images/hello_dispersive_readout_iq.svg")
     figure.savefig(docs / "images/hello_dispersive_readout_iq.png")
 plt.show()

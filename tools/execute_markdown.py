@@ -3,7 +3,7 @@
 The guides show each printed result in an ``Output:`` block below the Python
 block that prints it. After a change alters what a page prints, run
 
-    python3 tools/execute_markdown.py docs/guides/model-reduction.md
+    python3 tools/execute_markdown.py docs/guides/steady-state-and-vna.md
 
 Each page runs in one fresh namespace, block by block, from ``docs/images``,
 where its figures are saved. The tool then writes the printed text below each

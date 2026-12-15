@@ -1,7 +1,12 @@
 {{ fullname | escape | underline }}
 
 .. automodule:: {{ fullname }}
-   :{{ 'no-members' if modules else 'members' }}:
+{%- if fullname in reference_extra_modules %}
+   :members:
+   :ignore-module-all:
+{%- elif reference_names.get(fullname) %}
+   :members: {{ (reference_names[fullname] | sort + attributes | default([])) | join(', ') }}
+{%- endif %}
 
    {% block attributes %}
    {% if attributes %}
@@ -48,15 +53,15 @@
    {% endblock %}
 
 {% block modules %}
-{% if modules %}
+{% for item in modules if (fullname ~ '.' ~ item) in reference_modules %}
+{%- if loop.first %}
 .. rubric:: Modules
 
 .. autosummary::
    :toctree:
    :template: autosummary/module.rst
    :recursive:
-{% for item in modules if (fullname ~ '.' ~ item) in reference_modules %}
+{%- endif %}
    {{ item }}
 {%- endfor %}
-{% endif %}
 {% endblock %}

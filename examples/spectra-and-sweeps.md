@@ -24,11 +24,14 @@ the model's parameters without changing the defined chip.
 
 quchip uses GHz for frequencies and couplings.
 
+Use Python 3.11 or newer and `quchip[viz]` from the 0.6 series.
+Run the notebook in a Jupyter kernel from the same environment.
+
 ## Define the coupled model
 
 Sweep one transmon through the other, where their bus-mediated interaction
-produces an avoided crossing. For this study, use `RWA()` in a rotating
-frame.
+produces an avoided crossing. The spectrum uses the lab-frame Hamiltonian
+with `RWA()`. The rotating frame applies when we inspect `chip.resolve()`.
 
 ```python
 import matplotlib.pyplot as plt
@@ -117,9 +120,11 @@ from pathlib import Path
 
 # In a quchip checkout, use the documentation style and save the figures there.
 docs = Path("../docs")
-if docs.is_dir():
-    plt.style.use(docs / "_static/quchip.mplstyle")
-plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
+style = docs / "_static/quchip.mplstyle"
+in_checkout = style.is_file() and (docs / "images").is_dir()
+if in_checkout:
+    plt.style.use(style)
+    plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
 
 figure, (axis, overlap_axis) = plt.subplots(
     2,
@@ -175,7 +180,7 @@ overlap_axis.set(
     ylim=(0.45, 1.02),
 )
 
-if docs.is_dir():
+if in_checkout:
     figure.savefig(docs / "images/resolve_and_sweep.svg")
 plt.show()
 ```
@@ -367,10 +372,11 @@ use `with_params()` directly.
 
 ## Check labels before interpreting branches
 
-Near an avoided crossing, several bare product states can share a dressed eigenstate.
-`dressed_index()` tracks the assigned branch across the sweep, and `assignment_overlaps`
-records the squared overlap with the assigned bare state. For one chip, `state_components()`
-shows the largest bare-basis weights.
+Near an avoided crossing, each dressed eigenstate can have several large
+bare-state components. At each sweep point, `dressed_index()` gives the
+assigned branch and `assignment_overlaps` gives its squared overlap with
+the bare state. The call to `state_components()` below uses the original
+chip, where the bare q2 frequency is 5.58 GHz, far from the crossing.
 
 ```python
 q1_components = chip.state_components({q1: 1}, n_components=3)

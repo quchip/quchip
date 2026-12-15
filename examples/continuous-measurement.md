@@ -29,6 +29,10 @@ superconducting-qubit states and checked them with tomography on repeated
 preparations. Here we simulate ideal detection and no intrinsic qubit decay. The figures show those measurement dynamics but do not fit the experiment's
 finite-efficiency data or perform an experimental tomography validation.
 
+Use Python 3.11 or newer and `quchip[dynamics,viz]` from the 0.6 series.
+Run the notebook in a Jupyter kernel from the same environment.
+Only the videos need FFmpeg with an H.264 encoder.
+
 ## Set the measurement strength from the resonator
 
 The resonator has a 20 MHz linewidth and a full conditional frequency pull of
@@ -95,7 +99,7 @@ so it omits the initial cavity transient.
 Give the qubit its transition frequency and set the chip to its rotating frame. This frame
 removes free precession, and only the measurement backaction stays. `T1=None` omits
 relaxation, and `T2=1/gamma` represents the measurement-induced dephasing, with no
-additional unobserved dephasing. The effective frequency includes the steady Stark shift.
+additional unobserved dephasing. We absorb the steady Stark shift into the rotating frame.
 
 The standard channel is $L=\sqrt{2\Gamma_m}\,n$, with $n=(I-\sigma_z)/2$. Its
 dissipator equals the Pauli form above. A homodyne phase of $\pi$ matches the
@@ -125,6 +129,7 @@ channel = problem.engine_result.slh.channels[0]
 result = chip.solve(with_monitoring(problem, {channel.key: 1.0}, phases={channel.key: np.pi}))
 
 bloch = np.stack([np.asarray(result.run_expect(meter, k)).real for k in range(3)], axis=-1)
+z = bloch[:, :, 2]
 
 np.savez_compressed(
     "paths-plus-z.npz", bloch=bloch.astype(np.float32), t=t,
@@ -150,7 +155,7 @@ processes. `run_expect()` reads one observable of every run as an array with
 axes `(shot, saved time)`, and `paths-plus-z.npz` saves the stacked array with
 axes `(shot, saved time, x/y/z)` but not the states, because these three
 observables contain the qubit information used here. The 3,000-shot
-ensemble includes the four histories shown below.
+ensemble supplies the four groups of trajectories shown below.
 
 ## Compare individual histories
 
@@ -175,11 +180,12 @@ from matplotlib.patches import Arc, Circle, FancyArrowPatch
 
 # In a quchip checkout, use the documentation style and save the figures there.
 docs = Path("../docs")
-if docs.is_dir():
-    plt.style.use(docs / "_static/quchip.mplstyle")
-plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
+style = docs / "_static/quchip.mplstyle"
+in_checkout = style.is_file() and (docs / "images").is_dir()
+if in_checkout:
+    plt.style.use(style)
+    plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
 
-z = bloch[:, :, 2]
 selected = {}
 for kind in ("Quick settling", "Late settling", "Early return", "Reversal"):
     selected[kind] = []
@@ -255,7 +261,7 @@ for kind, indices in selected.items():
     trace.scatter([0], [0], s=26, facecolor="white", edgecolor="#16181C", zorder=20, clip_on=False)
     cursor = trace.axvline(t[-1], color="#9AA0A8", lw=1.1, ls=(0, (4, 4)), visible=False)
     history_figures[name] = (fig, artists, cursor)
-    if docs.is_dir():
+    if in_checkout:
         fig.savefig(docs / f"images/measurement_{name}.svg")
     plt.show()
 ```
@@ -379,7 +385,7 @@ optimal_line, = axes[1].plot(t, optimal, color="#C92F33", ls="--", lw=1.6, label
 axes[1].legend(loc="lower right", fontsize=8, frameon=True, framealpha=1,
                facecolor="#FFFFFF", edgecolor="#E7EAEE")
 density_fig.colorbar(image, ax=axes, label="Density / column peak", fraction=0.035, pad=0.02)
-if docs.is_dir():
+if in_checkout:
     density_fig.savefig(docs / "images/measurement_density.svg")
 plt.show()
 ```
@@ -410,43 +416,44 @@ Final frame. [PDF](../images/measurement_density.pdf)
 </details>
 
 <details>
-<summary>Animate the same figures (requires FFmpeg)</summary>
+<summary>Animate the same figures with FFmpeg</summary>
 
 ```python
 from matplotlib.animation import FFMpegWriter
 from IPython.display import Video, display
 
-video_folder = docs / "_static" if docs.is_dir() else Path()
-frames = np.r_[np.linspace(0, len(t) - 1, 240).astype(int), np.full(45, len(t) - 1)]
-writer_options = {"fps": 30, "codec": "h264",
-                  "extra_args": ["-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]}
+if FFMpegWriter.isAvailable():
+    video_folder = docs / "_static" if in_checkout else Path()
+    frames = np.r_[np.linspace(0, len(t) - 1, 240).astype(int), np.full(45, len(t) - 1)]
+    writer_options = {"fps": 30, "codec": "h264",
+                      "extra_args": ["-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]}
 
-# Eight seconds of motion followed by a 1.5-second hold, as in the readout clips.
-for name, (fig, artists, cursor) in history_figures.items():
+    # Eight seconds of motion followed by a 1.5-second hold, as in the readout clips.
+    for name, (fig, artists, cursor) in history_figures.items():
+        writer = FFMpegWriter(**writer_options)
+        with writer.saving(fig, video_folder / f"measurement_{name}.mp4", dpi=200):
+            for j in frames:
+                for i, arrow, line, dot in artists:
+                    arrow.set_positions((0, 0), bloch[i, j, [0, 2]])
+                    line.set_data(t[:j + 1], z[i, :j + 1])
+                    dot.set_data([t[j]], [z[i, j]])
+                cursor.set_xdata([t[j], t[j]])
+                cursor.set_visible(j < len(t) - 1)
+                writer.grab_frame(facecolor="white")
+
     writer = FFMpegWriter(**writer_options)
-    with writer.saving(fig, video_folder / f"measurement_{name}.mp4", dpi=200):
+    with writer.saving(density_fig, video_folder / "measurement_density.mp4", dpi=200):
         for j in frames:
-            for i, arrow, line, dot in artists:
-                arrow.set_positions((0, 0), bloch[i, j, [0, 2]])
-                line.set_data(t[:j + 1], z[i, :j + 1])
-                dot.set_data([t[j]], [z[i, j]])
-            cursor.set_xdata([t[j], t[j]])
-            cursor.set_visible(j < len(t) - 1)
+            for image, density in density_images:
+                revealed = density.copy()
+                revealed[:, j + 1:] = np.nan
+                image.set_data(revealed)
+            mean_line.set_data(t[:j + 1], selected_mean[:j + 1])
+            optimal_line.set_data(t[:j + 1], optimal[:j + 1])
             writer.grab_frame(facecolor="white")
 
-writer = FFMpegWriter(**writer_options)
-with writer.saving(density_fig, video_folder / "measurement_density.mp4", dpi=200):
-    for j in frames:
-        for image, density in density_images:
-            revealed = density.copy()
-            revealed[:, j + 1:] = np.nan
-            image.set_data(revealed)
-        mean_line.set_data(t[:j + 1], selected_mean[:j + 1])
-        optimal_line.set_data(t[:j + 1], optimal[:j + 1])
-        writer.grab_frame(facecolor="white")
-
-for name in (*history_figures, "density"):
-    display(Video(str(video_folder / f"measurement_{name}.mp4"), embed=False))
+    for name in (*history_figures, "density"):
+        display(Video(str(video_folder / f"measurement_{name}.mp4"), embed=False))
 ```
 
 </details>

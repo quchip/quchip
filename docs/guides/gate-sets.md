@@ -5,6 +5,10 @@ templates with knobs, calibrate each native against its ideal unitary, and then
 compose circuits from the calibrated gates. quchip solves each native once and
 reuses its propagator at every place in a circuit where the physics allows it.
 
+Install `dynamics` to simulate circuits and `dynamiqs` to run the gradient
+example. The final section also needs qutip-qip on Python 3.12 or later.
+See {doc}`installation <../get-started/installation>`.
+
 ## Calibrate a standard gate set
 
 `chip.calibrate()` builds the chip's standard gate set, calibrates it, and
@@ -203,6 +207,12 @@ circuit's ideal output and gives `1 - F = 1.5e-4` here.
 second gate set on this chip, for example to compare two calibrations. Copies
 of the chip, such as those from `with_params()`, have no gate set.
 
+Register states use the dressed computational basis in register order.
+For `run(circuit, initial=...)` and `run.fidelity(target=...)`, supply a
+unit-norm ket or a positive semidefinite, Hermitian density matrix of
+trace one. Check normalization before interpreting the fidelity. Leakage
+can reduce the trace of the computational output.
+
 `unitary()` composes cached gate propagators, so a long circuit costs a few
 matrix products. Its `fidelity()` averages over all inputs and gives
 `1 - F_avg = 2.1e-4` here. Gates that overlap in time, gates on a chip
@@ -283,7 +293,7 @@ ideal. Knobs name pulse fields, with optional bounds and scales. This SX on
 ```python
 import numpy as np
 from quchip import GaussianDRAG, QuantumSequence
-from quchip.gateset import Knob, NativeGate
+from quchip.gateset import Knob, NativeGate, PulseGateSet
 
 element = chip.drive_matrix_elements("q0")["xy0"]
 sequence = QuantumSequence(chip)
@@ -342,10 +352,16 @@ the form of the backend that solves.
 ## Run qutip-qip circuits
 
 `run()`, `unitary()`, `ideal()`, and `schedule()` also take a qutip-qip
-`QubitCircuit`. They need qutip-qip 0.5 or later, which needs Python 3.12.
-Install the optional dependency with `pip install quchip[qutip-qip]`. Until
-qutip-qip 0.5 is on PyPI, install it from GitHub first with
-`pip install git+https://github.com/qutip/qutip-qip.git`.
+`QubitCircuit`. Use Python 3.12 or later. Install the qutip-qip 0.5
+development revision tested in CI before requesting the quchip extra.
+From a quchip source checkout, run
+
+```bash
+python3 -m pip install "qutip-qip @ git+https://github.com/qutip/qutip-qip.git@1ee9916e987056e9b8a4ba6ba15445a0ca4aa2c4"
+python3 -m pip install ".[qutip-qip]"
+```
+
+For a published 0.6 version, replace `".[qutip-qip]"` with `"quchip[qutip-qip]"`.
 
 ```python
 from qutip_qip.circuit import QubitCircuit

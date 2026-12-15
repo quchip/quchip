@@ -1,63 +1,77 @@
 # Installation
 
-quchip requires Python 3.11 or newer. Install it in a virtual environment:
+Use Python 3.11 or newer. Start in a fresh virtual environment.
 
 ```bash
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install quchip
 ```
 
-On Windows, activate with `.venv\Scripts\activate` instead.
+On Windows, activate with `.venv\Scripts\activate`.
 
-This installs the core: the chip definition, its resolved Hamiltonian, the
-dressed statics, the reductions and `fit_a_dress()`. The core needs NumPy,
-SciPy, JAX, psutil and tqdm, and it imports no simulation library.
+## Choose a version
 
-## Extras
-
-Pulse simulations, steady states and the VNA need a solver. Install it with
-the `dynamics` extra:
+For the latest published version on PyPI, run
 
 ```bash
-python -m pip install "quchip[dynamics]"
+python3 -m pip install quchip
+python3 -c "import quchip; print(quchip.__version__)"
 ```
 
-| Extra | Installs | Gives |
-| --- | --- | --- |
-| `dynamics` | QuTiP, loky, equinox | pulse simulations, propagators and channels, steady states, the VNA, measurements, and the pulse-calibrated gate set, on the default QuTiP backend |
-| `dynamiqs` | `dynamics` and dynamiqs | the JAX backend: gradients through a solve and compiled batches |
-| `viz` | Matplotlib, pyvis | the plots of results and sequences, and the chip and port-network graphs |
-| `scqubits` | scqubits | `to_scqubits()` and `from_scqubits()` |
-| `qutip-qip` | `dynamics` and qutip-qip 0.5 or later, on Python 3.12 or later | `to_qutip_qip()`, `from_qutip_qip()` and qutip-qip circuits in the gate set |
-| `all` | every extra above except `qutip-qip` | everything that the extras give |
-
-Combine extras with commas, for example `"quchip[dynamiqs,viz]"`. The quotes
-keep a shell such as zsh from reading the brackets as a pattern. qutip-qip 0.5
-is not on PyPI yet, so install it from GitHub first, as the
-{doc}`gate-set guide <../guides/gate-sets>` shows.
-
-A call that needs a missing extra raises `ImportError` with its install line,
-for example `pip install "quchip[dynamics]"`. See
-{doc}`backend and solver options <../reference/backends-and-solvers>` for numerical settings.
+These pages describe 0.6. If the command prints 0.5.x, the installation
+and some calls differ. See the {doc}`upgrade guide <upgrade>`. To reproduce
+an earlier calculation, pin its exact version, for example
+`python3 -m pip install "quchip==0.5.1"`, and keep the versions of its
+dependencies.
 
 ## Install from source
 
-To run the pulse examples from the current development version, install the dynamics extra from source.
+To get the current `main` branch, clone the repository. To try a pull
+request, switch to its branch before installing.
 
 ```bash
 git clone https://github.com/quchip/quchip.git
 cd quchip
-python -m pip install ".[dynamics]"
 ```
 
-## Check the installation
+From the 0.6 checkout containing `pyproject.toml`, install both solvers
+and the plotting tools with
 
 ```bash
-python -c "import quchip; print(quchip.__version__)"
+python3 -m pip install ".[dynamiqs,viz]"
 ```
 
-quchip is a 0.x project, so pin the version for reproducible
-calculations, for example `quchip==0.5.1`.
+Use `python3 -m pip install .` for the core alone. Record the commit with
+`git rev-parse HEAD`. If you run notebooks, select the kernel from this
+same environment.
 
-Next, {doc}`define your first chip <first-chip>`.
+## Choose extras for 0.6
+
+The core covers chip definitions, Hamiltonians, dressed spectra, reductions
+and `fit_a_dress()`. It uses NumPy, SciPy, JAX, psutil and tqdm. The
+{doc}`first chip <first-chip>` example runs with just the core.
+
+| Extra | What it adds |
+|---|---|
+| `dynamics` | QuTiP, loky and equinox for pulses, propagators, channels, steady states, VNA sweeps, measurements and pulse gates |
+| `dynamiqs` | Everything in `dynamics` plus dynamiqs for JAX derivatives through solves and compiled batches |
+| `viz` | Matplotlib and pyvis for plots and interactive chip and port-network graphs |
+| `scqubits` | scqubits for circuit import and export |
+| `qutip-qip` | `dynamics` and the circuit adapter on Python 3.12 or newer |
+| `all` | All of the above except `qutip-qip` |
+
+For a 0.6 release on PyPI, combine extras with commas. Keep the quotes so
+that shells such as zsh pass the brackets to pip.
+
+```bash
+python3 -m pip install "quchip[dynamics,viz]"
+```
+
+For a source checkout, use `".[dynamics,viz]"` in the same command.
+For qutip-qip, install the compatible revision first as shown in the
+{doc}`gate-set guide <../guides/gate-sets>`. Python 3.11 skips that
+dependency even when you request the extra.
+
+An import or a call that needs a missing extra raises `ImportError` with
+an install command. See {doc}`backends and solvers <../reference/backends-and-solvers>`
+for numerical settings.

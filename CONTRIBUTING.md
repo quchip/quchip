@@ -60,8 +60,9 @@ python -m pytest -m validation --durations=20
 python -m pytest
 ```
 
-The `release` suite executes each example notebook again and compares its
-textual outputs with the committed ones. It takes several minutes, and
+The `validation` suite replays the guide notebooks. The `release` suite
+replays the three studies and compares their text with the saved outputs.
+The studies take several minutes, and
 neither CI nor `python -m pytest` runs it. Run it before a release, as
 [Releases](#releases) describes:
 
@@ -119,7 +120,7 @@ do not.
 
 The `main` ruleset requires the PR branch to include the current `main`
 before merging. Its configuration is recorded in
-[`.github/rulesets/main.json`](.github/rulesets/main.json). A change to this
+[`.github/rulesets/main.json`](https://github.com/quchip/quchip/blob/main/.github/rulesets/main.json). A change to this
 file does not update GitHub automatically, and an administrator must apply it to
 ruleset `21738854` before merging the workflow changes that remove
 post-merge test runs. Existing PRs keep the required check names.
@@ -191,19 +192,27 @@ Readable Jupytext Markdown is the canonical source. Commit its executed `.ipynb`
 
 Notebook outputs stay in the executed `.ipynb`. Save only figures selected for the website under `docs/images/`, and only when that folder exists, so that a downloaded notebook also runs outside the repository. Include the canonical Markdown from its page under `docs/guides/` or `docs/studies/`, and link the notebook there. Figures load `docs/_static/quchip.mplstyle` and save a single light `.svg`. Then `python3 tools/theme_figures.py` derives the `-dark.svg`, `.pdf`, and README `-dark.png` variants and rejects colors outside the palette. It also copies each README pair to `docs/_static/readme/`, where the README links to it. `python3 tools/overview_figure.py` redraws the overview figure of the README and the documentation front page from the models of three guides and the fluxonium study. `python3 tools/readme_figures.py` redraws the figures of the README example from the README's own code. `tools/model_figure.tex` is the TikZ source of the README's model figure, and its header gives the build commands.
 
-From the repository root, replace `<name>` with the example stem and run:
+After editing the Markdown, run the following from the repository root.
+Set `name` to the example stem. The synchronization tool copies the
+notebook's printed output into the Markdown and removes any duplicate
+output blocks that Jupytext copied into the notebook.
 
 ```bash
-jupytext --sync examples/<name>.md
+name=spectra-and-sweeps
+jupytext --sync "examples/$name.md"
 jupyter nbconvert --to notebook --execute --inplace \
-  --ExecutePreprocessor.timeout=300 \
+  --ExecutePreprocessor.timeout=900 \
   --ExecutePreprocessor.record_timing=False \
-  examples/<name>.ipynb
-jupytext --diff --diff-format md examples/<name>.ipynb examples/<name>.md
-jupytext --to md --test-strict examples/<name>.ipynb
+  "examples/$name.ipynb"
+python3 tools/sync_example_outputs.py "$name"
+python3 tools/sync_example_outputs.py --check "$name"
+jupytext --to md --test-strict "examples/$name.ipynb"
 ```
 
-The diff must be empty and the strict round trip must pass. Before you commit, inspect the executed notebook: setup cells stay silent, stdout contains only intended receipts, and each intended figure appears once. Run the focused example test and the project checks above.
+Check the Git diff and inspect the executed notebook. Setup cells should
+stay silent. Each intended figure should appear once. Compare the Markdown
+and notebook text, then run the focused example test and the project
+checks above.
 
 Re-execute each notebook whose printed results your change alters. The `validation` suite executes the guide notebooks again and compares their textual outputs with the committed ones. The study notebooks download data or run long solves, so the `release` suite executes them before each release.
 
@@ -211,7 +220,7 @@ Guides without a notebook are Markdown pages under `docs/` that show each printe
 
 ## Physics conventions
 
-Before you change Hamiltonians, frames, approximations, observables, dissipation, or solver assembly, read [PHYSICS.md](PHYSICS.md).
+Before you change Hamiltonians, frames, approximations, observables, dissipation, or solver assembly, read [PHYSICS.md](https://github.com/quchip/quchip/blob/main/PHYSICS.md).
 
 - Use ordinary GHz for frequencies and energies, ns for time, and mK for temperature.
 - Keep traced paths compatible with JAX. Do not call `float()`, `int()`, or `bool()` on traced values, and do not branch on traced values with Python. Use `jax.numpy` and JAX control flow.
@@ -285,4 +294,4 @@ package. Code changes require a new release.
 
 - There is no CLA or DCO. When you open a pull request, you agree that your contribution is supplied under the project's license.
 - If you used AI assistance, disclose it in the pull request description. The contributor stays accountable for every claim and change.
-- Be respectful and constructive in issues, discussions, and reviews. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- Be respectful and constructive in issues, discussions, and reviews. See [CODE_OF_CONDUCT.md](https://github.com/quchip/quchip/blob/main/CODE_OF_CONDUCT.md).

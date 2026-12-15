@@ -4,8 +4,12 @@
 superconducting circuits from their circuit energies. `from_scqubits()` turns
 a scqubits device or `HilbertSpace` into a quchip device or chip, and
 `to_scqubits()` exports a quchip model back. Install the optional dependency
-with `pip install quchip[scqubits]`. Energies are in GHz. Run the cells in
-order.
+with `python3 -m pip install "quchip[scqubits]"` or use `".[scqubits]"`
+from source. Energies are in GHz. Run the cells in order.
+
+For the coupled example, use scqubits 5 or later with QuTiP 5.3.1 or later.
+If you use scqubits 4.x, pin `"qutip<5.3.1"` for `HilbertSpace`. The
+single-device examples work with either combination.
 
 ## Import a transmon
 
@@ -95,5 +99,19 @@ f01 = 5.000000 GHz, alpha = -0.249999 GHz
 
 A chip exports to a `HilbertSpace` with its supported couplings. The export
 omits drives and other control equipment with a warning, and it does not
-support port networks or effective terms. The API reference lists the
-{doc}`device mappings <../api>` in `quchip.interop.scqubits.devices`.
+support port networks or effective terms. Pairwise `InteractionTerm`
+products can be imported. String expressions and products of more than
+two operators are unsupported.
+
+## Device mappings
+
+| scqubits | quchip | Direction |
+|---|---|---|
+| `Transmon` | `ChargeBasisTransmon` | Both |
+| `TunableTransmon` | `ChargeBasisTransmon` at the specified flux | Import |
+| `Fluxonium` | `Fluxonium` | Both |
+| `Oscillator` | `Resonator` | Both |
+| `KerrOscillator` | `KerrCavity` | Both |
+| `GenericQubit` | `DuffingTransmon` | Import |
+| `ZeroPi` | `EigenbasisDevice` snapshot | Import |
+| `Transmon` | `DuffingTransmon` fitted as above | Export |

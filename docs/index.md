@@ -14,12 +14,13 @@ controls, and losses, then calculate spectra, simulate pulses, or fit parameters
 quchip requires Python 3.11 or newer.
 
 ```bash
-python -m pip install quchip
+python3 -m pip install quchip
 ```
 
-This installs the core, which runs the calculation below. Simulations need the
-`dynamics` extra, `python -m pip install "quchip[dynamics]"`. See
-{doc}`installation <get-started/installation>` for every extra.
+The core runs the calculation below. These pages describe 0.6. If PyPI
+still offers 0.5.x, follow the {doc}`source installation instructions <get-started/installation>` for a 0.6 checkout. The
+{doc}`upgrade guide <get-started/upgrade>` lists the new extras and
+the calculations to recheck.
 
 ## Your first calculation
 

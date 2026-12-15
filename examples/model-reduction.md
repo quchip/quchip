@@ -25,6 +25,9 @@ model with the full chip. Later sections remove a readout from its feedline,
 solve a 24-transmon ring in an exact excitation space, and truncate the
 excitation number of the driven chain. Frequencies are in GHz and times in ns.
 
+Use Python 3.11 or newer and `quchip[dynamics,viz]` from the 0.6 series.
+Run the notebook in a Jupyter kernel from the same environment.
+
 ## Define the chain
 
 Neighbouring transmons are separated by 350 MHz and coupled at 12 MHz. The
@@ -51,7 +54,7 @@ chip = Chip(qubits, couplings=couplings, frame="rotating", approximation=RWA())
 ## Schedule a pulse and keep its neighbourhood
 
 Drive `q0` with a 60 ns Gaussian. `active_patch(hops=1)` keeps `q0` and `q1`,
-eliminates `q3` then `q2`, and runs the existing schedule on the reduced chip.
+eliminates `q3` then `q2`, and keeps the schedule for the reduced chip.
 Here `hops=1` keeps devices within one coupling step of the driven qubit. The
 source chip and sequence do not change.
 
@@ -78,9 +81,11 @@ import matplotlib.pyplot as plt
 
 # In a quchip checkout, use the documentation style and save the figures there.
 docs = Path("../docs")
-if docs.is_dir():
-    plt.style.use(docs / "_static/quchip.mplstyle")
-plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
+style = docs / "_static/quchip.mplstyle"
+in_checkout = style.is_file() and (docs / "images").is_dir()
+if in_checkout:
+    plt.style.use(style)
+    plt.rcParams["text.usetex"] = bool(shutil.which("latex"))
 
 topology_figure, topology_axes = plt.subplots(2, 1, figsize=(7.2, 3.0), layout="constrained")
 for axis, model, title in zip(
@@ -105,7 +110,7 @@ for axis, model, title in zip(
     axis.set_title(title, loc="left")
     axis.axis("off")
 
-if docs.is_dir():
+if in_checkout:
     topology_figure.savefig(docs / "images/active_patch_topology.svg")
 plt.show()
 ```
@@ -171,7 +176,7 @@ residual_axis.set(
     ylim=(1.0e-10, 2.0e-2),
 )
 
-if docs.is_dir():
+if in_checkout:
     figure.savefig(docs / "images/reduce_and_replay.svg")
 plt.show()
 ```
@@ -426,7 +431,7 @@ This vacuum weak-probe calculation supports global SW, local SW, and global
 exact elimination. Inspect `reduction.notes` and `reduction.validity` before
 you use the reduced model. The retained response keeps the dispersive limits
 described in the [physics
-reference](../physics.md#105-collapse-transforms-and-validity-metrics), and it
+reference](../physics.md#collapse-transforms-and-validity-metrics), and it
 also omits the share of survivor decay that dresses the pole. Here the T1 of
 `qa` damps the pole of `ra`, and this omitted damping sets the S difference
 above. Keep the readout mode for pumped, finite-power, noisy, or
@@ -567,10 +572,16 @@ Lossy ring: mesolve on 25 states
 
 <!-- executed-output:end -->
 
+Keep the ring's initial state compact with
+`ring.compact_state({"q0": 1}, dressed=False)`. A call to
+`ring.state({"q0": 1})` diagonalizes only the one-excitation sector, then
+expands its dressed ket to a vector with 3²⁴ entries. The memory check
+raises `MemoryError` when that vector would exceed the available memory.
+
 A transverse drive or thermal raising can require the full space, and
-stochastic solvers keep it. `chip.state()`, labeled dressed calculations, the
-default initial state, weak-probe VNA sweeps, and `fit_a_dress()` also use
-only the excitation sectors they need, as the
+stochastic solvers keep it. On a conserving chip, labeled dressed energies,
+the default initial state, vacuum weak-probe VNA sweeps and `fit_a_dress()`
+use only the sectors they need, as the
 [cookbook](../cookbook.md#fit-a-large-conserving-model) describes. The
 finite-probe VNA workflows, such as `VNA.measure()`, truncate their own solve
 of a large conserving chip and check it at one more excitation, as

@@ -297,8 +297,8 @@ class CircuitRun:
     ideal : numpy.ndarray or None
         Ideal output of the circuit from the same initial state, in the order
         of :attr:`state`. The other qubits that the circuit's gates act on
-        start in |0>, and the output keeps its normalized part with them in
-        |0>, as the run reads them. None when that part is empty.
+        start in ``|0>``, and the output keeps its normalized part with them in
+        ``|0>``, as the run reads them. None when that part is empty.
     """
 
     state: np.ndarray
@@ -318,8 +318,9 @@ class CircuitRun:
         Parameters
         ----------
         target : str, tuple of bits, array_like, or qutip.Qobj, optional
-            Bit string, or a ``2^n`` ket or density matrix in the order of
-            :attr:`state`. The default is :attr:`ideal`.
+            Bit string, unit-norm ket or positive semidefinite density matrix
+            of trace one in the order of :attr:`state`. The default is
+            :attr:`ideal`.
         """
         if target is None:
             if self.ideal is None:
@@ -2129,8 +2130,9 @@ class PulseGateSet:
         circuit : iterable of instructions
             As for :meth:`schedule`.
         initial : str, tuple of bits, array_like, or qutip.Qobj, optional
-            Bit string, or a ``2^n`` ket or density matrix in computational
-            order. The default is all zeros.
+            Bit string, unit-norm ket or positive semidefinite density matrix
+            of trace one in the dressed computational basis of dimension
+            ``2^n``. The default is all zeros.
         qubits : sequence of str or device, optional
             Computational qubits. Other devices start and are read in dressed
             level 0. The default is every gate-set qubit. This sets the order of
