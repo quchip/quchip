@@ -36,10 +36,10 @@ from quchip.results.input_output import (
     OutputSpectrumResult,
     ResonanceResult,
     SParameterResult,
-    _LazyDiagnostics,
+    LazyDiagnostics,
 )
 from quchip.results.steady_state import SteadyStateResult
-from quchip.sweep import Sweep, ZippedSweep, _axis_metadata, _iter_axis_points
+from quchip.sweep import Sweep, ZippedSweep, axis_metadata, iter_axis_points
 from quchip.utils.jax_utils import concrete_array_module, contains_tracer, maybe_concrete_scalar, squared_magnitude
 from quchip.utils.labeling import bare_label_from_mapping, resolve_label
 from quchip.utils.memory import fits_memory
@@ -75,7 +75,7 @@ class _OperatingPoint:
         space = self.engine.excitation_space
         if space is not None:
             values.update(excitation_cutoff=max(space.totals), retained_dimension=space.size)
-        return _LazyDiagnostics(values)
+        return LazyDiagnostics(values)
 
 
 @dataclass(frozen=True)
@@ -270,7 +270,7 @@ class VNA:
         require_workflow(self.chip, "VNA.sweep()")
         freq_values, freq_is_axis = _axis_values(frequencies)
         self._validate_variations(variations, reserved=("frequency",) if freq_is_axis else ())
-        variation_shape, variation_points = _iter_axis_points(variations)
+        variation_shape, variation_points = iter_axis_points(variations)
         shape = variation_shape
         if freq_is_axis:
             shape += (len(freq_values),)
@@ -592,7 +592,7 @@ class VNA:
             return _sector_spectrum(sector, output_port, frequency_values)
         operating = self._stationary_output(output_port, options, reason=reason)
         engine, state, tones = operating.engine, operating.state, operating.tones
-        operators = port_operators(engine, self.chip.backend)
+        operators = port_operators(engine)
         incoming = _stationary_output_backgrounds(engine, tones, self.chip.backend)
         xp = self.chip.backend.array_module
         rho = xp.asarray(self.chip.backend.to_array(state.state), dtype=complex)
@@ -715,7 +715,7 @@ class VNA:
         operating = self._stationary_output(output_port, options, reason=reason)
         engine, state, tones = operating.engine, operating.state, operating.tones
         backend = self.chip.backend
-        operators = port_operators(engine, backend)
+        operators = port_operators(engine)
         incoming = _stationary_output_backgrounds(engine, tones, backend)
         xp = backend.array_module
         rho = xp.asarray(backend.to_array(state.state), dtype=complex)
@@ -820,11 +820,11 @@ class VNA:
             concrete=not contains_tracer((tones, grid)))
         if model is None:
             return None, reason
-        from quchip.engine.assembly import _prepare_engine_assembly
+        from quchip.engine.assembly import prepare_engine_assembly
 
         frames = self._output_frames(labels[0], tones)
         plan, resolution = stationary_frame_plan(self.chip, frames)
-        _, frame = _prepare_engine_assembly(self.chip, plan, self.chip.approximation, resolution=resolution)
+        _, frame = prepare_engine_assembly(self.chip, plan, self.chip.approximation, resolution=resolution)
         return _SectorOutput(model, reason, workflow.name, float(frames[0][1]),
                              tuple(complex(amplitude) for _, _, amplitude in tones), frame), reason
 
@@ -849,7 +849,7 @@ class VNA:
             )
             matrices.append(chip.backend.array_module.asarray(transfer * solved.responses))
             diagnostics.extend(
-                _LazyDiagnostics({
+                LazyDiagnostics({
                     "solver": name,
                     "route": route,
                     "mode_count": len(problem.mode_labels),
@@ -881,7 +881,7 @@ class VNA:
                 values = value()
                 return None if values is None else values[index]
 
-            diagnostics.extend(_LazyDiagnostics({
+            diagnostics.extend(LazyDiagnostics({
                 **metadata, "residual": solved.residuals[index],
                 "condition_number" if vacuum else "block_condition_number": partial(condition, index),
             }) for index in range(len(frequencies)))
@@ -956,7 +956,7 @@ def _public_axes(variations: tuple[Sweep | ZippedSweep, ...]) -> tuple[tuple[str
         for sweep in (axis.sweeps if isinstance(axis, ZippedSweep) else (axis,))
         if isinstance(sweep, _ToneAxis)
     }
-    return _axis_metadata(variations, rename=lambda name: public.get(name, name))
+    return axis_metadata(variations, rename=lambda name: public.get(name, name))
 
 
 def _operating_point(
@@ -1046,7 +1046,7 @@ def _small_signal_matrix(
     """
     engine = operating.engine
     backend = operating.prepared.backend
-    channels = port_operators(engine, backend)
+    channels = port_operators(engine)
     xp = backend.array_module
     rho = xp.asarray(backend.to_array(operating.state.state), dtype=complex)
     external = engine.slh.external_channels
@@ -1129,7 +1129,7 @@ def _plane_means(
     """
     xp = backend.array_module
     rho = xp.asarray(backend.to_array(state), dtype=complex)
-    operators = port_operators(engine, backend)
+    operators = port_operators(engine)
     backgrounds = _stationary_output_backgrounds(engine, tones, backend)
     channels = {channel.key: channel for channel in engine.slh.external_channels}
     boundaries = xp.stack([backgrounds.get(channel.key, 0.0)
@@ -1231,7 +1231,7 @@ def _sector_spectrum(sector: _SectorOutput, output_port: str, offsets: Any) -> O
         signal_coherent_flux=xp.asarray(coherent),
         signal_incoherent_flux=xp.asarray(intensity - coherent),
         steady_state=model.steady_state(cutoff, solved, sector.frame, diagnostics),
-        diagnostics=_LazyDiagnostics(diagnostics),
+        diagnostics=LazyDiagnostics(diagnostics),
     )
 
 
@@ -1282,7 +1282,7 @@ def _sector_correlation(sector: _SectorOutput, order: int, output_port: str, inp
         output_intensity=xp.asarray(output_intensity),
         steady_state=model.steady_state(cutoff, solved, sector.frame, diagnostics),
         normalization=_normalization(order, input_port == output_port),
-        diagnostics=_LazyDiagnostics(diagnostics),
+        diagnostics=LazyDiagnostics(diagnostics),
     )
 
 

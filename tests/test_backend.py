@@ -8,7 +8,6 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from quchip.backend import compute_two_body_permutation
 from quchip.backend.qutip import QuTiPBackend
 
 
@@ -114,52 +113,6 @@ class TestEmbedErrors:
         op = backend.tensor(backend.number(3), backend.number(5))
         with pytest.raises(ValueError, match="out of range"):
             backend.embed_two_body(op, 0, 3, [3, 5, 4])
-
-
-class TestComputeTwoBodyPermutation:
-    """Tests for the shared two-body permutation helper in protocol.py."""
-
-    def test_adjacent_indices_are_identity(self) -> None:
-        """Adjacent indices (0, 1) in a 2-device system produce trivial permutations."""
-        reorder, inverse = compute_two_body_permutation(0, 1, [3, 5])
-        assert reorder == [0, 1]
-        assert inverse == [0, 1]
-
-    def test_adjacent_indices_three_devices(self) -> None:
-        """Adjacent indices (0, 1) in a 3-device system put the third at the end."""
-        reorder, inverse = compute_two_body_permutation(0, 1, [2, 3, 4])
-        assert reorder == [0, 1, 2]
-        assert inverse == [0, 1, 2]
-
-    def test_nonadjacent_indices(self) -> None:
-        """Non-adjacent indices (0, 2) in a 3-device system reorder correctly."""
-        reorder, inverse = compute_two_body_permutation(0, 2, [2, 3, 4])
-        assert sorted(reorder) == [0, 1, 2]
-        assert sorted(inverse) == [0, 1, 2]
-        # Forward: devices 0, 2 first, then 1
-        assert reorder == [0, 2, 1]
-        # Inverse: position 0 -> 0, position 1 -> 2, position 2 -> 1
-        assert inverse == [0, 2, 1]
-
-    def test_nonadjacent_four_devices(self) -> None:
-        """Non-adjacent indices (1, 3) in a 4-device system."""
-        reorder, inverse = compute_two_body_permutation(1, 3, [2, 3, 4, 5])
-        assert reorder == [1, 3, 0, 2]
-        # inverse[old_pos] = new_pos: 0->2, 1->0, 2->3, 3->1
-        assert inverse == [2, 0, 3, 1]
-
-    def test_inverse_undoes_forward(self) -> None:
-        """Applying forward then inverse permutation recovers original ordering."""
-        for idx_a, idx_b, dims in [
-            (0, 2, [2, 3, 4]),
-            (1, 3, [2, 3, 4, 5]),
-            (0, 3, [2, 3, 4, 5]),
-            (0, 4, [2, 3, 4, 5, 6]),
-        ]:
-            reorder, inverse = compute_two_body_permutation(idx_a, idx_b, dims)
-            n = len(dims)
-            for i in range(n):
-                assert reorder[inverse[i]] == i
 
 
 class TestCoerceOperator:

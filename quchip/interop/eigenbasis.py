@@ -11,8 +11,8 @@ from quchip.declarative.expr import PhysicsExpr
 from quchip.declarative.dissipation import CollapseChannel
 from quchip.devices.base import (
     BaseDevice,
-    _energy_basis_dissipation,
-    _validate_relaxation,
+    energy_basis_dissipation,
+    validate_relaxation,
 )
 
 
@@ -113,7 +113,7 @@ class EigenbasisDevice(BaseDevice, type_key="quchip.interop.eigenbasis.Eigenbasi
             levels=retained,
             native_dimension=dimension,
         )
-        _validate_relaxation(collapse_model, coupling_channel, noise.get("T1"), collapse_rate_threshold,
+        validate_relaxation(collapse_model, coupling_channel, noise.get("T1"), collapse_rate_threshold,
                              ("charge", "flux"))
 
         self._energies = values - values[0]
@@ -155,7 +155,7 @@ class EigenbasisDevice(BaseDevice, type_key="quchip.interop.eigenbasis.Eigenbasi
         EigenbasisDevice : Dissipation choices and physics reference.
         """
         del op
-        return _energy_basis_dissipation(self, p)
+        return energy_basis_dissipation(self, p)
 
     def unresolved_hamiltonian(self) -> PhysicsExpr:
         """Return the frozen source spectrum as the device's own Hamiltonian."""

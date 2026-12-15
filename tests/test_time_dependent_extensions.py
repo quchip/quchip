@@ -7,7 +7,7 @@ from quchip.approximations import Exact, RWA
 import numpy as np
 
 from quchip import Chip, DuffingTransmon
-from quchip.declarative.models import _symbolic_parameters
+from quchip.declarative.models import symbolic_parameters
 from quchip.declarative.ops import LocalOps
 from quchip.engine.ir import evaluate_signal_program
 from tests.extension_guide import FrequencyModulatedMode, ModulatedCapacitive
@@ -45,7 +45,7 @@ def test_time_term_coefficient_uses_symbolic_model_fields() -> None:
     )
     op = LocalOps(label=mode.label, space=mode.local_space(), device=mode)
 
-    authored = mode.time_terms(op, _symbolic_parameters(mode))[0]
+    authored = mode.time_terms(op, symbolic_parameters(mode))[0]
 
     assert authored.coefficient.amplitude.parameter_paths() == ("m.modulation_amplitude",)
     assert authored.coefficient.frequency.parameter_paths() == ("m.modulation_frequency",)

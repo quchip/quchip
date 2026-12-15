@@ -2,46 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable
+from typing import Any
 
 from quchip.approximations import Approximation
 from quchip.engine.ir import Add, Carrier, ImagPart, Multiply, RealPart, Scale, SignalProgram
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import maybe_concrete_scalar
-
-if TYPE_CHECKING:
-    from quchip.backend.protocol import Backend, Operator
-
-BandPredicate = Callable[[int, int], bool]
-
-
-def apply_operator_band_filter(
-    local_hamiltonian: "Operator",
-    *,
-    dims: tuple[int, int],
-    labels: tuple[str, str],
-    keeps_band: BandPredicate,
-    backend: "Backend",
-) -> "Operator | None":
-    """Return the populated two-body bands accepted by ``keeps_band``."""
-    from quchip.engine.bands import decompose_two_body_canonical_bands
-
-    first_dimension, second_dimension = dims
-    canonical = backend.to_canonical_operator(local_hamiltonian).with_metadata(
-        dims=dims,
-        subsystem_labels=labels,
-        tag="coupling_local",
-    )
-    filtered: "Operator | None" = None
-    for weights, band in decompose_two_body_canonical_bands(
-        canonical,
-        [first_dimension, second_dimension],
-    ).items():
-        if not keeps_band(*weights):
-            continue
-        band_operator = backend.from_canonical_operator(band)
-        filtered = band_operator if filtered is None else filtered + band_operator
-    return filtered
 
 
 def resolve_drive_program(

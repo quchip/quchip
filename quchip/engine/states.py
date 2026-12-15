@@ -41,11 +41,11 @@ def bare_local_kets(
 ) -> list[State]:
     """Resolve each local ket without allocating its tensor product."""
     backend = chip.backend
-    available = list(chip._device_map.keys())
+    available = list(chip.device_map.keys())
     prepared = dict(resolved)
 
     for label in resolved:
-        if label not in chip._device_map:
+        if label not in chip.device_map:
             raise ValueError(f"Unknown device label '{label}'. Available labels: {available}")
 
     for label, val in resolved.items():
@@ -195,7 +195,7 @@ def label_state(chip: "Chip", spec: Any, result: Any, start: Any) -> State:
     # takes its assigned eigenvector, because a residual test cannot prove an eigenstate near a degeneracy.
     if any(levels) or space is not None or result.slh.has_network_hamiltonian or _may_raise_ground(
             chip, result.approximation, result.bases):
-        vector = targets.dressed(levels, result.bases, space)
+        vector = targets.dressed(levels, space)
     if vector is None:
         vector = targets.bare(levels, result.bases, space)
     else:
@@ -352,13 +352,13 @@ def compact_state(chip, *components, dressed=True):
     """
     from quchip.chip.states import normalize_device_state_mapping
     from quchip.cutoff import active_cutoff
-    from quchip.engine.assembly import _resolve_system
+    from quchip.engine.assembly import resolve_system
     from quchip.engine.dressing import warn_weak_assignment
     from quchip.engine.excitation import excitation_structure
     from quchip.engine.sectors import SectorModel
     from quchip.utils.jax_utils import maybe_concrete_scalar
 
-    resolution = _resolve_system(chip, chip.backend)
+    resolution = resolve_system(chip, chip.backend)
     labels = tuple(d.label for d in chip.devices)
     policy = active_cutoff(chip)
     entries = []
@@ -391,7 +391,7 @@ def compact_state(chip, *components, dressed=True):
     totals = set().union(*(occupied for *_, occupied in entries))
     if dressed:
         # Under a cutoff, a dressed state spans the totals of its class.
-        model = chip._analysis._sector_model() if policy is not None else SectorModel(chip, resolution=resolution)
+        model = chip.analysis.sector_model() if policy is not None else SectorModel(chip, resolution=resolution)
         totals = {total for n in totals for total in model.class_of(n)}
     space = PulseSpace.create(resolution.dims, labels, totals, resolution.bases)
     xp = chip.backend.array_module
@@ -407,7 +407,7 @@ def compact_state(chip, *components, dressed=True):
         else:
             system = model.eigensystem(sum(levels))
             row = system.space.row(levels)
-            warn_weak_assignment(chip._analysis, levels, system.labeling.overlaps[row])
+            warn_weak_assignment(chip.analysis, levels, system.labeling.overlaps[row])
             eigenvector = xp.asarray(system.eigenvectors)[:, system.labeling.indices[row]]
             indices = np.asarray([space.rows[label] for label in system.space.labels])
             contribution = xp.asarray(np.eye(space.size)[:, indices]) @ eigenvector
@@ -477,7 +477,7 @@ def block_model(chip, approximation):
     from quchip.engine.sectors import SectorModel
 
     if approximation == chip.approximation:
-        return chip._analysis._sector_model(_advise=False)
+        return chip.analysis.sector_model(_advise=False)
     if active_cutoff(chip) is None and not excitation_structure(chip, approximation).conserves:
         return None
     return SectorModel(chip, approximation=approximation, advisories=[])
@@ -503,21 +503,21 @@ def sector_label_ket(chip, model, space, levels):
     """
     import jax.numpy as jnp
 
-    from quchip.engine.basis import _differentiable_eigenvector
+    from quchip.engine.basis import differentiable_eigenvector
     from quchip.engine.dressing import gauge_phases, warn_weak_assignment
     from quchip.utils.jax_utils import contains_tracer
 
     system = model.eigensystem(sum(levels))
     row = system.space.row(tuple(levels))
     index = system.labeling.indices[row]
-    warn_weak_assignment(chip._analysis, levels, system.labeling.overlaps[row])
+    warn_weak_assignment(chip.analysis, levels, system.labeling.overlaps[row])
     traced = contains_tracer((system.eigenvalues, system.eigenvectors, index))
     xp = jnp if traced else chip.backend.array_module
     column = xp.asarray(system.eigenvectors)[:, index]
     if contains_tracer(system.eigenvectors):
         # JAX's eigh derivative can be NaN at an unrelated exact tie.
         matrix = jnp.asarray(model.hamiltonian(system.space.totals))
-        column = _differentiable_eigenvector(matrix, system.eigenvalues[index], system.eigenvalues,
+        column = differentiable_eigenvector(matrix, system.eigenvalues[index], system.eigenvalues,
                                              system.eigenvectors, column)
         # That derivative transports the phase. The gauge restores the derivative of the anchor's phase.
         # Rolling the rows puts the label's own amplitude first, where the gauge anchors.
@@ -590,7 +590,7 @@ class LabelTargets:
         labels = tuple(device.label for device in self.chip.devices)
         return backend.to_array(bare_state_from_bases(self.chip, dict(zip(labels, levels)), bases)).reshape(-1)
 
-    def dressed(self, levels, bases, space=None):
+    def dressed(self, levels, space=None):
         """Return the lab-frame dressed eigenstate assigned to a label, as :meth:`bare` places it.
 
         The static model is the one that the solve's approximation keeps.
@@ -601,8 +601,6 @@ class LabelTargets:
         ----------
         levels : tuple of int
             Product label of local energy levels.
-        bases : mapping
-            Resolved basis record of each device.
         space : PulseSpace or None, optional
             Excitation space of the solve.
         """
@@ -611,7 +609,7 @@ class LabelTargets:
             model = block_model(self.chip, self.approximation)
             if model is not None:
                 return sector_label_ket(self.chip, model, space, levels)
-        ket = self.chip.analysis._label_ket(levels, self.approximation)
+        ket = self.chip.analysis.label_ket(levels, self.approximation)
         if ket is None:
             return None
         if space is not None:
@@ -628,7 +626,7 @@ class LabelTargets:
         levels : tuple of int
             Product label of local energy levels.
         """
-        return self.chip.analysis._label_energy(tuple(levels), self.approximation)
+        return self.chip.analysis.label_energy(tuple(levels), self.approximation)
 
 
 def _scatter(vector, indices, values):

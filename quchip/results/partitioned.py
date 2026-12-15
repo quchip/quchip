@@ -205,23 +205,6 @@ class PartitionedSimulationResult:
         """
         return self._owner_result(device).population(device, level)
 
-    def check_truncation(self, threshold: float = 1e-3) -> dict[str, float]:
-        """Deprecated method form of :func:`quchip.check_truncation`.
-
-        quchip 0.6 removes this method. Call ``quchip.check_truncation(result)``.
-
-        Parameters
-        ----------
-        threshold : float, default=1e-3
-            Maximum accepted boundary population.
-        """
-        from quchip.engine.truncation import check_truncation
-        from quchip.utils.deprecation import warn_renamed
-
-        warn_renamed("PartitionedSimulationResult.check_truncation()", "quchip.check_truncation(result)",
-                     removal="0.6")
-        return check_truncation(self, threshold=threshold)
-
     def _chip_order_permutation(self) -> tuple[list[int], list[int]] | None:
         """Return ``(dims, order)`` for :meth:`~quchip.backend.protocol.Backend.permute_state`.
 
@@ -359,8 +342,8 @@ class PartitionedSimulationResult:
         """Raise a directed failure for any accessor that this class does not implement.
 
         ``PartitionedSimulationResult`` aggregates only the methods defined
-        above (``expect``, ``population``, ``states``/``final_state``,
-        ``check_truncation``, ...). It does not re-implement every
+        above (``expect``, ``population``, ``states``/``final_state``, ...).
+        It does not re-implement every
         :class:`~quchip.results.results.SimulationResult` method. Use a missing
         member per component (``result.components[i].<name>``), or rerun with
         ``partition=False`` for a full-fidelity joint

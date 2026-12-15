@@ -239,13 +239,13 @@ class PhysicsExpr:
     def parameter_paths(self) -> tuple[str, ...]:
         """Return referenced dotted parameter paths in the order defined."""
         return tuple(dict.fromkeys(
-            node.args[0] for node in _walk_expr(self) if node.kind == "parameter"
+            node.args[0] for node in walk_expr(self) if node.kind == "parameter"
         ))
 
     def numeric_values(self) -> tuple[Any, ...]:
         """Return bound values and matrix data for tracer-safe cache decisions."""
         values: list[Any] = []
-        for node in _walk_expr(self):
+        for node in walk_expr(self):
             values.extend(node._bindings.values())
             if node.kind in ("literal", "matrix", "state", "signal"):
                 values.append(node.args[0])
@@ -655,12 +655,18 @@ def _resolve_callable_arguments(
     return tuple(resolved_arguments), bindings
 
 
-def _walk_expr(expr: PhysicsExpr) -> Iterator[PhysicsExpr]:
-    """Yield an expression tree in preorder."""
+def walk_expr(expr: PhysicsExpr) -> Iterator[PhysicsExpr]:
+    """Yield an expression tree in preorder.
+
+    Parameters
+    ----------
+    expr : PhysicsExpr
+        Root of the tree.
+    """
     yield expr
     for arg in expr.args:
         if isinstance(arg, PhysicsExpr):
-            yield from _walk_expr(arg)
+            yield from walk_expr(arg)
 
 
 def split_dynamic_hamiltonian(expr: PhysicsExpr) -> tuple[tuple[PhysicsExpr, PhysicsExpr], ...]:
@@ -691,7 +697,7 @@ def split_dynamic_hamiltonian(expr: PhysicsExpr) -> tuple[tuple[PhysicsExpr, Phy
         scalar, operator = term.args
         if scalar.labels or not operator.labels:
             raise TypeError("Drive Hamiltonian terms must be scalar-signal times operator.")
-        if not any(node.kind == "signal" for node in _walk_expr(scalar)):
+        if not any(node.kind == "signal" for node in walk_expr(scalar)):
             raise TypeError("Drive Hamiltonian scalar factors must depend on the delivered signal.")
         terms.append((scalar if sign > 0 else -scalar, operator))
     return tuple(terms)
@@ -701,7 +707,7 @@ def scalar_signal_program(expr: PhysicsExpr) -> Any:
     """Convert scalar signal algebra into the backend-neutral signal program."""
     from quchip.engine.ir import Add, Constant, Multiply, Scale, SignalPower
 
-    values = _bound_values(expr)
+    values = bound_values(expr)
 
     def lower(node: PhysicsExpr) -> Any:
         if node.labels:
@@ -733,9 +739,18 @@ def scalar_signal_program(expr: PhysicsExpr) -> Any:
     return lower(expr)
 
 
-def _bound_values(expr: PhysicsExpr, bindings: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def bound_values(expr: PhysicsExpr, bindings: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Return the parameter values bound in an expression tree, updated with ``bindings``.
+
+    Parameters
+    ----------
+    expr : PhysicsExpr
+        Expression to read.
+    bindings : mapping or None, default=None
+        Values that replace or extend the bound ones, by parameter path.
+    """
     values: dict[str, Any] = {}
-    for node in _walk_expr(expr):
+    for node in walk_expr(expr):
         values.update(node._bindings)
     if bindings is not None:
         values.update(bindings)
@@ -771,7 +786,7 @@ def _matching_local_basis(
         return None
     hamiltonian = record.authored_hamiltonian
     if isinstance(hamiltonian, PhysicsExpr):
-        expected = _bound_values(hamiltonian)
+        expected = bound_values(hamiltonian)
         if not all(path in bindings and path in expected and _same_authored_value(bindings[path], expected[path])
                    for path in hamiltonian.parameter_paths()):
             return None
@@ -785,10 +800,15 @@ def declared_excitation_changes(expr: Any) -> frozenset[int] | None:
     return None
 
 
-def _authored_entry_support(expr: Any) -> np.ndarray | None:
+def authored_entry_support(expr: Any) -> np.ndarray | None:
     """Return a bound on the nonzero entries of the operator algebra as defined, or ``None``.
 
     Scalar coefficients do not change the bound, so it also holds for traced values.
+
+    Parameters
+    ----------
+    expr : expression or array_like
+        Operator expression or matrix.
     """
     import jax
 
@@ -796,9 +816,9 @@ def _authored_entry_support(expr: Any) -> np.ndarray | None:
 
     if isinstance(expr, PhysicsExpr):
         if expr.kind == "scale":
-            return _authored_entry_support(expr.args[1])
+            return authored_entry_support(expr.args[1])
         if expr.kind in ("add", "sub", "matmul", "tensor"):
-            left, right = (_authored_entry_support(arg) for arg in expr.args)
+            left, right = (authored_entry_support(arg) for arg in expr.args)
             if left is None or right is None:
                 return None
             if expr.kind == "matmul":  # BLAS-fast and exact: nonnegative 0/1 terms never sum to zero
@@ -820,7 +840,7 @@ def is_energy_diagonal(expr: Any, bases: Mapping[str, Any]) -> bool:
 
     if not isinstance(expr, PhysicsExpr):
         return False
-    bindings = _bound_values(expr)
+    bindings = bound_values(expr)
 
     def diagonal(node: PhysicsExpr) -> bool:
         if not node.labels:
@@ -842,7 +862,7 @@ def _time_dependent_terms(expr: PhysicsExpr) -> list[str]:
     from quchip.utils.jax_utils import maybe_concrete_scalar
 
     described = []
-    for node in _walk_expr(expr):
+    for node in walk_expr(expr):
         if node.kind != "signal":
             continue
         program, name = node.args
@@ -872,7 +892,7 @@ def materialize_expr(
     """Convert symbolic physics to backend operators, and pass an already-native contribution through unchanged."""
     if not isinstance(expr, PhysicsExpr):
         return expr
-    values = _bound_values(expr, bindings)
+    values = bound_values(expr, bindings)
     missing = [path for path in expr.parameter_paths() if path not in values]
     if missing:
         raise UnboundParameterError("Missing numerical bindings: " + ", ".join(missing))
@@ -1056,11 +1076,10 @@ def materialize_array(
     expr: Any,
     *,
     bindings: Mapping[str, Any] | None = None,
-    t: Any | None = None,
 ) -> Any:
     """Build a backend-independent JAX array from the physics as defined."""
     return _ARRAY_LOWERER.to_array(
-        materialize_expr(expr, _ARRAY_LOWERER, bindings=bindings, t=t)
+        materialize_expr(expr, _ARRAY_LOWERER, bindings=bindings)
     )
 
 

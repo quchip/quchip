@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from math import prod
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 import jax.numpy as jnp
 import numpy as np
@@ -272,8 +272,36 @@ def _reach(steps: tuple[OperatorProjection, ...], labels: tuple[str, ...],
     return labels if acted else None
 
 
-def _in_device_order(chip: Any, operator: Any, labels: tuple[str, ...],
+def replace_effective_terms(chip: Any, terms: Sequence[EffectiveTerms]) -> None:
+    """Replace the retained contributions of a chip that a reduction builds.
+
+    The caller validates the new terms against the chip.
+
+    Parameters
+    ----------
+    chip : Chip
+        Chip that a reduction has built and still owns.
+    terms : sequence of EffectiveTerms
+        Contributions that the chip holds from now on.
+    """
+    chip._effective_terms = tuple(terms)
+
+
+def in_device_order(chip: Any, operator: Any, labels: tuple[str, ...],
                      dims: tuple[int, ...]) -> tuple[Any, tuple[str, ...], tuple[int, ...]]:
+    """Return an operator, its labels and its dimensions with the tensor factors in the chip's device order.
+
+    Parameters
+    ----------
+    chip : Chip
+        Chip that defines the device order.
+    operator : array_like
+        Matrix on the product space of ``labels``.
+    labels : tuple[str, ...]
+        Device labels in the operator's tensor order.
+    dims : tuple[int, ...]
+        Dimension of each device in ``labels``.
+    """
     order = tuple(sorted(range(len(labels)), key=lambda index: chip.device_index(labels[index])))
     if order == tuple(range(len(labels))):
         return operator, labels, dims
@@ -328,7 +356,7 @@ def transport_retained_operator(chip: Any, operator: Any, labels: tuple[str, ...
             acted = acted or moved
     if not acted:
         return None
-    return _in_device_order(chip, operator, labels, dims)
+    return in_device_order(chip, operator, labels, dims)
 
 
 def retained_operator(chip: Any, operator: Any, labels: tuple[str, ...], backend: Any,

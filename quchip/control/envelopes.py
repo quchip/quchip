@@ -43,7 +43,7 @@ from jax.scipy.special import erf
 
 from quchip.declarative import qnp
 from quchip.declarative.parameters import (
-    _synthesize_init,
+    synthesize_init,
     DeclarativeMeta,
     Scalar,
     build_declared_signature,
@@ -61,7 +61,7 @@ def _synthesize_envelope_init(cls: type["Envelope"]) -> Any:
     """Build a constructor from the envelope parameters that the class defines."""
     signature = build_declared_signature(parameter_fields(cls))
 
-    return _synthesize_init(
+    return synthesize_init(
         cls, signature, Envelope.__init__,
         doc=f"Initialize {cls.__name__} from its parameters.",
     )

@@ -160,7 +160,7 @@ def test_authored_entry_support_of_products_matches_brute_force(dim):
     """The support of authored products and sums equals an entry-by-entry reference, empty rows included."""
     import numpy as np
 
-    from quchip.declarative.expr import _authored_entry_support
+    from quchip.declarative.expr import authored_entry_support
 
     rng = np.random.default_rng(dim)
     sa, sb, sc = (rng.random((dim, dim)) < density for density in (0.1, 0.3, 0.7))
@@ -173,7 +173,7 @@ def test_authored_entry_support_of_products_matches_brute_force(dim):
     def product(x, y):
         return np.array([[any(x[i, k] and y[k, j] for k in range(dim)) for j in range(dim)] for i in range(dim)])
 
-    np.testing.assert_array_equal(_authored_entry_support(a @ b), product(sa, sb))
+    np.testing.assert_array_equal(authored_entry_support(a @ b), product(sa, sb))
     np.testing.assert_array_equal(
-        _authored_entry_support(a @ b @ c + 2.0 * c @ a), product(product(sa, sb), sc) | product(sc, sa)
+        authored_entry_support(a @ b @ c + 2.0 * c @ a), product(product(sa, sb), sc) | product(sc, sa)
     )

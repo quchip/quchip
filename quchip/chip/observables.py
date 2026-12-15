@@ -48,7 +48,7 @@ def from_array(chip: "Chip", data: Any, device: str | BaseDevice | None = None) 
 
     from quchip.engine.observables import prepare_local_op
 
-    idx, dev = chip._resolve_device_index(device)
+    idx, dev = chip.resolve_device_index(device)
     basis = chip.resolve().bases[dev.label]
     local = prepare_local_op(dev, array, basis, chip.backend)
     return chip.backend.embed(local, idx, chip.dims)
@@ -71,7 +71,7 @@ def observable(chip: "Chip", device: str | BaseDevice, op: str | Any) -> Any:
     """
     from quchip.engine.observables import prepare_local_op
 
-    idx, dev = chip._resolve_device_index(device)
+    idx, dev = chip.resolve_device_index(device)
     basis = chip.resolve().bases[dev.label]
     with _backend_context(chip.backend):
         local_op = prepare_local_op(dev, op, basis, chip.backend)
@@ -98,13 +98,13 @@ def e_ops(
     """
     result: dict[str | tuple[str, str], Any] = {}
     for label, spec in specs.items():
-        _, dev = chip._resolve_device_index(label)
+        _, dev = chip.resolve_device_index(label)
         result[dev.label] = spec
 
     if correlators is not None:
         for (key_a, key_b), pair in correlators.items():
-            _, dev_a = chip._resolve_device_index(key_a)
-            _, dev_b = chip._resolve_device_index(key_b)
+            _, dev_a = chip.resolve_device_index(key_a)
+            _, dev_b = chip.resolve_device_index(key_b)
             result[(dev_a.label, dev_b.label)] = pair
 
     return result

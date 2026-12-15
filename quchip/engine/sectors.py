@@ -32,12 +32,13 @@ from quchip.engine.dressing import (
     label_eigensystem,
 )
 from quchip.chip.ports import Port
+from quchip.declarative.dissipation import CollapseContribution
 from quchip.declarative.expr import materialize_expr
 from quchip.engine.assembly import (
-    _energy_operator,
-    _resolved_energy_interactions,
-    _project_on_support,
-    _resolve_system,
+    energy_operator,
+    resolved_energy_interactions,
+    project_on_support,
+    resolve_system,
 )
 from quchip.engine.excitation import (
     excitation_structure, scatter, sector_levels, sector_size,
@@ -52,7 +53,7 @@ if TYPE_CHECKING:
 
 
 def _block_hamiltonian(energies: Sequence[Any], levels: Any, operators: Sequence[Any], pairs: Sequence[Any]) -> Any:
-    """Assemble a block from the device energies and each term's ``_level_pairs`` matrix elements."""
+    """Assemble a block from the device energies and each term's ``level_pairs`` matrix elements."""
     xp = concrete_array_module(energies, operators)
     diagonal = xp.zeros(levels.shape[0])
     for axis, energy in enumerate(energies):
@@ -82,13 +83,22 @@ def _eigensystem(energies: Sequence[Any], levels: Any, operators: Sequence[Any],
 _traced_eigensystem = jax.jit(_eigensystem)
 
 
-def _level_pairs(dims: Sequence[int], support: tuple[int, ...], row_levels: np.ndarray,
+def level_pairs(dims: Sequence[int], support: tuple[int, ...], row_levels: np.ndarray,
                  column_levels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Return the rows and columns that an operator on ``support`` connects.
 
     Two product states connect when their levels agree outside the support.
     The result holds the rows, the columns, and the matching row and column
     indices of the local matrix. An empty support denotes the whole chip.
+
+    Parameters
+    ----------
+    dims : sequence of int
+        Dimension of each device.
+    support : tuple[int, ...]
+        Device indices of the operator in tensor order.
+    row_levels, column_levels : numpy.ndarray
+        Level index of each device for every row state and every column state.
     """
     if len(row_levels) == 0 or len(column_levels) == 0:
         empty = np.zeros(0, dtype=np.int64)
@@ -283,7 +293,7 @@ class SectorModel:
                  approximation: Any = None) -> None:
         from quchip.cutoff import active_cutoff
 
-        resolution = _resolve_system(chip, chip.backend) if resolution is None else resolution
+        resolution = resolve_system(chip, chip.backend) if resolution is None else resolution
         self.chip = chip
         self.bases = resolution.bases
         self.dims = tuple(int(dimension) for dimension in resolution.dims)
@@ -297,7 +307,7 @@ class SectorModel:
         self._ports: dict[str, tuple[Any, tuple[int, ...]]] | None = None
         pairs = () if self.network is None else self.network.generated_pairs
         generated = () if not pairs else generated_products(self.port_couplings(), pairs, self.dims)
-        self.terms = (*_resolved_energy_interactions(chip, resolution, self.approximation, advisories),
+        self.terms = (*resolved_energy_interactions(chip, resolution, self.approximation, advisories),
                       *((term / TWO_PI, joint) for term, joint in generated))
         self._spaces: dict[tuple[int, ...], SectorSpace] = {}
         self._pairs: dict[tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]],
@@ -310,9 +320,9 @@ class SectorModel:
         return contains_tracer((self.energies, tuple(operator for operator, _ in self.terms), self._ports))
 
     @property
-    def contributions(self) -> tuple[tuple[Any, ...], ...]:
+    def contributions(self) -> tuple[CollapseContribution, ...]:
         """Collapse contributions of the chip, with retained coordinate maps applied."""
-        return tuple(self.chip._collapse_contributions_with_owners(self.bases))
+        return tuple(self.chip.collapse_records(self.bases))
 
     def class_of(self, total: int) -> tuple[int, ...]:
         """Return the totals of the block that holds ``total``.
@@ -367,9 +377,9 @@ class SectorModel:
             denotes an operator on the whole chip.
         """
         chip, backend = self.chip, self.chip.backend
-        projected = _project_on_support(chip, operator, support, self.bases, backend)
+        projected = project_on_support(chip, operator, support, self.bases, backend)
         labels = tuple(chip.devices[index].label for index in support or range(len(chip.devices)))
-        return _energy_operator(projected, labels, self.bases, backend)
+        return energy_operator(projected, labels, self.bases, backend)
 
     def channel_operator(self, operator: Any, rate: Any, support: tuple[int, ...], phase: Any = None) -> Any:
         """Return a channel coupling ``exp(i phase) sqrt(rate) A`` in its support's energy basis.
@@ -397,9 +407,9 @@ class SectorModel:
         """Return each port's coupling and support, keyed by port label."""
         if self._ports is None:
             self._ports = {
-                owner.label: (self.channel_operator(operator, rate, support, owner.phase), support)
-                for operator, rate, support, _source, _channel, _paths, owner in self.contributions
-                if isinstance(owner, Port)
+                c.owner.label: (self.channel_operator(c.operator, c.rate, c.support, c.owner.phase), c.support)
+                for c in self.contributions
+                if isinstance(c.owner, Port)
             }
         return self._ports
 
@@ -538,6 +548,6 @@ class SectorModel:
         """
         key = (support, _key(row_totals), _key(column_totals))
         if key not in self._pairs:
-            self._pairs[key] = _level_pairs(self.dims, support, self.space(row_totals).levels,
+            self._pairs[key] = level_pairs(self.dims, support, self.space(row_totals).levels,
                                             self.space(column_totals).levels)
         return self._pairs[key]

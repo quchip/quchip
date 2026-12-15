@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import warnings
 from collections import Counter
+from dataclasses import replace
 from math import prod
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, overload
@@ -34,6 +35,7 @@ from quchip.chip.states import _DEFAULT_LEVEL_SYMBOLS
 from quchip.control.drive import BaseDrive, CouplingDrive
 from quchip.control.equipment import ControlEquipment
 from quchip.control.signal import Crosstalk, SignalTransform
+from quchip.declarative.dissipation import CollapseContribution
 from quchip.declarative.expr import PhysicsExpr
 from quchip.devices.base import BaseDevice
 from quchip.engine.dressing import DressedResult
@@ -117,8 +119,14 @@ def _identity_if_opaque(fingerprint: Callable[[], Any], owner: Any) -> Any:
         return TracedKey(id(owner))
 
 
-def _operator_cache_value(value: Any) -> Any:
-    """Return a content-based cache key for one concrete port operator."""
+def operator_cache_value(value: Any) -> Any:
+    """Return a content-based cache key for one concrete port operator.
+
+    Parameters
+    ----------
+    value : expression, backend operator, str or None
+        Concrete port operator. A traced value raises ``ValueError``.
+    """
     if value is None or isinstance(value, str):
         return value
     if isinstance(value, PhysicsExpr) and value.kind == "matrix":
@@ -479,7 +487,7 @@ class Chip:
         which leaves the collapse channels out.
         """
         from quchip.engine.assembly import (
-            _prepare_engine_assembly,
+            prepare_engine_assembly,
             build_engine_result,
         )
 
@@ -529,7 +537,7 @@ class Chip:
                             (name, _concrete_cache_value(value, traced=True))
                             for name, value in port.parameter_values().items()
                         ),
-                        _identity_if_opaque(lambda: _operator_cache_value(port.operator), port.operator),
+                        _identity_if_opaque(lambda: operator_cache_value(port.operator), port.operator),
                     )
                     for port in self.ports
                 ),
@@ -542,7 +550,7 @@ class Chip:
         if signature is not None and scoped_hit(cache, signature):
             return cache[2]
 
-        local_resolution, resolved_frame = _prepare_engine_assembly(self, frame_spec, strategy, resolution=_resolution)
+        local_resolution, resolved_frame = prepare_engine_assembly(self, frame_spec, strategy, resolution=_resolution)
         policy = active_cutoff(self)
         if policy is not None:
             from dataclasses import replace
@@ -642,25 +650,33 @@ class Chip:
             Captured basis records, or ``None`` to resolve them.
         """
         return [
-            (operator, rate, support, source, channel, parameter_paths)
-            for operator, rate, support, source, channel, parameter_paths, _owner in (
-                self._collapse_contributions_with_owners(bases)
-            )
+            (c.operator, c.rate, c.support, c.source_label, c.channel_name, c.parameter_paths)
+            for c in self.collapse_records(bases)
         ]
 
-    def _collapse_contributions_with_owners(
+    def collapse_records(
         self,
         bases: Mapping[str, Any] | None = None,
         owners: Sequence[Any] | None = None,
-    ) -> list[tuple[Operator, Any, tuple[int, ...], str, str, tuple[str, ...], Any]]:
-        """Return collapse contributions with exact component ownership for assembly.
+    ) -> list[CollapseContribution]:
+        """Return every collapse channel on the chip as a record that names its owner.
 
-        ``owners`` limits the result to the channels of those components.
+        Each :class:`~quchip.declarative.dissipation.CollapseContribution`
+        holds the operator, the rate in 1/ns, the support, the owner's label,
+        the channel name, the parameter paths and the component that defines
+        the channel. :meth:`collapse_contributions` returns the same channels
+        as tuples without the owner.
+
+        Parameters
+        ----------
+        bases : mapping or None, default=None
+            Captured basis records, or ``None`` to resolve them.
+        owners : sequence or None, default=None
+            Components whose channels the result holds, or ``None`` for every
+            component.
         """
         backend = self.backend
-        out: list[
-            tuple[Operator, Any, tuple[int, ...], str, str, tuple[str, ...], Any]
-        ] = []
+        out: list[CollapseContribution] = []
         wanted = None if owners is None else {id(owner) for owner in owners}
 
         def skip(owner: Any) -> bool:
@@ -671,7 +687,7 @@ class Chip:
                 if skip(dev):
                     continue
                 out.extend(
-                    (
+                    CollapseContribution(
                         channel.operator,
                         channel.rate,
                         (i,),
@@ -692,7 +708,7 @@ class Chip:
                     device = self._devices[idx]
                     for channel, parameter_paths in line._collapse_channels_with_paths(device):
                         out.append(
-                            (
+                            CollapseContribution(
                                 channel.operator,
                                 channel.rate,
                                 (idx,),
@@ -709,7 +725,7 @@ class Chip:
                 idx_b = self._label_to_index[coupling.device_b_label]
                 for channel, parameter_paths in coupling._collapse_channels_with_paths():
                     out.append(
-                        (
+                        CollapseContribution(
                             channel.operator,
                             channel.rate,
                             (idx_a, idx_b),
@@ -724,15 +740,15 @@ class Chip:
                     continue
                 support = tuple(self._label_to_index[label] for label in terms.labels)
                 for channel in terms.channels:
-                    out.append((terms.channel_expression(channel), channel.rate, support,
-                                terms.label, channel.name, (), terms))
+                    out.append(CollapseContribution(terms.channel_expression(channel), channel.rate, support,
+                                                    terms.label, channel.name, (), terms))
             for port in self.ports:
                 if skip(port):
                     continue
                 support = tuple(self._label_to_index[label] for label in port.resolve_targets(self))
                 for channel, parameter_paths in port._collapse_channels_with_paths(self):
                     out.append(
-                        (
+                        CollapseContribution(
                             channel.operator,
                             channel.rate,
                             support,
@@ -747,16 +763,21 @@ class Chip:
 
             projected = []
             labels = tuple(device.label for device in self.devices)
-            for operator, rate, support, source, channel_name, paths, owner in out:
+            for contribution in out:
+                owner = contribution.owner
                 if not isinstance(owner, EffectiveTerms):
+                    support = contribution.support
                     operator_labels = tuple(labels[index] for index in support) if support else labels
                     owner_key = f"port:{owner.label}" if isinstance(owner, Port) else None
-                    retained = retained_operator(self, operator, operator_labels, backend, owner_key,
+                    retained = retained_operator(self, contribution.operator, operator_labels, backend, owner_key,
                                                  bases=bases, local_bases=bases)
                     if retained is not None:
-                        operator = retained
-                        support = tuple(self._label_to_index[label] for label in retained.labels)
-                projected.append((operator, rate, support, source, channel_name, paths, owner))
+                        contribution = replace(
+                            contribution,
+                            operator=retained,
+                            support=tuple(self._label_to_index[label] for label in retained.labels),
+                        )
+                projected.append(contribution)
             return projected
         return out
 
@@ -1034,10 +1055,16 @@ class Chip:
         label : str or BaseDevice
             Device label or object.
         """
-        return self._resolve_device_index(label)[0]
+        return self.resolve_device_index(label)[0]
 
-    def _resolve_device_index(self, device: str | BaseDevice) -> tuple[int, BaseDevice]:
-        """Return ``(index, device)`` for a label string or a device object."""
+    def resolve_device_index(self, device: str | BaseDevice) -> tuple[int, BaseDevice]:
+        """Return ``(index, device)`` for a label string or a device object.
+
+        Parameters
+        ----------
+        device : str or BaseDevice
+            Device label or object.
+        """
         label = resolve_label(device)
         idx = self._label_to_index.get(label)
         if idx is None:
@@ -1046,7 +1073,7 @@ class Chip:
 
     def __getitem__(self, label: str | BaseDevice) -> BaseDevice:
         try:
-            return self._resolve_device_index(label)[1]
+            return self.resolve_device_index(label)[1]
         except ValueError as err:
             raise KeyError(str(err)) from None
 
@@ -1172,10 +1199,6 @@ class Chip:
         """
         return self._analysis
 
-    def _canonical_bare_labels(self) -> tuple[tuple[int, ...], ...]:
-        """Internal delegate used by sweep/result utilities."""
-        return self._analysis._canonical_bare_labels()
-
     def dress(
         self,
         *,
@@ -1203,9 +1226,6 @@ class Chip:
             force=force,
             labeling=labeling,
         )
-
-    def _ensure_dressed(self) -> DressedResult:
-        return self._analysis._ensure_dressed()
 
     @property
     def is_dressed(self) -> bool:
@@ -1564,7 +1584,7 @@ class Chip:
 
         return clone_chip(self)
 
-    def _parameter_targets(self) -> dict[str, tuple[str, int, str, Any]]:
+    def parameter_targets(self) -> dict[str, tuple[str, int, str, Any]]:
         """Map public parameter paths to component-owned local values."""
         targets: dict[str, tuple[str, int, str, Any]] = {}
 
@@ -1599,7 +1619,7 @@ class Chip:
     @property
     def parameters(self) -> Mapping[str, Any]:
         """Bindable numerical values keyed by stable component paths."""
-        return MappingProxyType({path: target[3] for path, target in self._parameter_targets().items()})
+        return MappingProxyType({path: target[3] for path, target in self.parameter_targets().items()})
 
     @property
     def settings(self) -> Mapping[str, Any]:
@@ -1663,7 +1683,7 @@ class Chip:
         bindings : mapping[str, Any]
             Fully qualified parameter paths and replacement values.
         """
-        targets = self._parameter_targets()
+        targets = self.parameter_targets()
         unknown = set(bindings) - set(targets)
         if unknown:
             raise KeyError(

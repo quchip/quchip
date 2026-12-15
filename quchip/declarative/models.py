@@ -26,7 +26,7 @@ from quchip.declarative.dynamics import (
     bind_time_coefficient,
 )
 from quchip.declarative.parameters import (
-    _synthesize_init,
+    synthesize_init,
     Parameter,
     UNBOUND,
     DeclarativeMeta,
@@ -40,8 +40,8 @@ from quchip.declarative.parameters import (
     validate_sign,
     validate_declared_fields,
 )
-from quchip.devices.base import _NOISE_FIELDS, BaseDevice
-from quchip.utils.state_versioning import _wrap_init_for_finish
+from quchip.devices.base import NOISE_FIELDS, BaseDevice
+from quchip.utils.state_versioning import wrap_init_for_finish
 
 
 def _serialize_declared_params(obj: Any, data: dict[str, Any]) -> dict[str, Any]:
@@ -56,13 +56,25 @@ def _serialize_declared_params(obj: Any, data: dict[str, Any]) -> dict[str, Any]
     return data
 
 
-def _symbolic_parameters(obj: Any) -> ParameterNamespace:
-    """Return symbolic leaves for an object's defined parameters."""
+def symbolic_parameters(obj: Any) -> ParameterNamespace:
+    """Return symbolic leaves for an object's defined parameters.
+
+    Parameters
+    ----------
+    obj : object
+        Model instance with a label and defined parameter fields.
+    """
     return ParameterNamespace(obj.label, type(obj).__quchip_param_fields__)
 
 
-def _parameter_bindings(obj: Any) -> dict[str, Any]:
-    """Return the object's available defined-parameter values."""
+def parameter_bindings(obj: Any) -> dict[str, Any]:
+    """Return the object's available defined-parameter values.
+
+    Parameters
+    ----------
+    obj : object
+        Model instance with a label and defined parameter fields.
+    """
     return {
         f"{obj.label}.{name}": value
         for name in type(obj).__quchip_param_fields__
@@ -83,7 +95,7 @@ def _normalize_time_term(
             f"{type(owner).__name__}.time_terms() must return TimeDependentTerm values; "
             f"got {type(term).__name__}."
         )
-    bindings = _parameter_bindings(owner)
+    bindings = parameter_bindings(owner)
     operator = as_operator_expr(
         term.operator,
         labels=labels,
@@ -190,7 +202,7 @@ def _synthesize_device_init(cls: Any) -> Any:
     )
     signature = build_declared_signature(param_fields, trailing)
 
-    return _synthesize_init(
+    return synthesize_init(
         cls, signature, DeviceModel.__init__,
         doc=f"Initialize {cls.__name__} from its parameters.",
     )
@@ -232,7 +244,7 @@ def _synthesize_coupling_init(cls: Any) -> Any:
     parameters.append(inspect.Parameter("label", inspect.Parameter.KEYWORD_ONLY, default=None))
     signature = inspect.Signature(parameters)
 
-    return _synthesize_init(
+    return synthesize_init(
         cls, signature, CouplingModel.__init__,
         doc=f"Initialize {cls.__name__} from its endpoints and fields.",
     )
@@ -372,7 +384,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
             # super-chain ran (where StateVersioned wraps a hand-written
             # __init__), so wrap it here to auto-fire _finish_init exactly once
             # after construction. Idempotent if already wrapped.
-            _wrap_init_for_finish(cls)
+            wrap_init_for_finish(cls)
 
     def __init__(
         self,
@@ -389,12 +401,12 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
         super().__init__(
             levels=levels,
             label=label,
-            **{name: values[name] for name in _NOISE_FIELDS},
+            **{name: values[name] for name in NOISE_FIELDS},
         )
         for name, value in settings.items():
             setattr(self, name, value)
         for name, value in values.items():
-            if name in _NOISE_FIELDS:
+            if name in NOISE_FIELDS:
                 continue
             setattr(self, name, value)
         self.validate()
@@ -473,7 +485,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
 
         space = self.local_space()
         operators = LocalOps(label=self.label, space=space, device=self)
-        parameters = _symbolic_parameters(self)
+        parameters = symbolic_parameters(self)
         authored = self.time_terms(operators, parameters)
         if not isinstance(authored, tuple):
             raise TypeError(
@@ -496,7 +508,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
 
         space = self.local_space()
         op = LocalOps(label=self.label, space=space)
-        parameters = _symbolic_parameters(self)
+        parameters = symbolic_parameters(self)
         authored = self.local_hamiltonian(op, parameters)
         expression = as_operator_expr(
             authored,
@@ -507,7 +519,7 @@ class DeviceModel(BaseDevice, metaclass=DeclarativeMeta, type_key="quchip.declar
             scope=self.label,
             allowed=type(self).__quchip_param_fields__,
         )
-        return expression.with_bindings(_parameter_bindings(self))
+        return expression.with_bindings(parameter_bindings(self))
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize common device state and defined parameter values."""
@@ -604,7 +616,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta, type_key="quchip.de
         cls.__quchip_param_fields__ = parameter_fields(cls)
         if "__init__" not in cls.__dict__:
             cls.__init__ = _synthesize_coupling_init(cls)  # type: ignore[method-assign]
-            _wrap_init_for_finish(cls)
+            wrap_init_for_finish(cls)
 
     def __init__(
         self,
@@ -746,7 +758,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta, type_key="quchip.de
     def _bind_parametric_interaction(self) -> Any | None:
         """Validate and bind the parametric interaction that the coupling defines."""
         a_ops, b_ops = self._endpoint_ops()
-        p = _symbolic_parameters(self)
+        p = symbolic_parameters(self)
         authored = self.parametric_interaction(a_ops, b_ops, p)
         if authored is None:
             return None
@@ -760,7 +772,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta, type_key="quchip.de
             allowed=type(self).__quchip_param_fields__,
         )
         self._check_endpoint_order(expr, "parametric_interaction")
-        return expr.with_bindings(_parameter_bindings(self))
+        return expr.with_bindings(parameter_bindings(self))
 
     # --- Compilation ---
 
@@ -824,7 +836,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta, type_key="quchip.de
         """Return the symbolic interaction Hamiltonian as the coupling defines it."""
 
         a_ops, b_ops = self._endpoint_ops()
-        parameters = _symbolic_parameters(self)
+        parameters = symbolic_parameters(self)
         authored = self.interaction(a_ops, b_ops, parameters)
         expr = as_operator_expr(
             authored,
@@ -836,16 +848,16 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta, type_key="quchip.de
             allowed=type(self).__quchip_param_fields__,
         )
         self._check_endpoint_order(expr, "interaction")
-        return expr.with_bindings(_parameter_bindings(self))
+        return expr.with_bindings(parameter_bindings(self))
 
     def _collapse_channels_with_paths(
         self,
     ) -> tuple[tuple[CollapseChannel, tuple[str, ...]], ...]:
         """Normalize the dissipation that the coupling defines and infer dependencies."""
         a_ops, b_ops = self._endpoint_ops()
-        parameters = _symbolic_parameters(self)
+        parameters = symbolic_parameters(self)
         authored = self.dissipation(a_ops, b_ops, parameters)
-        bindings = _parameter_bindings(self)
+        bindings = parameter_bindings(self)
         fields = type(self).__quchip_param_fields__
         normalized = normalize_dissipation(
             authored,
@@ -901,7 +913,7 @@ class CouplingModel(BaseCoupling, metaclass=DeclarativeMeta, type_key="quchip.de
     def _time_terms(self) -> tuple[TimeDependentTerm, ...]:
         """Normalize the coupling's defined time-dependent interactions for chip assembly."""
         a_ops, b_ops = self._endpoint_ops()
-        parameters = _symbolic_parameters(self)
+        parameters = symbolic_parameters(self)
         authored = self.time_terms(a_ops, b_ops, parameters)
         if not isinstance(authored, tuple):
             raise TypeError(

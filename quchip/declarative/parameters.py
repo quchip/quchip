@@ -262,14 +262,26 @@ def build_declared_signature(
     return inspect.Signature(params)
 
 
-def _synthesize_init(
+def synthesize_init(
     cls: type,
     signature: inspect.Signature,
     initializer: Callable[..., None],
     *,
     doc: str | None = None,
 ) -> Any:
-    """Bind a defined signature before delegating to its owning initializer."""
+    """Bind a defined signature before delegating to its owning initializer.
+
+    The returned ``__init__`` takes its qualified name from the class ``cls``.
+
+    Parameters
+    ----------
+    signature : inspect.Signature
+        Signature that the initializer binds and reports.
+    initializer : callable
+        Function that receives the bound arguments.
+    doc : str or None, default=None
+        Docstring of the initializer.
+    """
     def __init__(self: Any, *args: Any, **kwargs: Any) -> None:
         bound = signature.bind(self, *args, **kwargs)
         bound.apply_defaults()
@@ -372,8 +384,6 @@ def authored_component_values(component: Any) -> dict[str, Any]:
 
 def copy_authored_fields(source: Any, target: Any) -> None:
     """Give a derived component independent writable defined values."""
-    from quchip.utils.values import copy_value
-
     for name, value in copy_value(authored_component_values(source)).items():
         object.__setattr__(target, name, value)
 

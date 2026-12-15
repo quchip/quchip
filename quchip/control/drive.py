@@ -30,7 +30,7 @@ from quchip.declarative.dissipation import CollapseChannel, normalize_dissipatio
 from quchip.declarative.expr import ParameterNamespace, as_operator_expr
 from quchip.declarative.ops import LocalOps
 from quchip.declarative.parameters import (
-    _synthesize_init,
+    synthesize_init,
     KeywordOnlyDeclarativeMeta,
     Parameter,
     constructor_field,
@@ -86,7 +86,7 @@ def _synthesize_drive_init(cls: type["BaseDrive"]) -> Any:
         )
     )
 
-    return _synthesize_init(
+    return synthesize_init(
         cls, signature, BaseDrive.__init__,
         doc=f"Initialize {cls.__name__} from its target and fields.",
     )
@@ -680,7 +680,7 @@ class ParametricDrive(CouplingDrive, type_key="quchip.control.drive.ParametricDr
 
 def _probe_modulable(coupling: Any) -> None:
     """Raise the teaching TypeError when *coupling* declines the parametric hook."""
-    from quchip.declarative.models import _symbolic_parameters
+    from quchip.declarative.models import symbolic_parameters
     from quchip.declarative.ops import EndpointOps
     probe = getattr(coupling, "parametric_interaction", None)
     expr = None
@@ -693,7 +693,7 @@ def _probe_modulable(coupling: Any) -> None:
             expr = probe(
                 EndpointOps(label=coupling.device_a_label, space=FockSpace(2)),
                 EndpointOps(label=coupling.device_b_label, space=FockSpace(2)),
-                _symbolic_parameters(coupling),
+                symbolic_parameters(coupling),
             )
     if expr is None:
         raise TypeError(

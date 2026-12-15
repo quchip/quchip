@@ -56,7 +56,7 @@ def test_dressed_analysis_uses_local_energy_labels(backend, basis) -> None:
     # Independent isolated-device eigenbasis: no coupling can mix energy labels.
     energies, vectors = np.linalg.eigh(np.asarray(q.unresolved_hamiltonian().matrix()))
     vectors = vectors[:, :chip.total_dim]
-    reference = np.asarray(chip._analysis.engine_result().bases[q.label].energy_vectors)
+    reference = np.asarray(chip.analysis.engine_result().bases[q.label].energy_vectors)
     phases = np.sum(vectors.conj() * reference, axis=0)
     vectors = vectors * (phases / np.abs(phases))
     expected_n = vectors.conj().T @ np.asarray(q.charge_coupling_operator()) @ vectors
@@ -146,7 +146,7 @@ def test_traced_default_ground_state_keeps_the_phase_of_a_fallback_anchor() -> N
         b = DuffingTransmon(freq=0.3, anharmonicity=0.0, levels=2, label="b")
         chip = Chip([a, b], effective_terms=[EffectiveTerms(("a", "b"), (2, 2), H - bare, label="mix")],
                     approximation=Exact(), backend="dynamiqs")
-        return jnp.ravel(jnp.asarray(chip.analysis._ground_ket(Exact())))
+        return jnp.ravel(jnp.asarray(chip.analysis.label_ket((0, 0), Exact())))
 
     eager = ground(0.3)
     assert abs(eager[0]) < 1e-12
@@ -248,7 +248,7 @@ class TestLookupHelpers:
         chip, _, _ = dispersive_system
         chip.dress()
 
-        components = chip.state_components(0, n_components=len(chip._ensure_dressed().bare_labels))
+        components = chip.state_components(0, n_components=len(chip.analysis.ensure_dressed().bare_labels))
 
         assert components
         assert sum(components.values()) == pytest.approx(1.0, abs=1e-12)
@@ -322,7 +322,7 @@ class TestCacheInvalidation:
         original = chip.dress()
         qubit.freq += 0.1
 
-        refreshed = chip._ensure_dressed()
+        refreshed = chip.analysis.ensure_dressed()
 
         assert refreshed is not original
         assert refreshed.eigenvalues[1] != pytest.approx(original.eigenvalues[1])

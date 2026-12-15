@@ -7,7 +7,7 @@ not in-place edits to mutable attribute values.
 The outermost ``__init__`` turns on tracking once.
 """
 # Classes that synthesize an initializer after `__init_subclass__` must apply
-# `_wrap_init_for_finish` themselves. JAX pytree unflattening bypasses
+# `wrap_init_for_finish` themselves. JAX pytree unflattening bypasses
 # initialization and installs the tracking state directly.
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ import functools
 from typing import Any, ClassVar
 
 
-def _wrap_init_for_finish(cls: type) -> None:
-    """Wrap the class's own initializer to enable tracking after its outermost call.
+def wrap_init_for_finish(cls: type) -> None:
+    """Wrap the own initializer of the class ``cls`` to enable tracking after its outermost call.
 
     Does nothing if the initializer is absent or already wrapped. The identity
     check prevents nested ``super().__init__`` calls from finishing early.
@@ -54,7 +54,7 @@ class StateVersioned:
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Wrap *cls*'s own ``__init__`` so that :meth:`_finish_init` runs exactly once."""
         super().__init_subclass__(**kwargs)
-        _wrap_init_for_finish(cls)
+        wrap_init_for_finish(cls)
 
     def __setattr__(self, name: str, value: Any) -> None:
         """Set *name*, then run the cache-invalidation hook and increment ``state_version`` for tracked writes.

@@ -72,7 +72,7 @@ from typing import Any, ClassVar, Mapping
 import jax.numpy as jnp
 
 from quchip.declarative.expr import PhysicsExpr
-from quchip.declarative.models import _parameter_bindings, _symbolic_parameters
+from quchip.declarative.models import parameter_bindings, symbolic_parameters
 from quchip.declarative.ops import LocalOps
 from quchip.declarative.parameters import UNBOUND, Scalar, parameter
 from quchip.devices.fock import FockDevice
@@ -276,7 +276,7 @@ class FluxTunableTransmon(FockDevice, type_key="quchip.devices.transmon.flux_tun
 
     def _symbolic_charge_scale(self) -> PhysicsExpr:
         """Return ``s(Φ)`` as a scalar expression of ``flux_bias`` and ``asymmetry``."""
-        p = _symbolic_parameters(self)
+        p = symbolic_parameters(self)
         return PhysicsExpr.from_function(_charge_scale, p.flux_bias, p.asymmetry, labels=(), dims=(), name="s")
 
     def charge_coupling_operator(self) -> PhysicsExpr:
@@ -292,7 +292,7 @@ class FluxTunableTransmon(FockDevice, type_key="quchip.devices.transmon.flux_tun
         static ``flux_bias``, and a ``FluxDrive`` pulse does not change it.
         """
         expression = self._symbolic_charge_scale() * super().charge_coupling_operator()
-        return expression.with_bindings(_parameter_bindings(self))
+        return expression.with_bindings(parameter_bindings(self))
 
     def phase_coupling_operator(self) -> PhysicsExpr:
         """Return the phase operator ``(a + a†)/s(Φ)``.
@@ -301,7 +301,7 @@ class FluxTunableTransmon(FockDevice, type_key="quchip.devices.transmon.flux_tun
         the charge scale in :meth:`charge_coupling_operator`.
         """
         expression = super().phase_coupling_operator() / self._symbolic_charge_scale()
-        return expression.with_bindings(_parameter_bindings(self))
+        return expression.with_bindings(parameter_bindings(self))
 
     # -- Derived-on-read SQUID parameters ----------------------------------
 

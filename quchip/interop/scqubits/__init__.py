@@ -11,19 +11,14 @@ from __future__ import annotations
 from typing import Any
 
 from quchip.interop.base import export_object, import_object
+from quchip.utils.optional import import_optional
 
 from . import devices  # noqa: F401  (import registers the shipped mappings)
 
 
-def _require_scqubits() -> None:
+def _require_scqubits(caller: str) -> None:
     """Import scqubits on demand so quchip remains usable without it."""
-    try:
-        import scqubits  # noqa: F401
-    except ModuleNotFoundError:
-        raise ImportError(
-            "scqubits is required for this feature. "
-            "Install it with:  pip install quchip[scqubits]"
-        ) from None
+    import_optional("scqubits", caller=caller, extra="scqubits")
 
 
 def from_scqubits(obj: Any, **opts: Any) -> Any:
@@ -66,7 +61,7 @@ def from_scqubits(obj: Any, **opts: Any) -> Any:
     Groszkowski and Koch, *scqubits: a Python package for superconducting
     qubits*, Quantum 5, 583 (2021), https://doi.org/10.22331/q-2021-11-17-583.
     """
-    _require_scqubits()
+    _require_scqubits("from_scqubits()")
 
     import scqubits
 
@@ -115,7 +110,7 @@ def to_scqubits(device_or_chip: Any, **opts: Any) -> Any:
     Groszkowski and Koch, Quantum 5, 583 (2021),
     https://doi.org/10.22331/q-2021-11-17-583.
     """
-    _require_scqubits()
+    _require_scqubits("to_scqubits()")
 
     from quchip.chip.chip import Chip
 

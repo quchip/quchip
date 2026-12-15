@@ -110,11 +110,16 @@ def operator_norm_bound(operator: Any) -> float | None:
     return float(np.sqrt(np.max(row_sums) * np.max(col_sums)))
 
 
-def _static_spectral_span(static_terms: tuple[StaticTerm, ...]) -> float | None:
+def static_spectral_span(static_terms: tuple[StaticTerm, ...]) -> float | None:
     """Gershgorin span of the combined Hamiltonian, preserving energy offsets.
 
     Sum diagonals before taking extrema, and bound off-diagonal row radii using
     the existing sparse operators. No global dense matrix or eigensolve is needed.
+
+    Parameters
+    ----------
+    static_terms : tuple[StaticTerm, ...]
+        Static Hamiltonian terms of one resolved model. Traced terms give ``None``.
     """
     from quchip.engine.bands import canonical_to_coo
 

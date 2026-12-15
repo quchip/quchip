@@ -1,6 +1,0 @@
-# One-release aliases of moved names, for tests/test_layering.py: a module __getattr__
-# in the old module returns the name from the new module with a DeprecationWarning.
-# Such an import of an upper or extras package is allowed inside that __getattr__.
-#
-# Each line is: old module, name, new module, removal release. Keep the lines sorted.
-# Example: quchip.engine.ir SolveProblem quchip.dynamics.problems 0.7.0

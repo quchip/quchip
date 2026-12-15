@@ -10,7 +10,7 @@ import jax.tree_util as jtu
 
 from quchip.declarative import qnp
 from quchip.declarative.parameters import (
-    _synthesize_init,
+    synthesize_init,
     Parameter,
     UNBOUND,
     DeclarativeMeta,
@@ -37,7 +37,7 @@ def _synthesize_coefficient_init(
         for name, value in resolve_declared_params(cls, arguments, fields=fields).items():
             setattr(self, name, value)
 
-    return _synthesize_init(cls, signature, initialize)
+    return synthesize_init(cls, signature, initialize)
 
 
 class TimeCoefficient(Registrable, ABC, registry_root=True, metaclass=DeclarativeMeta):
