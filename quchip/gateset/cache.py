@@ -91,11 +91,8 @@ def _dense_entries(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarr
     return rows, cols, matrix[rows, cols]
 
 
-def _entries(operator: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return the nonzero coordinates and values of a canonical operator without a dense matrix.
-
-    A repeated coordinate keeps its last value, as ``to_dense()`` does.
-    """
+def _entries(operator: CanonicalOperator) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return one sum per stored coordinate, so cancellation precedes the charge threshold."""
     values = np.asarray(operator.values)
     if operator.layout == "dense":
         return _dense_entries(values)
@@ -103,13 +100,20 @@ def _entries(operator: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     if operator.layout == "csr":
         rows = np.repeat(np.arange(size), np.diff(np.asarray(operator.indptr)))
         cols = np.asarray(operator.indices)
-    else:
-        offsets = np.asarray(operator.offsets)
-        grid = np.broadcast_to(np.arange(operator.shape[1]), values.shape)
-        valid = (grid - offsets[:, None] >= 0) & (grid - offsets[:, None] < size)
-        rows, cols, values = (grid - offsets[:, None])[valid], grid[valid], values[valid]
-    last = len(rows) - 1 - np.unique((rows * size + cols)[::-1], return_index=True)[1]
-    return rows[last], cols[last], values[last]
+        keys = rows * size + cols
+        if np.all(keys[1:] > keys[:-1]):
+            return rows, cols, values
+        unique, targets = np.unique(keys, return_inverse=True)
+        sums = np.zeros(len(unique), dtype=complex)
+        np.add.at(sums, targets, values)
+        return unique // size, unique % size, sums
+    offsets = np.asarray(operator.offsets)
+    grid = np.broadcast_to(np.arange(operator.shape[1]), values.shape)
+    row_grid = grid - offsets[:, None]
+    valid = (row_grid >= 0) & (row_grid < size)
+    if operator.support is not None:
+        valid &= operator.support
+    return row_grid[valid], grid[valid], values[valid]
 
 
 def _foreign_node(signal: Any) -> str:

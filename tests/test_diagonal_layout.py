@@ -146,6 +146,30 @@ def test_structure_is_concrete_and_a_zero_value_keeps_its_diagonal() -> None:
                                                      [False, True, True, False, True, True]])
 
 
+@pytest.mark.unit
+def test_canonical_support_copies_an_external_view_and_unites_repeated_kernel_rows() -> None:
+    """A read-only view has a mutable owner. A kernel layout owns a frozen mask, even on repeated offsets."""
+    owner = np.array([[True, False, True], [True, True, False]])
+    view = owner.view()
+    view.flags.writeable = False
+    values = np.array([[2., 9., 3.], [-2., 1., 7.]])
+    public = CanonicalOperator.from_dia(values[:1], np.array([0]), support=view[:1], shape=(3, 3),
+                                        dims=(3,), subsystem_labels=("q",))
+    layout = Diagonals((0, 0), values, view)
+    merged = KERNEL.to_canonical_operator(ArrayOperator(layout))
+    owner[:] = True
+    assert not public.support.flags.writeable and not merged.support.flags.writeable
+    np.testing.assert_array_equal(public.support, [[True, False, True]])
+    np.testing.assert_array_equal(merged.support, [[True, True, True]])
+    np.testing.assert_array_equal(merged.to_dense(), np.diag([0., 1., 3.]))
+
+    def trace(x):
+        operator = KERNEL.to_canonical_operator(ArrayOperator(Diagonals((0, 0), x, layout.support)))
+        return operator.diagonal().sum().real
+
+    np.testing.assert_array_equal(jax.jit(jax.grad(trace))(jnp.asarray(values)), layout.support)
+
+
 def _sparse_layout(size: int, seed: int, *, full: bool = False) -> tuple[tuple[int, ...], np.ndarray]:
     """Three offsets and a support that keeps both ends of each diagonal and has a hole in each of three or more
     positions, or every position for full."""

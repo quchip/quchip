@@ -106,6 +106,22 @@ def _check_conversion(model, solver) -> None:
         np.testing.assert_array_equal(solver.to_array(native), operator.to_dense())
 
 
+@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
+def test_driven_hamiltonian_export_uses_the_resolved_frame_and_signal(backend: str) -> None:
+    """The exported H/h contains both pulse quadratures in the selected frame at the requested time."""
+    chip, sequence = _pair(backend=backend)
+    model = sequence.resolve()
+    expression = sequence.hamiltonian()
+    for t in TIMES:
+        total = sum(term.coefficient * term.operator.to_dense() for term in model.static_terms)
+        for term in model.dynamic_terms:
+            total = total + term.time_dependence.signal.evaluate(t, xp=np) * term.operator.to_dense()
+        native = expression.to_backend(backend, t=t)
+        assert type(native.data).__name__ == RHS_STORAGE[backend]
+        # Each term crosses the 2π boundary once. Compare on the scale of each entry.
+        np.testing.assert_allclose(chip.backend.to_array(native), total / (2 * np.pi), rtol=1e-13, atol=0.)
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
 def test_kernel_model_converts_to_the_solver_layout(backend: str) -> None:

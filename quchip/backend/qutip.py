@@ -2123,7 +2123,7 @@ class QuTiPBackend(Backend):
     def _canonical_to_csr_matrix(canonical: Any) -> sparse.csr_matrix:
         """Convert any canonical layout (``csr``/``dia``/dense fallback) to SciPy CSR."""
         if canonical.layout == "csr":
-            return sparse.csr_matrix(
+            matrix = sparse.csr_matrix(
                 (
                     np.asarray(canonical.values, dtype=complex),
                     np.asarray(canonical.indices, dtype=int),
@@ -2131,10 +2131,15 @@ class QuTiPBackend(Backend):
                 ),
                 shape=canonical.shape,
             )
+            if not matrix.has_canonical_format:
+                # QuTiP expects one value per position. The original term owns its buffers.
+                matrix = matrix.copy()
+                matrix.sum_duplicates()
+            return matrix
         if canonical.layout == "dia":
             dia = sparse.dia_matrix(
                 (
-                    np.asarray(canonical.values, dtype=complex),
+                    np.asarray(canonical._entry_values(), dtype=complex),
                     np.asarray(canonical.offsets, dtype=int),
                 ),
                 shape=canonical.shape,

@@ -209,6 +209,8 @@ def _data_lines(path: Path) -> list[str]:
 
 def _excused(found: Import) -> bool:
     """Return whether rule 3 allows an import that rule 1, 2 or 5 forbids."""
+    if found.importer == "quchip.algebra.context":
+        return found.kind == "function" and found.module == "quchip.backend" and found.name == "coerce_backend"
     return found.kind == "function" and found.importer in FACADES
 
 
@@ -309,6 +311,13 @@ def test_rules_flag_each_forbidden_import():
         "core-imports-extra module quchip.engine.bands -> quchip.backend.qutip"
     }
     assert lines("quchip.sweep", "def f():\n    import qutip") == {"core-imports-extra function quchip.sweep -> qutip"}
+    context = "quchip.algebra.context"
+    select = "from quchip.backend import coerce_backend"
+    assert lines(context, f"def f():\n    {select}") == set()
+    assert lines(context, select) == {"core-imports-extra module quchip.algebra.context -> quchip.backend"}
+    assert lines(context, f"def f():\n    {extra}") == {
+        "core-imports-extra function quchip.algebra.context -> quchip.backend.qutip"
+    }
     assert lines("quchip.chip.chip", f"def f():\n    {extra}") == set()
     assert lines("quchip.chip.chip", extra) == {"core-imports-extra module quchip.chip.chip -> quchip.backend.qutip"}
     assert lines("quchip.engine.bands", f"from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    {extra}") == set()

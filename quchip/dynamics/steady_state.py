@@ -96,6 +96,7 @@ def steadystate(
     options: dict | None = None,
     frame: Any | None = None,
     approximation: Any | None = None,
+    check_cold: bool = False,
 ) -> SteadyStateResult:
     """Solve the unique static Lindblad steady state of a chip.
 
@@ -117,6 +118,10 @@ def steadystate(
         Solve frame, or ``None`` to use the chip default.
     approximation : Approximation or None, default=None
         Solve approximation, or ``None`` to use the chip default.
+    check_cold : bool, default False
+        Under ``Exact()``, warn if the undriven, zero-temperature reference
+        has less than 99% population in the dressed ground space. This can
+        require a separate stationary solve. Traced states skip the check.
     """
     from quchip.observables import is_output_field
 
@@ -133,7 +138,7 @@ def steadystate(
         if model is not None:
             cutoff = model.max_total if model.sectors.cutoff is None else model.sectors.cutoff
             if model.unique(cutoff):
-                if isinstance(chip.approximation, Exact):
+                if check_cold and isinstance(chip.approximation, Exact):
                     _check_vacuum(model._hamiltonian_ghz(model._levels(cutoff), relative=True))
                 return _vacuum_result(chip, e_ops, model, frame,
                                       sector_route(model, 1, f"{reason} {_VACUUM}", solved=False))
@@ -147,7 +152,7 @@ def steadystate(
         approximation=approximation,
     )
     result = solve_steadystate_problem(problem, reason=reason)
-    if isinstance(problem.engine_result.approximation, Exact):
+    if check_cold and isinstance(problem.engine_result.approximation, Exact):
         _check_cold_reference(chip, problem.engine_result, result, options)
     return result
 
@@ -340,6 +345,7 @@ def steadystate_batch(
     frame: Any | None = None,
     approximation: Any | None = None,
     progress: bool = True,
+    check_cold: bool = False,
 ) -> SteadyStateBatchResult:
     """Solve stationary states over Cartesian or zipped parameter axes.
 
@@ -360,6 +366,8 @@ def steadystate_batch(
         Solve approximation, or ``None`` to use the chip default.
     progress : bool, default=True
         Show a progress bar.
+    check_cold : bool, default False
+        Apply the cold reference check of :func:`steadystate` at each point.
     """
     from quchip.sweep import iter_axis_points
     from quchip.utils.batching import axis_metadata
@@ -378,6 +386,7 @@ def steadystate_batch(
             options=options,
             frame=frame,
             approximation=approximation,
+            check_cold=check_cold,
         )
         for _, params in iterator
     ]

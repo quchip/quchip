@@ -113,30 +113,30 @@ def _dia_structure(dims: tuple[int, ...], offsets: tuple[int, ...]) -> Any:
         return pool.submit(lambda: jtu.tree_structure(jax.eval_shape(template, shapes))).result()
 
 
-def _dia_qarray(dims: tuple[int, ...], offsets: tuple[int, ...], diags: Any) -> QArray:
+def _dia_qarray(dims: tuple[int, ...], offsets: tuple[int, ...], diags: Any, support: Any = None) -> QArray:
     """Build an operator in sparse-DIA layout. Its *diags* can be traced, and its *offsets* are static.
 
     Concrete diagonals are checked on the host and wrapped directly. Dynamiqs
     checks each diagonal with a device computation that compiles once per
     shape, which dominates building a chip's operators outside JIT. Inside a
-    trace the same check stages a host callback per diagonal. Traced
-    diagonals are instead zeroed outside the matrix bounds.
+    trace the same check stages a host callback per diagonal. One mask
+    excludes both padding and missing entries from the traced values.
     """
     dims = tuple(int(dim) for dim in dims)
     offsets = tuple(int(offset) for offset in offsets)
     if contains_tracer(diags):
-        inside = np.ones(np.shape(diags)[-2:], dtype=bool)
-        for row, offset in enumerate(offsets):
-            if offset > 0:
-                inside[row, :offset] = False
-            elif offset < 0:
-                inside[row, offset:] = False
+        inside = diagonals.inside(offsets, np.shape(diags)[-1])
+        if support is not None:
+            inside &= support
         values = jnp.where(inside, jnp.asarray(diags, dtype=jnp.complex128), 0.0)
         return jtu.tree_unflatten(_dia_structure(dims, offsets), [values])
     host = np.asarray(diags, dtype=complex)
+    if support is not None:
+        host = np.where(support, host, 0.0)
     for row, offset in zip(np.moveaxis(host, -2, 0), offsets):
         if np.any(row[..., :offset] if offset >= 0 else row[..., offset:]):
-            raise ValueError("Sparse-DIA diagonals must be zero outside the matrix bounds.")
+            host = np.where(diagonals.inside(offsets, host.shape[-1]), host, 0.0)
+            break
     return jtu.tree_unflatten(_dia_structure(dims, offsets), [jnp.asarray(host)])
 
 
@@ -367,7 +367,7 @@ class DynamiqsBackend(Backend):
                 # traced because sparse-DIA diagonals are JAX leaves.
                 dense = canonical_to_dense_array(canonical)
                 return dq.asqarray(jnp.asarray(dense, dtype=jnp.complex128), dims=dims)
-            return _dia_qarray(dims, tuple(int(x) for x in canonical.offsets), canonical.values)
+            return _dia_qarray(dims, tuple(int(x) for x in canonical.offsets), canonical.values, canonical.support)
         from quchip.engine.bands import canonical_to_coo
 
         rows, cols, values = canonical_to_coo(canonical)
@@ -1240,6 +1240,8 @@ class DynamiqsBackend(Backend):
     def _coerce_dims(dims: list[list[int]] | None, shape: Sequence[int]) -> tuple[int, ...] | None:
         """Normalize quchip's ``[[row], [col]]`` dims metadata to a flat dynamiqs tuple."""
         if dims is not None:
+            if len(shape) >= 2 and shape[-2] == 1 and len(dims) == 2:
+                return tuple(dims[1])
             return normalize_dims_from_list(dims)
         if len(shape) == 2:
             if shape[1] == 1 or shape[0] == shape[1]:

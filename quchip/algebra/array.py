@@ -250,6 +250,26 @@ class ArrayOperator:
         """Return the dense matrix: a NumPy array for numbers, a JAX array for traced values."""
         return _dense(self.data)
 
+    def to_backend(self, backend: str) -> Any:
+        """Convert the operator, ket or bra with its subsystem dimensions.
+
+        Parameters
+        ----------
+        backend : {"qutip", "dynamiqs"}
+            Target library. QuTiP requires concrete values. Use dynamiqs
+            for traced values.
+
+        Returns
+        -------
+        qutip.Qobj or dynamiqs.QArray
+            Same matrix, basis and units. A sparse operator uses CSR in
+            QuTiP and diagonal storage in dynamiqs. Dynamiqs can use dense
+            storage when every coordinate is present.
+        """
+        from quchip.algebra.context import _export
+
+        return _export(self, backend)
+
     def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:
         del copy
         return np.asarray(_dense(self.data), dtype=dtype)
@@ -610,10 +630,7 @@ class ArrayAlgebra:
         labels = tuple(str(index) for index in range(len(native.dims)))
         data = native.data
         if isinstance(data, Diagonals):
-            return CanonicalOperator.from_dia(
-                diagonals.entry_values(data), np.asarray(data.offsets, dtype=int), shape=native.shape, dims=native.dims,
-                subsystem_labels=labels, support=data.support,
-            )
+            return CanonicalOperator._from_kernel_diagonals(data, native.dims, labels)
         if sparse.issparse(data):
             csr = sparse.csr_array(data)
             if not csr.has_canonical_format:
@@ -641,7 +658,7 @@ class ArrayAlgebra:
         if canonical.layout == "dense" or not self.sparse or traced:
             dense = canonical.to_dense()
             return ArrayOperator(concrete_array_module(dense).asarray(dense, dtype=complex), dims)
-        values = np.asarray(canonical.values, dtype=complex)
+        values = np.asarray(canonical._entry_values(), dtype=complex)
         if canonical.layout == "csr":
             indices, indptr = np.asarray(canonical.indices, dtype=int), np.asarray(canonical.indptr, dtype=int)
             return ArrayOperator(sparse.csr_array((values, indices, indptr), shape=canonical.shape), dims)

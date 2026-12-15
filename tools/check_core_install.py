@@ -74,11 +74,14 @@ def main(guide: str) -> None:
     for label in ("q1", "q2"):
         assert abs(reduced.freq(label) - chip.freq(label)) < 1e-5, (label, reduced.freq(label), chip.freq(label))
 
-    # A solve and a plot name the extra that they need.
+    # An explicit export, a solve and a plot name the extra that they need.
+    ket, hamiltonian = chip.bare_state(), chip.hamiltonian()
     chip.wire(ChargeDrive(q1, label="xy"))
     sequence = QuantumSequence(chip)
     sequence.schedule("xy", envelope=Gaussian(duration=10.0, sigmas=3.0, amplitude=0.02), freq=5.0)
-    for call, extra in ((sequence.simulate, "dynamics"), (lambda: quchip.simulate, "dynamics"),
+    for call, extra in ((lambda: ket.to_backend("qutip"), "dynamics"),
+                        (lambda: hamiltonian.to_backend("dynamiqs"), "dynamiqs"),
+                        (sequence.simulate, "dynamics"), (lambda: quchip.simulate, "dynamics"),
                         (chip.plot_graph, "viz")):
         try:
             call()

@@ -397,6 +397,33 @@ class PhysicsExpr:
             return backend.to_array(dense)
         return dense if contains_tracer(dense) else np.asarray(dense)
 
+    def to_backend(
+        self, backend: str, *, bindings: Mapping[str, Any] | None = None, t: Any | None = None,
+    ) -> Any:
+        """Evaluate an operator or state in the selected solver library.
+
+        Parameters
+        ----------
+        backend : {"qutip", "dynamiqs"}
+            Target library. Only dynamiqs supports traced values.
+        bindings : mapping or None, default None
+            Values for dotted parameter paths. Omit to use the bound values.
+        t : scalar or None, default None
+            Evaluation time in ns. Required for a time-dependent expression.
+
+        Returns
+        -------
+        qutip.Qobj or dynamiqs.QArray
+            Operator or state with its subsystem dimensions. A Hamiltonian
+            stays in GHz. Multiply it by ``2 * numpy.pi`` to use it as a
+            generator for time in ns.
+        """
+        with jax.ensure_compile_time_eval():
+            value = materialize_expr(self, array_kernel(), bindings=bindings, t=t)
+        if not isinstance(value, ArrayOperator):
+            raise TypeError("Only an operator or a state can be converted to a backend.")
+        return value.to_backend(backend)
+
 
 class ParameterNamespace:
     """Attribute namespace that exposes one owner's defined fields as symbolic leaves."""

@@ -11,8 +11,26 @@ objects on every install: `q.lowering_operator()`, `chip.observable()`,
 accepts them as an initial state and as observables, and its results hold the
 types of its backend: `qutip.Qobj` for QuTiP and a dynamiqs `QArray` for
 dynamiqs. `numpy.asarray()` reads an `ArrayOperator` and a `QArray`, and
-`.full()` gives the matrix of a `Qobj`. `qutip.Qobj(x)` converts an
-`ArrayOperator` for a QuTiP function.
+`.full()` gives the matrix of a `Qobj`.
+
+Use `.to_backend("qutip")` or `.to_backend("dynamiqs")` to use a library's
+own functions. The conversion keeps the subsystem dimensions. Calling
+`qutip.Qobj(x)` directly treats the whole chip as one subsystem, so a
+partial trace can give the full state.
+
+```python
+ket = chip.state().to_backend("qutip")
+first_device = ket.ptrace(0)
+h_ghz = chip.hamiltonian().to_backend("dynamiqs")
+```
+
+The last line evaluates the Hamiltonian in the chip's frame and basis.
+Use `chip.unresolved_hamiltonian()` for the lab-frame expression before the
+chip applies its approximations. Both give ordinary GHz. Multiply by `2 * numpy.pi`
+for a generator in rad/ns. For a driven sequence, supply the time in ns,
+for example `sequence.hamiltonian().to_backend("qutip", t=4.0)`. This gives
+the operator at that instant. For the whole evolution, use `sequence.simulate()`.
+Individual resolved Hamiltonian terms already use angular units.
 
 The array kernel also builds the model for a solve. A `Coupling` callback
 receives the kernel and works with the same operators as a device hook.
@@ -226,6 +244,23 @@ chip with an `ExcitationCutoff`, `steadystate()` solves the truncated model.
 Inspect `residual`, `trace_error`, and `positivity_error`. By default, dense
 QuTiP nullity and condition-number diagnostics are calculated only up to
 Hilbert dimension 16. Adjust `diagnostic_max_dimension` as needed.
+
+Under `Exact()`, a lowering operator can transfer population out of the
+dressed ground space, even at zero temperature. Ask for a separate check
+when interpreting an equilibrium state or a reflection spectrum.
+
+```python
+stationary = chip.steadystate(check_cold=True)
+response = VNA(chip).sweep(frequencies, check_cold=True)
+```
+
+The check warns below 99% population in the full dressed ground space
+with coherent inputs off and bath occupations zero. It can cost another
+solve for a warm or driven chip. `chip.steadystate_batch` accepts the same
+keyword. The VNA checks only the stationary Liouvillian route and shares
+one check across pump amplitudes and probe frequencies at a chip point.
+The check is off by default and does not run on traced states. It leaves
+the response route and the uniqueness test unchanged.
 
 Before trusting a result, compare the observable at tighter tolerances and
 larger local spaces. The [gradients guide](../guides/gradients-and-fitting.md)

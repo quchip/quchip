@@ -7,7 +7,8 @@ from typing import Any, Literal, TypeAlias
 
 import numpy as np
 
-from quchip.utils.jax_utils import array_namespace, contains_tracer, is_jax_namespace
+from quchip.algebra import diagonals
+from quchip.utils.jax_utils import array_namespace, concrete_array_module, contains_tracer, is_jax_namespace
 from quchip.utils.values import capture_solve_input
 
 CanonicalLayout: TypeAlias = Literal["dense", "csr", "dia"]
@@ -22,9 +23,11 @@ class CanonicalOperator:
     a 2D ``(n_diags, n_cols)`` array paired with ``offsets``. ``dims`` must
     multiply to ``shape[0]`` and ``subsystem_labels`` names each subsystem.
 
-    ``support`` belongs to ``dia`` with traced values. It is a concrete boolean
+    ``support`` belongs to ``dia``. It is a concrete boolean
     array of the shape of ``values`` that marks the stored positions which are
     entries of the operator. None marks every position inside the matrix.
+    A masked position contributes neither a value nor a derivative.
+    Repeated coordinates add, including those on repeated DIA offsets.
     """
 
     layout: CanonicalLayout
@@ -40,8 +43,64 @@ class CanonicalOperator:
 
     def __post_init__(self) -> None:
         self._validate()
+        if self.layout == "dia":
+            self._capture_diagonals()
         for name in ("values", "indices", "indptr", "offsets"):
             object.__setattr__(self, name, capture_solve_input(getattr(self, name)))
+
+    def _capture_diagonals(self) -> None:
+        """Own the support and combine repeated static offsets once, before the solver sees them."""
+        if self.support is not None:
+            if contains_tracer(self.support):
+                raise ValueError("The support of a DIA operator must be a concrete boolean array.")
+            mask = np.array(self.support, dtype=bool)
+            mask.flags.writeable = False
+            object.__setattr__(self, "support", mask)
+        # A traced offset goes through the dense scatter. Kernel diagonals have unique static offsets.
+        if self.values.shape[0] < 2 or contains_tracer(self.offsets):
+            return
+        offsets = np.asarray(self.offsets, dtype=int)
+        if len(set(offsets.tolist())) == offsets.size:
+            return
+        unique, rows = np.unique(offsets, return_inverse=True)
+        shape = (len(unique), self.shape[1])
+        entries = self._entry_values()
+        xp = array_namespace(self.values)
+        values = xp.zeros(shape, dtype=complex)
+        if is_jax_namespace(xp):
+            values = values.at[rows].add(entries)
+        else:
+            np.add.at(values, rows, entries)
+        if self.support is not None:
+            mask = diagonals._merged_support(rows, self.support, len(unique))
+            mask.flags.writeable = False
+            object.__setattr__(self, "support", mask)
+        object.__setattr__(self, "offsets", unique)
+        object.__setattr__(self, "values", values)
+
+    def _entry_values(self) -> Any:
+        """Read values through the support. Each layout handles its own padding."""
+        if self.support is None:
+            return self.values
+        return concrete_array_module(self.values).where(self.support, self.values, 0)
+
+    @classmethod
+    def _from_kernel_diagonals(
+        cls, matrix: diagonals.Diagonals, dims: tuple[int, ...], labels: tuple[str, ...],
+    ) -> "CanonicalOperator":
+        """Share the support that a kernel layout owns. A public array can still have a writable alias."""
+        offsets = np.asarray(matrix.offsets, dtype=int)
+        operator = cls.from_dia(diagonals.entry_values(matrix), offsets, shape=matrix.shape, dims=dims,
+                                subsystem_labels=labels)
+        mask = matrix.support
+        if mask is None:
+            return operator
+        if mask.shape != operator.values.shape:
+            # A hand-built layout can repeat offsets. Its masked values have already been summed.
+            rows = np.searchsorted(np.asarray(operator.offsets), offsets)
+            mask = diagonals._merged_support(rows, mask, operator.values.shape[0])
+            mask.flags.writeable = False
+        return operator._sharing(support=mask)
 
     def _validate(self) -> None:
         if self.shape[0] != self.shape[1]:
@@ -109,6 +168,26 @@ class CanonicalOperator:
     def is_sparse(self) -> bool:
         """True for the ``csr`` / ``dia`` layouts, False for ``dense``."""
         return self.layout in {"csr", "dia"}
+
+    def to_backend(self, backend: str) -> Any:
+        """Convert this term's operator without applying its coefficient or changing its units.
+
+        Parameters
+        ----------
+        backend : {"qutip", "dynamiqs"}
+            Target library. QuTiP requires concrete values. Use dynamiqs
+            for traced values.
+
+        Returns
+        -------
+        qutip.Qobj or dynamiqs.QArray
+            Operator with the same subsystem dimensions. A Hamiltonian term
+            of a resolved model keeps its angular units. For the summed
+            Hamiltonian in GHz, use ``chip.hamiltonian().to_backend(backend)``.
+        """
+        from quchip.algebra.context import _export
+
+        return _export(self, backend)
 
     @classmethod
     def from_dense(
@@ -211,7 +290,7 @@ class CanonicalOperator:
     def diagonal(self) -> Any:
         """Return the main diagonal from the stored values, without building a matrix."""
         xp = array_namespace(self.values)
-        values = xp.asarray(self.values, dtype=complex)
+        values = xp.asarray(self._entry_values(), dtype=complex)
 
         if self.layout == "dense":
             return xp.diagonal(values)
@@ -235,8 +314,8 @@ class CanonicalOperator:
     def to_dense(self) -> Any:
         """Return ``values`` as a dense ``shape``-sized matrix.
 
-        Vectorized and array-namespace-preserving (JAX-safe). Traced JAX
-        values yield a JAX array through ``.at[].set`` / ``.add``. Concrete
+        Repeated CSR coordinates add. DIA padding outside the matrix
+        contributes nothing. Traced JAX values yield a JAX array. Concrete
         NumPy values yield a NumPy array. Callers that need a guaranteed
         concrete NumPy matrix must wrap the result in
         ``np.asarray(..., dtype=complex)`` themselves.
@@ -262,8 +341,8 @@ class CanonicalOperator:
             rows = self._csr_rows(xp)
             dense = xp.zeros(self.shape, dtype=values.dtype)
             if is_jax_namespace(xp):
-                return dense.at[rows, indices].set(values)
-            dense[rows, indices] = values
+                return dense.at[rows, indices].add(values)
+            xp.add.at(dense, (rows, indices), values)
             return dense
 
         offsets = xp.asarray(self.offsets, dtype=int)
@@ -272,6 +351,8 @@ class CanonicalOperator:
         col_grid = xp.broadcast_to(xp.arange(n_cols, dtype=int), values.shape)
         row_grid = col_grid - offsets[:, None]
         valid = (row_grid >= 0) & (row_grid < n_rows)
+        if self.support is not None:
+            valid = valid & self.support
         dense = xp.zeros(self.shape, dtype=values.dtype)
         if is_jax_namespace(xp):
             safe_rows = xp.where(valid, row_grid, 0)
@@ -292,13 +373,14 @@ class CanonicalOperator:
         on a tracer. Two equivalent traced operators in different batch slots
         still produce identical keys.
         """
+        mask = () if self.support is None else (self.support.tobytes(),)
         if contains_tracer((self.values, self.indices, self.indptr, self.offsets)):
-            return self._structural_fingerprint()
+            return self._structural_fingerprint() + mask
         base: tuple[Any, ...] = (self.layout, tuple(self.shape), tuple(self.dims), tuple(self.subsystem_labels))
         try:
             values_arr = np.ascontiguousarray(np.asarray(self.values))
         except Exception:
-            return self._structural_fingerprint()
+            return self._structural_fingerprint() + mask
         base = base + ((values_arr.shape, values_arr.dtype.str, values_arr.tobytes()),)
         if self.layout == "csr":
             idx = np.ascontiguousarray(np.asarray(self.indices, dtype=np.int64))
@@ -306,7 +388,7 @@ class CanonicalOperator:
             return base + (idx.tobytes(), indptr.tobytes())
         if self.layout == "dia":
             offsets = np.ascontiguousarray(np.asarray(self.offsets, dtype=np.int64))
-            return base + (offsets.tobytes(),)
+            return base + (offsets.tobytes(),) + mask
         return base
 
     def _structural_fingerprint(self) -> tuple:

@@ -108,10 +108,12 @@ dimension D. Fixed pumps, `measure()` and `finite_power()` still require a tone
 frame in which the model is stationary.
 
 With `Exact()`, local loss can excite the coupled chip even at zero
-temperature. `chip.steadystate()` and a VNA sweep on the full Liouvillian
-give an `AccuracyWarning` if the undriven cold reference has less than 99%
-of its population in the dressed ground space. A warm or pumped chip needs
-one additional cold solve per chip point. Check the loss model and
+temperature. To check for this effect, use `chip.steadystate(check_cold=True)`
+or `VNA(chip).sweep(frequencies, check_cold=True)` on the full Liouvillian.
+The check is off by default. It gives an `AccuracyWarning` if the undriven
+cold reference has less than 99% of its population in the dressed ground
+space. A warm or pumped chip needs one additional cold solve per chip
+point. Check the loss model and
 compare with `RWA()` where it applies. If the warning says that uniqueness
 was unchecked, set `options={"diagnostic_max_dimension": D}` to check the
 rank at dimension D. This check needs a dense matrix of size D² × D².

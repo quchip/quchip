@@ -27,7 +27,7 @@ This file records notable user-visible changes to quchip.
 - `quchip.engine.assembly.resolution_on()` removed. `quchip.engine.dressing.eigensystem_with_kets()` no longer takes `algebra`
 - `quchip.engine.pulse_space.PulseSpace.embed()` and `authored()` no longer take `solver`. `PulseSpace.create(dense=True)` selects dense storage
 - `pip install quchip` installs the core without QuTiP, loky and Matplotlib. A solve needs `pip install "quchip[dynamics]"`, and a plot needs `pip install "quchip[viz]"`
-- The operators and states that a chip hands out are `quchip.algebra.ArrayOperator` objects on every install and for every backend: the operators of a device such as `q.lowering_operator()`, `chip.observable()`, `chip.state()`, `chip.bare_state()`, the kets of `chip.dress()` and what a reduction map returns. In 0.5.0 they were `Qobj` or dynamiqs objects, so `.full()`, `.norm()`, `.unit()`, `.overlap()`, `.ptrace()`, `qutip.expect()` and `qutip.fidelity()` on them raise. `numpy.asarray(x)` gives the matrix and `qutip.Qobj(x)` a `Qobj`, and a solve accepts them as they are
+- The operators and states that a chip hands out are `quchip.algebra.ArrayOperator` objects on every install and for every backend: the operators of a device such as `q.lowering_operator()`, `chip.observable()`, `chip.state()`, `chip.bare_state()`, the kets of `chip.dress()` and what a reduction map returns. In 0.5.0 they were `Qobj` or dynamiqs objects, so `.full()`, `.norm()`, `.unit()`, `.overlap()`, `.ptrace()`, `qutip.expect()` and `qutip.fidelity()` on them raise. Use `x.to_backend("qutip")` or `x.to_backend("dynamiqs")` to keep the subsystem dimensions. A solve accepts the kernel objects directly
 - `Chip.freq()`, `Chip.energy()`, `Chip.dispersive_shift()`, the arrays of `Chip.dress()` and `PhysicsExpr.matrix()` with no `backend` argument are NumPy numbers for a chip on every backend, and JAX arrays only for traced values. In 0.5.0 a chip on dynamiqs returned JAX arrays
 - `chip.backend` is the solver of the chip: the backend of the call, of the chip, or the default. On an install without a solver library it raises `ImportError` with the install line
 - `jax.jit` of a function that returns `chip.state()` returns an `ArrayOperator`, which is a JAX pytree, where it returned a dynamiqs array
@@ -483,6 +483,10 @@ This file records notable user-visible changes to quchip.
 
 #### New features
 
+- `GateCalibration.fit_duration` gives the fitted interval in ns. Pass it when rebuilding
+  a report. An unknown interval raises on `.channel`. ([#272](https://github.com/quchip/quchip/pull/272))
+- `x.to_backend("qutip")` and `x.to_backend("dynamiqs")` preserve subsystem
+  dimensions and units for states, operators and Hamiltonians. ([#272](https://github.com/quchip/quchip/pull/272))
 - The class keywords `type_key` and `type_aliases` fix the type that
   `to_dict()` writes for a device, coupling, drive, envelope, signal
   transform or time coefficient, and add former types that `from_dict()`
@@ -492,14 +496,17 @@ This file records notable user-visible changes to quchip.
 
 #### Fixes
 
+- `CanonicalOperator` sums repeated CSR coordinates and DIA offsets in dense matrices,
+  exports and gate placement checks. These checks used to take the last CSR entry.
+  DIA padding and entries excluded by `support` no longer contribute. ([#272](https://github.com/quchip/quchip/pull/272))
 - A warning about a discarded coupling band now shows the selected
   `RWA(keep_bands=...)` when supplied. The warning refers to the explicit
   coupling term. A retained term can still couple the same devices.
   ([#271](https://github.com/quchip/quchip/pull/271))
-- Under `Exact()`, `chip.steadystate()` and the general `VNA.sweep()`
-  route now warn when the undriven cold reference has less than 99% of
-  its population in the dressed ground space.
-  ([#271](https://github.com/quchip/quchip/pull/271))
+- Under `Exact()`, pass `check_cold=True` to `steadystate()`, `steadystate_batch()` or
+  `VNA.sweep()` on the stationary Liouvillian route to warn below 99% dressed ground
+  population in the undriven cold reference. The default skips this work.
+  ([#271](https://github.com/quchip/quchip/pull/271), [#272](https://github.com/quchip/quchip/pull/272))
 - `pickle` can save a `PulseGateSet` with the built-in `drag_sx` and
   `cross_resonance` gates before or after calibration. The gate set
   rebuilds the lab model and free evolution when needed. After a chip

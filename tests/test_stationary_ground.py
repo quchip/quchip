@@ -24,6 +24,11 @@ def _messages(call):
     return result, [str(w.message) for w in notices]
 
 
+def _checked(call, *args, **kwargs):
+    """Request the optional cold check and capture its warnings."""
+    return _messages(lambda: call(*args, check_cold=True, **kwargs))
+
+
 def _population(message):
     """Read the cold population from a warning."""
     assert "undriven, zero-temperature reference" in message
@@ -44,7 +49,7 @@ def test_fluxonium_population_and_reflection_with_and_without_rank_check():
     """The full ground projector and the one-port response agree with the phase-grid Lindblad model."""
     flux = Fluxonium(E_C=1, E_J=4, E_L=1, phi_ext=.5, levels=5, num_basis=81, basis="eigen", label="f")
     chip = _readout(flux, 5., 4)
-    state, (message,) = _messages(chip.steadystate)
+    state, (message,) = _checked(chip.steadystate)
     assert "uniqueness" in message and "not checked" in message and "diagnostic_max_dimension" in message
     assert state.nullity is None
     # The 81-point second difference and the centered charge stencil, projected onto five levels.
@@ -67,12 +72,12 @@ def test_fluxonium_population_and_reflection_with_and_without_rank_check():
     expected = np.vdot(ground, rho @ ground).real
     # The slow return rate is of order 1e-7/ns. Resolve even the 1.9e-9 gap to the marginal population.
     assert _population(message) == pytest.approx(expected, rel=0, abs=5e-10)
-    checked, (message,) = _messages(lambda: chip.steadystate(options={"diagnostic_max_dimension": 20}))
+    checked, (message,) = _checked(chip.steadystate, options={"diagnostic_max_dimension": 20})
     assert checked.nullity == 1 and "not checked" not in message
     assert _population(message) == pytest.approx(expected, rel=0, abs=5e-10)
     np.testing.assert_array_equal(state.state.full(), checked.state.full())
     frequencies = np.linspace(4.9985, 5.0015, 601)
-    sweep, (message,) = _messages(lambda: VNA(chip).sweep(frequencies))
+    sweep, (message,) = _checked(VNA(chip).sweep, frequencies)
     assert _population(message) == pytest.approx(expected, rel=0, abs=5e-10)
     # Compare the response at the minimum to a direct resolvent solve in the phase-grid model.
     assert np.argmin(abs(sweep.s11)) == 311
@@ -80,7 +85,7 @@ def test_fluxonium_population_and_reflection_with_and_without_rank_check():
     response = np.linalg.solve(generator + 2j*np.pi*frequencies[311]*np.eye(400), source.ravel())
     reflection = 1 + np.trace(c @ response.reshape(20, 20))
     assert abs(sweep.s11).min() == pytest.approx(abs(reflection), abs=1e-8, rel=0)
-    _, notices = _messages(lambda: chip.steadystate(approximation=RWA()))
+    _, notices = _checked(chip.steadystate, approximation=RWA())
     assert notices == []
 
 
@@ -88,10 +93,10 @@ def test_escape_rate_does_not_decide_stationary_population():
     """A smaller escape rate can give a much larger depletion of the dressed ground state."""
     qubit = Qubit(freq=5., label="q")
     resonant = _readout(qubit, 5., 2)
-    _, notices = _messages(resonant.steadystate)
+    _, notices = _checked(resonant.steadystate)
     assert notices == []
     weak = _readout(qubit, .5, 2, g=5e-6, rate=.5)
-    _, (message,) = _messages(weak.steadystate)
+    _, (message,) = _checked(weak.steadystate)
     # As g tends to zero, the rates are proportional to the two Lorentzians at f_q +/- f_r.
     width = .5/(4*np.pi)
     expected = 1/(1 + (4.5**2 + width**2)/(5.5**2 + width**2))
@@ -105,7 +110,7 @@ def test_zero_jump_variance_can_still_deplete_the_ground_state():
             return (CollapseChannel(op.I + op.a, 2*np.pi, "shifted"),)
 
     chip = Chip([Atom(freq=1.)], approximation=Exact())
-    _, (message,) = _messages(chip.steadystate)
+    _, (message,) = _checked(chip.steadystate)
     # D[I+a] adds a coherent drive. With decay, Rabi frequency and detuning equal, p1 = 1/(1+2+4).
     assert _population(message) == pytest.approx(6/7, abs=1e-13, rel=0)
 
@@ -117,12 +122,51 @@ def _pumped_qubit(gain, *, gap=1., backend="qutip"):
     return Chip([Qubit(freq=1., label="q")], effective_terms=[terms], approximation=Exact(), backend=backend)
 
 
+@pytest.mark.parametrize("backend", ["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])
+def test_default_warm_solve_needs_no_cold_state(backend, monkeypatch):
+    """A warm bath gives p1 = n/(1+2n) with one solve, and requesting a cold check adds one solve."""
+    if backend == "dynamiqs":
+        pytest.importorskip("dynamiqs")
+    chip = Chip([Qubit(freq=1., label="q", T1=2., thermal_occupation=.5)], approximation=Exact(), backend=backend)
+    calls = []
+    solver = type(chip.backend)
+    solve = solver.steadystate
+
+    def counted(self, problem, **kwargs):
+        calls.append(problem.chip.devices[0].thermal_occupation)
+        return solve(self, problem, **kwargs)
+
+    monkeypatch.setattr(solver, "steadystate", counted)
+    ordinary, notices = _messages(chip.steadystate)
+    assert calls == [.5] and not notices
+    checked, notices = _checked(chip.steadystate)
+    assert calls == [.5, .5, 0.] and not notices
+    assert ordinary.nullity == checked.nullity == 1
+    assert ordinary.diagnostics["route"] == checked.diagnostics["route"]
+    actual = chip.backend.to_array(ordinary.state)
+    np.testing.assert_array_equal(actual, chip.backend.to_array(checked.state))
+    np.testing.assert_allclose(actual, np.diag([.75, .25]), rtol=0, atol=1e-13)
+
+
+def test_cold_check_is_opt_in_for_each_batch_point():
+    """An engineered gain leaves 60% ground population at both frequencies, with the same state either way."""
+    chip = _pumped_qubit(.4)
+    frequencies = Sweep([1., 1.2], name="q.freq")
+    observable = {"q": chip.devices[0].number_operator()}
+    ordinary, notices = _messages(lambda: chip.steadystate_batch(frequencies, e_ops=observable, progress=False))
+    assert not notices
+    checked, messages = _checked(chip.steadystate_batch, frequencies, e_ops=observable, progress=False)
+    np.testing.assert_allclose([_population(m) for m in messages], [.6, .6], rtol=0, atol=1e-13)
+    np.testing.assert_array_equal(ordinary.expect("q"), checked.expect("q"))
+    np.testing.assert_allclose(ordinary.expect("q"), [.4, .4], rtol=0, atol=1e-13)
+
+
 def test_whole_ground_eigenspace_and_strict_population_boundary():
     """The gain fixes the excited population, and a degeneracy puts both levels in the ground space."""
     for chip in (_pumped_qubit(.4, gap=0.), _pumped_qubit(.01), _pumped_qubit(.01 - 1e-10)):
-        _, notices = _messages(chip.steadystate)
+        _, notices = _checked(chip.steadystate)
         assert notices == []
-    _, (message,) = _messages(_pumped_qubit(.01 + 1e-10, gap=1e-9).steadystate)
+    _, (message,) = _checked(_pumped_qubit(.01 + 1e-10, gap=1e-9).steadystate)
     assert _population(message) == pytest.approx(.99 - 1e-10, abs=1e-13, rel=0)
 
 
@@ -143,7 +187,7 @@ def _shifted_levels(shift, split, backend, *, reset):
 def test_a_shift_does_not_excite_a_state_in_the_ground_space():
     """The jumps reset the system to w, orthogonal to v in the two-dimensional ground space."""
     for shift in (0., -8., 8., 100.):
-        state, messages = _messages(_shifted_levels(shift, 0., "qutip", reset=True).steadystate)
+        state, messages = _checked(_shifted_levels(shift, 0., "qutip", reset=True).steadystate)
         assert messages == []
         np.testing.assert_allclose(state.state.full(), [[.5, 0, .5], [0, 0, 0], [.5, 0, .5]], atol=1e-13, rtol=0)
 
@@ -155,7 +199,7 @@ def test_a_common_diagonal_does_not_hide_a_small_exchange():
     terms = EffectiveTerms(("q",), (2,), h, channels=(
         CollapseChannel(down, 1., "loss"), CollapseChannel(down.T, 1., "gain")))
     chip = Chip([Qubit(freq=1., label="q")], effective_terms=[terms], approximation=Exact())
-    _, (message,) = _messages(chip.steadystate)
+    _, (message,) = _checked(chip.steadystate)
     assert _population(message) == pytest.approx(.5, rel=0, abs=1e-13)
 
 
@@ -170,7 +214,7 @@ def test_a_disjoint_upper_block_does_not_rotate_a_nearly_degenerate_ground_vecto
                       for j, (v, rate) in enumerate(zip(low, (p, 1-p), strict=True)))
         terms = EffectiveTerms(("r",), (4,), h - np.diag(np.arange(4)/8), channels=jumps)
         chip = Chip([Resonator(freq=1/8, levels=4, label="r")], effective_terms=[terms], approximation=Exact())
-        _, messages = _messages(chip.steadystate)
+        _, messages = _checked(chip.steadystate)
         if p < .99:
             assert len(messages) == 1
             assert _population(messages[0]) == pytest.approx(p, rel=0, abs=1e-13)
@@ -195,8 +239,7 @@ def test_an_isolated_higher_level_does_not_hide_a_split_doublet(backend):
             h[0, 1] = h[1, 0] = gap/2
             terms = EffectiveTerms(("r",), (3,), h - np.diag([0., 1., 2.]), channels=jumps)
             chip = Chip([mode], port_network=line, effective_terms=[terms], approximation=Exact(), backend=backend)
-            for call in (chip.steadystate, lambda: VNA(chip).sweep([.2], options={})):
-                _, messages = _messages(call)
+            for _, messages in (_checked(chip.steadystate), _checked(VNA(chip).sweep, [.2], options={})):
                 if gap == 0.:
                     assert messages == []
                 else:
@@ -215,7 +258,7 @@ def test_shifted_ground_multiplicities_and_resolved_splittings(backend):
     for shift in (0., -8., 8., 100.):
         for split, weight in ((0., 2/3), (2**-38, 1/3)):
             chip = _shifted_levels(shift, split, backend, reset=False)
-            _, (message,) = _messages(chip.steadystate)
+            _, (message,) = _checked(chip.steadystate)
             assert _population(message) == pytest.approx(weight, rel=0, abs=1e-13)
 
 
@@ -235,7 +278,7 @@ def test_sector_ground_crossing_is_independent_of_the_energy_origin(backend):
             chip = Chip([a, b], [Exchange(a, b)], approximation=Exact(), backend=backend,
                         space=ExcitationCutoff(2))
             for options in (None, {}):
-                _, messages = _messages(lambda: chip.steadystate(options=options))
+                _, messages = _checked(chip.steadystate, options=options)
                 if g <= 1.:
                     assert messages == []
                 else:
@@ -244,7 +287,7 @@ def test_sector_ground_crossing_is_independent_of_the_energy_origin(backend):
 
 
 @pytest.mark.parametrize("options", [None, {}])
-def test_vacuum_population_uses_only_the_retained_lab_levels(options):
+def test_vacuum_population_uses_only_the_retained_lab_levels(options, monkeypatch):
     """The vacuum is stationary, but |11> has lower energy when the cutoff retains it."""
     class Shift(CouplingModel):
         def interaction(self, a, b, p):
@@ -253,11 +296,28 @@ def test_vacuum_population_uses_only_the_retained_lab_levels(options):
     a = Qubit(freq=1., T1=1., label="a")
     b = Resonator(freq=1., levels=3, T1=1., label="b")
     chip = Chip([a, b], [Shift(a, b)], approximation=Exact())
-    _, notices = _messages(lambda: chip.with_space(ExcitationCutoff(1)).steadystate(frame=2., options=options))
-    assert notices == []
-    _, (message,) = _messages(lambda: chip.with_space(ExcitationCutoff(2)).steadystate(frame=2., options=options))
+    from quchip.dynamics.sector_stationary import SectorProbeModel
+
+    checks = []
+    build = SectorProbeModel._hamiltonian_ghz
+
+    def recorded(self, levels, *, relative=False):
+        if relative:
+            checks.append(len(levels))
+        return build(self, levels, relative=relative)
+
+    monkeypatch.setattr(SectorProbeModel, "_hamiltonian_ghz", recorded)
+    truncated = chip.with_space(ExcitationCutoff(2))
+    ordinary, notices = _messages(lambda: truncated.steadystate(frame=2., options=options))
+    assert not notices and not checks
+    checked, (message,) = _checked(truncated.steadystate, frame=2., options=options)
+    # |00>, |10>, |01>, |11>, |02>. An explicit solver option bypasses the vacuum proof.
+    assert checks == ([5] if options is None else [])
+    np.testing.assert_array_equal(ordinary.state.full(), checked.state.full())
     assert _population(message) == pytest.approx(0., abs=1e-14)
-    _, notices = _messages(lambda: chip.steadystate(approximation=RWA(), options=options))
+    _, notices = _checked(chip.with_space(ExcitationCutoff(1)).steadystate, frame=2., options=options)
+    assert notices == []
+    _, notices = _checked(chip.steadystate, approximation=RWA(), options=options)
     assert notices == []
 
 
@@ -270,11 +330,11 @@ def test_warm_device_and_input_are_cold_only_in_the_reference():
     line.link(port, iso)
     line.expose("readout", at=iso.port(2))
     chip = Chip([q], port_network=line, approximation=Exact())
-    state, notices = _messages(chip.steadystate)
+    state, notices = _checked(chip.steadystate)
     assert notices == []
     # Both reservoirs have nbar=.7, so detailed balance gives p1/p0=.7/1.7.
     assert state.state.full()[1, 1] == pytest.approx(.7/2.4, abs=1e-12)
-    _, notices = _messages(lambda: VNA(chip).sweep([2., 2.1], options={}))
+    _, notices = _checked(VNA(chip).sweep, [2., 2.1], options={})
     assert notices == []
     assert chip.parameters["network.component.iso.thermal_occupation"] == q.thermal_occupation == .7
 
@@ -300,9 +360,13 @@ def test_pump_and_probe_axes_reuse_each_cold_reference(monkeypatch):
         return solve(problem, **kwargs)
 
     monkeypatch.setattr(chip.backend, "steadystate", recorded)
-    sweep, messages = _messages(lambda: vna.sweep(
-        [2., 2.], pump.vary("amplitude", [.1, .2]), Sweep([1., 2.], name="q.T1")))
+    axes = ([2., 2.], pump.vary("amplitude", [.1, .2]), Sweep([1., 2.], name="q.T1"))
+    ordinary, notices = _messages(lambda: vna.sweep(*axes))
+    assert not notices and not cold
+    sweep, messages = _checked(vna.sweep, *axes)
     assert cold == [1., 2.]
+    np.testing.assert_array_equal(ordinary.matrix, sweep.matrix)
+    np.testing.assert_array_equal(ordinary.conjugate_matrix, sweep.conjugate_matrix)
     # At zero temperature the total downward rate is .5 + 1/T1 and the gain rate is .5.
     np.testing.assert_allclose([_population(m) for m in messages], [.75, 2/3], atol=1e-13, rtol=0)
     assert not np.allclose(sweep.s11[0], sweep.s11[1])
@@ -318,7 +382,7 @@ def test_cold_nonunique_reference_does_not_invalidate_a_unique_warm_state(gap):
 
     shift = EffectiveTerms(("q",), (2,), np.diag([0., gap - 2.]))
     chip = Chip([Atom(freq=2., thermal_occupation=.1, label="q")], effective_terms=[shift], approximation=Exact())
-    state, messages = _messages(chip.steadystate)
+    state, messages = _checked(chip.steadystate)
     assert messages == [] and state.nullity == 1
     np.testing.assert_allclose(state.state.full(), np.diag([1/3, 2/3]), atol=1e-13, rtol=0)
 
@@ -332,7 +396,7 @@ def test_dynamiqs_preserves_stationary_derivatives():
 
     def excited(gain):
         chip = _pumped_qubit(gain, backend="dynamiqs")
-        return chip.backend.to_array(chip.steadystate().state)[1, 1].real
+        return chip.backend.to_array(chip.steadystate(check_cold=True).state)[1, 1].real
 
     eager, (message,) = _messages(lambda: excited(.4))
     assert _population(message) == pytest.approx(.6, abs=1e-12)

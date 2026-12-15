@@ -478,7 +478,9 @@ class Chip:
         """Return the Hamiltonian after the chip's engine policies.
 
         The result is a :class:`~quchip.declarative.expr.PhysicsExpr`, built
-        from :meth:`resolve`, and its ``.matrix()`` is a dense array in GHz.
+        from :meth:`resolve`. Use ``.matrix()`` for a dense array or
+        ``.to_backend("qutip")`` or ``.to_backend("dynamiqs")`` for a solver
+        operator. All three give the Hamiltonian in GHz.
         """
         return self.resolve().hamiltonian()
 
@@ -2419,6 +2421,7 @@ class Chip:
         options: dict | None = None,
         frame: FrameSpec | None = None,
         approximation: Approximation | None = None,
+        check_cold: bool = False,
     ) -> "SteadyStateResult":
         """Solve this chip's unique static Lindblad steady state.
         Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
@@ -2444,6 +2447,11 @@ class Chip:
             Solve frame, or ``None`` to use the chip default.
         approximation : Approximation or None, default=None
             Solve approximation, or ``None`` to use the chip default.
+        check_cold : bool, default False
+            Under ``Exact()``, warn if the undriven, zero-temperature reference
+            has less than 99% population in the dressed ground space. This
+            can require an extra solve or a check of every retained sector.
+            Traced states skip the check. The uniqueness check is independent.
         """
         from quchip.dynamics.steady_state import steadystate
 
@@ -2453,6 +2461,7 @@ class Chip:
             options=options,
             frame=frame,
             approximation=approximation,
+            check_cold=check_cold,
         )
 
     def steadystate_batch(
@@ -2463,6 +2472,7 @@ class Chip:
         frame: FrameSpec | None = None,
         approximation: Approximation | None = None,
         progress: bool = True,
+        check_cold: bool = False,
     ) -> Any:
         """Solve static Lindblad steady states over parameter sweep axes.
         Needs the ``dynamics`` extra: ``pip install "quchip[dynamics]"``.
@@ -2481,6 +2491,8 @@ class Chip:
             Solve approximation, or ``None`` to use the chip default.
         progress : bool, default=True
             Show backend progress where supported.
+        check_cold : bool, default False
+            Apply the cold reference check of :meth:`steadystate` at each point.
         """
         from quchip.dynamics.steady_state import steadystate_batch
 
@@ -2492,6 +2504,7 @@ class Chip:
             frame=frame,
             approximation=approximation,
             progress=progress,
+            check_cold=check_cold,
         )
 
     # ------------------------------------------------------------------

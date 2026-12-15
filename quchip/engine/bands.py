@@ -136,10 +136,15 @@ def prune_zero_diagonals(canonical: CanonicalOperator) -> CanonicalOperator:
         or _canonical_has_nonconcrete_structure(canonical)
     ):
         return canonical
-    values = np.asarray(canonical.values)
+    values = np.asarray(canonical._entry_values())
     if values.shape[0] == 0:
         return canonical
-    keep = [idx for idx in range(values.shape[0]) if np.abs(values[idx]).max() > _DIAGONAL_PRUNE_THRESHOLD]
+    keep = []
+    for index, offset in enumerate(np.asarray(canonical.offsets, dtype=int)):
+        # Padding at either end of a diagonal carries no amplitude.
+        entries = values[index, max(0, offset):max(0, values.shape[1] + offset)]
+        if entries.size and np.abs(entries).max() > _DIAGONAL_PRUNE_THRESHOLD:
+            keep.append(index)
     if len(keep) == values.shape[0]:
         return canonical
     if not keep:
@@ -152,6 +157,7 @@ def prune_zero_diagonals(canonical: CanonicalOperator) -> CanonicalOperator:
         dims=canonical.dims,
         subsystem_labels=canonical.subsystem_labels,
         tag=canonical.tag,
+        support=None if canonical.support is None else canonical.support[keep_idx],
     )
 
 
@@ -293,7 +299,7 @@ def canonical_to_coo(canonical: CanonicalOperator) -> tuple[Any, Any, Any]:
         col_range = np.arange(n_cols, dtype=int)
         row_range = col_range - offset
         valid = (row_range >= 0) & (row_range < n_rows)
-        if traced and canonical.support is not None:
+        if canonical.support is not None:
             # A position outside the support is no entry, so it joins no band.
             valid &= canonical.support[diag_idx]
         valid_cols = col_range[valid]
