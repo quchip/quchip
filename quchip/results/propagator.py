@@ -27,6 +27,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from quchip.algebra.array import array_kernel
+from quchip.results.fidelity import unitary_target
 from quchip.utils.constants import TWO_PI
 from quchip.utils.jax_utils import contains_tracer, squared_magnitude
 
@@ -108,6 +110,7 @@ class SubspacePropagator:
         target : array_like, shape (d, d) or (d_C, d_C)
             Unitary target in the frame and label order of this record.
         """
+        target = array_kernel().to_array(target)
         return average_fidelity(self._block(target), target)
 
     def infidelity(self, target: Any) -> Any:
@@ -122,11 +125,11 @@ class SubspacePropagator:
 
     def _block(self, target: Any) -> Any:
         """Return the matrix, or its block on the computational labels for a target of that size."""
-        size, dimension = np.shape(target)[0], np.shape(self.matrix)[0]
+        dimension = np.shape(self.matrix)[0]
         computational = [index for index, levels in enumerate(self.labels) if all(level in (0, 1) for level in levels)]
-        if size == dimension or size != len(computational):
+        if len(computational) == dimension or not computational or target.shape != (len(computational),) * 2:
             return self.matrix
-        return self.matrix[np.ix_(computational, computational)]
+        return values_namespace(self.matrix).asarray(self.matrix)[np.ix_(computational, computational)]
 
 
 def values_namespace(*values: Any) -> Any:
@@ -194,12 +197,13 @@ def average_fidelity(matrix: Any, target: Any) -> Any:
     states in rows and initial states in columns, and the target is in the
     frame and state order of the block.
     """
+    target = array_kernel().to_array(target)
     xp = values_namespace(matrix, target)
     matrix = xp.asarray(matrix)
-    target = xp.asarray(target, dtype=complex)
-    if target.shape != matrix.shape:
-        raise ValueError(f"The target has shape {target.shape}; the propagator has shape {matrix.shape}.")
+    if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:
+        raise ValueError(f"Average fidelity needs a square propagator block. Got shape {matrix.shape}.")
     dimension = matrix.shape[0]
+    target = unitary_target(target, dimension)
     kept = xp.real(xp.sum(xp.conj(matrix) * matrix))
     overlap = squared_magnitude(xp.sum(xp.conj(target) * matrix))
     return (kept + overlap) / (dimension * (dimension + 1))

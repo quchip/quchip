@@ -53,7 +53,8 @@ class ComputationalBlock:
         ideal : array_like
             ``(2^n, 2^n)`` target unitary in the same qubit order.
         """
-        return float(average_fidelity(self.matrix, ideal))
+        value = average_fidelity(self.matrix, ideal)
+        return value if contains_tracer(value) else float(value)
 
 
 def project_computational(

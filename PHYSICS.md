@@ -4125,6 +4125,46 @@ phases. The part of each output column outside `W_c` is the leakage of that
 input. A chip that does not conserve the excitation number uses `chip.state()`
 on the product space for `W_c`.
 
+Circuit inputs and reference states have unit weight. A register density
+matrix must be Hermitian, positive semidefinite and have trace one. A gate
+target must be unitary, even when the measured block leaks. If the readout
+selects only some qubits, the ideal output is conditioned on the unread
+qubits returning to zero. With zero weight in that projection, supply an
+explicit target. An amplitude within four double-precision machine
+epsilons per ideal gate of zero counts as empty. For a density matrix
+add four epsilons per row for the factorization, then square the bound
+to obtain the weight threshold. To avoid
+subtracting probabilities of order one to obtain a rare outcome, quchip
+projects the columns of a factor `A` of `ρ = AA†` before taking their
+outer products. Near cancellation the relative error of the retained
+amplitudes still grows as their size decreases.
+
+Input checks allow eight single-precision machine epsilons for single
+precision. For double precision they allow `1e-10` for states, `1e-9` for
+ideal circuit gates and `1e-8` for gate fidelity targets. After checking
+the input, quchip restores unit norm for a ket. It removes the negative
+part of a density matrix resolved above eigensolver roundoff, then
+restores trace one. This retains small populations in unrelated levels.
+One polar iteration reduces the gate's unitarity error to second order.
+The measured output receives none of these corrections.
+
+For a measured state `ρ` and reference `σ`, the state fidelity is the square
+of the trace norm of `√σ √ρ`. It obeys `F(pρ, σ) = p F(ρ, σ)`, so the
+measured output keeps its loss. Equivalently, with `ρ = AA†` and
+`σ = BB†`, use the squared trace norm of `B†A`. To form the factors,
+quchip scales out nonzero diagonal populations when the coherences
+permit it. Eigenvalues at or below the largest scaled eigenvalue times
+the dimension and double-precision machine epsilon count as zero. This
+keeps small diagonal populations while suppressing roundoff in the
+null space. A nearly singular coherent mixture can still lose rank at
+this precision.
+
+For a scaled matrix `C`, quchip differentiates `R² = C` at fixed scaling
+by solving `R dR + dR R = dC` in the eigenbasis of `R`. The
+denominators are sums of square roots, so repeated positive eigenvalues
+cause no singularity. The derivative assumes fixed rank. It need not
+exist where a population or a singular value first becomes nonzero.
+
 ### 17.2 Virtual Z and placement
 
 `vz(q, θ)` shifts the phase of every later pulse in frame `q`. On a segment

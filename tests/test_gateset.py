@@ -1323,7 +1323,7 @@ def test_circuit_angles_trace_through_unitary_and_run_under_jit_and_grad():
         np.testing.assert_allclose(jax.jit(jax.grad(population))(theta), slope, rtol=1e-6)
 
     def layered(angle):
-        return [("SX", "q0"), ("SX", "q1"), ("RZ", "q0", angle), ("SX", "q0")]
+        return [("SX", "q0"), ("SX", "q1"), ("RZ", "q0", angle), ("SX", "q0"), ("GLOBALPHASE", (), angle)]
 
     # A copy without bindings has placed no gates, so its first traced call solves the two SX at once, outside the
     # trace, and its second call reuses them.
@@ -1341,6 +1341,13 @@ def test_circuit_angles_trace_through_unitary_and_run_under_jit_and_grad():
     assert solves == [1, 0]
     np.testing.assert_allclose(jax.jit(lambda angle: traced.unitary(layered(angle)).computational)(theta), expected,
                                atol=1e-10)
+    # A trailing frame shift also belongs to the traced caller, even when it changes no pulse.
+    trailing = gateset.with_params({})
+
+    def ending(angle):
+        return trailing.unitary(layered(angle)[:3]).computational
+
+    np.testing.assert_allclose(jax.jit(ending)(theta), ending(theta), atol=1e-10)
 
 
 @pytest.mark.unit
@@ -1590,6 +1597,82 @@ def test_an_automatic_cr_duration_stays_after_an_in_place_chip_change():
 
 
 @pytest.mark.unit
+def test_circuit_inputs_and_targets_must_be_physical_register_states():
+    """Inputs have unit weight even if a projected output has lost population."""
+    gateset = PulseGateSet(two_transmons(), ["q0", "q1"])
+    run = CircuitRun(state=np.diag([0.6, 0.15]), probabilities={}, leakage=0.25)
+    assert run.fidelity(np.diag([0.8, 0.2])) == pytest.approx(0.75)
+    for invalid in ([2, 0], [0, 0], [np.nan, 0], [[1, 0]], np.ones(4) / 2, np.eye(2),
+                    [[0.5, 0.1j], [0, 0.5]], [[0.5, 0.6j], [-0.6j, 0.5]]):
+        with pytest.raises(ValueError):
+            run.fidelity(invalid)
+        with pytest.raises(ValueError):
+            gateset.run([], initial=invalid, qubits=["q0"])
+    with pytest.raises(ValueError, match="bits"):
+        gateset.initial_state([0, 0.7])
+    with pytest.raises(ValueError, match="finite"):
+        gateset.run([("GLOBALPHASE", (), np.nan)])
+    rounded = np.array([[0.1, 0.3], [0.3, 0.9]], dtype=np.float32)
+    assert gateset.run([], rounded, qubits=["q0"]).fidelity() == pytest.approx(1.0, abs=1e-12)
+    # A small negative eigenvalue near a nearly empty level must not change a spectator population.
+    target = np.diag([0.5, 0.5 - 1e-12, 1e-12, 0.0])
+    target[:2, 2] = target[2, :2] = 0.9 * np.sqrt(0.5e-12)
+    pure = CircuitRun(state=np.eye(4)[0], probabilities={}, leakage=0.)
+    assert pure.fidelity(target) == pytest.approx(0.5, abs=1e-11)
+
+
+@pytest.mark.unit
+def test_fidelity_checks_traced_targets_without_changing_the_gradient():
+    """A real rotation by θ gives cos²θ for |0⟩ and (1 + 2 cos²θ)/3 averaged over the Bloch sphere."""
+    import jax
+    import jax.numpy as jnp
+
+    run = CircuitRun(state=np.array([1, 0]), probabilities={}, leakage=0.0)
+
+    def scores(theta):
+        c, s = jnp.cos(theta), jnp.sin(theta)
+        return jnp.array([run.fidelity([c, s]), average_fidelity(np.eye(2), [[c, -s], [s, c]])])
+
+    theta = 0.37
+    np.testing.assert_allclose(jax.jit(jax.jacrev(scores))(theta), -np.sin(2 * theta) * np.array([1, 2 / 3]),
+                               rtol=0, atol=1e-13)
+    with pytest.raises(jax.errors.JaxRuntimeError, match="unit"):
+        jax.jit(run.fidelity)(jnp.array([2., 0.])).block_until_ready()
+    with pytest.raises(jax.errors.JaxRuntimeError, match="unitary"):
+        jax.jit(average_fidelity)(np.eye(2), 2 * np.eye(2)).block_until_ready()
+
+    gateset = PulseGateSet(two_transmons(), ["q0", "q1"])
+
+    @jax.jit
+    def virtual(angle):
+        return gateset.run([("GLOBALPHASE", (), angle), ("RZ", "q0", angle)]).fidelity()
+
+    assert virtual(jnp.float32(theta)) == pytest.approx(1.0, abs=1e-12)
+    with pytest.raises(ValueError, match="real"):
+        virtual(-1j)
+
+    def after_idle(p):
+        rho = jnp.diag(jnp.array([p, 1 - p]))
+        return gateset.run([("IDLE", "q0", 0.25)], rho, qubits=["q0"], dissipation=False).probabilities["0"]
+
+    np.testing.assert_allclose(jax.value_and_grad(after_idle)(0.3), [0.3, 1.0], rtol=0, atol=1e-10)
+
+
+@pytest.mark.unit
+def test_mixed_fidelity_derivative_at_equal_populations():
+    """At p = 1/2, dF/dp for diag(p,1−p) against diag(q,1−q) is 2q−1, even with a repeated eigenvalue."""
+    import jax
+    import jax.numpy as jnp
+
+    def fidelity(p):
+        run = CircuitRun(state=jnp.diag(jnp.array([p, 1 - p])), probabilities={}, leakage=0.)
+        return run.fidelity(np.diag([0.8, 0.2]))
+
+    value, derivative = jax.jit(jax.value_and_grad(fidelity))(0.5)
+    np.testing.assert_allclose([value, derivative], [0.9, 0.6], rtol=0, atol=1e-13)
+
+
+@pytest.mark.unit
 def test_circuit_run_fidelity_takes_column_kets_qubit_subsets_and_mixed_states():
     """A (d, 1) ket reads as a ket, a run on some qubits keeps the others in |0>, and equal mixed states score 1."""
     gateset = PulseGateSet(two_transmons(), ["q0", "q1"])
@@ -1623,7 +1706,30 @@ def test_the_ideal_output_keeps_small_populations_that_postselection_leaves():
     chip = Chip(devices)
     chip.wire(*[ChargeDrive(device) for device in devices])
     gateset = PulseGateSet(chip, ["a", "b", "t"])
-    for first in (2e-12, 9.96e-13):
+    # On the unread qubit, H Z H is X. A nearby rotation leaves a small but nonzero amplitude.
+    state = np.diag([0.25, 0.75])
+    for offset in (0.0, 1e-8):
+        circuit = [("H", "t"), ("RZ", "t", np.pi - offset), ("H", "t")]
+        ideal = gateset._ideal_output(circuit, ("a",), state)
+        if offset == 0:
+            assert ideal is None
+        else:
+            np.testing.assert_allclose(ideal, state, rtol=0, atol=1e-14)
+    # Cancellation on a read qubit must also leave an undisturbed spectator in a valid state.
+    spectator = np.array([[0.6, 0.15 + 0.2j], [0.15 - 0.2j, 0.4]])
+    initial = np.kron(np.ones((2, 2)) / 2, spectator)
+    after = ideal_unitary("RY", (0.41,))[:, 0]
+    expected = np.kron(np.outer(after, after.conj()), spectator)
+    circuit = [("RY", "a", np.pi / 2 - 1e-8), ("CX", ("a", "t")), ("RY", "a", 0.41)]
+    target = gateset._ideal_output(circuit, ("a", "b"), initial)
+    assert CircuitRun(state=expected, probabilities={}, leakage=0.).fidelity(target) == pytest.approx(1., abs=1e-12)
+    for first in (2e-12, 9.96e-13, 1e-13):
         rho = np.diag([first, 8e-15, 1 - first - 8e-15, 0.0]).astype(complex)
         ideal = gateset._ideal_output([("CX", ("a", "t"))], ("a", "b"), rho)
         assert ideal is not None and ideal[1, 1].real == pytest.approx(8e-15 / (first + 8e-15), rel=1e-9)
+    # Correcting single-precision roundoff on the discarded block must leave the selected block intact.
+    rho = np.diag([2e-18, 8e-19, 0.1, 0.9]).astype(np.float32)
+    rho[2, 3] = rho[3, 2] = 0.3
+    initial = gateset.run([], rho, qubits=["a", "b"]).ideal
+    selected = gateset._ideal_output([("CX", ("a", "t"))], ("a", "b"), initial)
+    assert selected is not None and selected[1, 1].real == pytest.approx(2 / 7, rel=1e-6)

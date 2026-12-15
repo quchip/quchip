@@ -60,6 +60,11 @@ This file records notable user-visible changes to quchip.
   Roundoff can also change the calibration search. One QuTiP fit went
   from 29 to 32 solves with the same `poor_fit` status.
   ([#266](https://github.com/quchip/quchip/pull/266))
+- **Fidelity.** Invalid circuit inputs and targets could give a fidelity
+  above one. Supply unit kets, physical density matrices of trace one and
+  unitary gate targets. Leakage still lowers the score. Mixed-state
+  gradients now handle repeated positive eigenvalues.
+  ([#283](https://github.com/quchip/quchip/pull/283))
 - **Extensions.** Prefer imports from `quchip`. Dynamics and reductions
   moved to `quchip.dynamics` and `quchip.transformations`. Numerical
   operator construction moved from the backend to `quchip.algebra`.
