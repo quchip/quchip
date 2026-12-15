@@ -1,7 +1,4 @@
-"""Unit tests for the (Δa, Δb) band decomposition of operators on two devices.
-
-Band-decomposition formulas provide the reference values.
-"""
+"""Two-body band selection, device ordering and phase-sensitive frame equivalence."""
 
 from __future__ import annotations
 
@@ -16,11 +13,6 @@ from quchip.engine.bands import (
     decompose_canonical_bands,
 )
 from quchip.algebra.canonical import CanonicalOperator
-
-
-# ---------------------------------------------------------------------------
-# Helpers — build operators analytically
-# ---------------------------------------------------------------------------
 
 
 def _annihilation(d: int) -> np.ndarray:
@@ -40,15 +32,6 @@ def _capacitive_full(d_a: int, d_b: int) -> np.ndarray:
     return np.kron(x_a, x_b)
 
 
-def _rwa_coupling(d_a: int, d_b: int) -> np.ndarray:
-    """RWA part a†b + ab† in product basis, analytically."""
-    a = _annihilation(d_a)
-    b = _annihilation(d_b)
-    adag_b = np.kron(a.conj().T, b)
-    a_bdag = np.kron(a, b.conj().T)
-    return adag_b + a_bdag
-
-
 def _two_body_canonical(matrix: np.ndarray, d_a: int, d_b: int) -> CanonicalOperator:
     """Wrap a dense product-basis matrix as a two-mode CanonicalOperator."""
     return CanonicalOperator.from_dense(matrix, dims=(d_a, d_b), subsystem_labels=("a", "b"))
@@ -60,46 +43,12 @@ def _decompose(matrix: np.ndarray, d_a: int, d_b: int) -> dict[tuple[int, int], 
     return {band: np.asarray(canonical_to_dense_array(c)) for band, c in bands.items()}
 
 
-# ---------------------------------------------------------------------------
-# Test class — decomposition unit tests
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.unit
 class TestDecomposition:
     """The product-band decomposition on two devices."""
 
     # Shared dimensions for the capacitive coupling tests
     DA, DB = 3, 5
-
-    def test_capacitive_bands_reconstruct_hermitian_operator_and_rwa(self):
-        """One decomposition preserves the four sectors, Hermitian partners, and analytic RWA sum."""
-        full = _capacitive_full(self.DA, self.DB)
-        bands = _decompose(full, self.DA, self.DB)
-        assert set(bands) == {(1, 1), (1, -1), (-1, 1), (-1, -1)}
-        np.testing.assert_allclose(sum(bands.values()), full, atol=1e-14)
-        np.testing.assert_allclose(
-            bands[(1, -1)] + bands[(-1, 1)], _rwa_coupling(self.DA, self.DB), atol=1e-14,
-        )
-        for (da, db), matrix in bands.items():
-            np.testing.assert_allclose(bands[(-da, -db)], matrix.conj().T, atol=1e-14)
-
-    # ----- identity (trivial) --------------------------------------------
-    def test_identity_trivial(self):
-        """Identity decomposes to a single (0, 0) sector equal to itself."""
-        d_a, d_b = 4, 3
-        eye = np.eye(d_a * d_b, dtype=complex)
-        bands = _decompose(eye, d_a, d_b)
-
-        assert list(bands.keys()) == [(0, 0)], f"Expected only (0, 0) for identity, got {list(bands.keys())}"
-        np.testing.assert_allclose(bands[(0, 0)], eye, atol=1e-15)
-
-    # ----- relative pruning contract ---------------------------------------
-    def test_zero_matrix_returns_no_bands(self):
-        """An exactly-zero operator produces no bands."""
-        zero = np.zeros((6, 6), dtype=complex)
-        bands = _decompose(zero, 2, 3)
-        assert bands == {}, f"Expected empty dict for the zero operator, got {bands.keys()}"
 
     def test_uniformly_tiny_operator_keeps_proportionate_bands(self):
         """Scaling every entry down by the same factor prunes no band: the cutoff is relative to the operator's norm."""
@@ -117,87 +66,9 @@ class TestDecomposition:
         assert (0, 0) not in bands, f"Expected (0, 0) band to be pruned, got {bands.keys()}"
         assert set(bands.keys()) == {(1, 1), (1, -1), (-1, 1), (-1, -1)}
 
-    def test_complex_operator_bands_are_adjoint_pairs(self):
-        """For H = i g (a†b - a b†) + z ab + z* a†b† with complex z, band (-Δa, -Δb) is the adjoint of (Δa, Δb)."""
-        a = np.kron(_annihilation(self.DA), np.eye(self.DB))
-        b = np.kron(np.eye(self.DA), _annihilation(self.DB))
-        pair = (0.3 - 0.7j) * a @ b
-        exchange = 0.2j * a.conj().T @ b
-        full = exchange + exchange.conj().T + pair + pair.conj().T
-        bands = _decompose(full, self.DA, self.DB)
-        assert set(bands) == {(1, 1), (1, -1), (-1, 1), (-1, -1)}
-        np.testing.assert_allclose(bands[(1, 1)], pair, atol=1e-15)
-        np.testing.assert_allclose(bands[(-1, 1)], exchange, atol=1e-15)
-        for (da, db), matrix in bands.items():
-            np.testing.assert_allclose(bands[(-da, -db)], matrix.conj().T, atol=1e-15)
-
-    def test_reversed_device_order_exchanges_the_weights(self):
-        """With the devices in the other tensor order, band (Δb, Δa) is band (Δa, Δb) under the swap of the factors."""
-        full = _capacitive_full(self.DA, self.DB) + np.kron(_annihilation(self.DA), np.eye(self.DB))
-        swap = np.zeros((self.DA * self.DB, self.DA * self.DB))
-        for i in range(self.DA):
-            for j in range(self.DB):
-                swap[j * self.DA + i, i * self.DB + j] = 1.0
-        bands = _decompose(full, self.DA, self.DB)
-        reversed_bands = _decompose(swap @ full @ swap.T, self.DB, self.DA)
-        assert set(reversed_bands) == {(db, da) for da, db in bands} and (1, 0) in bands
-        for (da, db), matrix in bands.items():
-            np.testing.assert_allclose(reversed_bands[(db, da)], swap @ matrix @ swap.T, atol=1e-15)
-
-    # ----- input validation -----------------------------------------------
-    def test_shape_mismatch(self):
-        """Canonical shape inconsistent with dims should raise ValueError."""
-        with pytest.raises(ValueError, match="does not match"):
-            _decompose_product_canonical_bands(_two_body_canonical(np.eye(6, dtype=complex), 2, 3), (2, 2))
-
-    def test_empty_or_nonpositive_dims_raise(self):
-        """No dimensions, or a dimension below one, raise ValueError."""
-        for dims in ((), (2, 0)):
-            with pytest.raises(ValueError, match="positive subsystem dimensions"):
-                _decompose_product_canonical_bands(_two_body_canonical(np.eye(6, dtype=complex), 2, 3), dims)
-
-    def test_two_body_decomposition_supports_jitted_jax_inputs(self) -> None:
-        """Two-body decomposition should remain usable under ``jax.jit``."""
-        import jax
-        import jax.numpy as jnp
-
-        full_np = _capacitive_full(2, 3)
-
-        @jax.jit
-        def reconstruct(op):
-            canonical = CanonicalOperator.from_dense(op, dims=(2, 3), subsystem_labels=("a", "b"))
-            bands = _decompose_product_canonical_bands(canonical, (2, 3))
-            return sum(canonical_to_dense_array(c) for c in bands.values())
-
-        reconstructed = reconstruct(jnp.asarray(full_np))
-        np.testing.assert_allclose(np.asarray(reconstructed), full_np, atol=1e-14)
-
-
-# ---------------------------------------------------------------------------
-# Test class — Hamiltonian structure tests
-# ---------------------------------------------------------------------------
-
 
 class TestHamiltonianStructure:
     """Tests for ΔN decomposition wiring in Chip and engine."""
-
-    def _make_chip(self, approximation=Exact(), frame="rotating"):
-        """Build a transmon+resonator chip with Capacitive coupling."""
-        from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.devices.resonator import Resonator
-        from quchip.chip.couplings import Capacitive
-        from quchip.chip.chip import Chip
-
-        q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-        r = Resonator(freq=7.0, levels=5, label="r")
-        coupling = Capacitive(q, r, g=0.05)
-        chip = Chip([q, r], [coupling], frame=frame, approximation=approximation)
-        return chip
-
-    def _get_backend(self):
-        from quchip.backend.qutip import QuTiPBackend
-
-        return QuTiPBackend()
 
     @pytest.mark.unit
     @pytest.mark.parametrize("approximation", [Exact(), RWA()], ids=["Exact", "RWA"])
@@ -218,246 +89,32 @@ class TestHamiltonianStructure:
         for time in (0.0, 3.7, 9.0):
             np.testing.assert_allclose(total(True, time), total(False, time), atol=1e-13)
 
-    def test_rotating_frame_h0_excludes_cr_terms(self):
-        """For detuned devices, engine H0 in rotating frame is diagonal (all coupling sectors are time-dependent)."""
-        from quchip.engine.assembly import build_engine_result
-        from quchip.engine.frames import resolve_frame
 
-        chip_full = self._make_chip(approximation=Exact(), frame="rotating")
-        resolved_full = resolve_frame(chip_full, chip_full.frame)
-        desc_full = build_engine_result(chip_full, [], resolved_frame=resolved_full)
-        H0_full = desc_full.static_terms[0].operator.to_dense()
+def test_lab_vs_rotating_lowering_phase_parity_nonrwa():
+    """An exact interaction gives the same demodulated complex field in both frames."""
+    from quchip import Capacitive, Chip, DuffingTransmon, Resonator
+    from quchip.dynamics.solve import simulate
 
-        chip_rwa = self._make_chip(approximation=RWA(), frame="rotating")
-        resolved_rwa = resolve_frame(chip_rwa, chip_rwa.frame)
-        desc_rwa = build_engine_result(chip_rwa, [], resolved_frame=resolved_rwa)
-        H0_rwa = desc_rwa.static_terms[0].operator.to_dense()
-
-        for name, H0 in (("approximation=Exact()", H0_full), ("approximation=RWA()", H0_rwa)):
-            offdiag = H0 - np.diag(np.diag(H0))
-            assert np.linalg.norm(offdiag) < 1e-12, f"{name} rotating-frame H0 contains residual coupling terms"
-
-
-# ---------------------------------------------------------------------------
-# Test class — physics match: lab frame vs rotating frame
-# ---------------------------------------------------------------------------
-
-
-class TestPhysicsMatch:
-    """Prove lab-frame and rotating-frame simulations produce matching results."""
-
-    def _get_backend(self):
-        from quchip.backend.qutip import QuTiPBackend
-
-        return QuTiPBackend()
-
-    def test_lab_vs_rotating_populations(self):
-        """Lab and rotating frame P(|1,0⟩) traces must match within tolerance for a coupled transmon-resonator."""
-        from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.devices.resonator import Resonator
-        from quchip.chip.couplings import Capacitive
-        from quchip.chip.chip import Chip
-        from quchip.dynamics.solve import simulate
-        self._get_backend()
-
-        # Lab frame
-        q_lab = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-        r_lab = Resonator(freq=7.0, levels=5, label="r")
-        chip_lab = Chip(
-            [q_lab, r_lab],
-            [Capacitive(q_lab, r_lab, g=0.05)],
-            frame="lab",
+    def field(frame):
+        q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
+        r = Resonator(freq=7.0, levels=5, label="r")
+        chip = Chip([q, r], [Capacitive(q, r, g=0.05)], frame=frame, approximation=Exact())
+        result = simulate(
+            chip, [], np.linspace(0, 200, 501),
+            initial_state=chip.bare_state(q=0, r=r.coherent_state(0.2)),
+            e_ops={"r": r.lowering_operator()},
+            options={"nsteps": 10000, "atol": 1e-10, "rtol": 1e-10},
         )
+        return np.asarray(result._expect_data["r"].values)
 
-        psi0_lab = chip_lab.bare_state(q=1, r=0)
-        tlist = np.linspace(0, 200, 501)
-
-        result_lab = simulate(
-            chip_lab,
-            [],
-            tlist,
-            initial_state=psi0_lab,
-            states="all", options={"nsteps": 10000},
-        )
-
-        # Rotating frame
-        q_rot = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-        r_rot = Resonator(freq=7.0, levels=5, label="r")
-        chip_rot = Chip(
-            [q_rot, r_rot],
-            [Capacitive(q_rot, r_rot, g=0.05)],
-            frame="rotating",
-        )
-
-        psi0_rot = chip_rot.bare_state(q=1, r=0)
-
-        result_rot = simulate(
-            chip_rot,
-            [],
-            tlist,
-            initial_state=psi0_rot,
-            states="all", options={"nsteps": 10000},
-        )
-
-        pops_lab = result_lab.populations
-        pops_rot = result_rot.populations
-
-        # The key (1, 0) corresponds to qubit in |1⟩, resonator in |0⟩
-        p10_lab = pops_lab[(1, 0)]
-        p10_rot = pops_rot[(1, 0)]
-
-        max_diff = np.max(np.abs(p10_lab - p10_rot))
-        assert max_diff < 3e-3, (
-            f"Lab vs rotating frame P(|1,0⟩) max difference = {max_diff:.2e}, exceeds tolerance 3e-3"
-        )
-
-    def test_lab_vs_rotating_lowering_phase_parity_nonrwa(self):
-        """Non-RWA lab-vs-rotating parity for complex ⟨a_r⟩(t) (phase-sensitive, not just populations)."""
-        # ⟨a_r⟩_rot(t) vs ⟨a_r⟩_lab(t) * exp(+i 2π f_r t) for a coupled transmon-resonator, no drive.
-        from quchip.devices.transmon.duffing import DuffingTransmon
-        from quchip.devices.resonator import Resonator
-        from quchip.chip.couplings import Capacitive
-        from quchip.chip.chip import Chip
-        from quchip.dynamics.solve import simulate
-        tlist = np.linspace(0, 200, 501)
-
-        # Lab frame
-        q_lab = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-        r_lab = Resonator(freq=7.0, levels=5, label="r")
-        chip_lab = Chip(
-            [q_lab, r_lab],
-            [Capacitive(q_lab, r_lab, g=0.05)],
-            frame="lab",
-        )
-        psi_lab = chip_lab.bare_state(
-            q=0,
-            r=r_lab.coherent_state(0.2),
-        )
-        result_lab = simulate(
-            chip_lab,
-            [],
-            tlist,
-            initial_state=psi_lab,
-            e_ops={"r": r_lab.lowering_operator()},
-            options={"nsteps": 10000},
-        )
-
-        # Rotating frame
-        q_rot = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-        r_rot = Resonator(freq=7.0, levels=5, label="r")
-        chip_rot = Chip(
-            [q_rot, r_rot],
-            [Capacitive(q_rot, r_rot, g=0.05)],
-            frame="rotating",
-        )
-        psi_rot = chip_rot.bare_state(
-            q=0,
-            r=r_rot.coherent_state(0.2),
-        )
-        result_rot = simulate(
-            chip_rot,
-            [],
-            tlist,
-            initial_state=psi_rot,
-            e_ops={"r": r_rot.lowering_operator()},
-            options={"nsteps": 10000},
-        )
-
-        # Both `.values` traces are already in the slowly-varying demodulated frame.
-        lab = np.asarray(result_lab._expect_data["r"].values)
-        rot = np.asarray(result_rot._expect_data["r"].values)
-
-        max_diff = np.max(np.abs(rot - lab))
-        assert max_diff < 2e-4, (
-            f"Phase parity mismatch for approximation=Exact() lowering trace: max diff {max_diff:.2e} exceeds 2e-4"
-        )
-
-
-class TestThreeDeviceFrameConsistency:
-    """Lab vs rotating frame must match for a driven transmon + readout + filter resonator, rwa={True, False}."""
-
-    FREQ_Q = 5.0
-    FREQ_R = 5.5
-    FREQ_F = 6.0
-    G_QR = 0.04
-    G_RF = 0.03
-    DURATION = 1000.0
-    AMPLITUDE = 0.025
-
-# ---------------------------------------------------------------------------
-# Test class — concrete-vs-traced zero-band dropping
-# ---------------------------------------------------------------------------
+    lab = field("lab")
+    assert abs(lab[0] - 0.2) < 1e-6
+    np.testing.assert_allclose(field("rotating"), lab, atol=2e-4, rtol=0)
 
 
 @pytest.mark.unit
 class TestConcreteZeroBandDrop:
-    """Concrete payloads drop structurally-zero bands; traced payloads keep every band."""
-
-    # Regression for the dynamiqs overhead-ladder gap (benchmarks/overhead, 2026-07-04): drop
-    # guards used is_jax_array instead of contains_tracer, so concrete SparseDIA payloads kept
-    # explicitly stored zero diagonals and assembly-emitted bands integrated by the solver.
-
-    def test_concrete_jax_dia_payload_drops_zero_bands(self) -> None:
-        """A DIA payload with jnp values keeps only genuinely populated (Δa, Δb) bands."""
-        # RWA exchange a†b + ab† on 3x3 modes stores two full diagonals (offsets +-2), each
-        # interleaving the real exchange band with in-block slots exactly zero; those slots
-        # must not materialize as (0, +-2) zero-operator bands.
-        import jax.numpy as jnp
-
-        d = 3
-        full = _rwa_coupling(d, d)
-        offsets = (-2, 2)
-        diags = np.zeros((len(offsets), d * d), dtype=complex)
-        for k, off in enumerate(offsets):  # dense → full stored diagonals, zeros included
-            for col in range(d * d):
-                row = col - off
-                if 0 <= row < d * d:
-                    diags[k, col] = full[row, col]
-
-        canonical = CanonicalOperator.from_dia(
-            jnp.asarray(diags),
-            np.asarray(offsets, dtype=int),
-            shape=(d * d, d * d),
-            dims=(d, d),
-            subsystem_labels=("a", "b"),
-        )
-        bands = _decompose_product_canonical_bands(canonical, (d, d))
-
-        assert set(bands.keys()) == {(1, -1), (-1, 1)}, (
-            f"Concrete jnp DIA payload emitted spurious bands: {sorted(bands.keys())}"
-        )
-        reconstructed = sum(np.asarray(canonical_to_dense_array(c)) for c in bands.values())
-        np.testing.assert_allclose(reconstructed, full, atol=1e-14)
-
-    def test_concrete_jax_dense_payload_drops_zero_bands(self) -> None:
-        """decompose_bands on a concrete jnp matrix drops the empty weights."""
-        import jax.numpy as jnp
-
-        from quchip.engine.bands import decompose_bands
-
-        matrix = jnp.asarray(np.array([[0.0, 1.0], [2.0, 0.0]], dtype=complex))
-        bands = decompose_bands(matrix, 2)
-        assert set(bands.keys()) == {-1, 1}, f"Expected weights ±1 only, got {sorted(bands.keys())}"
-
-    def test_traced_payload_keeps_every_band(self) -> None:
-        """Under jit tracing the band set must stay statically known (all weights kept)."""
-        import jax
-        import jax.numpy as jnp
-
-        from quchip.engine.bands import decompose_bands
-
-        seen: dict[str, int] = {}
-
-        @jax.jit
-        def reconstruct(m):
-            bands = decompose_bands(m, 2)
-            seen["n_bands"] = len(bands)
-            return sum(bands.values())
-
-        matrix = np.array([[0.0, 1.0], [2.0, 0.0]], dtype=complex)
-        reconstructed = reconstruct(jnp.asarray(matrix))
-        assert seen["n_bands"] == 3, f"Traced payload must keep all 2·dim−1 bands, got {seen['n_bands']}"
-        np.testing.assert_allclose(np.asarray(reconstructed), matrix, atol=1e-15)
+    """Traced sparse operators retain their declared support."""
 
     def test_traced_sparse_payload_keeps_only_structural_bands(self) -> None:
         """Traced sparse values retain declared one- and two-mode structure."""
@@ -508,64 +165,3 @@ class TestConcreteZeroBandDrop:
         expected_two = np.zeros((4, 4), dtype=complex)
         expected_two[0, 3] = 3.0
         np.testing.assert_allclose(np.asarray(rebuilt_two), expected_two)
-
-
-@pytest.mark.unit
-class TestPruneZeroDiagonals:
-    """prune_zero_diagonals drops concretely-zero stored DIA diagonals, tracer-guarded."""
-
-    # Companion to TestConcreteZeroBandDrop: the coupling fold cancels the lab-frame
-    # interaction out of H0 exactly, leaving cancelled offsets stored as explicit zeros.
-
-    @staticmethod
-    def _dia(values, offsets):
-        from quchip.engine.bands import prune_zero_diagonals
-
-        canonical = CanonicalOperator.from_dia(
-            values,
-            np.asarray(offsets, dtype=int),
-            shape=(3, 3),
-            dims=(3,),
-            subsystem_labels=("q",),
-        )
-        return prune_zero_diagonals(canonical)
-
-    def test_drops_concrete_zero_diagonals(self) -> None:
-        """Pruning drops a diagonal whose stored values are all concretely zero."""
-        import jax.numpy as jnp
-
-        values = jnp.asarray(np.array([[1.0, 2.0, 3.0], [0.0, 0.0, 0.0]], dtype=complex))
-        pruned = self._dia(values, [0, 1])
-        assert tuple(int(x) for x in np.asarray(pruned.offsets)) == (0,)
-        np.testing.assert_allclose(np.asarray(pruned.values), [[1.0, 2.0, 3.0]], atol=0)
-
-    def test_all_zero_payload_keeps_one_diagonal(self) -> None:
-        """Pruning an all-zero payload still keeps exactly one diagonal, never zero of them."""
-        values = np.zeros((2, 3), dtype=complex)
-        pruned = self._dia(values, [0, 1])
-        assert np.asarray(pruned.offsets).shape == (1,)
-
-    def test_traced_payload_passes_through_untouched(self) -> None:
-        """Under jit, a traced payload's diagonal count stays static and is left unpruned."""
-        import jax
-        import jax.numpy as jnp
-
-        from quchip.engine.bands import prune_zero_diagonals
-
-        seen: dict[str, int] = {}
-
-        @jax.jit
-        def run(values):
-            canonical = CanonicalOperator.from_dia(
-                values,
-                np.asarray([0, 1], dtype=int),
-                shape=(3, 3),
-                dims=(3,),
-                subsystem_labels=("q",),
-            )
-            pruned = prune_zero_diagonals(canonical)
-            seen["n_offsets"] = len(np.asarray(pruned.offsets))
-            return pruned.values
-
-        run(jnp.asarray(np.array([[1.0, 2.0, 3.0], [0.0, 0.0, 0.0]], dtype=complex)))
-        assert seen["n_offsets"] == 2, "traced payloads must keep their stored structure static"

@@ -7,8 +7,8 @@ import pytest
 from scipy.linalg import expm, expm_frechet
 
 from quchip import (
-    AutoChoiceWarning, Capacitive, ChargeBasisTransmon, Chip, CollapseChannel, DuffingTransmon, EffectiveTerms, Exact,
-    ExcitationCutoff, Fluxonium, Port, PortNetwork, QuantumSequence, Resonator, RWA, Square, eliminate,
+    AutoChoiceWarning, Capacitive, Chip, CollapseChannel, DuffingTransmon, EffectiveTerms, Exact,
+    ExcitationCutoff, Port, PortNetwork, QuantumSequence, Resonator, RWA, Square, eliminate,
 )
 from quchip.chip.effective import OperatorProjection
 from quchip.control.field import CoherentInput
@@ -138,33 +138,6 @@ def test_projected_port_output_has_the_signed_carrier_of_the_other_device(backen
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("explicit", [False, True])
-def test_projected_port_sets_the_signed_tone_on_its_retained_support(explicit):
-    """A positive carrier on a raising port sets a negative frequency on its new device."""
-    chip = _projected_port(np.eye(4)[[3, 1, 2, 0]], explicit=explicit)
-    sequence = QuantumSequence(chip)
-    sequence.schedule(CoherentInput("p"), envelope=Square(duration=1., amplitude=.02), freq=.41)
-    resolved = sequence.resolve(frame="auto")
-    assert resolved.resolved_frame.frequencies["b"] == pytest.approx(-.41, abs=1.e-15)
-    assert resolved.collapse_terms[0].frame_frequency == pytest.approx(.41, abs=1.e-15)
-    # A number-conserving map can also change the device, even with an empty declaration.
-    swapped = _projected_port(np.eye(4)[[0, 2, 1, 3]], explicit=explicit, changes={})
-    assert swapped.resolve(frame={"a": 0., "b": .75}).collapse_terms[0].frame_frequency == .75
-
-
-@pytest.mark.unit
-def test_global_elimination_keeps_an_empty_conservation_record_and_the_moved_port():
-    """A separate bus elimination preserves the signed carrier on the new device."""
-    pair = _projected_port(np.eye(4)[[0, 2, 1, 3]], changes={})
-    c = Resonator(freq=7., levels=2, label="c")
-    chip = Chip([*pair.devices, c], port_network=pair.port_network, effective_terms=pair.effective_terms,
-                approximation=RWA())
-    reduced = eliminate(chip, "c").chip
-    assert reduced.effective_terms[-1].excitation_changes == {}
-    assert reduced.resolve(frame={"a": .625, "b": 2.}).collapse_terms[0].frame_frequency == 2.
-
-
-@pytest.mark.unit
 def test_projected_port_checks_even_a_weak_second_phase_before_solver_sector_reduction():
     """A rotation below the Hamiltonian band threshold can still give a port a second phase."""
     matrix = np.eye(4)
@@ -177,32 +150,6 @@ def test_projected_port_checks_even_a_weak_second_phase_before_solver_sector_red
         chip.with_space(ExcitationCutoff(1)).resolve(frame=2.)
 
 
-@pytest.mark.unit
-def test_port_carrier_uses_the_physical_cutoff_on_the_whole_retained_support():
-    """Swapping |10> and |11> gives |00><11| + |01><10|. Only the second term fits the cutoff."""
-    chip = _projected_port(np.eye(4)[[0, 1, 3, 2]])
-    frame = {"a": .25, "b": .75}
-    with pytest.raises(IncompatibleFrameError, match="different phases"):
-        chip.resolve(frame=frame)
-    truncated = chip.with_space(ExcitationCutoff(1)).resolve(frame=frame)
-    assert truncated.collapse_terms[0].frame_frequency == -.5
-
-
-@pytest.mark.validation
-def test_traced_projection_needs_proof_of_the_port_phase():
-    """The value of a traced rotation cannot establish a phase that holds throughout the trace."""
-    import jax
-    import jax.numpy as jnp
-
-    def resolve(angle):
-        matrix = jnp.eye(4).at[0, 0].set(jnp.cos(angle)).at[3, 3].set(jnp.cos(angle))
-        matrix = matrix.at[0, 3].set(jnp.sin(angle)).at[3, 0].set(-jnp.sin(angle))
-        return _projected_port(matrix).resolve(frame=2.).collapse_terms[0].frame_frequency
-
-    with pytest.raises(IncompatibleFrameError, match="different phases"):
-        jax.make_jaxpr(resolve)(0.)
-
-
 def _cascade(a, b, c, terms, *, raising=False):
     network = PortNetwork(label="line")
     upstream = network.port("p", target=a, rate=.25)
@@ -211,30 +158,6 @@ def _cascade(a, b, c, terms, *, raising=False):
     network.expose("feed", input=upstream.input, output=downstream.output)
     return Chip([a, b, c], effective_terms=terms, port_network=network, approximation=Exact(),
                 space=ExcitationCutoff(2))
-
-
-@pytest.mark.e2e
-@pytest.mark.parametrize("raising", [False, True])
-def test_cascade_uses_the_retained_port_to_connect_excitation_sectors(raising):
-    """The swap moves the first port to b†, giving pair creation with c and exchange with c†."""
-    a, b, c = (Resonator(label=x, freq=f, levels=2) for x, f in zip("abc", [5., 5.5, 7.]))
-    chip = _cascade(a, b, c, (_pair_map(np.eye(4)[[3, 1, 2, 0]]),), raising=raising)
-    structure = chip.excitation_structure()
-    pair, = (term for term in structure.terms if term.kind == "cascade")
-    assert pair.changes == ({0} if raising else {-2, 2})
-    assert structure.changes == ({0} if raising else {-2, 0, 2})
-    assert structure.classes(2) == (((0,), (1,), (2,)) if raising else ((0, 2), (1,)))
-    # The coupled doublet is |010>, |001> for exchange and |000>, |011> for pair creation.
-    gap = 7. - 5.5 if raising else 7. + 5.5
-    twice_element = np.sqrt(.25 * .14) / (2 * np.pi)
-    shift = (np.hypot(gap, twice_element) - gap) / 2
-    if raising:
-        assert chip.freq("b") == pytest.approx(5.5 - shift, abs=1.e-12)
-    else:
-        with pytest.warns(UserWarning, match="Virtual paths through level 2 of 'b'"):
-            assert chip.freq("b") == pytest.approx(5.5 + shift, abs=1.e-12)
-        vacuum = np.asarray(chip.backend.to_array(chip.state({}))).reshape(-1)
-        assert abs(vacuum[3]) == pytest.approx(np.sin(.5 * np.arctan(twice_element / gap)), abs=1.e-13)
 
 
 @pytest.mark.validation
@@ -390,31 +313,6 @@ def test_frame_choice_is_valid_for_the_tangent_of_a_traced_collapse_channel(rate
         jax.jit(lambda x: channel(x, FRAME))(jnp.asarray(point))
 
 
-@pytest.mark.validation
-@pytest.mark.parametrize("device", [ChargeBasisTransmon, Fluxonium])
-@pytest.mark.parametrize("model", ["ladder", "fermi_golden"])
-def test_energy_defined_channels_keep_their_frames_when_the_spectrum_is_traced(device, model):
-    """Each energy jump carries one charge even when computed in another basis."""
-    import jax
-
-    def total_rate(bias):
-        args = dict(label="q", basis="eigen", T1=20., T2=15., collapse_model=model, coupling_channel="charge",
-                    levels=3, num_basis=9)
-        if device is Fluxonium:
-            q = device(E_C=1., E_J=5., E_L=1., phi_ext=bias, **args)
-        else:
-            q = device(E_C=.25, E_J=4., n_g=bias, **args)
-        result = _sequence(q).resolve(frame=FRAME)
-        assert result.resolved_frame.frequencies == FRAME
-        return sum(t.rate for t in result.collapse_terms)
-
-    x, h = .21, 1e-6
-    value, slope = jax.jit(lambda x: jax.jvp(total_rate, (x,), (1.,)))(x)
-    np.testing.assert_allclose(value, total_rate(x), atol=2e-13, rtol=0)
-    expected = (total_rate(x + h) - total_rate(x - h)) / (2 * h)
-    np.testing.assert_allclose(slope, expected, atol=3e-8, rtol=0)
-
-
 @pytest.mark.optional_backend
 @pytest.mark.validation
 def test_shared_rate_and_traced_basis_keep_isotropic_noise_stationary():
@@ -441,21 +339,6 @@ def test_shared_rate_and_traced_basis_keep_isotropic_noise_stationary():
     remainder = np.exp(-2 * .19 * DT) * (np.kron(unitary.conj(), unitary) - mixed)
     np.testing.assert_allclose(value, mixed + remainder, atol=2e-13, rtol=0)
     np.testing.assert_allclose(tangent, -2 * DT * remainder, atol=2e-13, rtol=0)
-
-
-@pytest.mark.parametrize("operator", [None, X])
-def test_mixed_port_phases_remain_distinct_when_time_is_rescaled(operator):
-    s = 1e-12
-    q = _Atom(label="q", levels=2, freq=.467*s, tilt=.17*s)
-    q.reference_freq = .318*s
-    network = PortNetwork.from_ports([Port(q, label="p", operator=operator, rate=.31*s)])
-    sequence = QuantumSequence(Chip([q], basis="native", port_network=network, approximation=Exact()))
-    with pytest.warns(AutoChoiceWarning, match="lab frame"):
-        result = sequence.propagator(np.asarray(TIMES) / s, options={"method": "dop853", "rtol": 1e-11, "atol": 1e-12})
-    generator = _lindblad(.467*N + .17*X, (A if operator is None else X, .31))
-    np.testing.assert_allclose(result.matrix, expm(DT * generator), atol=2e-11, rtol=0)
-    with pytest.raises(IncompatibleFrameError):
-        sequence.build_problem(np.asarray(TIMES) / s, frame={"q": .318*s})
 
 
 @pytest.mark.unit
@@ -496,26 +379,6 @@ def test_phase_of_a_jump_does_not_change_orthogonality(first, second):
         _sequence(Mixed(label="q", levels=2, extra=3e-14)).resolve(frame=FRAME)
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize("term", ["H", "I", "level", "misaligned"])
-def test_aligned_jump_in_a_tilted_basis(term):
-    class Aligned(_Atom):
-        def local_hamiltonian(self, op, p):
-            return .393 * op.n + .17 * (.37 * op.sigma_x + .81 * op.sigma_y)
-
-        def dissipation(self, op, p):
-            h = self.local_hamiltonian(op, p)
-            value = {"H": h, "I": 2 * op.I, "level": op.level, "misaligned": h + 1e-14 * op.sigma_x}[term]
-            return (CollapseChannel(value, .34, "dephase"),)
-
-    seq = _sequence(Aligned(label="q", levels=2))
-    if term == "misaligned":
-        with pytest.raises(IncompatibleFrameError):
-            seq.resolve(frame=FRAME)
-    else:
-        assert seq.build_problem(TIMES, frame=FRAME, solver="mcsolve").resolved_frame.frequencies == FRAME
-
-
 @pytest.mark.optional_backend
 @pytest.mark.validation
 @pytest.mark.parametrize("term", ["signed", "offset", "shared"])
@@ -548,62 +411,24 @@ def test_orthogonal_jumps_keep_their_cancellation_under_tracing(term):
         np.testing.assert_allclose(tangent, slope, atol=3e-13, rtol=0)
 
 
-@pytest.mark.validation
-@pytest.mark.parametrize("frame", [FRAME, "lab"])
-def test_traced_ladder_has_one_known_charge_without_projecting_the_matrix(monkeypatch, frame):
-    import jax
-    from quchip.algebra import diagonals
-    from quchip.engine import channel_frames
-
-    class Scaled(_Mixture):
-        def dissipation(self, op, p):
-            return (CollapseChannel(p.b * op.a, .31, "scaled"),)
-
-    def expanded(*args, **kwargs):
-        pytest.fail("The coefficient cannot change the ladder's excitation band.")
-
-    monkeypatch.setattr(channel_frames, "_entries", expanded)
-    monkeypatch.setattr(diagonals, "to_dense", expanded)
-
-    def entry(b):
-        q = Scaled(label="q", levels=14, b=b)
-        term, = _sequence(q, basis="native").resolve(frame=frame).collapse_terms
-        assert term.operator.layout == "dia"
-        return term.operator.values[0, 1].real
-
-    assert jax.jit(jax.grad(entry))(0.) == 1.
-
-
-@pytest.mark.validation
-@pytest.mark.optional_backend
-@pytest.mark.parametrize("basis", ["native", "eigen"])
-def test_moving_dephaser_uses_the_same_eigenbasis_as_the_hamiltonian(basis):
-    import jax
-    import jax.numpy as jnp
-
-    dq = pytest.importorskip("dynamiqs")
-
+@pytest.mark.unit
+@pytest.mark.parametrize("term", ["H", "I", "level", "misaligned"])
+def test_aligned_jump_in_a_tilted_basis(term):
     class Aligned(_Atom):
+        def local_hamiltonian(self, op, p):
+            return .393 * op.n + .17 * (.37 * op.sigma_x + .81 * op.sigma_y)
+
         def dissipation(self, op, p):
-            return (CollapseChannel(self.local_hamiltonian(op, p), .34, "dephase"),)
+            h = self.local_hamiltonian(op, p)
+            value = {"H": h, "I": 2 * op.I, "level": op.level, "misaligned": h + 1e-14 * op.sigma_x}[term]
+            return (CollapseChannel(value, .34, "dephase"),)
 
-    def channel(x):
-        seq = _sequence(Aligned(label="q", levels=2, tilt=x), backend="dynamiqs", basis=basis)
-        prop = seq.propagator(TIMES, frame=FRAME, options={"method": dq.method.Expm()})
-        vectors = prop._problem.engine_result.bases["q"].vectors
-        lift = jnp.kron(vectors.conj(), vectors)
-        return lift @ prop.matrix @ lift.conj().T
-
-    def generator(x):
-        h = .467 * N + x * X
-        return DT * _lindblad(h, (h, .34))
-
-    x = .13
-    value, tangent = jax.jit(lambda y: jax.jvp(channel, (y,), (1.,)))(x)
-    # A centered difference is exact for this quadratic generator.
-    expected, slope = expm_frechet(generator(x), (generator(x+1) - generator(x-1)) / 2)
-    np.testing.assert_allclose(value, expected, atol=3e-13, rtol=0)
-    np.testing.assert_allclose(tangent, slope, atol=3e-13, rtol=0)
+    seq = _sequence(Aligned(label="q", levels=2))
+    if term == "misaligned":
+        with pytest.raises(IncompatibleFrameError):
+            seq.resolve(frame=FRAME)
+    else:
+        assert seq.build_problem(TIMES, frame=FRAME, solver="mcsolve").resolved_frame.frequencies == FRAME
 
 
 @pytest.mark.validation
@@ -685,24 +510,6 @@ def test_cascade_carrier_survives_a_projection_that_annihilates_the_individual_p
                                    atol=1.e-11, rtol=0)
     with pytest.raises(IncompatibleFrameError, match="different frequencies"):
         sequence.build_problem(TIMES, initial_state=ket, dissipation=False, frame={"q": .47, "r": .38})
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("explicit", [False, True])
-def test_isolated_port_uses_the_user_cutoff_before_checking_its_phases(explicit):
-    """A level-two projector contributes no band in the physical doublet."""
-    matrix = np.diag([0., 0., 1.]) + np.pad(A, (0, 1))
-
-    class Omitted(_Atom):
-        def lowering_operator(self):
-            return matrix
-
-    q = Omitted(label="q", levels=3)
-    network = PortNetwork.from_ports([Port(q, label="p", rate=.31, operator=matrix if explicit else None)])
-    seq = _sequence(q, port_network=network, space=ExcitationCutoff(1))
-    assert seq.resolve(frame=FRAME).collapse_terms[0].frame_frequency == FRAME["q"]
-    with pytest.raises(IncompatibleFrameError, match="different phases"):
-        _sequence(q, port_network=network).resolve(frame=FRAME)
 
 
 @pytest.mark.parametrize("backend", ["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])

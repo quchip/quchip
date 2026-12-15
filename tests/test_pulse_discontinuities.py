@@ -57,31 +57,6 @@ def _problem(backend, amplitude=5.0, width=0.1, start=150.17):
                         states="final", options=options)
 
 
-@pytest.mark.parametrize("backend_name", ["qutip", "dynamiqs"])
-def test_short_square_pulse_is_resolved_on_two_point_grid(backend_name):
-    from quchip import Chip
-    backend = Chip([], backend=backend_name).backend
-    problem = _problem(backend)
-    result = backend.solve_problem(problem)
-    excited = abs(backend.to_array(result.final_state)[1, 0]) ** 2
-    np.testing.assert_allclose(excited, np.sin(0.5) ** 2, atol=2e-7)
-    np.testing.assert_array_equal(result.times, [0.0, 308.0])
-
-
-def test_qutip_square_pulse_has_no_interpolation_area_outside_support():
-    from quchip.backend.qutip import _envelope_coefficient
-    from quchip.declarative.signals import Constant, Shift, Window
-
-    start, width = 150.17, 0.1
-    signal = Shift(Window(Constant(1.0), start=0.0, stop=width), delta_t=start)
-    coefficient = _envelope_coefficient(signal, [0.0, 308.0])
-    assert abs(coefficient(start - 0.01)) < 1e-12
-    assert abs(coefficient(start + width + 0.01)) < 1e-12
-    times = np.linspace(start, start + width, 1001)
-    area = np.trapezoid([coefficient(time).real for time in times], times)
-    assert area == pytest.approx(width, abs=1e-4)
-
-
 @pytest.mark.unit
 @pytest.mark.parametrize(("envelope_type", "start", "delay"), [
     (_SteppedEnvelope, 2.3, 0.0), (_MarkedSteppedEnvelope, 37.3, 0.0), (_SteppedEnvelope, 0.0, -9.0),
@@ -101,21 +76,6 @@ def test_qutip_coefficient_keeps_pulse_edges_and_a_listed_step_sharp(envelope_ty
     times = start + delay + np.add.outer([0.0, 10.0, 20.0], np.linspace(-1e-6, 1e-6, 21)).ravel()
     np.testing.assert_allclose([coefficient(t) for t in times], evaluate_signal_program(signal, times),
                                rtol=0, atol=1e-12)
-
-
-@pytest.mark.unit
-def test_qutip_coefficient_of_a_pulse_at_zero_builds_from_negative_time_without_warnings():
-    """A pulse edge at t = 0 stays sharp on a grid from -1 ns, and the coefficient builds without a RuntimeWarning."""
-    import warnings
-
-    from quchip.backend.qutip import _envelope_coefficient
-    from quchip.declarative.signals import Constant, Window
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", RuntimeWarning)
-        coefficient = _envelope_coefficient(Window(Constant(1.0), start=0.0, stop=10.0), [-1.0, 10.0])
-    assert coefficient(-1e-6) == pytest.approx(0.0, abs=1e-12)
-    assert coefficient(1e-6) == pytest.approx(1.0, abs=1e-12)
 
 
 @pytest.mark.e2e

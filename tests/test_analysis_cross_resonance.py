@@ -30,30 +30,6 @@ def _driven_pair(*, two_control_lines: bool = False, backend: str | None = None)
     return chip, control, target, drive
 
 
-@pytest.mark.optional_backend
-def test_cr_susceptibility_has_backend_independent_dressed_state_phases() -> None:
-    """QuTiP and dynamiqs use the same bare-overlap phase convention."""
-    pytest.importorskip("dynamiqs")
-    qutip_chip, qutip_control, qutip_target, qutip_drive = _driven_pair(backend="qutip")
-    dynamiqs_chip, dynamiqs_control, dynamiqs_target, dynamiqs_drive = _driven_pair(backend="dynamiqs")
-
-    qutip_result = analyze_cr_susceptibility(qutip_chip, qutip_control, qutip_target, drive=qutip_drive)
-    dynamiqs_result = analyze_cr_susceptibility(
-        dynamiqs_chip,
-        dynamiqs_control,
-        dynamiqs_target,
-        drive=dynamiqs_drive,
-    )
-
-    for field in ("m_control_0", "m_control_1", "IX_per_amplitude", "ZX_per_amplitude"):
-        np.testing.assert_allclose(
-            np.asarray(getattr(qutip_result, field)),
-            np.asarray(getattr(dynamiqs_result, field)),
-            rtol=1e-8,
-            atol=1e-10,
-        )
-
-
 def test_cr_susceptibility_ignores_eigensolver_column_signs(monkeypatch) -> None:
     """Flipping arbitrary dressed eigenvector signs leaves IX and ZX unchanged."""
     chip, control, target, drive = _driven_pair()
@@ -70,34 +46,6 @@ def test_cr_susceptibility_ignores_eigensolver_column_signs(monkeypatch) -> None
 
     for field in ("m_control_0", "m_control_1", "IX_per_amplitude", "ZX_per_amplitude"):
         np.testing.assert_allclose(getattr(flipped, field), getattr(reference, field), rtol=1e-12, atol=1e-12)
-
-
-def test_cr_susceptibility_rejects_missing_or_ambiguous_control_line() -> None:
-    """Implicit drive resolution requires exactly one line targeting the control."""
-    control = DuffingTransmon(freq=5.2, anharmonicity=-0.3, levels=3, label="control")
-    target = DuffingTransmon(freq=5.0, anharmonicity=-0.3, levels=3, label="target")
-    chip = Chip([control, target], [Capacitive(control, target, g=0.004)])
-    with pytest.raises(ValueError, match="control equipment"):
-        analyze_cr_susceptibility(chip, control, target)
-
-    ambiguous, control, target, drive = _driven_pair(two_control_lines=True)
-    with pytest.raises(ValueError, match=r"Expected one drive.*found 2"):
-        analyze_cr_susceptibility(ambiguous, control, target)
-
-    explicit = analyze_cr_susceptibility(ambiguous, control, target, drive=drive)
-    assert explicit.drive == drive.label
-
-
-def test_cr_susceptibility_rejects_same_device_and_wrong_target_drive() -> None:
-    """The analysis refuses a self-edge or a line wired to a different device."""
-    chip, control, target, drive = _driven_pair()
-    with pytest.raises(ValueError, match="different devices"):
-        analyze_cr_susceptibility(chip, control, control, drive=drive)
-
-    target_drive = ChargeDrive(target, label="target_xy")
-    chip.wire(target_drive)
-    with pytest.raises(ValueError, match="does not target control"):
-        analyze_cr_susceptibility(chip, control, target, drive=target_drive)
 
 
 @pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])

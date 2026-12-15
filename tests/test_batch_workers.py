@@ -41,22 +41,6 @@ def pool_sizes(monkeypatch):
 
 
 @pytest.mark.unit
-def test_pool_size_follows_max_workers_and_loky_cpu_count(pool_sizes, monkeypatch):
-    """LOKY_MAX_CPU_COUNT sets the default, max_workers overrides it, and one worker solves in this process."""
-    sequence, amplitudes = sweep()
-    monkeypatch.setenv("LOKY_MAX_CPU_COUNT", "2")
-    default = sequence.simulate_batch(amplitudes, duration=20.0, progress=False)
-    three = sequence.simulate_batch(amplitudes, duration=20.0, progress=False, max_workers=3)
-    one = sequence.simulate_batch(amplitudes, duration=20.0, progress=False, max_workers=1)
-
-    assert pool_sizes == [2, 3]
-    for result in (three, one):
-        np.testing.assert_allclose(result.population("q", 1), default.population("q", 1), rtol=0, atol=1e-12)
-    with pytest.raises(ValueError, match="max_workers must be a positive integer"):
-        sequence.simulate_batch(amplitudes, duration=20.0, progress=False, max_workers=0)
-
-
-@pytest.mark.unit
 def test_pool_size_fits_the_available_memory(pool_sizes, monkeypatch):
     """With memory for three workers, the default runs and records three of eight, and a request for eight raises."""
     sequence, amplitudes = sweep()

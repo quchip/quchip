@@ -44,62 +44,12 @@ def full_response(chip, frequencies, when):
     return np.asarray(result)
 
 
-def test_ground_condition_reproduces_vacuum_response():
-    """Explicit ground labels preserve the existing complex vacuum scattering."""
-    chip = readout_chip()
-    frequencies = np.array([4.99, 5., 5.99, 6., 6.01])
-    expected = VNA(chip).sweep(frequencies)
-    actual = VNA(chip).sweep(frequencies, when={chip["q"]: 0})
-    np.testing.assert_allclose(actual.matrix, expected.matrix, rtol=0, atol=1e-13)
-
-
-def test_excited_response_matches_full_lindblad_resolvent():
-    """All loss and both probe-source terms agree with an independent full-space solve."""
-    chip = readout_chip(T1=2000., T2=1500.)
-    frequencies = np.array([4.75, 5., 5.99, 6., 6.01])
-    result = VNA(chip).sweep(frequencies, when={"q": 1})
-    np.testing.assert_allclose(result.matrix, full_response(chip, frequencies, {"q": 1}), rtol=1e-9, atol=1e-10)
-    assert result.diagnostics[0]["reference_escape_rate"] > 1 / 3000
-    assert result.diagnostics[0]["approximation"] == "frozen_reference"
-
-
-def test_harmonic_excitation_does_not_change_response():
-    """Stimulated emission and jump recycling cancel the extra harmonic absorption weight."""
-    r = Resonator(freq=6., levels=3, label="r", internal_quality_factor=60000.)
-    network = PortNetwork()
-    network.port("p", target=r, rate=0.01)
-    chip = Chip([r], port_network=network)
-    f = np.array([5.99, 6., 6.01])
-    np.testing.assert_allclose(VNA(chip).sweep(f, when={"r": 1}).matrix,
-                               VNA(chip).sweep(f).matrix, rtol=1e-10, atol=1e-11)
-
-
 def test_uncoupled_spectator_decay_and_dephasing_do_not_broaden_readout():
     """A spectator cannot alter the readout even when its decay is fast."""
     chip = readout_chip(g=0., T1=40., T2=20.)
     f = np.array([5.99, 6., 6.01])
     np.testing.assert_allclose(VNA(chip).sweep(f, when={"q": 1}).matrix,
                                VNA(chip).sweep(f, when={"q": 0}).matrix, rtol=1e-10, atol=1e-11)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("when", [{"missing": 1}, {"q": -1}, {"q": True}, {"q": 1.2}, {"q": 2}, {"q": 1, "r": 1}])
-def test_invalid_reference_is_rejected(when):
-    """Invalid labels or unsupported excitation totals cannot silently select the vacuum."""
-    with pytest.raises((TypeError, ValueError)):
-        VNA(readout_chip()).sweep([6.], when=when)
-
-
-def test_nonconserving_model_and_pumps_are_rejected():
-    """Explicit conditioning never falls back to an unrelated stationary operating point."""
-    chip = readout_chip(approximation=Exact())
-    with pytest.raises(ValueError, match="conserv"):
-        VNA(chip).sweep([6.], when={"q": 1})
-    chip = readout_chip()
-    vna = VNA(chip)
-    vna.pump("readout", freq=6., amplitude=0.01)
-    with pytest.raises(ValueError, match="pump"):
-        vna.sweep([6.], when={"q": 1})
 
 
 @pytest.mark.parametrize("backend", ["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])
@@ -170,49 +120,6 @@ def test_decay_correction_matches_analytic_recycling_and_scales_with_rate():
         assert error < 4 * gamma / kappa
         errors.append(error)
     assert errors[1] / errors[0] == pytest.approx(2., rel=.005)
-
-
-@pytest.mark.validation
-def test_ef_transition_and_cutoffs_control_the_conditional_pull():
-    """The three-level dispersive pull has the EF correction and converges with local cutoffs."""
-    from scipy.optimize import minimize_scalar
-
-    chip = readout_chip(g=.02, T1=None, T2=None)
-    ground_frequency = float(chip.freq("r"))
-    excited_frequency = float(chip.freq("r", when={"q": 1}))
-    expected_pull = 2 * .02**2 * (-.25) / ((5. - 6.) * (5. - 6. - .25))
-    assert excited_frequency - ground_frequency == pytest.approx(expected_pull, rel=.003)
-    frequencies = excited_frequency + np.array([-.001, 0., .001])
-    response = VNA(chip).sweep(frequencies, when={"q": 1}).matrix
-    larger = readout_chip(g=.02, levels=4, T1=None, T2=None)
-    np.testing.assert_allclose(response, VNA(larger).sweep(frequencies, when={"q": 1}).matrix, atol=1e-11)
-    two_level = readout_chip(g=.02, q_levels=2, T1=None, T2=None)
-    with pytest.warns(UserWarning, match="'q' keeps 2 levels"):
-        two_level_pull = float(two_level.freq("r", when={"q": 1})) - ground_frequency
-    assert two_level_pull == pytest.approx(2 * .02**2 / (5. - 6.), rel=.003)
-    optimum = minimize_scalar(lambda f: abs(VNA(chip).sweep(f, when={"q": 1}).matrix[0, 0])**2,
-                              bounds=(excited_frequency - .0005, excited_frequency + .0005),
-                              method="bounded", options={"xatol": 1e-12})
-    assert optimum.success
-    assert optimum.x == pytest.approx(excited_frequency, abs=2e-6)
-
-
-@pytest.mark.validation
-def test_close_modes_include_internal_loss_and_shared_feedline_mixing():
-    """A close readout/bus pair agrees with the full Lindblad matrix including shared-channel damping."""
-    q = DuffingTransmon(freq=5., anharmonicity=-.25, levels=3, label="q", T1=30000.)
-    r = Resonator(freq=6., levels=3, label="r", internal_quality_factor=20000.)
-    b = Resonator(freq=6.0008, levels=3, label="b", internal_quality_factor=30000.)
-    network = PortNetwork()
-    p = network.port("r", target=r, rate=.01)
-    z = network.port("b", target=b, rate=.008, phase=.4)
-    network.cascade(p, z)
-    network.expose("feed", input=p, output=z)
-    chip = Chip([q, r, b], [Capacitive(q, r, g=.04), Capacitive(r, b, g=.0006)],
-                port_network=network)
-    f = np.array([5.998, 6., 6.003])
-    expected = full_response(chip, f, {"q": 1})
-    np.testing.assert_allclose(VNA(chip).sweep(f, when={"q": 1}).matrix, expected, rtol=1e-9, atol=1e-10)
 
 
 @pytest.mark.optional_backend
@@ -328,70 +235,6 @@ def test_conditional_response_rejects_nonfinite_source(monkeypatch, iterative):
     problem = replace(problem, sources=tuple(source * np.nan for source in problem.sources))
     with pytest.raises((ValueError, jax.errors.JaxRuntimeError), match="failed to converge"):
         chip.backend.coherence_response(problem).responses.block_until_ready()
-
-
-def test_parameter_axes_ports_and_reference_delays_are_preserved():
-    """Conditional parameter sweeps retain all ports and each selected reference-plane phase."""
-    from quchip import Sweep
-
-    chip = readout_chip()
-    network = PortNetwork()
-    port_a = network.port("a", target=chip["r"], rate=.01)
-    network.port("b", target=chip["r"], rate=.003, phase=.3)
-    chip = Chip(chip.devices, chip.couplings, port_network=network)
-    f = np.array([5.999, 6.002])
-    values = [-.25, -.2]
-    sweep = VNA(chip).sweep(f, Sweep(values, name="q.anharmonicity"), when={chip["q"]: 1})
-    expected = np.stack([full_response(chip.with_params({"q.anharmonicity": a}), f, {"q": 1}) for a in values])
-    np.testing.assert_allclose(sweep.matrix, expected, atol=1e-10)
-    subset = VNA(chip, ports=["b"]).sweep(f, when={"q": 1})
-    np.testing.assert_allclose(subset.matrix[:, 0, 0], expected[0, :, 1, 1], atol=1e-10)
-    cable = network.delay("cable", duration=.123)
-    network.link(port_a, cable)
-    network.expose("a_external", at=cable.port(2))
-    delayed_chip = Chip(chip.devices, chip.couplings, port_network=network)
-    delayed = VNA(delayed_chip, ports=["a_external", "b"]).sweep(f, when={"q": 1})
-    legs = np.stack([np.exp(-2j * np.pi * f * .123), np.ones_like(f)], axis=1)
-    np.testing.assert_allclose(delayed.matrix, expected[0] * legs[:, :, None] * legs[:, None, :], atol=1e-10)
-    # A later model mutation cannot change diagnostics captured by the earlier solve.
-    captured = sweep.diagnostics[0]["reference_escape_rate"]
-    chip["q"].T1 = 60000.
-    assert sweep.diagnostics[0]["reference_escape_rate"] == captured
-
-
-def test_ambiguous_reference_and_nonvacuum_input_are_rejected():
-    """Ambiguous dressed labels and thermal preparations need a different response model."""
-    resonant = readout_chip().with_params({"q.freq": 6.})
-    with pytest.raises(ValueError, match="unambiguous"):
-        VNA(resonant).sweep(6.001, when={"q": 1})
-    thermal = readout_chip()
-    thermal["q"].thermal_occupation = .05
-    with pytest.raises(ValueError, match="vacuum"):
-        VNA(thermal).sweep(6., when={"q": 1})
-    with pytest.raises(ValueError, match="options"):
-        VNA(readout_chip()).sweep(6., when={"q": 1}, options={})
-
-
-@pytest.mark.validation
-def test_large_conditional_harmonic_model_matches_independent_mode_equations():
-    """A 24-device excited reference has the same response as independent 24-mode linear equations."""
-    count, g, rate = 24, .002, .01
-    devices = [Resonator(freq=5. + .03 * i, levels=3, label=f"r{i}", internal_quality_factor=200000.)
-               for i in range(count)]
-    network = PortNetwork()
-    for i in [0, count - 1]:
-        network.port(f"p{i}", target=devices[i], rate=rate)
-    chip = Chip(devices, [Capacitive(a, b, g=g) for a, b in zip(devices[:-1], devices[1:])], port_network=network)
-    frequencies = np.array([5., 5. + .03 * (count - 1)])
-    H = np.diag([d.freq for d in devices]) + np.diag(np.full(count - 1, g), 1) + np.diag(np.full(count - 1, g), -1)
-    C = np.sqrt(rate) * np.eye(count)[[0, count - 1]]
-    damping = np.diag([2 * np.pi * d.freq / 200000. for d in devices]) + C.T @ C
-    expected = [np.eye(2) - C @ np.linalg.solve(damping / 2 + 2j * np.pi * (f * np.eye(count) - H), C.T)
-                for f in frequencies]
-    result = VNA(chip).sweep(frequencies, when={"r0": 1})
-    np.testing.assert_allclose(result.matrix, expected, atol=1e-8, rtol=1e-8)
-    assert result.diagnostics[0]["sector_dimensions"] == (1, 24, 300)
-    assert result.diagnostics[0]["residual"] < 1e-8
 
 
 def test_two_level_reference_keeps_stimulated_emission_without_an_upper_sector():

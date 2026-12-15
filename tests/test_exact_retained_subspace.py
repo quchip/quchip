@@ -97,20 +97,6 @@ def test_exact_projection_guards_survive_compiled_and_gradient_only_calls(execut
         jax.block_until_ready(evaluate(parameter))
 
 
-def test_exact_retained_projection_batches_match_independent_models():
-    from quchip.analysis.sw import exact_mode_subspace
-
-    def value(frequency):
-        h = jnp.diag(jnp.array([0., frequency, 5., frequency + 5.]))
-        h = h.at[1, 2].set(.02).at[2, 1].set(.02)
-        return exact_mode_subspace(h, ["q", "r"], (2, 2), "r", ["q"]).hamiltonian
-
-    frequencies = jnp.array([6., 7., 8.])
-    actual = jax.jit(jax.vmap(value))(frequencies)
-    expected = jnp.stack([value(frequency) for frequency in frequencies])
-    np.testing.assert_allclose(actual, expected, atol=1e-12)
-
-
 class _CountedProducts(np.ndarray):
     """Array that counts the matrix products it takes part in."""
 

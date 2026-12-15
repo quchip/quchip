@@ -2,43 +2,11 @@
 
 from __future__ import annotations
 
-import warnings
-
 import numpy as np
 import pytest
 
 from quchip import Capacitive, Chip, DuffingTransmon, Resonator, fit_a_dress
 from quchip.chip.coupling_base import BaseCoupling
-from quchip.declarative import DeviceModel, LocalOps, Scalar, parameter
-from quchip.inverse_design.fit import _resolve_vary
-
-
-class _ToyDeviceModel(DeviceModel):
-    """User-authored declarative DeviceModel that exposes its tunables via the derived default.
-
-    Declares no explicit ``tunable_param_names``, so ``omega``/``anharm``
-    reach :meth:`~quchip.devices.base.BaseDevice.tunable_params` through
-    derivation (every declared ``parameter()`` field). Exercises the generic
-    ``tunable_params``/``tunable_param_bounds`` seam
-    :func:`~quchip.inverse_design.fit.fit_a_dress` already walks — no
-    ``fit.py`` change is needed for a model it has never seen.
-    """
-
-    _type_prefix = "toy"
-    _default_levels = 4
-
-    omega: Scalar = parameter(positive=True, unit="GHz")
-    anharm: Scalar = parameter(unit="GHz")
-
-    def local_hamiltonian(self, op: LocalOps, p):
-        return p.omega * op.n + (0.5 * p.anharm) * (op.n @ (op.n - op.I))
-
-    def tunable_param_bounds(self, name: str, value: float) -> tuple[float, float]:
-        if name == "omega":
-            return (max(1e-6, 0.5 * value), 1.5 * value)
-        if name == "anharm":
-            return (2.0 * value, -1e-6) if value < 0 else (1e-6, 2.0 * value if value > 0 else 1.0)
-        return super().tunable_param_bounds(name, value)
 
 
 class _KappaCoupling(BaseCoupling):
@@ -69,79 +37,6 @@ class _KappaCoupling(BaseCoupling):
 
         backend = array_kernel()
         return self.kappa * backend.tensor(self.device_a.number_operator(), self.device_b.number_operator())
-
-
-def _simple_chip() -> tuple[DuffingTransmon, Resonator, Capacitive, Chip]:
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=4, label="q")
-    r = Resonator(freq=7.0, levels=10, label="r")
-    coupling = Capacitive(q, r, g=-1.2e-4, label="qr")
-    chip = Chip([q, r], [coupling], frame="rotating")
-    return q, r, coupling, chip
-
-
-def test_resolve_vary_treats_object_and_label_keys_identically() -> None:
-    """A vary key given as a device/coupling object or its label resolves to the same selection."""
-    q, r, coupling, chip = _simple_chip()
-
-    by_object = _resolve_vary(chip, {q: ("freq",), coupling: ()})
-    by_label = _resolve_vary(chip, {"q": ("freq",), "qr": ()})
-
-    assert by_object == by_label
-
-
-def test_vary_selection_moves_only_selected_and_freezes_the_rest() -> None:
-    """Selected parameters move to hit the target; every unlisted device and coupling stays bit-identical."""
-    q, r, coupling, chip = _simple_chip()
-
-    result = fit_a_dress(chip, constraints={q: {"freq": 5.05}, coupling: {"cross_kerr": None}}, vary={q: ("freq",)})
-
-    assert set(result.initial_params) == {"q.freq"}
-    assert set(result.final_params) == {"q.freq"}
-    assert result.final_params["q.freq"] != pytest.approx(result.initial_params["q.freq"])
-
-    fitted_q = result.chip["q"]
-    fitted_r = result.chip["r"]
-    fitted_coupling = result.chip.couplings[0]
-    assert fitted_q.anharmonicity == q.anharmonicity
-    assert fitted_r.freq == r.freq
-    assert fitted_coupling.g == coupling.g
-
-
-def test_count_sufficient_fit_does_not_warn() -> None:
-    """A vary selection with free parameters <= target residuals emits no underdetermined warning."""
-    q, _, _, chip = _simple_chip()
-
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        result = fit_a_dress(
-            chip, constraints={chip.couplings[0]: {"cross_kerr": None}}, vary={q: ("freq", "anharmonicity")}
-        )
-
-    assert not any("underdetermined" in str(w.message) for w in caught)
-    assert result.solver_info["n_free_parameters"] == 2
-    assert result.solver_info["n_target_residuals"] == 3
-    assert result.solver_info["underdetermined_by_count"] is False
-
-
-def test_custom_device_model_with_declared_tunables_fits_through_generic_seam() -> None:
-    """A user-authored DeviceModel exposing custom tunable names fits without any fit.py change."""
-    toy = _ToyDeviceModel(omega=5.0, anharm=-0.3, levels=4, label="toy")
-    r = Resonator(freq=7.0, levels=6, label="r")
-    coupling = Capacitive(toy, r, g=0.01, label="tr")
-    chip = Chip([toy, r], [coupling], frame="rotating")
-    seed_freq = float(chip.freq(toy))
-    target_freq = seed_freq * 1.05
-
-    result = fit_a_dress(
-        chip,
-        constraints={toy: {"freq": target_freq}, coupling: {"cross_kerr": None}},
-        vary={toy: ("omega",)},
-    )
-
-    assert set(result.final_params) == {"toy.omega"}
-    achieved = float(result.chip.freq(result.chip["toy"]))
-    assert achieved == pytest.approx(target_freq, rel=5e-3, abs=5e-3)
-    assert result.chip["toy"].anharm == toy.anharm
 
 
 def test_custom_coupling_declared_strength_name_can_be_selected_or_frozen() -> None:

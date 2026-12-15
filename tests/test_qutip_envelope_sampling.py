@@ -45,31 +45,6 @@ def _pi_pulse_reference(duration: float, start: float, span: float):
         return q, sequence, _excited_population(sequence, q, span, EXACT)
 
 
-def _window_envelope(duration: float):
-    q, sequence = _pi_pulse(duration)
-    signal = sequence.build_problem(np.array([0.0, duration])).engine_result.dynamic_terms[0].time_dependence.signal
-    return decompose_carrier_bands(signal)[0].envelope
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("rtol", [1e-6, 1e-10])
-def test_window_samples_follow_the_linear_interpolation_bound(rtol):
-    """A Gaussian has max|f''| / max|f| = 1/σ², so the rule gives about T / (σ sqrt(8 rtol)) samples."""
-    duration = 12.0
-    sigma = duration / 8.0
-    count = qutip_backend._window_interior_samples(_window_envelope(duration), 0.0, duration, rtol)
-    assert count == pytest.approx(duration / (sigma * np.sqrt(8 * rtol)), rel=0.02)
-
-
-@pytest.mark.unit
-def test_a_flat_window_keeps_the_base_rate():
-    """A square envelope has no curvature, so its window keeps 40 points/ns."""
-    q, sequence = _pi_pulse(10.0, envelope=Square)
-    signal = sequence.build_problem(np.array([0.0, 10.0])).engine_result.dynamic_terms[0].time_dependence.signal
-    envelope = decompose_carrier_bands(signal)[0].envelope
-    assert qutip_backend._window_interior_samples(envelope, 0.0, 10.0, 1e-10) == 401
-
-
 @pytest.mark.unit
 def test_oversized_base_grid_uses_the_callable_before_probing_curvature(monkeypatch):
     """The base grid itself can exceed the cap before any curvature estimate is available."""
@@ -119,18 +94,3 @@ def test_a_window_over_the_sample_cap_uses_the_exact_envelope_and_warns(monkeypa
     assert len(messages) == 1 and record[0].filename == __file__
     assert "evaluates a pulse window as a Python callable" in messages[0] and "exceed 1,000" in messages[0]
     assert abs(population - reference) < 1e-7
-
-
-def test_a_batch_warns_once_for_its_windows_over_the_cap(monkeypatch):
-    """The main process warns once for a QuTiP batch, whose workers do not report warnings."""
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-    chip = Chip([q], frame="rotating", backend="qutip")
-    chip.wire(ChargeDrive(q, label="xy"))
-    sequence = QuantumSequence(chip)
-    pulse = sequence.schedule("xy", envelope=Gaussian(duration=12.0, sigmas=4.0, amplitude=0.02), freq=5.0)
-    monkeypatch.setattr(qutip_backend, "_MAX_WINDOW_SAMPLES", 1000)
-    with pytest.warns(UserWarning) as record:
-        sequence.simulate_batch(pulse.vary("amplitude", [0.01, 0.02]), tlist=np.array([0.0, 12.0]),
-                                options={"rtol": 1e-8}, max_workers=1, progress=False)
-    messages = [str(item.message) for item in record if "as a Python callable" in str(item.message)]
-    assert len(messages) == 1

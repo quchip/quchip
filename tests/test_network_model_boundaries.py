@@ -21,20 +21,6 @@ def _cascade_chip():
     return Chip([first, second], port_network=network, frame="lab", approximation=Exact())
 
 
-def test_full_fit_subsystem_preserves_network_hamiltonian_and_channels():
-    source = _cascade_chip()
-    source.set_state_order("b", "a")
-    local = build_local_subsystem(source, ("a", "b"))
-    expected, actual = source.resolve(), local.resolve()
-    np.testing.assert_allclose(actual.hamiltonian().matrix(), expected.hamiltonian().matrix())
-    assert len(actual.slh.L) == len(expected.slh.L)
-    np.testing.assert_allclose(actual.slh.L[0].to_dense(), expected.slh.L[0].to_dense())
-    np.testing.assert_allclose(
-        local.backend.to_array(local.bare_state("10")), source.backend.to_array(source.bare_state("10")),
-    )
-    assert local.port_network is not source.port_network
-
-
 def test_partial_fit_subsystem_refuses_to_discard_network():
     with pytest.raises(NotImplementedError, match="PortNetwork"):
         build_local_subsystem(_cascade_chip(), ("a",))

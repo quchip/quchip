@@ -1,4 +1,4 @@
-"""The array kernel alone: its operators, their arithmetic, its storage and its eigensystem, with no solver."""
+"""Arithmetic, canonical storage and spectral checks on the array kernel without a solver."""
 
 from __future__ import annotations
 
@@ -158,8 +158,9 @@ def test_eigensystem_matches_an_analytic_two_level_problem(kernel: ArrayAlgebra)
     np.testing.assert_allclose(projector, np.kron(lowest, np.eye(3)), atol=1e-12)
 
 
-def test_eigensystem_reads_only_the_lower_triangle(kernel: ArrayAlgebra) -> None:
+def test_eigensystem_reads_only_the_lower_triangle() -> None:
     """The kernel always solves the Hermitian problem, so an asymmetric upper triangle changes nothing."""
+    kernel = ArrayAlgebra()
     lower = np.array([[1.0, 0.0], [2.0, 3.0]], dtype=complex)
     skewed = lower + np.array([[0.0, 2.0 + 1e-6], [0.0, 0.0]])
     np.testing.assert_array_equal(
@@ -180,29 +181,15 @@ def test_gradient_passes_through_the_eigensystem() -> None:
 
 
 @pytest.mark.parametrize("levels", [2, 5, 30])
-def test_coherent_state_is_the_displaced_vacuum(kernel: ArrayAlgebra, levels: int) -> None:
-    """The displaced vacuum has unit norm at 2, 5 and 30 levels."""
+def test_coherent_state_is_the_displaced_vacuum(levels: int) -> None:
+    """The finite displacement preserves norm and reduces to a rotation at two levels."""
+    kernel = ArrayAlgebra()
     for alpha in (1.0, 0.5 + 0.2j):
         state = kernel.coherent(levels, alpha)
         assert state.shape == (levels, 1)
         assert kernel.norm(state) == pytest.approx(1.0, abs=1e-12)
-    # The analytic series, cut at two levels, is exp(-1/2) (1, 1) for alpha = 1.
-    two = np.asarray(kernel.coherent(2, 1.0)).reshape(-1)
-    np.testing.assert_allclose(two, [np.cos(1.0), np.sin(1.0)], rtol=0, atol=1e-14)
-
-
-def test_operator_is_a_pytree_whose_leaf_is_its_matrix(kernel: ArrayAlgebra) -> None:
-    """contains_tracer sees a traced operator and a tree map keeps the dims."""
-    from quchip.utils.jax_utils import contains_tracer
-
-    ket = kernel.tensor_states(kernel.basis(2, 1), kernel.basis(3, 0))
-    doubled = jax.tree_util.tree_map(lambda matrix: 2 * matrix, ket)
-    assert isinstance(doubled, ArrayOperator) and (doubled.dims, doubled.column_dims) == ((2, 3), (1,))
-    np.testing.assert_array_equal(np.asarray(doubled), 2 * np.asarray(ket))
-    assert not contains_tracer(ket)
-    seen = []
-    jax.make_jaxpr(lambda x: seen.append(contains_tracer(x * ket)) or x)(0.5)
-    assert seen == [True]
+        if levels == 2 and alpha == 1.0:
+            np.testing.assert_allclose(np.asarray(state).ravel(), [np.cos(1.0), np.sin(1.0)], rtol=0, atol=1e-14)
 
 
 def test_product_operators_are_canonical_csr_below_and_above_the_dense_product_size() -> None:

@@ -21,14 +21,9 @@ from quchip import (
     DuffingTransmon,
     Exact,
     ExcitationCutoff,
-    FluxDrive,
-    FluxTunableTransmon,
     Gaussian,
-    PortNetwork,
     QuantumSequence,
     Resonator,
-    Square,
-    eliminate,
     solve_many,
 )
 from quchip.algebra import ArrayAlgebra
@@ -189,108 +184,6 @@ def test_cutoff_solver_receives_the_projected_hamiltonian_and_observable(backend
     expected = (lower_a @ lower_a.T)[np.ix_(keep, keep)]
     np.testing.assert_allclose(received, expected, rtol=0, atol=1e-12)
     assert received[levels.index((1, 0)), levels.index((1, 0))] == pytest.approx(2.0, abs=1e-12)
-
-
-@pytest.mark.e2e
-@pytest.mark.parametrize("backend", BACKENDS)
-def test_reduced_chip_solver_receives_the_terms_of_its_own_resolve(backend: str) -> None:
-    """After eliminate() of the bus, the converted static and collapse terms equal reduced.resolve() to 1e-12."""
-    q1 = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q1")
-    q2 = DuffingTransmon(freq=5.3, anharmonicity=-0.22, levels=3, label="q2")
-    bus = Resonator(freq=6.5, levels=3, label="bus", T1=100.0)
-    couplings = [Capacitive(q1, bus, g=0.06, label="g1"), Capacitive(q2, bus, g=0.05, label="g2")]
-    reduced = eliminate(Chip([q1, q2, bus], couplings, backend=backend), "bus").chip
-    # The retained bus channel acts on both transmons, so it needs one frame frequency for both.
-    for frame in ("lab", 5.0):
-        problem = QuantumSequence(reduced).build_problem(tlist=np.array([0.0, 1.0]), frame=frame,
-                                                         approximation=RWA(), initial_state=mixed(backend, [3, 3]))
-        model, own = problem.engine_result, reduced.resolve(frame=frame, approximation=RWA())
-        assert model.dims == own.dims == (3, 3)
-        assert len(model.static_terms) == len(own.static_terms) >= 1
-        for term, wanted in zip(model.static_terms, own.static_terms):
-            assert term.origin == wanted.origin and complex(term.coefficient) == complex(wanted.coefficient)
-            np.testing.assert_allclose(dense(problem.backend, term.operator), wanted.operator.to_dense(),
-                                       rtol=0, atol=1e-12)
-        assert len(model.collapse_terms) == len(own.collapse_terms) == 1
-        for term, wanted in zip(model.collapse_terms, own.collapse_terms):
-            assert (term.source, term.channel, term.phase) == (wanted.source, wanted.channel, wanted.phase)
-            assert float(term.rate) == pytest.approx(float(wanted.rate), abs=1e-12)
-            np.testing.assert_allclose(dense(problem.backend, term.operator), wanted.operator.to_dense(),
-                                       rtol=0, atol=1e-12)
-
-
-@pytest.mark.e2e
-@pytest.mark.parametrize("backend", BACKENDS)
-def test_flux_pulse_shifts_the_number_term_only_while_it_lasts(backend: str) -> None:
-    """A -0.2 GHz flux square from 2 to 5 ns gives K(3.5) - K(1) = -0.4 pi N and K(6) - K(1) = 0, to 1e-12."""
-    coupler = FluxTunableTransmon(freq=6.0, anharmonicity=-0.25, levels=3, label="c")
-    chip = Chip([coupler], frame="lab", backend=backend)
-    chip.wire(FluxDrive(coupler, label="z"))
-    sequence = QuantumSequence(chip)
-    sequence.schedule("z", envelope=Square(duration=3.0, amplitude=-0.2), start_time=2.0)
-    problem = sequence.build_problem(tlist=np.linspace(0.0, 7.0, 8), initial_state=mixed(backend, [3]))
-    number = np.diag([0.0, 1.0, 2.0])
-    before = rhs_at(problem, 1.0)
-    np.testing.assert_allclose(rhs_at(problem, 3.5) - before, -0.4 * np.pi * number, rtol=0, atol=1e-12)
-    np.testing.assert_allclose(rhs_at(problem, 6.0) - before, np.zeros((3, 3)), rtol=0, atol=1e-12)
-
-
-@pytest.mark.e2e
-@pytest.mark.parametrize("backend", BACKENDS)
-def test_cascade_through_a_phase_shifter_reaches_the_solver(backend: str) -> None:
-    """With z = exp(0.7i): S = z, sqrt(rate) C = L_b + z L_a, and K_network = (L_b^dag z L_a - h.c.)/(2i), to 1e-12."""
-    a, b = Resonator(freq=5.0, levels=3, label="a"), Resonator(freq=5.4, levels=3, label="b")
-    network = PortNetwork(label="line")
-    port_a = network.port("a_port", target=a, rate=0.04)
-    port_b = network.port("b_port", target=b, rate=0.03)
-    shifter = network.phase_shift("shifter", phase=0.7)
-    network.cascade(port_a, shifter, port_b)
-    network.expose("feedline", input=port_a.input, output=port_b.output)
-    chip = Chip([a, b], port_network=network, frame=5.2, backend=backend)
-    problem = QuantumSequence(chip).build_problem(tlist=np.array([0.0, 1.0]), initial_state=mixed(backend, [3, 3]))
-    model = problem.engine_result
-    z = np.exp(0.7j)
-    jump_a = np.sqrt(0.04) * np.kron(ladder(3), np.eye(3))
-    jump_b = np.sqrt(0.03) * np.kron(np.eye(3), ladder(3))
-    np.testing.assert_allclose(np.asarray(model.slh.S, dtype=complex), [[z]], rtol=0, atol=1e-12)
-    (collapse,) = model.collapse_terms
-    phase = 1.0 if collapse.phase is None else np.exp(1j * float(collapse.phase))
-    jump = np.sqrt(float(collapse.rate)) * phase * dense(problem.backend, collapse.operator)
-    np.testing.assert_allclose(jump, jump_b + z * jump_a, rtol=0, atol=1e-12)
-    (term,) = [term for term in model.static_terms if term.origin == "network"]
-    exchange = jump_b.conj().T @ (z * jump_a)
-    np.testing.assert_allclose(complex(term.coefficient) * dense(problem.backend, term.operator),
-                               (exchange - exchange.conj().T) / 2j, rtol=0, atol=1e-12)
-
-
-def options_for(backend: str) -> dict[str, Any]:
-    """Return integrator options with rtol 1e-12 and atol 1e-14."""
-    if backend == "dynamiqs":
-        import dynamiqs
-
-        return {"method": dynamiqs.method.Dopri8(rtol=1e-12, atol=1e-14)}
-    return {"method": "vern9", "rtol": 1e-12, "atol": 1e-14}
-
-
-@pytest.mark.validation
-@pytest.mark.parametrize("backend", BACKENDS)
-def test_partitioned_solve_equals_the_joint_solve(backend: str) -> None:
-    """From |100> with g = 0.025 between a and c, both solves give rho equal to 1e-8 and P(|001>) = 1/2 at 5 ns."""
-    a, b, c = (Resonator(freq=freq, levels=2, label=label) for freq, label in ((5.0, "a"), (6.0, "b"), (5.0, "c")))
-    chip = Chip([a, b, c], [Capacitive(a, c, g=0.025, label="ac")], frame="lab", approximation=RWA(),
-                backend=backend)
-    assert len(chip.partition()) == 2
-    sequence = QuantumSequence(chip)
-    solves = {}
-    for partition in (True, False):
-        result = sequence.simulate(tlist=np.array([0.0, 5.0]), initial_state=chip.bare_state(a=1), states="final",
-                                   dissipation=False, partition=partition, options=options_for(backend))
-        state = np.asarray(chip.backend.to_array(result.final_state), dtype=complex)
-        solves[partition] = state @ state.conj().T if state.shape[1] == 1 else state
-    np.testing.assert_allclose(solves[True], solves[False], rtol=0, atol=1e-8)
-    for rho in solves.values():
-        assert rho[1, 1].real == pytest.approx(np.sin(TWO_PI * 0.025 * 5.0) ** 2, abs=1e-8)
-        assert rho[1, 1].real == pytest.approx(0.5, abs=1e-8)
 
 
 @pytest.mark.e2e

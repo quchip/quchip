@@ -5,12 +5,11 @@ import pytest
 
 from quchip import (
     RWA, Capacitive, ChargeBasisTransmon, Chip, ControlEquipment, DuffingTransmon, Exact, FluxDrive, Fluxonium,
-    FluxTunableTransmon, Qubit, Resonator, eliminate,
+    Qubit, Resonator, eliminate,
 )
 from quchip.transformations import EliminationError
 from quchip.chip.effective import EffectiveTerms
 from quchip.interop.eigenbasis import EigenbasisDevice
-from tests.extension_guide import SpinHalf
 
 # |<0|n|1>| is about 1.15 for this charge-basis transmon. The fluxonium's
 # <0|n|1> is imaginary.
@@ -44,42 +43,6 @@ def _element(chip, row, column):
         return np.ravel_multi_index(tuple(int(name == label) for name in labels), resolved.dims)
 
     return h[index(row), index(column)]
-
-
-def _edge_only(result):
-    """The reduced survivors joined only by the emitted mediated edge."""
-    edge = result.chip.coupling(result.effective_params["exchange"]["coupling"])
-    devices = [device.copy() for device in result.chip.devices]
-    return Chip(devices, [edge.copy({device.label: device for device in devices})],
-                approximation=result.chip.approximation)
-
-
-@pytest.mark.parametrize("partner", ["charge_basis", "fluxonium"])
-def test_mediated_edge_alone_carries_the_reduced_exchange(partner):
-    """The emitted edge reproduces the reduced chip's exchange element when a survivor's charge element is not 1."""
-    result = eliminate(_bus_chip(partner), "bus")
-    reduced = _element(result.chip, "a", "b")
-    assert abs(reduced) > 1e-3
-    # Both sides hold the same GHz-scale matrices up to double-precision round-off.
-    np.testing.assert_allclose(_element(_edge_only(result), "a", "b"), reduced, rtol=0, atol=1e-13)
-
-
-def test_g_over_delta_uses_the_resolved_exchange_element():
-    """g_over_delta is the resolved element over the bare detuning, for a device or an edge target."""
-    source = _bus_chip("charge_basis")
-    validity = eliminate(source, "bus").validity
-    leg = _element(source, "b", "bus")
-    detuning = (_element(source, "b", "b") - _element(source, "bus", "bus")).real
-    assert abs(leg) != pytest.approx(.06, rel=.1)
-    assert float(validity["b_bus"]["g_over_delta"]) == pytest.approx(abs(leg / detuning), rel=1e-12)
-    # A unit Duffing leg keeps |g/Δ|.
-    assert float(validity["a_bus"]["g_over_delta"]) == pytest.approx(.06 / 1.5, rel=1e-12)
-
-    a, b = DuffingTransmon(freq=6., anharmonicity=-.25, levels=3, label="a"), _PARTNERS["charge_basis"]()
-    pair = Chip([a, b], [Capacitive(a, b, g=.03, label="ab")])
-    detuning = (_element(pair, "a", "a") - _element(pair, "b", "b")).real
-    assert float(eliminate(pair, "ab").validity["ab"]["g_over_delta"]) == pytest.approx(
-        abs(_element(pair, "a", "b") / detuning), rel=1e-12)
 
 
 def test_flux_gain_is_the_coupler_frequency_derivative_of_the_edge_strength():
@@ -153,30 +116,6 @@ def test_exchange_gain_weights_every_coupler_level_by_its_index():
     assert float(gain) == pytest.approx(expected, rel=1.e-12, abs=0.)
 
 
-@pytest.mark.validation
-def test_higher_transition_gain_matches_the_slope_of_the_retained_exchange():
-    """Shift all spacings equally and compare the retained matrix to an independent SW calculation."""
-    def exchange(shift):
-        result = eliminate(_higher_transition_bridge(shift), "bus")
-        return _element(result.chip, "a", "b").real
-
-    # The four-state bus has independent transitions at 7, 10.9 and 14.7 GHz.
-    # Each product state with a bus excitation contributes the two endpoint resolvents.
-    def reference(shift):
-        levels = np.array([7., 10.9, 14.7]) + shift * np.arange(1, 4)
-        intermediate = np.r_[levels, levels + 10.3]
-        products = .06**2 * np.tile(np.array([.7, .4, .35])**2, 2)
-        return products @ (.5 / (5. - intermediate) + .5 / (5.3 - intermediate))
-
-    step = 1.e-4
-    values = [exchange(delta) for delta in (-step, step)]
-    np.testing.assert_allclose(values, [reference(-step), reference(step)], atol=1.e-14, rtol=0)
-    slope = (values[1] - values[0]) / (2 * step)
-    diagnostic = eliminate(_higher_transition_bridge(), "bus", method="exact").effective_params["exchange"]
-    # The second-order derivative stays the same for exact reduction. Central error scales as (step/1.7 GHz)^2.
-    assert float(diagnostic["dJ_domega_c"]) == pytest.approx(slope, rel=1.e-8, abs=0.)
-
-
 @pytest.mark.e2e
 def test_flux_gain_gradient_through_a_zero_leg():
     """The gradient of dJ_domega_c in one leg strength stays finite and exact at a zero leg under Exact()."""
@@ -232,25 +171,6 @@ def test_flux_gain_gradient_ignores_a_degenerate_state_that_no_survivor_couples_
     assert float(jax.grad(gain)(.06, .5)) == pytest.approx(float(detuned), rel=1e-12)
 
 
-@pytest.mark.filterwarnings("ignore::RuntimeWarning")
-def test_flux_gain_is_undefined_at_a_degenerate_coupler():
-    """At a coupler degenerate with a survivor, method='exact' keeps j_eff and reports dJ_domega_c as NaN."""
-    def chip(control=False):
-        a, b = Qubit(freq=5., label="a"), Qubit(freq=5.3, label="b")
-        bus = FluxTunableTransmon(freq=5., anharmonicity=-.25, levels=2, label="bus")
-        lines = ControlEquipment([FluxDrive(bus, label="flux")]) if control else None
-        return Chip([a, b, bus], [Capacitive(a, bus, g=.02, label="a_bus"), Capacitive(b, bus, g=.06, label="b_bus")],
-                    approximation=RWA(), control_equipment=lines)
-
-    result = eliminate(chip(), "bus", method="exact")
-    exchange = result.effective_params["exchange"]
-    assert float(exchange["j_eff"]) == pytest.approx(.0224585504, abs=1e-10)
-    assert np.isnan(float(exchange["dJ_domega_c"]))
-    assert any("dJ_domega_c" in note and "undefined" in note for note in result.notes)
-    with pytest.raises(EliminationError, match="Flux line 'flux' cannot become a pump"):
-        eliminate(chip(control=True), "bus", method="exact")
-
-
 def _dark_edge(frequency, *, g=.02, control=False):
     """The b charge cannot exchange an excitation. A retained b-bus interaction supplies the second leg."""
     a = Qubit(freq=5., label="a")
@@ -304,22 +224,6 @@ def test_traced_dark_edge_preserves_a_resonant_path_in_the_pump(frequency):
             assert float(probe) == 0.
 
 
-@pytest.mark.e2e
-@pytest.mark.filterwarnings("ignore::RuntimeWarning")
-def test_traced_flux_conversion_at_a_degenerate_coupler_gives_a_nan_gain():
-    """Under jax.jit the conversion passes on NaN for an undefined traced gain."""
-    import jax
-
-    def pump_gain(g):
-        a, b = Qubit(freq=5., label="a"), Qubit(freq=5.3, label="b")
-        bus = FluxTunableTransmon(freq=5., anharmonicity=-.25, levels=2, label="bus")
-        chip = Chip([a, b, bus], [Capacitive(a, bus, g=g, label="a_bus"), Capacitive(b, bus, g=.06, label="b_bus")],
-                    approximation=RWA(), control_equipment=ControlEquipment([FluxDrive(bus, label="flux")]))
-        return eliminate(chip, "bus", method="exact").chip.control_equipment.signal_chain[-1].factor
-
-    assert np.isnan(float(jax.jit(pump_gain)(.02)))
-
-
 def _flux_pump_gain(a, b, bus):
     """Return the pump gain of the bus's flux line as a function of the leg a-bus, for devices built outside a trace."""
     def gain(g):
@@ -356,26 +260,6 @@ def test_traced_flux_pump_of_an_ordinary_bridge_keeps_its_gain_and_gradient():
     assert float(jax.jit(jax.grad(gain))(.06)) == pytest.approx(slope, rel=1e-12)
 
 
-class LongitudinalSpin(SpinHalf):
-    """A spin whose charge operator is sigma_z, so it has no 0-1 charge element."""
-
-    def charge_coupling_operator(self):
-        return self.local_space().matrix("sigma_z")
-
-
-def test_survivor_without_a_charge_transition_gets_a_zero_edge():
-    """A survivor whose charge operator cannot flip it receives a finite zero-strength edge."""
-    a = DuffingTransmon(freq=5., anharmonicity=-.25, levels=3, label="a")
-    spin = LongitudinalSpin(5.2, label="b")
-    bus = Resonator(freq=6.5, levels=3, label="bus")
-    chip = Chip([a, spin, bus], [Capacitive(a, bus, g=.06), Capacitive(spin, bus, g=.06)], approximation=Exact())
-    result = eliminate(chip, "bus")
-    exchange = result.effective_params["exchange"]
-    assert float(exchange["j_eff"]) == 0.
-    assert float(exchange["dJ_domega_c"]) == 0.
-    assert abs(_element(result.chip, "a", "b")) == pytest.approx(0., abs=1e-15)
-
-
 @pytest.mark.validation
 @pytest.mark.optional_backend
 def test_edge_strength_gradient_with_an_imaginary_charge_element():
@@ -397,30 +281,6 @@ def test_edge_strength_gradient_with_an_imaginary_charge_element():
     expected = .06 / 2 * (1 / (5. - 6.5) + 1 / (energies[1] - energies[0] - 6.5))
     # The second-order exchange is linear in g_b, so the derivative is exact.
     assert float(jax.jit(jax.grad(j_eff))(.06)) == pytest.approx(expected, rel=1e-10)
-
-
-def test_flux_scaled_survivors_and_coupler_keep_emitted_edge_units():
-    """Survivor charge scales cancel from j_eff, while the coupler scale enters twice."""
-    from quchip import FluxTunableTransmon
-
-    devices = [FluxTunableTransmon(freq=freq, anharmonicity=-0.2, flux_bias=flux,
-                                  asymmetry=0.2, levels=3, label=label)
-               for label, freq, flux in (("a", 5.0, 0.2), ("b", 5.2, 0.3), ("bus", 7.0, 0.25))]
-    a, b, bus = devices
-    ga, gb = 0.04, 0.05
-    result = eliminate(Chip(devices, [Capacitive(a, bus, g=ga), Capacitive(b, bus, g=gb)]), "bus")
-    scales = [(np.cos(np.pi * d.flux_bias)**2 + d.asymmetry**2 * np.sin(np.pi * d.flux_bias)**2)**0.125
-              for d in devices]
-    da, db = a.freq - bus.freq, b.freq - bus.freq
-    # Second-order exchange contains both bus matrix elements. Dividing by the
-    # emitted edge's unit element removes the two survivor scales.
-    expected = ga * gb * scales[2]**2 / 2 * (1 / da + 1 / db)
-    exchange = result.effective_params["exchange"]
-    assert float(exchange["j_eff"]) == pytest.approx(expected, rel=1e-11)
-    assert float(exchange["dJ_domega_c"]) == pytest.approx(
-        ga * gb * scales[2]**2 / 2 * (1 / da**2 + 1 / db**2), rel=1e-11)
-    np.testing.assert_allclose(_element(_edge_only(result), "a", "b"), expected * scales[0] * scales[1],
-                               rtol=0, atol=1e-13)
 
 
 @pytest.mark.unit

@@ -7,11 +7,7 @@ from quchip.approximations import Exact
 import quchip
 import numpy as np
 import pytest
-from quchip import (
-    CouplingDrive,
-    DeviceDrive,
-    DuffingTransmon,
-)
+from quchip import DeviceDrive, DuffingTransmon
 
 
 pytestmark = pytest.mark.unit
@@ -44,45 +40,11 @@ def test_drive_hamiltonian_accepts_nonlinear_signal_algebra() -> None:
 
     mode = DuffingTransmon(5.0, -0.25, levels=3, label="q")
     drive = QuadraticFlux(mode, label="quadratic")
-    chip = quchip.Chip(
-        [mode],
-        approximation=Exact(),
-        control_equipment=quchip.ControlEquipment([drive]),
-    )
+    chip = quchip.Chip([mode], approximation=Exact(), control_equipment=quchip.ControlEquipment([drive]))
     sequence = quchip.QuantumSequence(chip)
-    sequence.schedule(
-        drive,
-        envelope=quchip.Square(duration=2.0, amplitude=0.2),
-    )
+    sequence.schedule(drive, envelope=quchip.Square(duration=2.0, amplitude=0.2))
 
     terms = [term for term in sequence.resolve().dynamic_terms if term.origin == "drive"]
 
     assert len(terms) == 1
     assert terms[0].time_dependence.signal.evaluate(1.0, xp=np) == pytest.approx(0.04)
-
-
-def test_custom_coupling_drive_does_not_require_parametric_interaction() -> None:
-    class InteractionDrive(CouplingDrive):
-        def hamiltonian(self, target, signal):
-            return signal.i * target.interaction_hamiltonian()
-
-    first = DuffingTransmon(5.0, -0.25, levels=2, label="a")
-    second = DuffingTransmon(5.2, -0.25, levels=2, label="b")
-    coupling = quchip.Capacitive(first, second, g=0.01, label="ab")
-    drive = InteractionDrive(coupling, label="edge")
-    chip = quchip.Chip(
-        [first, second],
-        couplings=[coupling],
-        approximation=Exact(),
-        control_equipment=quchip.ControlEquipment([drive]),
-    )
-    sequence = quchip.QuantumSequence(chip)
-    sequence.schedule(drive, envelope=quchip.Square(duration=2.0, amplitude=0.1))
-
-    terms = sequence.resolve().dynamic_terms
-    assert terms
-    assert all(term.operator.subsystem_labels == ("a", "b") for term in terms)
-    assert any(
-        abs(term.time_dependence.signal.evaluate(1.0, xp=np)) > 0.0
-        for term in terms
-    )

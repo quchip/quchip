@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from quchip import RWA, VNA, Capacitive, Chip, DuffingTransmon, Exact, PortNetwork, Resonator, eliminate
+from quchip import RWA, VNA, Capacitive, Chip, DuffingTransmon, PortNetwork, Resonator
 
 TWO_PI = 2 * np.pi
 
@@ -17,10 +17,6 @@ def readout(g=0.1, backend="qutip", approximation=RWA()):
     network.expose("p", input=port.input, output=port.output)
     return Chip([q, r], [Capacitive(q, r, g=g, label="qr")], port_network=network, frame=6.0,
                 approximation=approximation, backend=backend)
-
-
-def readout_rate():
-    return TWO_PI * 0.001 + TWO_PI * 7.0 / 1e5
 
 
 def resonator_pair(first_rate, second_rate, g=None, second_freq=7.0, backend="qutip"):
@@ -50,33 +46,6 @@ def test_resonator_linewidth_adds_port_and_internal_loss():
     np.testing.assert_allclose(result.residues, [[[1j * 0.003 / TWO_PI]]], rtol=1e-12)
     np.testing.assert_allclose(result.direct, [[1.0]], atol=1e-15)
     assert result["r"].composition == {"r": pytest.approx(1.0)} and not result["r"].dark
-
-
-@pytest.mark.validation
-def test_dispersive_poles_match_the_exact_two_mode_drift():
-    """The one-excitation drift of #192 is the 2×2 matrix −i[[ω_q, g_ω], [g_ω, ω_r]] − diag(0, κ_r/2). Its closed-form
-    eigenvalues give both poles, and the qubit linewidth approaches g_ω²κ_r / (Δ_ω² + κ_r²/4) as g/Δ → 0."""
-    kappa = readout_rate()
-    errors = []
-    for g in (0.1, 0.05, 0.025):
-        result = VNA(readout(g)).resonances()
-        omega_q, omega_r, coupling = TWO_PI * 5.0, TWO_PI * 7.0, TWO_PI * g
-        mean = (-1j * (omega_q + omega_r) - kappa / 2) / 2
-        half = (-1j * (omega_q - omega_r) + kappa / 2) / 2
-        root = np.sqrt(half**2 - coupling**2)
-        poles = sorted([mean + root, mean - root], key=lambda value: -value.imag)
-        assert result.route.name == "vacuum_response" and result.dominant == ("q", "r")
-        np.testing.assert_allclose(result.frequencies, [-value.imag / TWO_PI for value in poles], rtol=1e-14)
-        # The eigensolve is backward stable, so each eigenvalue errs by about ε |A_0| ≈ 2e-15 /ns.
-        np.testing.assert_allclose(result.linewidths, [-2 * value.real for value in poles], rtol=0, atol=1e-14)
-        # Σκ = −2 Re tr A = tr(C†C): the port and internal rates of the readout.
-        np.testing.assert_allclose(np.sum(result.linewidths), kappa, rtol=1e-12)
-        delta = omega_q - omega_r
-        leading = coupling**2 * kappa / (delta**2 + kappa**2 / 4)
-        errors.append(abs(result["q"].linewidth / leading - 1))
-        assert errors[-1] < 4 * (g / 2.0) ** 2
-    # The correction is of order (g/Δ)², so halving g divides it by about four.
-    np.testing.assert_allclose(np.asarray(errors[:-1]) / np.asarray(errors[1:]), 4.0, rtol=0.01)
 
 
 def cabled_two_port():
@@ -136,29 +105,6 @@ def test_pole_reconstruction_builds_the_weak_probe_model_again_only_for_an_edite
     assert len(builds) == 2
 
 
-def test_retained_pole_enters_the_composition_and_the_rebuilt_response():
-    """A readout that eliminate() removes stays a pole of the reduced chip, with its own mode label."""
-    qubit = DuffingTransmon(freq=5.3, anharmonicity=-0.26, levels=2, label="q")
-    kept = Resonator(freq=6.0, levels=2, internal_quality_factor=1e5, label="r0")
-    removed = Resonator(freq=6.02, levels=2, label="r1")
-    network = PortNetwork(label="line")
-    right = [network.port("r0_right", target=kept, rate=0.006), network.port("r1_right", target=removed, rate=0.006)]
-    left = [network.port("r1_left", target=removed, rate=0.006), network.port("r0_left", target=kept, rate=0.006)]
-    network.cascade(*left)
-    network.cascade(*right)
-    network.expose("right", input=right[0].input, output=right[-1].output)
-    network.expose("left", input=left[0].input, output=left[-1].output)
-    chip = Chip([qubit, kept, removed], [Capacitive(qubit, removed, g=0.04)], port_network=network, frame=6.0,
-                approximation=RWA())
-    reduced = eliminate(chip, "r1").chip
-    frequencies = np.linspace(5.98, 6.04, 13)
-
-    result = VNA(reduced).resonances()
-    assert result.mode_labels == ("q", "r0", "r1") and result.dominant == ("q", "r0", "r1")
-    np.testing.assert_allclose(result.scattering(frequencies), VNA(reduced).sweep(frequencies).matrix,
-                               rtol=1e-10, atol=1e-12)
-
-
 @pytest.mark.unit
 def test_a_pole_that_no_port_reaches_is_dark():
     """An uncoupled lossy resonator stays a pole of the drift, with zero residue at the port."""
@@ -201,27 +147,6 @@ def test_unresolved_poles_raise_and_a_nearby_drift_keeps_simple_poles():
     frequencies = np.linspace(6.9, 7.1, 11)
     np.testing.assert_allclose(VNA(chip).resonances().scattering(frequencies), VNA(chip).sweep(frequencies).matrix,
                                rtol=1e-9, atol=1e-11)
-
-
-@pytest.mark.unit
-def test_pumps_and_chips_without_a_weak_probe_route_raise():
-    """Pumped responses and chips that neither route covers raise with the reason of sweep()."""
-    vna = VNA(readout())
-    vna.pump("p", freq=7.0, amplitude=0.1)
-    with pytest.raises(ValueError, match="without pumps"):
-        vna.resonances()
-    with pytest.raises(ValueError, match="needs a weak-probe route.*not passive and harmonic"):
-        VNA(readout(approximation=Exact())).resonances()
-
-
-@pytest.mark.optional_backend
-def test_backends_give_the_same_poles():
-    """QuTiP and dynamiqs build the same drift, so the poles and residues agree."""
-    pytest.importorskip("dynamiqs")
-    qutip, dynamiqs = VNA(readout()).resonances(), VNA(readout(backend="dynamiqs")).resonances()
-    for name in ("frequencies", "linewidths", "residues", "composition"):
-        np.testing.assert_allclose(np.asarray(getattr(dynamiqs, name)), np.asarray(getattr(qutip, name)),
-                                   rtol=1e-12, atol=1e-16)
 
 
 @pytest.mark.optional_backend

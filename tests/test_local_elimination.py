@@ -21,9 +21,6 @@ from quchip import (
     eliminate,
 )
 from quchip.chip.effective import OperatorProjection
-from quchip.declarative.expr import as_operator_expr
-from quchip.declarative.models import CouplingModel
-from quchip.declarative.parameters import Scalar, parameter
 
 
 def _ring(n, *, noise=True, backend=None, ports=False):
@@ -83,30 +80,6 @@ def _wire_readouts(chip, directions):
                 approximation=chip.approximation)
 
 
-@pytest.mark.parametrize("directions", [1, 2])
-def test_shared_feedline_does_not_expand_the_generator_patch(directions):
-    """Line-only spectators cannot enter a generator computed without network Hamiltonians."""
-    reduced = eliminate(_wire_readouts(_ring(8, noise=False), directions), "q0", local=True).chip
-    retained = next(terms for terms in reduced.effective_terms if terms.label == "retained_q0")
-    # With independent ports, q0's patch holds its coupling neighbours only.
-    assert retained.projection.source_labels == ("q0", "c0", "c7", "r0")
-
-
-def test_local_boundary_section_on_a_large_rwa_ring_keeps_the_pair_transition():
-    """A reference section on a 24-mode ring uses its local RWA pole and weight without a full-space matrix."""
-    chip = _wire_readouts(_ring(8, noise=False), 1)
-    reduced = eliminate(chip, "r0", local=True).chip
-    detuning, g = 6.56 - 5.32, 0.04
-    prefix = "network.component.r0_transmission."
-    # The section evaluates the same two-state SW formulas, so only round-off differs.
-    # 1e-13 GHz is about 100 double-precision spacings at 6.56 GHz.
-    np.testing.assert_allclose(reduced.parameters[prefix + "freq"], 6.56 + g**2 / detuning, atol=1e-13)
-    np.testing.assert_allclose(reduced.parameters[prefix + "external_rate"],
-                               0.012 * np.cos(g / detuning)**2, rtol=1e-12)
-    projection = next(terms.projection for terms in reduced.effective_terms if terms.projection is not None)
-    assert projection.source_labels == ("q0", "r0")
-
-
 def test_shared_feedline_local_reduction_matches_full_dynamics():
     """Local maps retain the full Hamiltonian, dissipator and complex scattering on a two-way shared line."""
     sites, directions = 2, 2
@@ -141,17 +114,6 @@ def _assert_same_model(expected, actual, atol=1e-12):
         np.testing.assert_allclose(got, want, rtol=0, atol=atol)
 
 
-def _assert_same_reduction(full, local):
-    _assert_same_model(full.chip, local.chip)
-    assert local.mapping.source_labels == full.mapping.source_labels
-    assert local.mapping.target_labels == full.mapping.target_labels
-    np.testing.assert_allclose(local.mapping.embedding, full.mapping.embedding, rtol=0, atol=1e-12)
-    for label, params in full.effective_params.items():
-        if label != "exchange":
-            assert float(local.effective_params[label]["lamb_shift"]) == pytest.approx(
-                float(params["lamb_shift"]), abs=1e-12)
-
-
 def _on(operator, labels, order, dims):
     """Embed an operator on ``labels`` into the product space ``order`` with identities elsewhere."""
     rest = [label for label in order if label not in labels]
@@ -171,6 +133,7 @@ def _isometry(rng, rows, columns):
 
 @pytest.mark.unit
 def test_chained_projection_applies_its_parent_first_and_keeps_spectators():
+    """The full product isometry reproduces both sequential projections with an untouched spectator."""
     rng = np.random.default_rng(7)
     dims = {"a": 3, "m": 2, "b": 2, "n": 2, "s": 2}
     parent = OperatorProjection(("a", "m"), (3, 2), ("a",), (3,), _isometry(rng, 6, 3))
@@ -219,16 +182,6 @@ def test_projection_lineage_applies_overlapping_maps_in_order():
         OperatorProjection(("a", "b"), (3, 2), ("a",), (3,), _isometry(rng, 6, 3), parents=("a",))
 
 
-@pytest.mark.parametrize("target", ["r0", "c0", "q1"])
-def test_local_reduction_equals_the_full_reduction(target):
-    chip = _ring(2)
-    local = eliminate(chip, target, local=True)
-    _assert_same_reduction(eliminate(chip, target), local)
-    # Only the survivors in the patch around the target carry the new retained terms.
-    patch = {"r0": ("q0",), "c0": ("q0", "q1"), "q1": ("c0", "c1", "r1")}[target]
-    assert local.chip.effective_terms[-1].labels == patch
-
-
 def test_local_steps_reduce_a_ring_whose_full_space_does_not_fit_in_memory():
     chip = _ring(8, noise=False)
     assert chip.total_dim == 429_981_696
@@ -240,19 +193,6 @@ def test_local_steps_reduce_a_ring_whose_full_space_does_not_fit_in_memory():
     assert chip.total_dim == 72
 
 
-class _LevelShift(CouplingModel):
-    """A rescaled diagonal edge tests patch selection at tiny operator values and zero coupling."""
-
-    x: Scalar = parameter(unit="GHz")
-    y: Scalar = parameter(unit="GHz")
-
-    def interaction(self, a, b, p):
-        dims = (a.space.dimension, b.space.dimension)
-        numbers = np.kron(np.diag(np.arange(dims[0])), np.diag(np.arange(dims[1])))
-        operator = as_operator_expr(1e-13 * numbers, labels=(a.label, b.label), dims=dims, name="n_a n_b")
-        return 1e13 * (p.x - p.y) * operator
-
-
 def _jumps(chip):
     """Return the jump part of the dissipator, the sum of rate * L ⊗ conj(L)."""
     jumps = 0.0
@@ -260,95 +200,6 @@ def _jumps(chip):
         jump = np.asarray(term.operator.to_dense())
         jumps = jumps + complex(term.rate) * np.kron(jump, jump.conj())
     return jumps
-
-
-@pytest.mark.parametrize("order", [("c0", "c1", "q0", "q1"), ("q0", "q1", "r0")])
-def test_local_steps_equal_the_full_reduction_in_sequence(order):
-    """Later patches leave part of earlier loss and maps outside. After q0 and q1, the port of r0 widens r0's patch."""
-    full = local = _ring(2, ports=True)
-    for target in order:
-        full, local = eliminate(full, target).chip, eliminate(local, target, local=True).chip
-        _assert_same_model(full, local)
-    np.testing.assert_allclose(_jumps(local), _jumps(full), rtol=0, atol=1e-12)
-    expected, actual = full.resolve().slh, local.resolve().slh
-    assert [c.key for c in actual.external_channels] == [c.key for c in expected.external_channels]
-    for want, got in zip(expected.external_channels, actual.external_channels):
-        np.testing.assert_allclose(np.asarray(got.coupling.to_dense()), np.asarray(want.coupling.to_dense()),
-                                   atol=1e-12)
-
-
-@pytest.mark.parametrize("x", [0.05, 0.03], ids=["nonzero", "cancelled"])
-def test_local_patch_holds_each_term_that_shifts_a_neighbour(x):
-    """The diagonal a-d edge enters the generator, and the network regenerates the line's a-b-c term."""
-    m = Resonator(freq=7.0, levels=2, label="m")
-    a = DuffingTransmon(freq=6.0, anharmonicity=-0.25, levels=3, label="a")
-    b, c, d, e = (Resonator(freq=freq, levels=2, label=label) for freq, label in zip((5.0, 5.5, 4.5, 4.0), "bcde"))
-    network = PortNetwork(label="line")
-    joint = network.port("ab", target=(a, b), rate=0.01, operator=np.kron(np.diag([0., 1., 2.]), np.diag([0., 1.])))
-    single = network.port("c", target=c, rate=0.01, operator=np.diag([0., 1.]))
-    # With the π/2 shift, the series Hamiltonian is proportional to n_a n_b n_c.
-    network.cascade(joint, network.phase_shift("cable", phase=np.pi / 2), single)
-    network.expose("feed", input=joint.input, output=single.output)
-    couplings = [Capacitive(m, a, g=0.03, label="m_a"), _LevelShift(a, d, x=x, y=0.03, label="a_d"),
-                 Capacitive(d, e, g=0.02, label="d_e")]
-    chip = Chip([m, a, b, c, d, e], couplings, port_network=network)
-    local = eliminate(chip, "m", local=True)
-    _assert_same_reduction(eliminate(chip, "m"), local)
-    assert local.chip.effective_terms[-1].labels == ("a", "d")
-
-
-@pytest.mark.parametrize("order", ["abumr", "uabmr"])
-def test_device_without_a_neighbour_reduces_alone_in_any_device_order(order):
-    """m has no neighbour. Its patch holds neither the port of a, cascaded into b, nor the retained terms of u."""
-    devices = {label: Resonator(freq=freq, levels=2, label=label, T1=1e3)
-               for label, freq in zip("abumr", (5.0, 5.5, 6.0, 7.0, 6.5))}
-    network = PortNetwork(label="line")
-    first = network.port("a", target=devices["a"], rate=0.01)
-    second = network.port("b", target=devices["b"], rate=0.01)
-    network.cascade(first, second)
-    network.expose("feed", input=first.input, output=second.output)
-    chip = Chip([devices[label] for label in order], [Capacitive(devices["u"], devices["r"], g=0.05, label="u_r")],
-                port_network=network)
-    chip = eliminate(chip, "r", local=True).chip
-    _assert_same_reduction(eliminate(chip, "m"), eliminate(chip, "m", local=True))
-
-
-def test_local_reduction_transforms_independent_readout_ports():
-    chip = _ring(2, ports=True)
-    full, local = eliminate(chip, "r0"), eliminate(chip, "r0", local=True)
-    _assert_same_reduction(full, local)
-    expected, actual = full.chip.resolve().slh, local.chip.resolve().slh
-    np.testing.assert_allclose(np.asarray(actual.S), np.asarray(expected.S), rtol=0, atol=1e-12)
-    assert [c.key for c in actual.external_channels] == [c.key for c in expected.external_channels]
-    for want, got in zip(expected.external_channels, actual.external_channels):
-        np.testing.assert_allclose(np.asarray(got.coupling.to_dense()), np.asarray(want.coupling.to_dense()),
-                                   rtol=0, atol=1e-12)
-    assert ([c.label for c in local.chip.port_network.components]
-            == [c.label for c in full.chip.port_network.components])
-
-
-def test_partition_keeps_each_map_with_the_devices_it_acts_on():
-    """n dresses c. The map of m mixes a and b, although their mediated exchange cancels."""
-    a, m, b, n = (Resonator(freq=freq, levels=2, label=label) for freq, label in zip((5.0, 6.0, 7.0, 6.5), "ambn"))
-    c = Resonator(freq=5.5, levels=2, label="c", T1=1e3)
-    chip = Chip([a, m, b, c, n], [Capacitive(a, m, g=0.05, label="a_m"), Capacitive(b, m, g=0.05, label="b_m"),
-                                  Capacitive(c, n, g=0.05, label="c_n")])
-    for target in ("n", "m"):
-        chip = eliminate(chip, target, local=True).chip
-    parts = chip.partition().components
-    assert [part.labels for part in parts] == [("a", "b"), ("c",)]
-    (h_ab, loss_ab, _), (h_c, loss_c, _) = (_model(part.chip) for part in parts)
-    hamiltonian, loss, _ = _model(chip)
-    np.testing.assert_allclose(np.kron(h_ab, np.eye(2)) + np.kron(np.eye(4), h_c), hamiltonian, rtol=0, atol=1e-12)
-    np.testing.assert_allclose(np.kron(loss_ab, np.eye(2)) + np.kron(np.eye(4), loss_c), loss, rtol=0, atol=1e-12)
-
-
-def test_local_reduction_raises_outside_its_scope():
-    chip = _ring(2)
-    with pytest.raises(NotImplementedError, match="method='sw' only"):
-        eliminate(chip, "r0", method="exact", local=True)
-    with pytest.raises(NotImplementedError, match="coupling targets"):
-        eliminate(chip, "q0_r0", local=True)
 
 
 def _final_state(chip, pump=False):

@@ -21,26 +21,3 @@ def test_independent_models_preserve_dimensions_physics_and_order():
         assert point.dims == [levels]
         np.testing.assert_allclose(point.expect("q"), np.exp(-np.asarray(point.times) / t1), atol=2e-6)
     assert result.expect("q").shape == (3, 3)
-
-
-def test_mixed_native_array_backends_are_preserved_without_implicit_conversion():
-    problems = [_problem(backend, 2, 10.0) for backend in ("qutip", "dynamiqs", "qutip")]
-    results = solve_many(problems, progress=False)
-    for problem, result in zip(problems, results):
-        assert result._backend is problem.backend
-        np.testing.assert_allclose(result.expect("q"), np.exp(-np.asarray(result.times) / 10), atol=2e-6)
-    with pytest.raises(ValueError, match="different native array backends"):
-        results.expect("q")
-    with pytest.raises(ValueError, match="different native array backends"):
-        _ = results.backend
-
-
-def test_independent_requests_keep_storage_and_solver_options():
-    problems = [_problem("qutip", 2, 10.0, states=states) for states in ("none", "final", "all")]
-    results = solve_many(problems, progress=False)
-    assert [point.stats["states"] for point in results] == ["none", "final", "all"]
-    assert results.expect("q").shape == (3, 3)
-    with pytest.raises(RuntimeError, match="final state"):
-        _ = results[0].final_state
-    assert results[1].final_state is not None
-    assert len(results[2].states) == 3

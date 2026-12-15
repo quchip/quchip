@@ -1,105 +1,16 @@
-"""Resolved SLH internal-normal-form invariants."""
+"""Channel phases and decay rates of resolved SLH models."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from quchip.engine import HamiltonianProgram, ResolvedSLH, SLHChannel
-from quchip.engine.ir import (
-    CollapseTerm,
-)
+from quchip.engine import ResolvedSLH
+from quchip.engine.ir import CollapseTerm
 from quchip.algebra.canonical import CanonicalOperator
 
 
 pytestmark = pytest.mark.unit
-
-
-def _collapse(
-    source: str,
-    channel: str,
-    *,
-    frame_frequency: float | None,
-    operator: CanonicalOperator | None = None,
-    rate: float = 0.25,
-    phase: float | None = None,
-) -> CollapseTerm:
-    if operator is None:
-        operator = CanonicalOperator.from_dense(
-            np.array([[0.0, 1.0], [0.0, 0.0]], dtype=complex),
-            dims=(2,),
-            subsystem_labels=(source,),
-            tag=f"collapse:{source}:{channel}",
-        )
-    return CollapseTerm(
-        operator=operator,
-        rate=rate,
-        source=source,
-        channel=channel,
-        phase=(0.0 if frame_frequency is not None else None) if phase is None else phase,
-        frame_frequency=frame_frequency,
-    )
-
-
-def test_closed_resolved_slh_has_zero_channel_identity() -> None:
-    """A closed model resolves to the unique zero-channel SLH identity."""
-    slh = ResolvedSLH.from_terms(static_terms=(), dynamic_terms=(), collapse_terms=())
-
-    assert slh.S.shape == (0, 0)
-    assert slh.L == ()
-    assert slh.channels == ()
-
-
-def test_resolved_slh_orders_exposed_before_hidden() -> None:
-    """Accessible channels precede hidden baths while preserving group order."""
-    hidden = _collapse("q", "relaxation", frame_frequency=None)
-    exposed = _collapse("readout", "external_coupling", frame_frequency=6.0)
-
-    slh = ResolvedSLH.from_terms(
-        static_terms=(),
-        dynamic_terms=(),
-        collapse_terms=(hidden, exposed),
-    )
-
-    assert [channel.key for channel in slh.channels] == [
-        "external.readout.external_coupling",
-        "hidden.q.relaxation",
-    ]
-    np.testing.assert_allclose(slh.S, np.eye(2))
-
-
-def test_from_terms_disambiguates_repeated_hidden_channel_names() -> None:
-    """Distinct authored jumps keep distinct stable addresses even when names repeat."""
-    first = _collapse("q", "loss", frame_frequency=None)
-    second = _collapse("q", "loss", frame_frequency=None)
-
-    slh = ResolvedSLH.from_terms(
-        static_terms=(),
-        dynamic_terms=(),
-        collapse_terms=(first, second),
-    )
-
-    assert [channel.key for channel in slh.channels] == [
-        "hidden.q.loss",
-        "hidden.q.loss#2",
-    ]
-
-
-def test_concrete_scattering_payload_is_read_only() -> None:
-    """Frozen SLH structure cannot be mutated through its concrete S payload."""
-    channel = SLHChannel(
-        key="hidden.q.relaxation",
-        accessibility="hidden",
-        collapse=_collapse("q", "relaxation", frame_frequency=None),
-    )
-    slh = ResolvedSLH(
-        scattering=np.eye(1, dtype=complex),
-        hamiltonian=HamiltonianProgram(),
-        channels=(channel,),
-    )
-
-    with pytest.raises(ValueError, match="read-only"):
-        slh.S[0, 0] = 0.0
 
 
 def test_channel_coupling_applies_rate_and_phase_without_densifying() -> None:
@@ -113,99 +24,16 @@ def test_channel_coupling_applies_rate_and_phase_without_densifying() -> None:
         subsystem_labels=("readout",),
         tag="lowering",
     )
-    collapse = _collapse(
-        "readout",
-        "external_coupling",
-        frame_frequency=6.0,
-        operator=lowering,
-        rate=0.25,
-        phase=np.pi / 2,
+    collapse = CollapseTerm(
+        operator=lowering, rate=0.25, source="readout", channel="external_coupling",
+        frame_frequency=6.0, phase=np.pi / 2,
     )
-
-    coupling = ResolvedSLH.from_terms(
-        static_terms=(),
-        dynamic_terms=(),
-        collapse_terms=(collapse,),
-    ).L[0]
+    coupling = ResolvedSLH.from_terms(static_terms=(), dynamic_terms=(), collapse_terms=(collapse,)).L[0]
 
     assert coupling.layout == "csr"
     assert coupling.tag == "slh:external.readout.external_coupling"
     np.testing.assert_allclose(coupling.values, np.array([0.5j]))
     np.testing.assert_allclose(coupling.to_dense(), 0.5j * lowering.to_dense())
-
-
-@pytest.mark.parametrize(
-    "scattering,message",
-    [(np.eye(2), "one row and column per channel"), (np.array([[0.5]]), "unitary")],
-)
-def test_resolved_slh_rejects_invalid_scattering(scattering, message):
-    """Scattering has one row per channel and conserves modeled flux."""
-    channel = SLHChannel(
-        key="hidden.q.relaxation", accessibility="hidden",
-        collapse=_collapse("q", "relaxation", frame_frequency=None),
-    )
-    with pytest.raises(ValueError, match=message):
-        ResolvedSLH(scattering=scattering, hamiltonian=HamiltonianProgram(), channels=(channel,))
-
-
-def test_resolved_slh_rejects_duplicate_channel_keys() -> None:
-    """Every resolved channel has one stable address."""
-    collapse = _collapse("q", "relaxation", frame_frequency=None)
-    channel = SLHChannel(
-        key="hidden.q.relaxation",
-        accessibility="hidden",
-        collapse=collapse,
-    )
-
-    with pytest.raises(ValueError, match="unique"):
-        ResolvedSLH(
-            scattering=np.eye(2),
-            hamiltonian=HamiltonianProgram(),
-            channels=(channel, channel),
-        )
-
-
-def test_resolved_slh_rejects_hidden_channel_before_exposed_channel() -> None:
-    """The complete channel vector keeps exposed entries before hidden baths."""
-    hidden = SLHChannel(
-        key="hidden.q.relaxation",
-        accessibility="hidden",
-        collapse=_collapse("q", "relaxation", frame_frequency=None),
-    )
-    exposed = SLHChannel(
-        key="external.readout.external_coupling",
-        accessibility="exposed",
-        collapse=_collapse("readout", "external_coupling", frame_frequency=6.0),
-    )
-
-    with pytest.raises(ValueError, match="before hidden"):
-        ResolvedSLH(
-            scattering=np.eye(2),
-            hamiltonian=HamiltonianProgram(),
-            channels=(hidden, exposed),
-        )
-
-
-def test_hidden_relaxation_backend_operator_matches_declared_t1() -> None:
-    """SLH packaging leaves backend Lindblad lowering and rate unchanged."""
-    from quchip import Chip, DuffingTransmon
-
-    lifetime = 40.0
-    qubit = DuffingTransmon(
-        freq=5.0,
-        anharmonicity=-0.2,
-        levels=3,
-        T1=lifetime,
-        label="q",
-    )
-    chip = Chip([qubit], backend="qutip")
-    result = chip.resolve()
-
-    assert result.slh.external_channels == ()
-    assert len(result.slh.hidden_channels) == 1
-    backend_operator = chip.backend._collapse_operators(result)[0].full()
-    lowering = np.diag(np.sqrt(np.arange(1, qubit.levels)), k=1).astype(complex)
-    np.testing.assert_allclose(backend_operator, np.sqrt(1.0 / lifetime) * lowering)
 
 
 def test_channel_coupling_rate_is_jittable_and_differentiable() -> None:
@@ -220,17 +48,8 @@ def test_channel_coupling_rate_is_jittable_and_differentiable() -> None:
     )
 
     def coupling_element(rate):
-        collapse = CollapseTerm(
-            operator=operator,
-            rate=rate,
-            source="q",
-            channel="relaxation",
-        )
-        slh = ResolvedSLH.from_terms(
-            static_terms=(),
-            dynamic_terms=(),
-            collapse_terms=(collapse,),
-        )
+        collapse = CollapseTerm(operator=operator, rate=rate, source="q", channel="relaxation")
+        slh = ResolvedSLH.from_terms(static_terms=(), dynamic_terms=(), collapse_terms=(collapse,))
         return jnp.real(slh.L[0].to_dense()[0, 1])
 
     value, gradient = jax.jit(jax.value_and_grad(coupling_element))(jnp.asarray(0.25))

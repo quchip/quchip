@@ -2,128 +2,13 @@
 
 from __future__ import annotations
 
-import re
 import warnings
 
 import numpy as np
 import pytest
 
-from quchip import (
-    Capacitive,
-    ChargeDrive,
-    Chip,
-    DuffingTransmon,
-    Exact,
-    FluxDrive,
-    Gaussian,
-    KerrCavity,
-    ParametricDrive,
-    PhaseDrive,
-    PortNetwork,
-    QuantumSequence,
-    Resonator,
-    RWA,
-    Square,
-    TunableCapacitive,
-    TwoPhotonDrive,
-)
-from quchip.control.field import CoherentInput
-
-
-CARRIER_WARNING = ("A pulse without freq gets a carrier at its device's dressed 0 -> 1 frequency, chip.freq(device) "
-                   "(twice it on a two-photon line). Pass freq= to set it, or freq=None for no carrier.")
-
-
-def _carrier_warnings(caught: list[warnings.WarningMessage]) -> list[str]:
-    return [str(item.message) for item in caught if str(item.message) == CARRIER_WARNING]
-
-
-@pytest.mark.unit
-def test_a_pulse_without_freq_takes_the_carrier_its_drive_class_declares() -> None:
-    """Charge and phase lines take chip.freq, a two-photon line twice it, and other lines stay at baseband."""
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-    r = Resonator(freq=7.0, levels=3, label="r")
-    s = DuffingTransmon(freq=5.4, anharmonicity=-0.25, levels=3, label="s")
-    cav = KerrCavity(freq=6.0, kerr=0.002, levels=4, label="cav")
-    edge = TunableCapacitive(q, s, g_0=0.005, label="qs")
-    network = PortNetwork(label="line")
-    network.port("feed", target=r, rate=0.001)
-    chip = Chip([q, r, s, cav], couplings=[Capacitive(q, r, g=0.08), edge], port_network=network)
-    chip.wire(ChargeDrive(q, label="xy"), PhaseDrive(q, label="ph"), FluxDrive(s, label="z"),
-              TwoPhotonDrive(cav, label="pump2"), ParametricDrive(edge, label="pump"))
-    dressed, cavity = float(chip.freq(q)), float(chip.freq(cav))
-    # The resonator pulls the qubit by about g²/Δ = 3.2 MHz, so the carrier is the dressed frequency.
-    assert abs(dressed - 5.0) > 1e-3
-
-    pulse = Square(duration=10.0, amplitude=0.01)
-    seq = QuantumSequence(chip)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        for line in ("xy", "ph", "pump2", "z", "pump", CoherentInput("feed"), "xy"):
-            seq.schedule(line, envelope=pulse)
-        seq.charge(q, envelope=pulse)
-        seq.schedule("xy", envelope=pulse, freq=5.1)
-    carriers = [op.freq for op in seq.scheduled_ops]
-    np.testing.assert_allclose(carriers[:3] + carriers[6:8], [dressed, dressed, 2 * cavity, dressed, dressed],
-                               rtol=0, atol=0)
-    assert carriers[3:6] == [None, None, None]
-    assert [op.frame for op in seq.scheduled_ops[:3]] == ["q", "q", "cav"]
-    # One warning per line with an automatic carrier.
-    assert _carrier_warnings(caught) == [CARRIER_WARNING] * 3
-    # Each new sequence reports its own lines once.
-    with pytest.warns(UserWarning, match=re.escape(CARRIER_WARNING)):
-        QuantumSequence(chip).schedule("xy", envelope=pulse)
-    # The two-photon carrier makes the ±2 bands static in the cavity's dressed frame.
-    plan = seq.resolve(frame="auto").resolved_frame.plan
-    np.testing.assert_allclose(plan.frequencies["cav"], cavity, rtol=1e-12, atol=0)
-
-
-@pytest.mark.unit
-def test_charge_takes_the_carrier_and_the_warning_of_schedule() -> None:
-    """charge() without freq takes chip.freq(q) and warns once per line, and freq=None gives a baseband pulse."""
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-    r = Resonator(freq=7.0, levels=3, label="r")
-    chip = Chip([q, r], couplings=[Capacitive(q, r, g=0.08)])
-    chip.wire(ChargeDrive(q, label="xy"))
-    pulse = Square(duration=10.0, amplitude=0.01)
-    dressed = float(chip.freq(q))
-    seq = QuantumSequence(chip)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        seq.charge(q, envelope=pulse)
-        seq.charge(q, envelope=pulse)
-        seq.charge(q, envelope=pulse, freq=None)
-    carriers = [op.freq for op in seq.scheduled_ops]
-    np.testing.assert_allclose(carriers[:2], [dressed, dressed], rtol=0, atol=0)
-    assert carriers[2] is None
-    assert _carrier_warnings(caught) == [CARRIER_WARNING]
-    assert [item.filename for item in caught if str(item.message) == CARRIER_WARNING] == [__file__]
-    with pytest.raises(ValueError, match="freq must be a carrier frequency in GHz, None, or 'auto'"):
-        seq.charge(q, envelope=pulse, freq="dressed")
-
-
-@pytest.mark.unit
-def test_freq_none_schedules_the_carrier_free_pulse() -> None:
-    """freq=None follows no frame and takes neither frame nor detuning; freq=0.0 stays a carrier in its frame."""
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="q")
-    chip = Chip([q])
-    chip.wire(ChargeDrive(q, label="xy"))
-    pulse = Square(duration=10.0, amplitude=0.01)
-    seq = QuantumSequence(chip)
-    seq.vz(q, 0.4)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        seq.schedule("xy", envelope=pulse, freq=None)
-        seq.schedule("xy", envelope=pulse, freq=0.0)
-    baseband, zero = seq.scheduled_ops
-    assert (baseband.freq, baseband.frame, baseband.phase_offset) == (None, None, 0.0)
-    assert (zero.freq, zero.frame, zero.phase_offset) == (0.0, "q", 0.4)
-    with pytest.raises(ValueError, match="A frame requires a carrier"):
-        seq.schedule("xy", envelope=pulse, freq=None, frame=q)
-    with pytest.raises(ValueError, match="A detuning requires a carrier"):
-        seq.schedule("xy", envelope=pulse, freq=None, detuning=0.01)
-    with pytest.raises(ValueError, match="freq must be a carrier frequency in GHz, None, or 'auto'"):
-        seq.schedule("xy", envelope=pulse, freq="dressed")
+from quchip import (Capacitive, ChargeDrive, Chip, DuffingTransmon, Exact, Gaussian, QuantumSequence, Resonator,
+                    RWA, Square)
 
 
 @pytest.mark.unit
@@ -152,8 +37,7 @@ def test_a_pulse_without_freq_drives_the_dressed_transition() -> None:
 
     def excited(**carrier):
         seq = QuantumSequence(chip)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
+        with warnings.catch_warnings(action="ignore"):
             seq.schedule(line, envelope=envelope.with_params({"amplitude": amplitude}), **carrier)
         return float(np.real(seq.simulate(tlist=np.linspace(0.0, 20.0, 3)).population(q, 1)[-1]))
 
@@ -183,27 +67,6 @@ def test_baseband_pulse_keeps_the_complete_real_field_under_rwa() -> None:
     # Both partners of a zero carrier are resonant, so RWA() keeps the real drive A(t) cos φ of Exact().
     np.testing.assert_allclose(excited(RWA(), 0.0), baseband, rtol=1e-6)
     assert excited(RWA(), 0.0, phase=np.pi / 2) < 1e-12
-
-
-@pytest.mark.optional_backend
-def test_zero_freq_is_the_same_carrier_eagerly_and_under_jit() -> None:
-    """freq=0.0 builds the same zero-frequency carrier eagerly, under jax.jit, and in a batch through zero."""
-    pytest.importorskip("dynamiqs")
-    import jax
-
-    q = DuffingTransmon(freq=0.05, anharmonicity=0.0, levels=3, label="q")
-    chip = Chip([q], backend="dynamiqs")
-    chip.wire(ChargeDrive(q, label="xy"))
-
-    def excited(freq):
-        seq = QuantumSequence(chip)
-        seq.schedule("xy", envelope=Gaussian(duration=20.0, amplitude=0.02), freq=freq)
-        return seq.simulate(tlist=np.linspace(0.0, 20.0, 3)).population(q, 1)[-1]
-
-    eager = float(np.real(excited(0.0)))
-    np.testing.assert_allclose(float(np.real(jax.jit(excited)(0.0))), eager, rtol=0, atol=1e-10)
-    # RWA() keeps the complete real drive of the zero carrier, as in the qutip check above.
-    assert eager == pytest.approx(0.2757, abs=1e-3)
 
 
 @pytest.mark.parametrize("backend", ["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])

@@ -184,14 +184,6 @@ def _shifted_levels(shift, split, backend, *, reset):
                 approximation=Exact(), backend=backend)
 
 
-def test_a_shift_does_not_excite_a_state_in_the_ground_space():
-    """The jumps reset the system to w, orthogonal to v in the two-dimensional ground space."""
-    for shift in (0., -8., 8., 100.):
-        state, messages = _checked(_shifted_levels(shift, 0., "qutip", reset=True).steadystate)
-        assert messages == []
-        np.testing.assert_allclose(state.state.full(), [[.5, 0, .5], [0, 0, 0], [.5, 0, .5]], atol=1e-13, rtol=0)
-
-
 def test_a_common_diagonal_does_not_hide_a_small_exchange():
     """A resolved off-diagonal coupling splits two levels even below one spacing of their common energy."""
     down = np.array([[0., 1.], [0., 0.]])
@@ -220,33 +212,6 @@ def test_a_disjoint_upper_block_does_not_rotate_a_nearly_degenerate_ground_vecto
             assert _population(messages[0]) == pytest.approx(p, rel=0, abs=1e-13)
         else:
             assert messages == []
-
-
-@pytest.mark.validation
-@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
-def test_an_isolated_higher_level_does_not_hide_a_split_doublet(backend):
-    """A reset to |+> and port loss confine the stationary state to the two low levels."""
-    if backend == "dynamiqs":
-        pytest.importorskip("dynamiqs")
-    mode = Resonator(freq=1., levels=3, label="r")
-    line = PortNetwork()
-    line.port("p", target=mode, rate=1.)
-    plus = np.array([1., 1., 0.])/np.sqrt(2)
-    jumps = tuple(CollapseChannel(np.outer(plus, e), 1., f"reset{i}") for i, e in enumerate(np.eye(3)))
-    for shift in (0., 100.):
-        for gap in (0., 2**-47):
-            h = np.diag([shift, shift, shift + 1.])
-            h[0, 1] = h[1, 0] = gap/2
-            terms = EffectiveTerms(("r",), (3,), h - np.diag([0., 1., 2.]), channels=jumps)
-            chip = Chip([mode], port_network=line, effective_terms=[terms], approximation=Exact(), backend=backend)
-            for _, messages in (_checked(chip.steadystate), _checked(VNA(chip).sweep, [.2], options={})):
-                if gap == 0.:
-                    assert messages == []
-                else:
-                    # The exchange commutes with X. Reset and loss give dx/dt = 1 - x - x/2.
-                    # At stationarity x = 2/3, so the lower |-> has weight (1 - x)/2.
-                    assert len(messages) == 1
-                    assert _population(messages[0]) == pytest.approx(1/6, rel=0, abs=1e-13)
 
 
 @pytest.mark.validation

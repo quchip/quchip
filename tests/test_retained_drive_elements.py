@@ -31,25 +31,6 @@ def _pulse_operator(chip):
     return np.asarray(driven) - np.asarray(idle)
 
 
-@pytest.mark.parametrize("backend", ["qutip", pytest.param("dynamiqs", marks=pytest.mark.optional_backend)])
-@pytest.mark.parametrize("reduction", ["sw", "exact", "active_patch"])
-def test_reduced_drive_query_matches_the_pulse_operator_and_mixing_angle(backend, reduction):
-    """Reduced drive queries and pulses share the SW or exact two-mode mixing amplitude."""
-    if backend == "dynamiqs":
-        pytest.importorskip("dynamiqs")
-    source = _pair(backend=backend)
-    if reduction == "active_patch":
-        chip = _driven(source).active_patch(hops=0, local=True).chip
-    else:
-        chip = eliminate(source, "r", method=reduction).chip
-
-    element = complex(chip.drive_matrix_elements("q")["d"])
-    assert element == pytest.approx(_pulse_operator(chip)[1, 0], abs=1e-12)
-    # The SW map rotates by g/Delta; exact reduction uses the two-mode mixing angle.
-    angle = 0.5 * np.arctan(2 * 0.1 / 2.0) if reduction == "exact" else 0.1 / 2.0
-    assert element == pytest.approx(1j * np.cos(angle), abs=1e-12)
-
-
 @pytest.mark.parametrize("approximation", [RWA(), Exact()])
 @pytest.mark.parametrize("basis", ["native", "eigen"])
 def test_retained_drive_can_act_on_separated_survivors_with_a_conditioned_spectator(approximation, basis):

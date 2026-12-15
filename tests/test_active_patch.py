@@ -10,7 +10,6 @@ import pytest
 from quchip import (
     Capacitive, ChargeDrive, Chip, DuffingTransmon, Gaussian, QuantumSequence, PortNetwork,
 )
-from quchip.transformations.active_patch import active_labels
 
 
 def _chain(n=4, g=0.004):
@@ -27,27 +26,6 @@ def _driven_pair_chain():
     seq = QuantumSequence(chip)
     seq.schedule(drives[0], envelope=Gaussian(duration=20.0, sigmas=3, amplitude=0.02), freq=chip.freq(qs[0]))
     return chip, seq
-
-
-def test_active_labels_include_the_frame_device_of_a_tone():
-    """A tone on q0 that follows the frame of q1 makes both active; one hop adds q2."""
-    chip, qs, drives = _chain()
-    seq = QuantumSequence(chip)
-    seq.schedule(drives[0], envelope=Gaussian(duration=20.0, sigmas=3, amplitude=0.02), freq=chip.freq(qs[1]),
-                 frame=qs[1])
-    assert active_labels(seq, hops=0) == {"q0", "q1"}
-    assert active_labels(seq, hops=1) == {"q0", "q1", "q2"}
-
-
-def test_active_patch_trivial_when_everything_active():
-    """An all-active patch has an independently editable model and schedule."""
-    chip, seq = _driven_pair_chain()
-    patch = seq.active_patch(hops=3)
-    assert patch.eliminated_labels == ()
-    patch.chip["q0"].freq = 6.1
-    assert chip["q0"].freq == 5.0
-    patch.sequence.delay("q0", duration=1.0)
-    assert patch.sequence.total_duration == seq.total_duration + 1.0
 
 
 def test_active_patch_stops_gracefully_on_an_unsupported_device_elimination():

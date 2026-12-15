@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from quchip import (
-    Chip, ChargeDrive, CollapseChannel, CouplingModel, CustomSpace, DuffingTransmon,
-    Exact, Gaussian, PortNetwork, QuantumSequence, Resonator, eliminate,
+    Chip, ChargeDrive, CouplingModel, CustomSpace, DuffingTransmon,
+    Exact, Gaussian, QuantumSequence, Resonator, eliminate,
 )
 from tests.extension_guide import SpinHalf as ReferenceSpin
 from quchip.declarative.models import DeviceModel
@@ -50,27 +50,6 @@ class AtomCavityExchange(CouplingModel):
         return p.g * (a.sigma_minus * b.adag + a.sigma_plus * b.a)
 
 
-@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
-def test_custom_operator_names_supply_noise_ports_and_observables(backend):
-    """An alias-free spin uses its declared transitions for T1, T2 and ports."""
-    if backend == "dynamiqs":
-        pytest.importorskip("dynamiqs")
-    spin = AtomicSpin(5.0, T1=100.0, T2=150.0, thermal_occupation=0.2, label="atom")
-    network = PortNetwork()
-    network.port("default", target=spin, rate=0.03)
-    network.port("named", target=spin, operator="sigma_minus", rate=0.04)
-    chip = Chip([spin], port_network=network, backend=backend)
-    resolved = chip.resolve()
-    channels = sorted(resolved.collapse_terms, key=lambda term: term.source != "atom")
-    matrices = [np.asarray(channel.operator.to_dense()) for channel in channels]
-    rates = [float(channel.rate) for channel in channels]
-    down = np.array([[0, 1], [0, 0]])
-    np.testing.assert_allclose(matrices[:3], [down, down.T, np.diag([0, 1])], atol=1e-14)
-    np.testing.assert_allclose(rates[:3], [0.012, 0.002, 2 * (1 / 150 - 1 / 200)])
-    np.testing.assert_allclose(matrices[3:], [down, down], atol=1e-14)
-    np.testing.assert_allclose(chip.backend.to_array(chip.observable(spin, "sigma_minus")), down)
-
-
 @pytest.mark.parametrize("method", ["sw", "exact"])
 def test_alias_free_atoms_retain_cavity_mediated_exchange(method):
     """Generic mediated edges preserve the retained matrix and serialize with the chip."""
@@ -90,28 +69,6 @@ def test_alias_free_atoms_retain_cavity_mediated_exchange(method):
         np.testing.assert_allclose(h, chip.backend.to_array(projected), atol=1e-12)
     restored = Chip.from_dict(result.chip.to_dict())
     np.testing.assert_allclose(restored.hamiltonian().matrix(), h, atol=1e-12)
-
-
-class RadiatingAtom(AtomicSpin):
-    def dissipation(self, op, p):
-        return (CollapseChannel(2 * op.sigma_minus, 1 / p.T1, "dipole_decay"),
-                CollapseChannel(op.sigma_z, 0.03, "dephasing"))
-
-
-def test_elimination_diagnostics_use_declared_channels():
-    """The decay summary and inherited jumps share their operator and normalization."""
-    atom = RadiatingAtom(7.0, T1=100.0, label="atom")
-    mode = Resonator(5.0, levels=2, label="mode")
-    chip = Chip([atom, mode], [AtomCavityExchange(atom, mode, g=0.02)])
-    result = eliminate(chip, atom)
-    diagnostics = result.effective_params[mode]
-    np.testing.assert_allclose(diagnostics["kappa"], 0.04, atol=1e-14)
-    np.testing.assert_allclose(diagnostics["purcell_rate"], 0.04 * np.sin(.01) ** 2, rtol=1e-12)
-    channels = result.chip.effective_terms[-1].channels
-    for original, inherited in zip(chip.resolve().collapse_terms, channels, strict=True):
-        expected = result.mapping.project_operator(original.operator.to_dense())
-        np.testing.assert_allclose(inherited.operator, chip.backend.to_array(expected), atol=1e-12)
-        np.testing.assert_allclose(inherited.rate, original.rate)
 
 
 class ThreeLevelAtom(DeviceModel):

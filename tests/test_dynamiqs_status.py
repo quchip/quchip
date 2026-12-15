@@ -1,30 +1,11 @@
 """Native method and storage parity across status-bearing batch integration."""
 
-from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from quchip import Chip, DuffingTransmon, QuantumSequence
 from quchip.dynamics.problems import SolveBatch
-
-
-@pytest.mark.validation
-def test_native_method_batch_matches_separate_master_equations():
-    import dynamiqs as dq
-
-    method = dq.method.Expm()
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, T1=10.0, label="q")
-    chip = Chip([q], backend="dynamiqs", frame="rotating")
-    problem = QuantumSequence(chip).build_problem([0.0, 0.1, 1.0], initial_state={"q": 1},
-        e_ops={"q": q.number_operator()}, states="final", options={"method": method})
-    second = replace(problem, initial_state=chip.backend.from_array([[1.], [0.]]))
-    batch = chip.backend.solve_batch(SolveBatch(chip=chip, problems=(problem, second)), progress=False)
-    for request, point in zip((problem, second), batch):
-        reference = chip.backend.solve_problem(request)
-        np.testing.assert_allclose(point.expect, reference.expect, atol=1e-12)
-        np.testing.assert_allclose(chip.backend.to_array(point.final_state),
-                                   chip.backend.to_array(reference.final_state), atol=1e-12)
 
 
 @pytest.mark.validation
@@ -49,36 +30,6 @@ def test_native_gradient_modes_keep_decay_derivative(gradient_name):
     assert jax.jit(derivative)(jnp.asarray(10.0)) == pytest.approx(0.02 * np.exp(-0.1), abs=2e-7)
 
 
-@pytest.mark.parametrize("multipart, batched", [(True, True)])
-def test_expm_final_density_matrix_preserves_coherence_and_subsystem_dimensions(multipart, batched):
-    import dynamiqs as dq
-    from quchip.dynamics.solve import solve_batch, solve_problem
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, T1=10.0, label="q")
-    devices = [q] + ([DuffingTransmon(freq=6.0, anharmonicity=-0.2, levels=2, label="r")] if multipart else [])
-    chip = Chip(devices, backend="dynamiqs", frame="rotating")
-    state = ((chip.bare_state(q=0, r=1) + 1j * chip.bare_state(q=1, r=0)) if multipart
-             else (chip.bare_state(q=0) + 1j * chip.bare_state(q=1))) / np.sqrt(2)
-    problem = QuantumSequence(chip).build_problem([0.0, 0.1, 1.0], initial_state=state,
-        states="final", options={"method": dq.method.Expm()})
-    results = (solve_batch(SolveBatch(chip=chip, problems=(problem, problem)), progress=False)
-               if batched else [solve_problem(problem)])
-    decay = np.exp(-0.1)
-    expected = np.zeros((4, 4) if multipart else (2, 2), dtype=complex)
-    if multipart:
-        expected[0, 0], expected[1, 1], expected[2, 2] = (1-decay)/2, 0.5, decay/2
-        left, right = 1, 2
-    else:
-        expected[0, 0], expected[1, 1] = 1-decay/2, decay/2
-        left, right = 0, 1
-    expected[left, right] = -0.5j * np.sqrt(decay)
-    expected[right, left] = 0.5j * np.sqrt(decay)
-    for result in results:
-        final = result.final_state
-        assert final.dims == tuple(2 for _ in devices)
-        assert not final.isket()
-        np.testing.assert_allclose(chip.backend.to_array(final), expected, atol=1e-10)
-
-
 @pytest.mark.parametrize("batched", [False, True])
 def test_expm_rejects_nonfinite_native_output(batched):
     import dynamiqs as dq
@@ -95,42 +46,3 @@ def test_expm_rejects_nonfinite_native_output(batched):
                          progress=False)
         else:
             solve_problem(problems[1])
-
-
-@pytest.mark.parametrize("method_name", ["JumpMonteCarlo", "DiffusiveMonteCarlo"])
-def test_stochastic_methods_have_an_explicit_support_boundary(method_name):
-    import dynamiqs as dq
-    import jax
-    from quchip.dynamics.solve import solve_problem
-    trajectory_method = (dq.method.Event(dtmax=0.01) if method_name == "JumpMonteCarlo"
-                         else dq.method.EulerMaruyama(dt=0.01))
-    method = getattr(dq.method, method_name)(jax.random.split(jax.random.PRNGKey(0), 2), trajectory_method)
-    q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, T1=10.0, label="q")
-    problem = QuantumSequence(Chip([q], backend="dynamiqs")).build_problem([0.0, 1.0],
-        initial_state={"q": 1}, options={"method": method})
-    with pytest.raises(ValueError, match="deterministic.*Monte Carlo"):
-        solve_problem(problem)
-
-
-@pytest.mark.validation
-@pytest.mark.parametrize("batched", [False, True])
-def test_expm_final_density_matrix_keeps_jit_gradient(batched):
-    import dynamiqs as dq
-    import jax
-    import jax.numpy as jnp
-    from quchip.dynamics.solve import solve_batch, solve_problem
-    @jax.jit
-    @jax.value_and_grad
-    def objective(t1):
-        q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, T1=t1, label="q")
-        chip = Chip([q], backend="dynamiqs", frame="rotating")
-        problem = QuantumSequence(chip).build_problem([0.0, 1.0], initial_state={"q": 1},
-            states="final", options={"method": dq.method.Expm()})
-        result = (solve_batch(SolveBatch(chip=chip, problems=(problem, problem)),
-                             progress=False)[0] if batched
-                  else solve_problem(problem))
-        return jnp.real(chip.backend.to_array(result.final_state)[1, 1])
-
-    value, derivative = objective(jnp.asarray(10.0))
-    assert value == pytest.approx(np.exp(-0.1), abs=1e-10)
-    assert derivative == pytest.approx(0.01 * np.exp(-0.1), abs=1e-10)

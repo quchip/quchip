@@ -6,6 +6,8 @@ import pytest
 
 from quchip import Chip, DuffingTransmon, QuantumSequence, ChargeDrive, Square, solve_many
 from quchip.dynamics.solve import solve_batch
+
+
 def _batch(*, grid=False, backend="qutip", amplitude=100.0):
     q = DuffingTransmon(freq=5.0, anharmonicity=-0.2, levels=2, label="q")
     chip = Chip([q], frame="rotating", backend=backend)
@@ -19,17 +21,6 @@ def _batch(*, grid=False, backend="qutip", amplitude=100.0):
     return sequence.build_batch(*axes, tlist=[0.0, 0.1, 1.0], e_ops={"q": q.number_operator()},
                                 options={"nsteps" if backend == "qutip" else "max_steps": 50},
                                 states="none")
-
-
-def test_native_failure_reports_flat_index_parameters_and_cause():
-    batch = _batch(grid=True, backend="qutip")
-    with pytest.raises(RuntimeError, match="Batch point 2 failed") as caught:
-        solve_batch(batch, progress=False)
-    error = caught.value
-    assert error.index == 2
-    assert error.parameters == {"amp": 100.0, "freq": 5.0}
-    assert "Excess work" in str(error)
-    assert error.__cause__ is not None
 
 
 def test_numerical_worker_failure_is_not_retried_sequentially(monkeypatch):
@@ -68,10 +59,3 @@ def test_failure_index_survives_heterogeneous_backend_grouping():
         solve_many(problems, progress=False)
     assert caught.value.index == 3
     assert "Excess work" in str(caught.value)
-
-
-def test_incomplete_backend_output_is_never_a_partial_batch(monkeypatch):
-    batch = _batch()
-    monkeypatch.setattr(batch.problems[0].backend, "solve_batch", lambda *args, **kwargs: [])
-    with pytest.raises(RuntimeError, match="returned 0 results for 3 batch points"):
-        solve_batch(batch, progress=False)

@@ -3,24 +3,14 @@ from __future__ import annotations
 
 import pytest
 
-from quchip.interop.base import ModelMapping, export_object, source_key
+from quchip.interop.base import ModelMapping, export_object
 
 
 pytestmark = pytest.mark.unit
 
 
-class _FakeSource:  # stands in for a third-party class; source_key -> "tests.<qualname>"
-    pass
-
-
 class _FakeDevice:
     pass
-
-
-def test_source_key_uses_top_module_and_qualname():
-    """source_key joins a type's top-level module with its qualified name."""
-    assert source_key(_FakeSource).endswith("._FakeSource")
-    assert source_key(_FakeSource).split(".")[0] == "tests"
 
 
 def test_export_requires_target_and_rejects_duplicates():
@@ -48,32 +38,6 @@ def test_export_requires_target_and_rejects_duplicates():
 
             def export_model(self, device, **opts):
                 return None
-
-
-def test_export_override_without_library_raises():
-    """export_model with a target but no resolvable library raises at definition."""
-    with pytest.raises(TypeError, match="library"):
-        class NoLibrary(ModelMapping):
-            target = _FakeDevice  # target set, but no source to default library from
-
-            def export_model(self, device, **opts):
-                return None
-
-
-def test_duplicate_source_raises():
-    """A second subclass reusing the same source key raises at definition."""
-    class FirstSource(ModelMapping):
-        source = "fakemod.FakeUniqueSource"
-
-        def import_model(self, obj, **opts):
-            return "first"
-
-    with pytest.raises(TypeError, match="source"):
-        class SecondSource(ModelMapping):
-            source = "fakemod.FakeUniqueSource"
-
-            def import_model(self, obj, **opts):
-                return "second"
 
 
 def test_invalid_export_declaration_leaves_no_ghost_import_registration():

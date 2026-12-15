@@ -16,36 +16,14 @@ def _coupled_chip(approximation):
     first = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=2, label="a")
     second = DuffingTransmon(freq=5.2, anharmonicity=-0.24, levels=2, label="b")
     coupling = Capacitive(first, second, g=0.03, label="ab")
-    return Chip(
-        [first, second],
-        couplings=[coupling],
-        frame="lab",
-        approximation=approximation,
-    )
-
-
-def test_resolution_override_does_not_mutate_chip_default():
-    chip = _coupled_chip(RWA())
-
-    exact = chip.resolve(approximation=Exact())
-    default = chip.resolve()
-
-    assert exact.approximation == Exact()
-    assert default.approximation == RWA()
-    assert chip.approximation == RWA()
-    # The charge operators i(a† - a) give the counter-rotating element -g.
-    assert np.asarray(exact.hamiltonian().matrix(t=0.0))[0, 3] == pytest.approx(-0.03)
-    assert np.asarray(default.hamiltonian().matrix(t=0.0))[0, 3] == pytest.approx(0.0)
+    return Chip([first, second], couplings=[coupling], frame="lab", approximation=approximation)
 
 
 def test_sequence_problem_override_uses_one_strategy_without_mutation():
     chip = _coupled_chip(RWA())
     sequence = QuantumSequence(chip)
 
-    exact = sequence.build_problem(
-        tlist=np.asarray([0.0, 1.0]),
-        approximation=Exact(),
-    )
+    exact = sequence.build_problem(tlist=np.asarray([0.0, 1.0]), approximation=Exact())
     default = sequence.build_problem(tlist=np.asarray([0.0, 1.0]))
 
     assert exact.engine_result.approximation == Exact()

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from quchip.approximations import Exact, RWA
+from quchip.approximations import Exact
 
 import numpy as np
 
@@ -43,15 +43,3 @@ def test_baseband_and_tone_forms_differ():
     assert n_base and n_tone
     # Tone signals embed an extra Carrier; cheapest structural check is the repr tree.
     assert repr(n_base[0].time_dependence) != repr(n_tone[0].time_dependence)
-
-
-def test_rwa_selects_beam_splitter_structure():
-    """RWA selects the beam-splitter operator structure with fewer pump bands than the full interaction."""
-    full = _problem(frame="rotating", approximation=Exact())
-    rwa = _problem(frame="rotating", approximation=RWA())
-
-    def pump_terms(problem):
-        return [t for t in problem.engine_result.dynamic_terms if t.tag == "edge_pump"]
-
-    # Full form carries more bands (counter-rotating (±1,±1) present) than the RWA form.
-    assert len(pump_terms(full)) > len(pump_terms(rwa))

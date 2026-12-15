@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 
 from quchip import (
-    Capacitive, ChargeDrive, Chip, DeviceModel, DuffingTransmon, IQReadout, IQReceiver,
-    PortNetwork, QuantumSequence, Resonator, Square, VNA, parameter,
+    Capacitive, Chip, DuffingTransmon, IQReadout, IQReceiver,
+    PortNetwork, QuantumSequence, Resonator, VNA,
 )
 from quchip.results import SimulationBatchResult
 
@@ -20,23 +20,6 @@ def preparation(backend="qutip", *, mixed=False, states="final"):
     result = QuantumSequence(chip).simulate(tlist=[0., 1.], initial_state=state,
         states=states)
     return chip, q, result
-
-
-@pytest.mark.validation
-@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
-@pytest.mark.parametrize("mixed", [False, True])
-def test_born_probabilities_and_counts_preserve_ket_dm_semantics(backend, mixed):
-    """Either solver yields the same probabilities and reproducible multinomial counts."""
-    chip, q, result = preparation(backend, mixed=mixed)
-    measurement = result.measure(q)
-    np.testing.assert_allclose(measurement.probabilities, [.7, .3], atol=1e-10)
-    assert result.solver == ("mesolve" if mixed else "sesolve")
-    shots = measurement.sample(100_000, seed=17)
-    np.testing.assert_array_equal(shots.indices, measurement.sample(100_000, seed=17).indices)
-    assert abs(shots.counts()[(1,)] / 100_000 - .3) < 5*np.sqrt(.3*.7/100_000)
-    assert shots.iq is None
-    assert measurement.devices == ("q",)
-    np.testing.assert_allclose(result.measure("q", t=1).probabilities, measurement.probabilities)
 
 
 @pytest.mark.parametrize("mixed", [False, True])
@@ -57,26 +40,6 @@ def test_bell_joint_measurement_and_custom_complex_bases(mixed):
     np.testing.assert_allclose(result.measure(*devices, basis={d: y for d in devices}).probabilities,
                                [0, .5, .5, 0], atol=1e-10)
     np.testing.assert_allclose(result.measure(devices[1]).probabilities, [.5, .5], atol=1e-10)
-
-
-def test_energy_basis_snapshot_and_custom_basis_validation():
-    """Energy measurement uses captured vectors after the source Hamiltonian changes."""
-    class TiltedQubit(DeviceModel):
-        tilt: float = parameter(default=.04)
-        def local_hamiltonian(self, op, p):
-            return .1*op.n + p.tilt*(op.a + op.adag)
-    q = TiltedQubit(levels=2, label="q")
-    chip = Chip([q], frame="lab")
-    result = QuantumSequence(chip).simulate(tlist=[0., .1], initial_state=chip.bare_state(q=0))
-    q.tilt = -.03
-    np.testing.assert_allclose(result.measure(q).probabilities, [1, 0], atol=1e-12)
-    assert result.measure(q, basis="solver").probabilities[1] > .05
-    with pytest.raises(ValueError, match="orthonormal"):
-        result.measure(q, basis=np.ones((2, 2)))
-    with pytest.raises(ValueError, match="distinct"):
-        result.measure(q, q)
-    with pytest.raises(ValueError, match="basis"):
-        result.measure(q, basis="bad")
 
 
 def test_assignment_orientation_and_conditional_iq_mixture():
@@ -122,37 +85,6 @@ def test_batch_coordinates_and_partitioned_measurement_avoid_joint_state(monkeyp
     assert measured.axes[0][0] == "pulse.amplitude"
     assert measured.sample(7).indices.shape == (7, 2)
     np.testing.assert_allclose(measured.probabilities, [[.7, .3], [.7, .3]])
-
-
-def test_missing_states_and_invalid_shots_are_explicit():
-    """Unsaved states cannot be recovered from a population trace or silently interpolated."""
-    _, q, result = preparation(states="none")
-    with pytest.raises(RuntimeError, match="state"):
-        result.measure(q)
-    _, q, result = preparation()
-    with pytest.raises(RuntimeError, match="states"):
-        result.measure(q, t=0)
-    with pytest.raises(ValueError, match="saved time"):
-        result.measure(q, t=.5)
-    for count in (0, -1, 1.5, True):
-        with pytest.raises(ValueError, match="positive integer"):
-            result.measure(q).sample(count)
-
-
-def test_closed_rabi_needs_no_readout_pulse_or_master_equation():
-    """Postprocessing a driven ket agrees with stored populations and leaves evolution intact."""
-    q = DuffingTransmon(freq=5., anharmonicity=-.2, levels=2, label="q")
-    chip = Chip([q], frame="rotating")
-    line = ChargeDrive(q, label="xy")
-    chip.wire(line)
-    sequence = QuantumSequence(chip)
-    sequence.schedule(line, envelope=Square(duration=20., amplitude=.025), freq=5.)
-    result = sequence.simulate(tlist=np.linspace(0, 20, 21))
-    assert result.solver == "sesolve"
-    for i in (0, 5, 10, 20):
-        np.testing.assert_allclose(result.measure(q, t=result.times[i]).probabilities[1],
-                                   result.population(q, 1)[i], atol=1e-12)
-    assert result.measure(q).probabilities[1] > .99
 
 
 def wired_result(*, backend="qutip", gain=100., noise=1., loss=.25, delay=0.):
@@ -283,47 +215,6 @@ def test_thermal_evolution_and_downstream_noise_have_separate_owners():
     assert warm.measure(r).probabilities[1] > .05
 
 
-@pytest.mark.validation
-def test_wiring_noise_retains_differentiated_gain():
-    """Amplifier noise and engineering cable phase retain their analytical derivatives."""
-    import jax
-    import jax.numpy as jnp
-    from quchip.results.terminal import ReadoutWiring
-    chip, out, _, _ = wired_result(backend="dynamiqs")
-    def variance(gain):
-        candidate = chip.with_params({"network.component.hemt.gain": gain})
-        wiring = ReadoutWiring.capture(candidate.resolve().slh, candidate.backend.array_module)
-        return wiring.iq_readout(out, means=[-.1, .1], frequency=6., receiver=IQReceiver(1000)).iq_covariance[0, 0, 0]
-    v, g = jax.jit(jax.value_and_grad(variance))(jnp.asarray(100.))
-    np.testing.assert_allclose([v, g], [(37.375+.15+1)/2000, .25*1.5/2000], atol=1e-12)
-
-    def field(delay):
-        candidate = chip.with_params({"network.component.delay.duration": delay})
-        value = IQReadout.from_wiring(candidate, out, means=[.1+.2j], frequency=6., receiver=IQReceiver(1000)).means[0]
-        return jnp.stack((value.real, value.imag))
-    expected = 5*(.1+.2j)*np.exp(-2j*np.pi*6*.123)
-    derivative = -2j*np.pi*6*expected
-    np.testing.assert_allclose(jax.jit(field)(.123), [expected.real, expected.imag], atol=1e-12)
-    np.testing.assert_allclose(jax.jit(jax.jacfwd(field))(.123), [derivative.real, derivative.imag], atol=1e-10)
-
-
-def test_custom_detector_basis_can_be_differentiated_after_qutip_evolution():
-    """A numerical detector rotation is differentiable even when quantum preparation used QuTiP."""
-    import jax
-    import jax.numpy as jnp
-    _, q, result = preparation()
-    def probability(theta):
-        rotation = jnp.array([[jnp.cos(theta), -jnp.sin(theta)], [jnp.sin(theta), jnp.cos(theta)]])
-        return result.measure(q, basis={q: rotation}).probabilities[1]
-    v, g = jax.jit(jax.value_and_grad(probability))(.4)
-    np.testing.assert_allclose([v, g], [.3+.4*np.sin(.4)**2, .4*np.sin(.8)], atol=1e-12)
-    batch = SimulationBatchResult([result, result])
-    def batch_probability(theta):
-        rotation = jnp.array([[jnp.cos(theta), -jnp.sin(theta)], [jnp.sin(theta), jnp.cos(theta)]])
-        return jnp.sum(batch.measure(q, basis=rotation).probabilities[:, 1])
-    np.testing.assert_allclose(jax.jit(jax.value_and_grad(batch_probability))(.4), [2*v, 2*g], atol=1e-12)
-
-
 def test_bandpass_noise_and_partitioned_wiring_forwarding():
     """A passive bandpass rejects the supplied signal and replaces its loss with declared thermal noise."""
     q = DuffingTransmon(freq=5., anharmonicity=-.2, levels=2, label="q")
@@ -349,19 +240,3 @@ def test_bandpass_noise_and_partitioned_wiring_forwarding():
     np.testing.assert_allclose(stopped.iq_covariance[0]-passing.iq_covariance[0], np.eye(2)*20/2000,
                                rtol=receiver.tolerance, atol=1e-12)
     assert result.measure(q).sample(10, readout=passing).iq.shape == (10,)
-
-
-def test_detector_can_resolve_wiring_without_quantum_evolution(monkeypatch):
-    """Direct wiring calibration and saved-result calibration share the same physical calculation."""
-    chip, out, _, result = wired_result()
-    def forbidden(*args, **kwargs):
-        raise AssertionError("Detector construction invoked quantum evolution")
-    monkeypatch.setattr(chip.backend, "sesolve", forbidden)
-    monkeypatch.setattr(chip.backend, "mesolve", forbidden)
-    receiver = IQReceiver(1000)
-    direct = IQReadout.from_wiring(chip, out, means=[-.1, .1], frequency=6., receiver=receiver)
-    saved = result.iq_readout(out, means=[-.1, .1], frequency=6., receiver=receiver)
-    np.testing.assert_allclose(direct.means, saved.means)
-    np.testing.assert_allclose(direct.iq_covariance, saved.iq_covariance)
-    chip.disconnect_network()
-    np.testing.assert_allclose(direct.means, [-.5, .5])

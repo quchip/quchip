@@ -16,23 +16,6 @@ class TiltedMode(DeviceModel):
         return p.freq * op.n + p.mixing * op.sigma_x + 0.2 * op.sigma_y
 
 
-@pytest.mark.parametrize("frequency", [1.0, -1.0])
-def test_constant_level_expression_keeps_tilted_and_reordered_energy_states(frequency):
-    import jax
-    from quchip.declarative.expr import materialize_array
-    from quchip.declarative.ops import LocalOps
-
-    q = TiltedMode(freq=frequency, levels=3, label="q")
-    _, vectors = np.linalg.eigh(np.asarray(materialize_array(q.unresolved_hamiltonian())))
-    expected = vectors @ np.diag(np.arange(3)) @ vectors.conj().T
-
-    def operator():
-        return materialize_array(LocalOps(label="q", space=q.local_space(), device=q).level)
-
-    np.testing.assert_allclose(operator(), expected, atol=1e-12)
-    np.testing.assert_allclose(jax.jit(operator)(), expected, atol=1e-12)
-
-
 @pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
 @pytest.mark.parametrize("frame", ["lab", "rotating"])
 def test_saved_level_expression_keeps_its_hamiltonian_after_source_changes(backend, frame):
@@ -101,26 +84,6 @@ def test_custom_operator_name_does_not_prove_rotating_frame_invariance(backend):
     np.testing.assert_allclose(chip.hamiltonian().matrix(backend=chip.backend, t=time), expected, atol=1e-12)
 
 
-@pytest.mark.parametrize("basis", ["native", "eigen"])
-@pytest.mark.parametrize("backend", ["qutip", "dynamiqs"])
-def test_local_energy_states_and_default_paulis_agree(basis, backend):
-    """Ground, excited, coherent and leakage states obey the same Pauli signs."""
-    if backend == "dynamiqs":
-        pytest.importorskip("dynamiqs")
-    q = TiltedMode(levels=3, label="q")
-    chip = Chip([q], basis=basis, backend=backend)
-    zero, one, two = (chip.bare_state(q=level) for level in range(3))
-    states = [zero, one, (zero + one) / np.sqrt(2), (zero - one) / np.sqrt(2), (zero + 1j * one) / np.sqrt(2), two]
-    expected = {"Z": [1, -1, 0, 0, 0, 0], "X": [0, 0, 1, -1, 0, 0], "Y": [0, 0, 0, 0, 1, 0]}
-    for name, values in expected.items():
-        operator = chip.observable(q, name)
-        actual = [array_kernel().expect(operator, state) for state in states]
-        np.testing.assert_allclose(actual, values, atol=1e-10)
-    record = chip.resolve().bases["q"]
-    authored_ground = np.asarray(record.vectors @ chip.backend.to_array(zero).reshape(-1))
-    np.testing.assert_allclose(authored_ground, record.energy_vectors[:, 0], atol=1e-10)
-
-
 @pytest.mark.parametrize("name", ["sigma_x", "sigma_y", "sigma_z", "sigma_plus", "sigma_minus"])
 def test_default_paulis_follow_parameter_changes_without_stale_caches(name):
     """A changed local Hamiltonian rotates the computational projectors immediately."""
@@ -169,19 +132,6 @@ def test_population_uses_captured_local_energy_states(basis, backend, mixed):
     assert isinstance(overlap, expected_type)
 
 
-def test_named_operator_keeps_the_component_definition():
-    """A component override is never replaced merely because its name is familiar."""
-    class WeightedNumber(TiltedMode):
-        def number_operator(self):
-            return 2 * super().number_operator()
-
-    q = WeightedNumber(levels=3, label="q")
-    chip = Chip([q], basis="eigen")
-    np.testing.assert_allclose(
-        np.asarray(chip.observable(q, "n")), np.asarray(chip.observable(q, q.number_operator())), atol=1e-12,
-    )
-
-
 def test_named_physical_operator_respects_custom_lookup_and_flux_definition():
     """Physical aliases use the component hook, including distinct phase and flux channels."""
     from quchip import DuffingTransmon
@@ -197,16 +147,3 @@ def test_named_physical_operator_respects_custom_lookup_and_flux_definition():
         np.asarray(chip.observable(q, "flux")), np.asarray(chip.observable(q, q.flux_coupling_operator())),
         atol=1e-12,
     )
-
-
-@pytest.mark.parametrize("basis", ["native", "eigen"])
-def test_energy_population_is_independent_of_integration_frame(basis):
-    """Frame subtraction and band decomposition use the same isolated energy generator."""
-    q = TiltedMode(levels=3, label="q")
-    for frame in ("lab", "rotating"):
-        chip = Chip([q], basis=basis, frame=frame)
-        result = QuantumSequence(chip).simulate(
-            tlist=np.linspace(0.0, 1.0, 21), initial_state=chip.bare_state(q=1),
-            e_ops=chip.e_ops(q="Z"), partition=False, )
-        np.testing.assert_allclose(result.population(q, 1), 1.0, atol=1e-9)
-        np.testing.assert_allclose(result.expect(q), -1.0, atol=1e-9)

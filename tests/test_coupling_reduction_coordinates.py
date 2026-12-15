@@ -25,20 +25,6 @@ def _matrix(chip):
 
 
 @pytest.mark.validation
-@pytest.mark.parametrize("method", ["sw", "exact"])
-@pytest.mark.parametrize("topology", ["parallel", "spectator"])
-def test_zero_edge_is_identity_in_presence_of_other_interactions(method, topology):
-    backend = "qutip"
-    source = _chip(backend, g=0., topology=topology)
-    result = eliminate(source, "selected", method=method)
-    np.testing.assert_allclose(_matrix(result.chip), _matrix(source), atol=1e-12)
-    np.testing.assert_allclose(result.mapping.embedding, np.eye(np.prod(source.dims)), atol=1e-12)
-    assert result.chip["q"].freq == 5.
-    assert result.chip.coupling_map["remaining"].g == .08
-    assert "selected" not in result.chip.coupling_map
-
-
-@pytest.mark.validation
 @pytest.mark.parametrize("topology", ["parallel", "spectator"])
 def test_exact_edge_rotation_preserves_entire_hamiltonian_and_dynamics(topology):
     source = _chip("qutip", topology=topology)

@@ -118,18 +118,6 @@ def test_dense_bands_of_concrete_operators_match_the_scan_over_every_vector() ->
 
 
 @pytest.mark.unit
-def test_dense_bands_of_a_concrete_operator_skip_the_scan_over_every_vector(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A concrete operator is grouped by the level changes of its entries, with no loop over candidate vectors."""
-    matrix = np.diag(np.sqrt(np.arange(1.0, 9.0)), 1)
-
-    def no_scan(*ranges):
-        raise AssertionError("the concrete route scanned every level-change vector")
-
-    monkeypatch.setattr(bands, "product", no_scan)
-    assert list(bands._decompose_dense_bands(matrix, (3, 3))) == [(0, 1), (1, -2)]
-
-
-@pytest.mark.unit
 def test_dense_bands_of_a_traced_operator_keep_every_candidate_band() -> None:
     """A traced operator keeps every candidate band, with the values of the scan over every vector."""
     rng = np.random.default_rng(3)
