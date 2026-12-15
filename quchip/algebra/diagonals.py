@@ -223,8 +223,9 @@ def entry_values(matrix: Diagonals) -> Any:
     entries = _support(matrix)
     if entries.all():
         return matrix.values
-    where = np.where if isinstance(matrix.values, np.ndarray) else jnp.where
-    return where(entries, matrix.values, 0.0)
+    if isinstance(matrix.values, np.ndarray):
+        return np.where(entries, matrix.values, 0.0)
+    return jnp.where(entries, matrix.values, 0.0)
 
 
 def sum_rows(rows: np.ndarray, values: Any, count: int) -> Any:
