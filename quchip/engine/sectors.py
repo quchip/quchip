@@ -85,18 +85,8 @@ def level_pairs(dims: Sequence[int], support: tuple[int, ...], row_levels: np.nd
                  column_levels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Return the rows and columns that an operator on ``support`` connects.
 
-    Two product states connect when their levels agree outside the support.
-    The result holds the rows, the columns, and the matching row and column
-    indices of the local matrix. An empty support denotes the whole chip.
-
-    Parameters
-    ----------
-    dims : sequence of int
-        Dimension of each device.
-    support : tuple[int, ...]
-        Device indices of the operator in tensor order.
-    row_levels, column_levels : numpy.ndarray
-        Level index of each device for every row state and every column state.
+    The result holds the rows, the columns, and the matching row and column indices of the local
+    matrix. An empty support denotes the whole chip.
     """
     if len(row_levels) == 0 or len(column_levels) == 0:
         empty = np.zeros(0, dtype=np.int64)
@@ -134,15 +124,9 @@ def generated_products(ports: dict[str, tuple[Any, tuple[int, ...]]], pairs: Seq
     ``P H_gen P`` exactly. A support whose elements are all below the
     round-off threshold of their products contributes no term.
 
-    Parameters
-    ----------
-    ports : dict
-        Each port's coupling matrix and support, keyed by port label. All
-        couplings use the same local coordinates.
-    pairs : sequence of tuple
-        ``(downstream, upstream, coefficient)`` of each generated pair.
-    dims : sequence of int
-        Level count of each device.
+    ``ports`` maps each port label to its coupling matrix and support, all in
+    the same local coordinates, and ``pairs`` holds
+    ``(downstream, upstream, coefficient)`` for each generated pair.
     """
     everything = tuple(range(len(dims)))
     products: dict[tuple[int, ...], list[tuple[Any, Any, Any]]] = {}
@@ -184,15 +168,8 @@ def _key(totals: int | Sequence[int]) -> tuple[int, ...]:
 class SectorSpace:
     """Product energy states whose levels sum to one of a set of totals.
 
-    Attributes
-    ----------
-    dims : tuple[int, ...]
-        Level count of each device, in chip order.
-    totals : tuple[int, ...]
-        Total energy-level indices of the states, in increasing order.
-    levels : numpy.ndarray
-        Levels with shape ``(size, len(dims))``, one state per row, ordered by
-        total and then in C order.
+    ``dims`` is in chip order, and ``totals`` increase. ``levels`` has shape
+    ``(size, len(dims))``, one state per row, ordered by total and then in C order.
     """
 
     dims: tuple[int, ...]
@@ -216,10 +193,7 @@ class SectorSpace:
     def row(self, label: tuple[int, ...]) -> int:
         """Return the row of a bare label in this space.
 
-        Parameters
-        ----------
-        label : tuple[int, ...]
-            Level of each device, in chip order.
+        The label gives the level of each device, in chip order.
         """
         return self._rows[tuple(label)]
 
@@ -228,18 +202,10 @@ class SectorSpace:
 class SectorEigensystem:
     """Labeled eigenpairs of one sector or cutoff class.
 
-    Attributes
-    ----------
-    space : SectorSpace
-        Product states of the block.
-    eigenvalues : array_like
-        Ascending eigenvalues in GHz.
-    eigenvectors : array_like
-        Eigenvectors as columns in the block's product energy basis. Each
-        column has a real, nonnegative amplitude on its assigned label, as
-        :func:`~quchip.engine.dressing.gauge_phases` sets.
-    labeling : Labeling
-        Assignment of each bare label in ``space`` to one eigenvector.
+    ``eigenvalues`` ascend, in GHz. ``eigenvectors`` are columns in the block's
+    product energy basis. Each column has a real, nonnegative amplitude on its
+    assigned label, as :func:`~quchip.engine.dressing.gauge_phases` sets.
+    ``labeling`` assigns each bare label in ``space`` one eigenvector.
     """
 
     space: SectorSpace
@@ -248,13 +214,7 @@ class SectorEigensystem:
     labeling: Labeling
 
     def energy(self, label: tuple[int, ...]) -> Any:
-        """Return the dressed energy assigned to a bare label, in GHz.
-
-        Parameters
-        ----------
-        label : tuple[int, ...]
-            Bare label in this block.
-        """
+        """Return the dressed energy assigned to a bare label, in GHz."""
         index = self.labeling.indices[self.space.row(label)]
         values = self.eigenvalues
         if contains_tracer(index) and not contains_tracer(values):
@@ -275,16 +235,8 @@ class SectorModel:
     coupling band that the chip's approximation keeps, each retained term, and
     the Hamiltonian that cascaded ports generate.
 
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose static model is built.
-    resolution : optional
-        Resolved local bases to reuse instead of resolving the devices again.
-    advisories : list of str, optional
-        List that receives approximation advisories instead of warnings.
-    approximation : Approximation, optional
-        Approximation that selects the static terms. ``None`` uses the chip's.
+    ``resolution`` holds resolved local bases to reuse, ``advisories`` receives approximation
+    advisories instead of warnings, and an ``approximation`` of ``None`` uses the chip's.
     """
 
     def __init__(self, chip: "Chip", *, resolution: Any = None, advisories: list[str] | None = None,
@@ -325,13 +277,7 @@ class SectorModel:
         return tuple(self.chip.collapse_records(self.bases))
 
     def class_of(self, total: int) -> tuple[int, ...]:
-        """Return the totals of the block that holds ``total``.
-
-        Parameters
-        ----------
-        total : int
-            Total energy-level index.
-        """
+        """Return the totals of the block that holds ``total``."""
         if self.classes is None or self.cutoff is None:
             return (int(total),)
         if not 0 <= total <= self.cutoff:
@@ -342,13 +288,7 @@ class SectorModel:
         return next(group for group in self.classes if total in group)
 
     def space(self, totals: int | Sequence[int]) -> SectorSpace:
-        """Return the product states whose levels sum to ``totals``.
-
-        Parameters
-        ----------
-        totals : int or sequence of int
-            One total energy-level index, or the totals of a class.
-        """
+        """Return the product states whose levels sum to ``totals``."""
         key = _key(totals)
         if key not in self._spaces:
             from quchip.utils.memory import eigensystem_bytes, level_table_bytes, require_memory
@@ -368,13 +308,9 @@ class SectorModel:
     def local_operator(self, operator: Any, support: tuple[int, ...]) -> Any:
         """Return an operator on ``support`` as a matrix in that support's product energy basis.
 
-        Parameters
-        ----------
-        operator : PhysicsExpr or backend operator
-            Operator in the coordinates of ``support`` as the devices define them.
-        support : tuple[int, ...]
-            Device indices in the operator's tensor order. An empty support
-            denotes an operator on the whole chip.
+        ``operator`` is in the coordinates of ``support`` as the devices define them,
+        and ``support`` holds device indices in the operator's tensor order. An empty
+        support denotes an operator on the whole chip.
         """
         chip, backend = self.chip, self.chip.backend
         projected = project_on_support(chip, operator, support, self.bases, backend)
@@ -384,16 +320,7 @@ class SectorModel:
     def channel_operator(self, operator: Any, rate: Any, support: tuple[int, ...], phase: Any = None) -> Any:
         """Return a channel coupling ``exp(i phase) sqrt(rate) A`` in its support's energy basis.
 
-        Parameters
-        ----------
-        operator : PhysicsExpr or backend operator
-            Channel operator ``A`` on ``support``.
-        rate : scalar or PhysicsExpr
-            Channel rate.
-        support : tuple[int, ...]
-            Device indices of ``A``. An empty support denotes the whole chip.
-        phase : scalar or None, default=None
-            Port phase in radians.
+        An empty support denotes the whole chip, and ``phase`` is the port phase in radians.
         """
         matrix = self.local_operator(operator, support)
         rate = materialize_expr(rate, self.chip.backend)
@@ -424,15 +351,8 @@ class SectorModel:
               column_totals: int | Sequence[int]) -> Any:
         """Return the block of an operator from one set of totals to another.
 
-        Parameters
-        ----------
-        operator : array_like
-            Matrix on ``support`` in its product energy basis.
-        support : tuple[int, ...]
-            Device indices in the matrix's tensor order. An empty support
-            denotes the whole chip.
-        row_totals, column_totals : int or sequence of int
-            Total energy-level indices of the rows and of the columns.
+        ``operator`` is a matrix on ``support`` in its product energy basis, with the
+        device indices in its tensor order. An empty support denotes the whole chip.
         """
         rows, columns, local_rows, local_columns = self._pairs_for(support, row_totals, column_totals)
         shape = (self.space(row_totals).size, self.space(column_totals).size)
@@ -440,13 +360,7 @@ class SectorModel:
         return scatter(xp.zeros(shape, complex), (rows, columns), xp.asarray(operator)[local_rows, local_columns])
 
     def hamiltonian(self, totals: int | Sequence[int]) -> Any:
-        """Return the static lab-frame Hamiltonian block on ``totals``, in GHz.
-
-        Parameters
-        ----------
-        totals : int or sequence of int
-            One total energy-level index, or the totals of a class.
-        """
+        """Return the static lab-frame Hamiltonian block on ``totals``, in GHz."""
         return _block_hamiltonian(*self._block(totals))
 
     def _block(self, totals: Any) -> tuple[Any, ...]:
@@ -461,11 +375,6 @@ class SectorModel:
         tracers is reused only inside its trace. A concrete block is
         diagonalized on the host, and a traced block is assembled, diagonalized,
         labeled and phase-fixed in one compiled program.
-
-        Parameters
-        ----------
-        total : int
-            Total energy-level index in the block.
         """
         key = self.class_of(total)
         entry = self._eigensystems.get(key)
@@ -482,12 +391,7 @@ class SectorModel:
     def embed(self, totals: int | Sequence[int], vector: Any) -> Any:
         """Return a vector of one block as a product-space vector in solver coordinates.
 
-        Parameters
-        ----------
-        totals : int or sequence of int
-            Total energy-level indices of the block.
-        vector : array_like
-            Amplitudes in the block's product energy basis.
+        ``vector`` holds amplitudes in the block's product energy basis.
         """
         from quchip.utils.memory import dense_bytes, require_memory
 
@@ -511,11 +415,6 @@ class SectorModel:
         The returned eigenvalues and block-diagonal eigenvector matrix hold the
         occupied blocks in increasing total. The list gives each label's row,
         and the array gives the column of its assigned eigenvector.
-
-        Parameters
-        ----------
-        labels : sequence of tuple[int, ...]
-            Bare labels, each with one level per device.
         """
         keys = sorted({self.class_of(sum(label)) for label in labels})
         systems = {key: self.eigensystem(key[0]) for key in keys}

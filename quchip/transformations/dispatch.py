@@ -1,14 +1,5 @@
 """Elimination target registry and the public ``eliminate`` dispatcher.
 
-A transformation consumes a chip and produces a new one, so transformations
-compose through ``Chip`` (for example
-``eliminate(fit_a_dress(chip).chip, "r").chip``).
-
-``eliminate`` removes a mode or edge, or diagonalizes effective terms, and
-keeps its calculated correction in ``EffectiveTerms``. The surviving
-parameters stay as defined. The result reports the approximation, diagnostics
-and captured coordinate map.
-
 Each target *kind* is an :class:`EliminationTarget`: a pair of
 ``(claims, reduce)`` closures. The dispatcher scans the registry and gives the
 target to the first kind that claims it, or raises a clear error if none does.
@@ -78,13 +69,7 @@ _ELIMINATION_TARGETS: list[EliminationTarget] = []
 
 
 def _register_elimination_target(target: EliminationTarget) -> None:
-    """Register an elimination target kind.
-
-    Parameters
-    ----------
-    target : EliminationTarget
-        Target handler added to the dispatch registry.
-    """
+    """Register an elimination target kind."""
     _ELIMINATION_TARGETS.append(target)
 
 

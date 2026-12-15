@@ -1,10 +1,4 @@
-"""Sub-chips: a chip on some of the devices of another chip, with its calculation settings.
-
-:func:`sub_chip` builds the chip that partitioned solves, local fits, reductions
-and clones start from, and :func:`internal_couplings` picks the couplings
-inside a set of devices. :func:`connected_components` groups labels along
-edges.
-"""
+"""Sub-chips: a chip on some of the devices of another chip, with its calculation settings."""
 
 from __future__ import annotations
 

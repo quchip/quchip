@@ -56,15 +56,7 @@ NOISE_FIELDS: tuple[str, ...] = (
 
 
 def validate_level_pair(lower: Any, upper: Any, dimension: int) -> None:
-    """Validate an ordered pair of energy-level indices.
-
-    Parameters
-    ----------
-    lower, upper : int
-        Energy-level indices with ``lower < upper``.
-    dimension : int
-        Number of levels of the device.
-    """
+    """Validate an ordered pair of energy-level indices."""
     for name, value in (("lower", lower), ("upper", upper)):
         if isinstance(value, bool) or not isinstance(value, int):
             raise TypeError(f"{name} must be an integer level index, got {type(value).__name__}.")
@@ -81,15 +73,7 @@ def validate_level_pair(lower: Any, upper: Any, dimension: int) -> None:
 
 
 def energy_basis_dissipation(device: Any, p: Any) -> tuple[CollapseChannel, ...]:
-    """Build relaxation and dephasing from one retained energy basis.
-
-    Parameters
-    ----------
-    device : BaseDevice
-        Device whose noise fields define the channels.
-    p : ParameterNamespace
-        Symbolic parameters of the device.
-    """
+    """Build relaxation and dephasing from one retained energy basis."""
     from quchip.engine.basis import resolve_device_basis
 
     ladder = device.collapse_model == "ladder"
@@ -563,12 +547,7 @@ class BaseDevice(StateVersioned, Registrable, ABC, registry_root=True):
         return {field: d.get(field) for field in NOISE_FIELDS}
 
     def _restore_reference_freq(self: _DeviceT, d: dict[str, Any]) -> _DeviceT:
-        """Restore a serialized ``reference_freq`` override (helper for from_dict).
-
-        Sets the override only when the key is present (an absent key keeps the
-        automatic default). Returns ``self`` (typed as the concrete
-        subclass) so ``from_dict`` can ``return cls(...)._restore_reference_freq(d)``.
-        """
+        """Restore a serialized ``reference_freq`` override (helper for from_dict)."""
         if "reference_freq" in d:
             self.reference_freq = d["reference_freq"]
         return self
@@ -1207,21 +1186,7 @@ def validate_relaxation(
     collapse_model: Any, coupling_channel: Any, T1: Any, collapse_rate_threshold: Any = 0.0,
     channels: tuple[str, ...] | None = None,
 ) -> None:
-    """Check the relaxation options of an energy-basis device. ``channels=None`` skips the channel names.
-
-    Parameters
-    ----------
-    collapse_model : str
-        ``"fermi_golden"`` or ``"ladder"``.
-    coupling_channel : str or None
-        Operator channel through which the device relaxes.
-    T1 : float or None
-        Relaxation time in ns.
-    collapse_rate_threshold : float, default=0.0
-        Smallest relative rate that keeps a transition.
-    channels : tuple[str, ...] or None, default=None
-        Valid names for ``coupling_channel``.
-    """
+    """Check the relaxation options of an energy-basis device. ``channels=None`` skips the channel names."""
     if collapse_model not in ("fermi_golden", "ladder"):
         raise ValueError(f"collapse_model must be 'fermi_golden' or 'ladder', got {collapse_model!r}.")
     if channels is not None and coupling_channel not in (None, *channels):

@@ -30,26 +30,7 @@ def set_state_order(
     *devices: "str | BaseDevice",
     levels: Mapping[str, int] | None = None,
 ) -> None:
-    """Set the device order that parses string-state shorthands.
-
-    After this call, :meth:`Chip.bare_state`, :meth:`Chip.state`, and
-    :meth:`Chip.superposition` accept single-string specifications. In these
-    strings, each character is one level per device, in *devices* order. Level
-    symbols default to ``g=0, e=1, f=2, h=3``, and the digits ``0..9`` are always
-    accepted as energy-level indices.
-
-    Every chip device must be named exactly once.
-
-    Examples
-    --------
-    >>> from quchip import DuffingTransmon, Resonator, Chip
-    >>> qb = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3, label="qb")
-    >>> tc = DuffingTransmon(freq=5.5, anharmonicity=-0.20, levels=3, label="tc")
-    >>> cr = Resonator(freq=7.0, levels=4, label="cr")
-    >>> chip = Chip([qb, tc, cr])
-    >>> chip.set_state_order(qb, tc, cr)
-    >>> _ = chip.bare_state("eg1")  # {qb: 1, tc: 0, cr: 1}
-    """
+    """Set the device order that parses string-state shorthands."""
     order = tuple(resolve_label(d) for d in devices)
     available = list(chip._device_map.keys())
     unknown = [lbl for lbl in order if lbl not in chip._device_map]
@@ -109,12 +90,7 @@ def normalize_device_state_mapping(
     device_states: Mapping[str | "BaseDevice", Any] | str | None,
     keyword_states: dict[str, Any],
 ) -> dict[str, Any]:
-    """Normalize a mapping or string state specification to device-label keys.
-
-    Parse strings with the state order set on the chip. Reject unsupported
-    input types and duplicate device specifications across the mapping and
-    keywords.
-    """
+    """Normalize a mapping or string state specification to device-label keys."""
     mapping: Mapping[Any, Any] | None
     mapping = parse_state_string(chip, device_states) if isinstance(device_states, str) else device_states
 

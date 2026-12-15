@@ -49,24 +49,11 @@ class CollapseChannel:
 class CollapseContribution:
     """One collapse channel of a chip, with the devices it acts on and the component that owns it.
 
-    Parameters
-    ----------
-    operator : expression or backend operator
-        Unscaled collapse operator :math:`L` on ``support``.
-    rate : float or expression
-        Lindblad rate in 1/ns.
-    support : tuple[int, ...]
-        Device indices in the operator's tensor order. An empty support
-        denotes the whole chip.
-    source_label : str
-        Label of the component that owns the channel.
-    channel_name : str
-        Name of the channel on its owner.
-    parameter_paths : tuple[str, ...]
-        Parameter paths that the operator and the rate depend on.
-    owner : object
-        Device, control line, coupling, effective terms or port that defines
-        the channel.
+    ``operator`` is the unscaled collapse operator :math:`L` on ``support``, and
+    ``rate`` is the Lindblad rate in 1/ns. ``support`` holds device indices in the
+    operator's tensor order, and an empty support denotes the whole chip. ``owner``
+    is the device, control line, coupling, effective terms or port that defines the
+    channel.
     """
 
     operator: Any

@@ -220,15 +220,8 @@ def warn_weak_assignment(analysis: Any, label: tuple[int, ...], overlap: Any) ->
 
     Every calculation that selects the dressed state of a label calls this. A traced
     overlap does not warn. The warning names the first caller outside quchip.
-
-    Parameters
-    ----------
-    analysis : ChipAnalysis
-        Analysis of the chip, which records that it warned.
-    label : tuple of int
-        Product label of local energy levels.
-    overlap : scalar
-        Squared overlap of the assigned dressed state with the bare product.
+    ``label`` is the product label of local energy levels, and ``overlap`` the
+    squared overlap of the assigned dressed state with the bare product.
     """
     from quchip.utils.jax_utils import maybe_concrete_scalar
 
@@ -248,12 +241,9 @@ def warn_weak_assignment(analysis: Any, label: tuple[int, ...], overlap: Any) ->
 def gauge_phases(amplitudes: Any, indices: Any) -> Any:
     """Return the phase factor that makes each column's assigned reference amplitude real and nonnegative.
 
-    Parameters
-    ----------
-    amplitudes : array_like
-        ``(n_labels, n_dressed)`` amplitudes ``<ref_k|psi_j>`` of the dressed columns.
-    indices : array_like
-        Column assigned to each reference label.
+    ``amplitudes`` holds ``<ref_k|psi_j>`` of the dressed columns, with shape
+    ``(n_labels, n_dressed)``, and ``indices`` the column assigned to each
+    reference label.
 
     Notes
     -----
@@ -294,17 +284,10 @@ def gauge_phases(amplitudes: Any, indices: Any) -> Any:
 def label_eigensystem(evecs: jnp.ndarray, reference: Any) -> Labeling:
     """Pure-JAX labeling kernel.
 
-    Parameters
-    ----------
-    evecs : jnp.ndarray
-        ``(dim, n_dressed)`` eigenvectors as columns.
-    reference : object
-        :class:`BareProductReference` defining what label keys mean.
-
-    Notes
-    -----
-    The assignment is :func:`assign_rowwise_greedy`. The caller gets energies
-    as ``evals[labeling.indices[k]]``.
+    ``evecs`` holds the eigenvectors as columns, with shape ``(dim, n_dressed)``,
+    and ``reference`` is the :class:`BareProductReference` that defines what label
+    keys mean. The assignment is :func:`assign_rowwise_greedy`. The caller gets
+    energies as ``evals[labeling.indices[k]]``.
     """
     overlaps = compute_overlaps(reference, evecs)
     arrays = _labeling_arrays(overlaps)
@@ -529,19 +512,9 @@ def native_eigensystem(eigenvalues: Any, eigenvector_matrix: Any, dims: Sequence
     The numbers take the array type of the algebra
     (:func:`~quchip.algebra.array.numbers_for`). The kets are built on first
     use, one per column, so a calculation that reads only numbers loads no
-    solver library.
-
-    Parameters
-    ----------
-    eigenvalues : array_like
-        Ascending eigenvalues from the kernel.
-    eigenvector_matrix : array_like
-        Eigenvectors as columns, with their phases fixed.
-    dims : sequence of int
-        Subsystem dimensions of the kets.
-    algebra : OperatorAlgebra or None
-        Algebra of the call, or None for a call that selected no backend. The
-        kets are then those of :func:`~quchip.chip.chip.unselected_solver`.
+    solver library. The eigenvalues ascend, and the eigenvectors are columns with
+    their phases fixed. Without an algebra, the kets are those of
+    :func:`~quchip.chip.chip.unselected_solver`.
     """
     dims = list(dims)
     eigenvalues = numbers_for(algebra, eigenvalues)
@@ -575,12 +548,8 @@ def labeled_eigensystem(engine_result: "EngineResult") -> tuple[Any, Any, Labeli
 
     Returns ``(eigenvalues, eigenvector_matrix, labeling)`` as numbers, and
     traced Hamiltonians stay traced. Each eigenvector follows the phase
-    convention of :func:`~quchip.engine.dressing.gauge_phases`.
-
-    Parameters
-    ----------
-    engine_result : EngineResult
-        Static lab-frame model of a chip.
+    convention of :func:`~quchip.engine.dressing.gauge_phases`. ``engine_result``
+    is the static lab-frame model of a chip.
     """
     from quchip.engine.assembly import analysis_matrix_ghz
 

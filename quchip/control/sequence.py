@@ -1,35 +1,8 @@
-"""Declarative pulse programming for a :class:`~quchip.chip.chip.Chip`.
+"""Pulse scheduling on a :class:`~quchip.chip.chip.Chip` through :class:`QuantumSequence`.
 
-:class:`QuantumSequence` is the user-facing scheduling API. It tracks
-per-endpoint timing cursors, per-device virtual-Z phase frames, and
-cross-device barriers, then builds classical :class:`~quchip.control.ops.DriveOp`
-and field :class:`~quchip.control.ops.CoherentOp` records from the schedule for
-the engine.
-
-Conventions
------------
-- Times are in ns. Frequencies are in GHz (ordinary, not angular).
-- Each carrier pulse follows the virtual-Z frame of one device, by default
-  the device that its line drives. Virtual-Z shifts accumulate into
-  later carrier pulses in that frame on any line, but not into baseband flux
-  pulses. This matches the lab-frame semantics of software-Z (McKay et al.,
-  PRA 96, 022330 (2017)).
-- All sweep axes stay JAX-traceable. Pulse parameters, delays, and envelope
-  fields go into ``SolveProblem`` without Python-side concretization.
-
-Examples
---------
->>> from quchip import (
-...     DuffingTransmon, ChargeDrive, Chip, QuantumSequence, Gaussian
-... )
->>> q = DuffingTransmon(freq=5.0, anharmonicity=-0.25, levels=3)
->>> drive = ChargeDrive(target=q)
->>> chip = Chip([q])
->>> _ = chip.wire(drive)
->>> seq = QuantumSequence(chip)
->>> _ = seq.schedule(q, envelope=Gaussian(duration=20.0, amplitude=0.05), freq=chip.freq(q))
->>> seq.total_duration
-20.0
+Times are in ns and frequencies in ordinary GHz. Section 5.3 of ``PHYSICS.md``
+gives the virtual-Z frames: a shift applies to the later carrier pulses of the
+frame on any line, and not to baseband flux pulses.
 """
 
 from __future__ import annotations
@@ -92,28 +65,7 @@ if TYPE_CHECKING:
 class PulseEntry:
     """One scheduled pulse of a sequence.
 
-    Parameters
-    ----------
-    target_label : str
-        Label of the driven device or coupling.
-    drive_label : str
-        Label of the control line.
-    envelope : Envelope
-        Pulse envelope.
-    freq : float or None
-        Carrier frequency in GHz, or ``None`` for the line's default.
-    requested_start_time : float or None
-        Start time in ns, or ``None`` to schedule the pulse after the earlier entries.
-    phase : float
-        Carrier phase in rad.
-    coherent_input : CoherentInput or None, default=None
-        Coherent field that the pulse sends into a port.
-    frame : str or None, default=None
-        Label of the frame that the carrier follows.
-    detuning : float or None, default=None
-        Offset of the carrier from the frame frequency in GHz.
-    frame_harmonic : int, default=1
-        Multiple of the frame's virtual-Z phase that the carrier takes.
+    Times are in ns, frequencies in GHz and phases in rad.
     """
     target_label: str
     drive_label: str
@@ -144,12 +96,7 @@ class _BarrierEntry:
 class FrameShiftEntry:
     """One virtual-Z frame shift of a sequence.
 
-    Parameters
-    ----------
-    device_label : str
-        Label of the device whose frame shifts.
-    angle : float
-        Shift angle in rad.
+    The angle is in rad.
     """
     device_label: str
     angle: Any
@@ -179,13 +126,7 @@ def _require_carrier_spec(freq: Any) -> None:
 
 
 def _cursor_max(values: Collection[Any]) -> Any:
-    """Return the maximum of cursor *values*, tracing-safe under ``jax.jit``.
-
-    Python's ``max()`` branches on the result of ``>``/``<``, which raises
-    under a JAX trace once any operand is a tracer. Folds with
-    ``jnp.maximum`` instead whenever any value is a JAX array. *values*
-    must be non-empty.
-    """
+    """Return the maximum of cursor *values*, tracing-safe under ``jax.jit``."""
     xp = _select_array_module(any(_is_traced(v) for v in values))
     return functools.reduce(xp.maximum, values)
 

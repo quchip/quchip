@@ -1,9 +1,5 @@
 """Chip serialization, deserialization, and structural cloning.
 
-These helpers turn a :class:`~quchip.chip.chip.Chip` into a JSON-safe dict and
-back (through the device / coupling registries), and they also make isolated
-structural clones suitable for sweep evaluation.
-
 Cloning is structural, not numerical: devices are copied fresh, and couplings
 are rebound to the cloned device instances. If control equipment is attached,
 it is cloned and reconnected. Clones keep the chip-specific backend selection
@@ -37,10 +33,8 @@ def _serialize_frame(raw_frame: Any) -> str | float | dict[str, float] | None:
 def serialize_chip(chip: "Chip") -> dict[str, Any]:
     """Serialize chip topology into a JSON-safe dictionary.
 
-    Captures devices, couplings, frame, approximation strategy, space policy,
-    and, if present, the control equipment wiring. The chip label, if any, is included
-    verbatim. Backend identity is not serialized, so deserialization uses the
-    process default backend unless changed afterwards.
+    Backend identity is not serialized, so deserialization uses the process default
+    backend unless changed afterwards.
     """
     data: dict[str, Any] = {
         "format_version": 1,
@@ -156,13 +150,7 @@ def deserialize_chip(data: dict[str, Any]) -> "Chip":
 
 
 def clone_chip(chip: "Chip") -> "Chip":
-    """Isolated structural clone suitable for sweep evaluation.
-
-    Devices are copied and decoupled from their original drive wiring.
-    Couplings are rebound to the cloned device instances. If control equipment
-    is present, it is cloned and reconnected, so the clone's drives target the
-    clone's devices and not the originals.
-    """
+    """Isolated structural clone suitable for sweep evaluation."""
     from quchip.chip.partition import sub_chip
 
     devices = [device.copy() for device in chip.devices]

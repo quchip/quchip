@@ -139,25 +139,47 @@ During physics development, run new or changed validation tests locally.
 When the PR is ready to merge, run the complete validation suite by marking
 it ready for review or via a manual pre-merge run, as described above.
 
-Ruff uses a 120-character line limit. Public API docstrings use NumPy-style sections and imperative summaries that end with periods. Each test has a one-line docstring that states the invariant under test.
+Ruff uses a 120-character line limit. Each test has a one-line docstring that states the invariant under test.
 
-Document every parameter of public constructors, functions, and methods,
-including keyword-only and inherited arguments. Where applicable, give accepted
-forms, defaults, units, allowed choices or ranges, and the meaning of `None`.
-Expand forwarded options or link to the documentation that defines them. Keep descriptions
-short. Put equations and derivations in `Notes`, with primary physics
-references. Describe result attributes and return values with shapes, axis
-order, and units.
+A docstring describes a parameter once, at the call that a user reads. A name
+that a user calls has a NumPy-style docstring with an imperative summary that
+ends with a period. Such a name is a root export, a public member of an object
+that a user holds, a name that the [extension guide](docs/extensions.md) uses,
+or a type that one of these returns. Document every parameter of its
+constructors, functions and methods, including keyword-only and inherited
+arguments. Where applicable, give accepted forms, defaults, units, allowed
+choices or ranges, and the meaning of `None`. Expand forwarded options or link
+to the documentation that defines them. Keep descriptions short. Put equations
+and derivations in `Notes`, with primary physics references. Describe result
+attributes and return values with shapes, axis order, and units.
+
+A name that only quchip calls has a summary line. It has further lines only
+where they state what the code does not show: a unit, a shape, a frame, a sign,
+a factor of 2π, a validity limit or a reference. Leave out a parameter block
+that repeats the names and types of the signature. Before a derivation or a
+convention leaves a docstring, make sure that `PHYSICS.md` holds it.
+
+An override inherits the docstring of the method that it overrides, so write
+none when it behaves as that method describes. An override that differs keeps
+a full docstring, since a docstring on an override hides the inherited
+parameter block from `help()` and from the API reference. A backend states its
+differences for the inherited methods in its class docstring.
+
+The API reference shows the names that `tools/check_api_docs.py` lists: the
+exports of the root and of the user packages, the types that public calls
+return, the quchip base classes of these, and the names that their docstrings
+link to. A module-level name that only quchip calls has no entry, and a module
+without a user name has no page, as most modules of `quchip.engine`,
+`quchip.algebra`, `quchip.backend` and `quchip.utils`.
 
 With the docs extra installed, run `python tools/check_api_docs.py`. It finds
-missing descriptions and obsolete parameter names on package exports and on
-the returned types it lists, and examines structure only. Review numerical
-conventions and references against the implementation, then inspect rendered
-API pages. A successful Sphinx build alone does not show completeness. The
-check includes the dynamiqs backend when that extra is installed. The `docs`
-extra installs the `dynamiqs` and `viz` extras, and the docs job installs
-`.[docs]` with the constraint file, so it inspects both backend implementations
-and can build the complete reference with warnings treated as errors.
+missing descriptions and obsolete parameter names on the names that the
+reference shows, apart from the linked names that it lists, and examines
+structure only. Review numerical conventions and references against the
+implementation, then inspect rendered API pages. A successful Sphinx build
+alone does not show completeness. The `docs` extra installs the `dynamiqs` and
+`viz` extras, and the docs job installs `.[docs]` with the constraint file, so
+it can build the complete reference with warnings treated as errors.
 
 ## Examples and notebooks
 

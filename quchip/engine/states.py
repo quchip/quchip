@@ -125,17 +125,6 @@ def label_levels(chip: "Chip", spec: Any, dims: Any, *, role: str = "An initial 
 
     Devices without a level are in level 0. A mapping that holds a local ket
     is not a label, and ``chip.bare_state`` takes it.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose devices and state order read the label.
-    spec : mapping or str
-        Energy level of each named device, or a state shorthand.
-    dims : sequence of int
-        Level count of each device.
-    role : str, optional
-        Name of the label in error messages.
     """
     from quchip.chip.states import normalize_device_state_mapping
 
@@ -279,21 +268,11 @@ class CompactState:
 def compact_state(chip, *components, dressed=True):
     """Prepare a normalized state on the excitation totals of its components.
 
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose resolved energy bases define the coordinates.
-    *components : mapping, str, or (amplitude, specification) pairs
-        Energy-level labels, as in ``Chip.compact_state``. With
-        ``dressed=False``, a mapping can also give a device a local ket.
-    dressed : bool, default=True
-        Use the static dressed eigenstate assigned to each label. False uses
-        the bare product of each label.
-
-    Returns
-    -------
-    CompactState
-        Captured state accepted as a pulse simulation's initial_state.
+    The components are energy-level labels, as in ``Chip.compact_state``. By
+    default each label takes the static dressed eigenstate assigned to it. With
+    ``dressed=False`` it takes its bare product, and a mapping can also give a
+    device a local ket. The result is accepted as a pulse simulation's
+    ``initial_state``.
     """
     from quchip.chip.states import normalize_device_state_mapping
     from quchip.cutoff import active_cutoff
@@ -409,13 +388,6 @@ def block_model(chip, approximation):
 
     Under an excitation cutoff, every chip has a block model. Without one, the
     static model must conserve the total energy-level index.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose static model is split.
-    approximation : Approximation
-        Approximation of the static model.
     """
     from quchip.cutoff import active_cutoff
     from quchip.engine.excitation import excitation_structure
@@ -434,17 +406,6 @@ def sector_label_ket(chip, model, space, levels):
     The eigenvector comes from the block of ``model`` that holds the label.
     Rows of the block outside ``space`` are dropped, because the states of
     the solve have no amplitude there.
-
-    Parameters
-    ----------
-    chip : Chip
-        Chip whose backend sets the array module.
-    model : SectorModel
-        Static block model of the solve's approximation.
-    space : PulseSpace
-        Excitation space of the solve.
-    levels : tuple of int
-        Product label of local energy levels.
     """
     import jax.numpy as jnp
 

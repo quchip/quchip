@@ -110,9 +110,7 @@ class ReferenceFilter:
     def __call__(self, frequency: Any) -> Any:
         """Evaluate the complex transfer at ``frequency`` in GHz.
 
-        ``frequency`` can be scalar or array-valued. Reject a concrete result whose
-        magnitude is more than one. Do not concretize traced results for this
-        check.
+        ``frequency`` can be scalar or array-valued.
         """
         value = self.transfer(frequency, **self.parameters)
         if not contains_tracer(value) and np.any(np.abs(np.asarray(value)) > 1.0 + 1e-12):

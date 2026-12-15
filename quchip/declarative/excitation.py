@@ -65,16 +65,8 @@ def authored_excitation_changes(
     ``None``. No small-entry threshold supplies a conservation proof. A
     product on a truncated energy basis is checked as one complete matrix.
 
-    Parameters
-    ----------
-    operator : PhysicsExpr or backend operator
-        Operator on ``labels`` in the coordinates that their devices define.
-    labels : tuple[str, ...]
-        Ordered device labels supporting ``operator``.
-    backend : Backend
-        Backend used to build ``operator``.
-    bases : mapping or None
-        Captured basis records keyed by device label.
+    ``operator`` acts on ``labels`` in the coordinates that their devices define,
+    and ``bases`` holds the captured basis records keyed by device label.
     """
     declared = declared_excitation_changes(operator)
     if declared is not None:

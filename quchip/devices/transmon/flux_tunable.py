@@ -1,64 +1,13 @@
-"""Symmetric/asymmetric-SQUID flux-tunable transmon.
+"""Flux-tunable transmon: a Duffing transmon on the dispersion of a SQUID.
 
-``freq`` is the calibrated local ``0 -> 1`` transition at ``flux_bias``, and
-together they anchor a SQUID dispersion. Moving ``flux_bias`` keeps that
-calibration and updates ``freq``, so the local Duffing Hamiltonian follows the
-new operating point. Supplying both ``freq`` and ``flux_bias`` defines a new
-anchor instead. :meth:`FluxTunableTransmon.frequency_at` and
-:meth:`FluxTunableTransmon.flux_for_frequency` inspect the same dispersion
-without changing the device.
-
-**Approximations**
-
-* Transmon regime: E_J ≫ E_C (exponential charge-dispersion suppression).
-* Duffing truncation: the cosine Josephson potential is expanded to quartic
-  order, and the anharmonicity is α ≈ −E_C.
-* Adiabatic flux: the SQUID dispersion underlying :meth:`frequency_at` /
-  :meth:`flux_for_frequency` is a static calibration-anchor relation with no
-  Landau–Zener physics. Time-dependent flux tuning during gates is applied
-  through an external :class:`~quchip.control.drive.FluxDrive` whose
-  real-baseband envelope carries δω(t) in GHz.
-* Harmonic charge scale: the charge and phase operators scale with the
-  zero-point amplitudes ``E_J^(1/4)`` and ``E_J^(-1/4)`` at fixed E_C.
-  Capacitive ``g`` and charge-drive amplitudes refer to Φ = 0 (see
-  :meth:`FluxTunableTransmon.charge_coupling_operator`).
-
-**SQUID dispersion**
-
-.. math::
-
-    E_J(\\Phi) = E_{J,\\max}
-        \\sqrt{\\cos^2(\\pi \\Phi/\\Phi_0) + d^2 \\sin^2(\\pi \\Phi/\\Phi_0)}
-
-    \\omega(\\Phi) = \\sqrt{8\\, E_C\\, E_J(\\Phi)} - E_C
-
-where ``d = (E_{J1} − E_{J2}) / (E_{J1} + E_{J2})`` is the junction asymmetry
-and Φ/Φ₀ is the reduced flux. The user supplies the calibrated local ``freq``
-and ``anharmonicity``, and the Josephson parameters are derived internally:
-
-    α = −E_C → E_C = |α| (ω + E_C)² = 8 E_C E_J(flux_bias) → E_J_max through
-    SQUID inversion
-
-:meth:`frequency_at` and :meth:`flux_for_frequency` always show a mutated or
-swept parameter (no stale SQUID metadata).
-
-References
-----------
-* Koch et al., PRA 76, 042319 (2007), §II and §III.
-* Krantz et al., APR 6, 021318 (2019), §II.B and §V.A.
-* Renger et al., *A superconducting qubit-resonator quantum processor with
-  effective all-to-all connectivity*: flux-tunable qubits and MOVE/CZ gates.
-
-Examples
---------
->>> from quchip.devices.transmon import FluxTunableTransmon
->>> q = FluxTunableTransmon(freq=4.47, anharmonicity=-0.2006, levels=3)
->>> round(q.freq, 3)
-4.47
->>> round(q.anharmonicity, 4)
--0.2006
->>> round(float(q.frequency_at(0.0)), 3)
-4.47
+``freq`` and ``flux_bias`` anchor the dispersion, as Section 3.2.1 of
+``PHYSICS.md`` gives it. The dispersion is a static relation with no
+Landau-Zener physics. A :class:`~quchip.control.drive.FluxDrive` pulse tunes the
+device in time, and its real baseband envelope carries δω(t) in GHz. See Koch et
+al., PRA 76, 042319 (2007), §II and §III, Krantz et al., APR 6, 021318 (2019),
+§II.B and §V.A, and Renger et al., *A superconducting qubit-resonator quantum
+processor with effective all-to-all connectivity*, for flux-tunable qubits and
+MOVE/CZ gates.
 """
 # The SQUID parameters `_E_C` / `_E_J_max` are derived on read from the current
 # `freq` / `anharmonicity` / `flux_bias` / `asymmetry` and carry no cached
@@ -205,12 +154,7 @@ class FluxTunableTransmon(FockDevice, type_key="quchip.devices.transmon.flux_tun
         _check_flux_bias_dispersion(self.flux_bias, self.asymmetry)
 
     def _validate_param_write(self, name: str, value: Any) -> None:
-        """Re-run the construction-time SQUID checks on relevant post-construction writes.
-
-        Mirrors :meth:`validate`, substituting *value* for the field being
-        written so e.g. ``q.anharmonicity = 0.0`` after construction fails
-        exactly as it would at construction.
-        """
+        """Re-run the construction-time SQUID checks on relevant post-construction writes."""
         super()._validate_param_write(name, value)
         if name == "anharmonicity":
             _check_anharmonicity(value)

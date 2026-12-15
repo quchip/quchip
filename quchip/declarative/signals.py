@@ -100,16 +100,7 @@ class SignalNode:
         return tuple(out)
 
     def rebuild_children(self, transform: Any) -> SignalNode:
-        """Reconstruct this node with *transform* applied to each child.
-
-        Non-child fields are preserved, and nodes without children pass through
-        unchanged.
-
-        Parameters
-        ----------
-        transform : callable
-            Function applied to every direct signal child.
-        """
+        """Reconstruct this node with *transform* applied to each child."""
         if not self._signal_child_fields:
             return self
         updates: dict[str, Any] = {}
@@ -126,12 +117,7 @@ class SignalNode:
     def evaluate(self, t: Any, *, xp: Any) -> Any:
         """Evaluate the node in a selected array namespace.
 
-        Parameters
-        ----------
-        t : scalar or array_like
-            Evaluation times in ns.
-        xp : module
-            NumPy-like array namespace.
+        ``t`` is in ns, and ``xp`` is a NumPy-like array namespace.
         """
         raise NotImplementedError(
             f"{type(self).__name__} must implement evaluate(t, xp=...)."
@@ -445,12 +431,7 @@ class Carrier(SignalNode):
     def evaluate(self, t: Any, *, xp: Any) -> Any:
         """Return ``exp(sign · i · freq · t)``.
 
-        Parameters
-        ----------
-        t : scalar or array_like
-            Evaluation times in ns.
-        xp : module
-            NumPy-like array namespace.
+        ``t`` is in ns.
         """
         phase = 1j * self.sign * self.freq * xp.asarray(t, dtype=float)
         return _unit_phase(phase) if is_jax_namespace(xp) else xp.exp(phase)
@@ -487,13 +468,7 @@ def _contains_carrier(node: SignalNode) -> bool:
 
 @dataclass(frozen=True)
 class ScalarModulation:
-    """Mark a :data:`SignalProgram` as a scalar modulation.
-
-    Attributes
-    ----------
-    signal : SignalProgram
-        Backend-neutral scalar time dependence.
-    """
+    """Mark a :data:`SignalProgram` as a scalar modulation."""
 
     signal: SignalProgram
 
@@ -630,11 +605,7 @@ class CarrierBand:
 
 
 def _shift_phase(freq: Any, delta_t: float) -> Any:
-    """Constant carrier phase ``exp(-i · freq · delta_t)`` from a time shift.
-
-    Stays JAX-traceable when either the band frequency or the time shift is
-    traced. NumPy is used only when both operands are concrete.
-    """
+    """Constant carrier phase ``exp(-i · freq · delta_t)`` from a time shift."""
     concrete_freq = maybe_concrete_scalar(freq)
     concrete_time = maybe_concrete_scalar(delta_t)
     if concrete_freq is not None and concrete_time is not None:

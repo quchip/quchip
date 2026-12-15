@@ -10,13 +10,6 @@ Conventions:
 - Frequencies are in GHz. Times are in ns.
 - Operators are returned in the local basis that the device defines, and the engine
   embeds them into the full chip Hilbert space.
-
-References
-----------
-- Krantz et al., *A quantum engineer's guide to superconducting qubits*,
-  APR 6, 021318 (2019): microwave control of transmons (Sec. IV).
-- Koch et al., PRA 76, 042319 (2007): charge vs flux noise and drives
-  in the transmon regime.
 """
 
 from __future__ import annotations
@@ -340,10 +333,6 @@ class BaseDrive(Registrable, registry_root=True, metaclass=KeywordOnlyDeclarativ
     ) -> "BaseDrive":
         """Reconstruct a concrete drive, rebinding it to *target*.
 
-        Shared by every standard drive whose only persisted state is its
-        label and the fields that its class defines. The registry root's
-        :meth:`from_dict` resolves the concrete class from the serialized
-        ``type`` and forwards here.
         Subclasses with extra serialized state override :meth:`from_dict`.
         """
         allowed = {"type", "target_label", "label"}

@@ -74,23 +74,7 @@ def _masked_connection(values: Any, vectors: Any, dmatrix: Any, energies: Any, c
 def differentiable_eigenvector(matrix: Any, energy: Any, values: Any, vectors: Any, vector: Any) -> Any:
     """Return ``vector``, the eigenvector of ``matrix`` at ``energy`` in ``(values, vectors)``.
 
-    The derivative applies the masked rule of :func:`_differentiable_eigenpairs`
-    to this column and depends on ``dH`` alone. It reuses the forward
-    eigensystem, so unrelated eigenvalue ties leave the derivative finite
-    instead of invoking JAX's full ``eigh`` derivative.
-
-    Parameters
-    ----------
-    matrix : array_like
-        Hermitian matrix.
-    energy : scalar
-        Eigenvalue of ``vector``.
-    values : array_like
-        Eigenvalues of ``matrix``.
-    vectors : array_like
-        Eigenvectors of ``matrix``, as columns.
-    vector : array_like
-        Eigenvector to return.
+    The derivative depends on ``dH`` alone, and unrelated eigenvalue ties leave it finite.
     """
     del matrix, energy, values, vectors
     return vector
@@ -104,21 +88,7 @@ def _eigenvector_jvp(primals: tuple[Any, ...], tangents: tuple[Any, ...]) -> tup
 
 
 def lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
-    """Return the lowest ``levels`` eigenpairs without staging a constant matrix.
-
-    A traced matrix uses :func:`_differentiable_eigenpairs`, which supports
-    forward- and reverse-mode differentiation through device parameters. A
-    constant matrix is solved and returned with NumPy, so it is never staged
-    inside ``jit`` and compiles no device program. A custom-derivative call
-    would always be staged.
-
-    Parameters
-    ----------
-    matrix : array_like
-        Hermitian matrix.
-    levels : int
-        Number of eigenpairs to keep.
-    """
+    """Return the lowest ``levels`` eigenpairs without staging a constant matrix."""
     if contains_tracer(matrix):
         values, vectors = _differentiable_eigenpairs(matrix, levels)
         xp: Any = jnp
@@ -137,20 +107,13 @@ def lowest_eigenpairs(matrix: Any, levels: int) -> tuple[Any, Any]:
 class BasisRecord:
     """One device's fixed transformation from its own basis to the solver basis.
 
-    Attributes
-    ----------
-    kind : {"native", "eigen"}
-        Selected solver-basis policy.
-    vectors : array_like
-        Solver basis vectors as columns in the device's own basis.
-    energies : array_like
-        Retained isolated eigenenergies in GHz.
-    energy_vectors : array_like
-        Isolated energy eigenvectors as columns in the device's own basis.
-    native_dim, resolved_dim : int
-        Dimension of the device's own basis, and the retained local dimension.
-    authored_hamiltonian : array_like or None
-        Captured Hamiltonian in the device's own basis, in GHz, when retained.
+    ``kind`` is ``"native"`` or ``"eigen"``, the selected solver-basis policy.
+    ``vectors`` holds the solver basis vectors and ``energy_vectors`` the isolated
+    energy eigenvectors, both as columns in the device's own basis. ``energies``
+    are the retained isolated eigenenergies in GHz, and ``authored_hamiltonian`` is
+    the captured Hamiltonian in the device's own basis, in GHz, when retained.
+    ``native_dim`` is the dimension of the device's own basis and ``resolved_dim``
+    the retained local dimension.
     """
 
     kind: Literal["native", "eigen"]
@@ -164,10 +127,7 @@ class BasisRecord:
     def energy_state(self, level: int) -> Any:
         """Return one captured isolated energy ket in the solver basis.
 
-        Parameters
-        ----------
-        level : int
-            Zero-based isolated energy level.
+        ``level`` is zero-based.
         """
         if self.kind == "eigen":
             return np.eye(self.resolved_dim, dtype=complex)[:, level]
@@ -191,10 +151,7 @@ class BasisRecord:
     def transform_operator(self, operator: Any) -> Any:
         """Transform an operator from the device's own basis to the solver basis with the recorded map.
 
-        Parameters
-        ----------
-        operator : array_like
-            Square operator with shape ``(native_dim, native_dim)``.
+        ``operator`` has shape ``(native_dim, native_dim)``.
         """
         if getattr(operator, "shape", None) != (self.native_dim, self.native_dim):
             raise ValueError(
