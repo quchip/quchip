@@ -22,7 +22,8 @@ These pages describe 0.6. If the command prints 0.5.x, the installation
 and some calls differ. See the {doc}`upgrade guide <upgrade>`. To reproduce
 an earlier calculation, pin its exact version, for example
 `python3 -m pip install "quchip==0.5.1"`, and keep the versions of its
-dependencies.
+dependencies. For 0.5.x and 0.6.0, add `"qutip<5.4"` to that command, since
+some of their solves with loss fail on QuTiP 5.4.
 
 ## Install from source
 
@@ -59,6 +60,9 @@ and `fit_a_dress()`. It uses NumPy, SciPy, JAX, psutil and tqdm. The
 | `scqubits` | scqubits for circuit import and export |
 | `qutip-qip` | `dynamics` and the circuit adapter on Python 3.12 or newer |
 | `all` | All of the above except `qutip-qip` |
+
+The `dynamics` extra requires QuTiP 5.3, which has wheels for Python 3.11
+to 3.14.
 
 For a 0.6 release on PyPI, combine extras with commas. Keep the quotes so
 that shells such as zsh pass the brackets to pip.

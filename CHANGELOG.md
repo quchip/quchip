@@ -2,6 +2,41 @@
 
 This file records notable user-visible changes to quchip.
 
+## [0.6.1] - 2026-12-23 <a id="quchip-0-6-1"></a>
+
+### 0.6 series highlights
+
+- Define a chip, calculate dressed spectra, reduce a model and fit bare
+  parameters without installing a solver. The same array kernel builds
+  the Hamiltonian for both QuTiP and dynamiqs.
+- Export a state, operator or Hamiltonian to either solver with
+  `.to_backend()`. The conversion preserves subsystem dimensions.
+- Recheck native-basis gates, rotating-frame loss channels and flux drives
+  on eliminated couplers. Corrections in these calculations can change
+  predictions made with 0.5.x.
+
+### Changes since 0.6.0
+
+[Full comparison with 0.6.0](https://github.com/quchip/quchip/compare/v0.6.0...v0.6.1)
+· [Upgrade guide from 0.5.x](docs/get-started/upgrade.md)
+
+#### Compatibility
+
+- The `dynamics` extra, and each extra that includes it, now requires
+  `qutip>=5.3,<5.4`. On Python 3.12 or newer, a fresh install of 0.6.0
+  takes QuTiP 5.4.0, which changed solver internals that quchip extends.
+  Some QuTiP solves with loss then raise an error, such as a T1 decay on a
+  small chip or a pulse on a chip with 48 or more states. To keep 0.6.0 or
+  0.5.x, install it together with `"qutip<5.4"`. On Python 3.15, pip must
+  build QuTiP 5.3 from source, since it has no wheel there.
+  ([#288](https://github.com/quchip/quchip/pull/288))
+
+#### Development
+
+- The docs build generates the dark figures. The repository no longer holds
+  them or the figure PDFs that no page links.
+  ([#253](https://github.com/quchip/quchip/pull/253))
+
 ## [0.6.0] - 2026-12-16 <a id="quchip-0-6-0"></a>
 
 ### 0.6 series highlights
