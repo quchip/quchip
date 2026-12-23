@@ -23,7 +23,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dynamics = ["qutip>=5.3", "loky", "equinox"]
+# QuTiP 5.4 changed solver internals that quchip subclasses, so solves with loss can fail on it.
+# Remove the upper bound once quchip runs on 5.4 (#287).
+dynamics = ["qutip>=5.3,<5.4", "loky", "equinox"]
 dynamiqs = ["quchip[dynamics]", "dynamiqs>=0.3.7"]
 viz = ["matplotlib", "pyvis"]
 scqubits = ["scqubits>=4.2"]
